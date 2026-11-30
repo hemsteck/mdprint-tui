@@ -2,6 +2,43 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.15.0
+
+Caption numbers and cross-references — the thing coursework documents actually need.
+
+### Added
+- **`content.caption_numbers`** (`off | document | section`) — `Figure 1.` / `Table 3.` in front
+  of every caption, or `Figure 2.1` numbered by chapter. Measured: section mode gives
+  `Table 1.1.`, `Figure 1.1.`, `Table 1.2.` for a document with two chapters; document mode
+  gives `Table 1.`, `Figure 1.`, `Table 2.`
+- **Labels and references** — a caption may end with `{#tbl:bench}` / `{#fig:flow}`, and
+  `@tbl:bench` / `@fig:flow` in the text then prints that caption's number. `fig:` and
+  `figure:` (and `tbl:`/`table:`) are the same target, because both spellings are natural to
+  type. A reference is a real parser rule, not a substitution: one inside a code span stays
+  code, and `a@fig.example` stays an address.
+- **A `Figure: …` line directly under an image** becomes that figure's caption, overriding the
+  alt text — the sibling of the `Table: …` line above a table.
+- An unresolved reference prints `?` and is reported (`reference not found: @fig:nope`); a
+  reference whose target exists but has no printed number, because numbering is off, says
+  exactly that. A wrong number that looks right is worse than a visible blank.
+
+### Fixed (one of them a bug of mine from 1.8.0, found while testing this)
+- **A `Table:` caption printed twice** — once as the `<caption>` and once as the leftover
+  paragraph the line still made. Caption lines are now lifted out of the source before parsing,
+  so the words appear once.
+- **"Table: Bench values" became "Table 1.1. Bench values"**: the caption line's own prefix is
+  dropped when the number supplies the word, and kept when numbering is off (where it is the
+  only cue).
+- Section numbering runs *before* the TOC is built, because the TOC's own `<h2>` title would
+  otherwise count as a chapter and shift every number by one.
+
+### Tests
+- `tests/test_captions.py` (14 tests): both numbering modes, the caption-printed-once rule, a
+  `Figure:` line beating the alt text, references resolving, `fig:`/`figure:` equivalence, an
+  unresolved reference, the numbering-off warning, an e-mail that is not a reference, a
+  reference inside a code span, and one real PDF asserting
+  `Table 1.1. Bench values` and `See Table 1.1 and Figure 1.1`.
+
 ## 1.14.0
 
 Running heads: a book's head, naming the chapter it belongs to.

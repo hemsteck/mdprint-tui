@@ -147,6 +147,11 @@ class RenderStats:
     comments: int = 0
     blockrefs: int = 0
     embed_warnings: list[str] = field(default_factory=list)
+    # ---- caption numbers and the references to them -----------------------------------
+    caption_numbers: int = 0                        # captions that carried a number
+    references: int = 0                             # `@fig:x` / `@tbl:x` seen
+    references_found: int = 0                       # labelled captions a reference could reach
+    reference_warnings: list[str] = field(default_factory=list)
     frontmatter_keys: list[str] = None  # type: ignore[assignment]
     frontmatter: dict = field(default_factory=dict)
     outline: list = field(default_factory=list)     # [[level, title], …] for PDF bookmarks
@@ -350,6 +355,45 @@ def _named_classes(markup: str) -> str:
     return re.sub(pattern, r'class="mdp-\1"', markup)
 
 
+_REFERENCE = re.compile(r"@(fig|figure|tbl|table):([A-Za-z0-9_-]+)")
+
+
+def canonical_label(label: str) -> str:
+    """`fig:flow` and `figure:flow` are the same target; so are `tbl:` and `table:`.
+
+    Both spellings are natural to type, and a reference that fails because the author wrote
+    `figure:` where the caption said `fig:` would be a papercut, not a feature.
+    """
+    head, _, tail = str(label or "").partition(":")
+    words = {"fig": "figure", "figure": "figure", "tbl": "table", "table": "table"}
+    return f"{words.get(head.lower(), head)}:{tail}"
+
+
+def _reference_plugin(parser) -> None:
+    """`@fig:flow` / `@tbl:bench` → a placeholder the caption pass fills with the number.
+
+    A real inline rule rather than a text substitution, so a reference inside a code span stays
+    code, and an `@` that belongs to an address (`a@fig.example`) is left alone.
+    """
+    def rule(state, silent):
+        match = _REFERENCE.match(state.src, state.pos)
+        if not match or (state.pos and state.src[state.pos - 1].isalnum()):
+            return False
+        if not silent:
+            kind = "figure" if match.group(1) in ("fig", "figure") else "table"
+            token = state.push("mdp_ref", "", 0)
+            token.content = f"{kind}:{match.group(2)}"
+        state.pos = match.end()
+        return True
+
+    def render(_self, tokens, idx, _options, _env):
+        return (f'<span class="mdp-ref" data-target="{_html.escape(tokens[idx].content)}"'
+                f">?</span>")
+
+    parser.inline.ruler.before("link", "mdp_ref", rule)
+    parser.add_render_rule("mdp_ref", render)
+
+
 def _use_named_blocks(parser) -> None:
     """Register the container syntax and the `{.class}` block attributes."""
     from mdit_py_plugins.attrs import attrs_block_plugin
@@ -380,27 +424,156 @@ def _is_delimiter_row(line: str) -> bool:
     return bool(re.search(r"-{2,}", body))
 
 
-def _table_meta(source: str) -> tuple[list[list[int]], dict[int, str]]:
-    """Per-table column hints and captions, read from the source's own rows.
+def _table_widths(source: str) -> list[list[int]]:
+    """Per-table column hints, read from the source's own delimiter rows.
 
     A delimiter row's dash counts are the only width hint plain Markdown offers
-    (`|:--:|------|`), and a `Table: …` line directly above a table is the caption
-    convention pandoc uses.  Both are read here, in table order, so the table renderer
-    (which works on the *markup* and no longer sees the source) does not have to guess.
+    (`|:--:|------|`).  Read here, in table order, so the table renderer (which works on the
+    *markup* and no longer sees the source) does not have to guess.
     """
     lines = source.splitlines()
     widths: list[list[int]] = []
-    captions: dict[int, str] = {}
     for index, line in enumerate(lines[:-1]):
         if "|" not in line or not _is_delimiter_row(lines[index + 1]):
             continue
         counts = [len(match) for match in re.findall(r"-+", lines[index + 1])]
         widths.append(counts or [1])
-        if index:
-            match = _CAPTION_LINE.match(lines[index - 1])
-            if match:
-                captions[len(widths) - 1] = f"{match.group(1)}: {match.group(2).strip()}"
-    return widths, captions
+    return widths
+
+
+_CAPTION_LABEL = re.compile(r"\s*\{#(?P<label>[A-Za-z0-9_:-]+)\}\s*$")
+
+
+def split_caption_label(text: str) -> tuple[str, str]:
+    """`The flow {#fig:flow}` → ("The flow", "fig:flow").
+
+    The label rides at the end of a caption rather than on the image, because a caption is
+    where a `Table:`/`Figure:` line already says everything else about the object.
+    """
+    match = _CAPTION_LABEL.search(text or "")
+    if not match:
+        return (text or "").strip(), ""
+    return text[:match.start()].strip(), match.group("label")
+
+
+#: caption kind → the element it lives in
+TAGS = {"figure": "figcaption", "table": "caption"}
+
+
+def _captions_of(markup: str, job: Job, stats: RenderStats) -> str:
+    """Number every caption, and resolve the references to them.
+
+    Runs after the figures, the tables and the heading ids exist, because numbering needs the
+    document order and the section count — `Figure 2.1` means "the first figure of chapter 2",
+    and only the finished markup knows where chapter 2 began.  A reference whose target is
+    missing prints `?` and is reported: a wrong number that looks right is worse than a visible
+    blank.
+    """
+    mode = str(getattr(job.content, "caption_numbers", "off") or "off")
+    if mode not in ("document", "section") and "<span class=\"mdp-ref\"" not in markup:
+        return markup
+    numbers: dict[str, str] = {}
+    counters = {"figure": 0, "table": 0}
+    section = [0]
+    html_words = {"figure": "Figure", "table": "Table"}
+
+    def caption(kind: str, attrs: str, text: str) -> str:
+        label = ""
+        label_match = re.search(r'data-label="([^"]*)"', attrs)
+        if label_match:
+            label = label_match.group(1)
+            attrs = attrs.replace(label_match.group(0), "")
+        counters[kind] += 1
+        number = (f"{max(1, section[0])}.{counters[kind]}" if mode == "section"
+                  else str(counters[kind]))
+        if label:
+            numbers[canonical_label(label)] = f"{html_words[kind]} {number}"
+        numbered = "" if mode == "off" else (
+            f'<span class="mdp-caption-number">{html_words[kind]} {number}.</span> ')
+        if mode != "off":
+            # the caption line's own "Table:"/"Figure:" prefix would say it twice now that the
+            # number carries the word — with numbering off it is the only cue, so it stays
+            text = re.sub(r"^\s*(Table|Figure)\s*:\s*", "", text)
+        stats.caption_numbers += 1
+        return f"<{TAGS[kind]}{attrs}>{numbered}{text}</{TAGS[kind]}>"
+
+    # a scanner, not three patterns: the counters have to advance in document order
+    walker = re.compile(r"(?P<h2><h2[\s>])"
+                        r"|(?P<fig><figcaption(?P<fattrs>[^>]*)>(?P<ftext>.*?)</figcaption>)"
+                        r"|(?P<tbl><caption class=\"mdp-table-caption\"(?P<tattrs>[^>]*)>"
+                        r"(?P<ttext>.*?)</caption>)", re.S)
+    out: list[str] = []
+    cursor = 0
+    for match in walker.finditer(markup):
+        out.append(markup[cursor:match.start()])
+        cursor = match.end()
+        if match.group("h2"):
+            section[0] += 1
+            out.append(match.group(0))
+        elif match.group("fig") is not None:
+            out.append(caption("figure", match.group("fattrs") or "", match.group("ftext") or ""))
+        else:
+            out.append(caption("table", match.group("tattrs") or "", match.group("ttext") or ""))
+    out.append(markup[cursor:])
+    numbered = "".join(out)
+
+    def reference(match: re.Match) -> str:
+        target = match.group(1)
+        stats.references += 1
+        number = numbers.get(target, "")
+        if number and mode != "off":
+            return number
+        if number:
+            # the target exists but carries no printed number, because numbering is off
+            stats.reference_warnings.append(f"@{target}: caption numbers are off")
+        else:
+            stats.reference_warnings.append(f"reference not found: @{target}")
+        return "?"
+
+    stats.references_found = len(numbers)
+    return re.sub(r'<span class="mdp-ref" data-target="([^"]*)">\?</span>', reference, numbered)
+
+
+_FIGURE_LINE = re.compile(r"^\s*Figure\s*:\s*(\S.*)$")
+
+
+def _is_image_only(line: str) -> bool:
+    """A line whose whole content is one image (`![alt](url)`)."""
+    return bool(re.fullmatch(r"\s*!\[[^\]]*\]\([^)]*\)\s*", line or ""))
+
+
+def _caption_lines(source: str) -> tuple[str, dict[int, str], dict[int, str]]:
+    """Lift the caption lines out of the source: (source, table captions, figure captions).
+
+    Two conventions, both pandoc's: `Table: …` directly *above* a table, `Figure: …` directly
+    *below* an image on its own line.  A caption may end with a label — `{#tbl:bench}`,
+    `{#fig:flow}` — which `@tbl:bench` / `@fig:flow` then resolves to its number.
+
+    The lines are *removed* from the source, not just read: a caption line that stays in the
+    flow is a paragraph, and the caption element then prints the same words twice.  (It did.)
+    """
+    lines = source.split("\n")
+    table_captions: dict[int, str] = {}
+    figure_captions: dict[int, str] = {}
+    keep = [True] * len(lines)
+    tables = figures = 0
+    for index, line in enumerate(lines):
+        # a table's caption sits above its header row, whose next line is the delimiter row
+        if index + 1 < len(lines) and "|" in line and _is_delimiter_row(lines[index + 1]):
+            tables += 1
+            if index and _CAPTION_LINE.match(lines[index - 1]):
+                table_captions[tables - 1] = \
+                    _CAPTION_LINE.match(lines[index - 1]).group(0).strip()
+                keep[index - 1] = False
+            continue
+        if _is_image_only(line):
+            figures += 1
+            if index + 1 < len(lines) and _FIGURE_LINE.match(lines[index + 1]):
+                figure_captions[figures - 1] = \
+                    _FIGURE_LINE.match(lines[index + 1]).group(1).strip()
+                keep[index + 1] = False
+    return "\n".join(line for line, wanted in zip(lines, keep) if wanted), \
+        table_captions, figure_captions
 
 
 def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
@@ -428,9 +601,13 @@ def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
         caption = ""
         text = (captions or {}).get(index)
         if text and str(c.table_caption) != "off":
+            # a label at the end of the caption rides along as data, so the numbering pass can
+            # build the reference map without re-reading the source
+            text, label = split_caption_label(text)
             below = str(c.table_caption) == "below"
             klass = "mdp-table-caption mdp-caption-below" if below else "mdp-table-caption"
-            caption = f'<caption class="{klass}">{_html.escape(text)}</caption>'
+            data = f' data-label="{label}"' if label else ""
+            caption = f'<caption class="{klass}"{data}>{_html.escape(text)}</caption>'
         classes = ""
         # Grade the widening by the table's own width: in a 4-column layout a 2-column
         # table spans 2 columns, a 3-column table spans 3, and anything as wide or wider
@@ -523,34 +700,43 @@ def _roman(number: int) -> str:
     return "".join(out)
 
 
-def _figures(markup: str, job: Job) -> str:
+def _figures(markup: str, job: Job, captions: dict[int, str] | None = None) -> str:
     """Turn an image with alt text into a captioned figure.
 
     The base stylesheet styles figure/figcaption but nothing ever emits them —
     `![alt](url)` came out as a bare `<img>` in a paragraph, so the alt text was
     invisible and the caption styles were dead.  With `figure_captions` on, an
     image that has non-empty alt text becomes `<figure><img…><figcaption>alt</figcaption>
-    </figure>`; a title in the markdown link (`![alt](url "Title")`) wins over alt.
+    </figure>`; a title in the markdown link (`![alt](url "Title")`) wins over alt, and a
+    `Figure: …` line under the image (already lifted out of the flow) wins over both.
     """
     if not job.content.figure_captions:
         return markup
+    seen = {"n": 0}
 
     def repl(m):
         whole = m.group(0)
         tag = m.group("tag")
+        index = seen["n"]
+        seen["n"] += 1
         alt = ""
         m_alt = re.search(r'alt="([^"]*)"', tag)
         if m_alt:
             alt = _html.unescape(m_alt.group(1))
         m_title = re.search(r'title="([^"]*)"', tag)
         caption = _html.unescape(m_title.group(1)) if m_title and m_title.group(1) else alt
-        if not caption:
+        label = ""
+        line = (captions or {}).get(index)
+        if line:
+            caption, label = split_caption_label(line)
+        if not caption and not label:
             return whole
         # a standalone image (only content of its paragraph) becomes a figure;
         # an image inline in running text keeps the paragraph
         pre, post = m.group("pre") or "", m.group("post") or ""
         if re.fullmatch(r"\s*<p>\s*", pre) and re.fullmatch(r"\s*</p>", post):
-            return f"<figure>{tag}<figcaption>{_html.escape(caption)}</figcaption></figure>"
+            data = f' data-label="{_html.escape(label)}"' if label else ""
+            return (f"<figure>{tag}<figcaption{data}>{caption}</figcaption></figure>")
         return whole
 
     pattern = r"(?P<pre><p>)?(?P<tag><img[^>]*>)(?P<post></p>)?"
@@ -671,6 +857,8 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
         body = dialects.resolve_embeds(body, base=base_dir, vault=vault, stats=stats)
     if obsidian:
         body = dialects.convert_checkboxes(body)
+    # caption lines leave the flow here, before anything parses them into paragraphs
+    body, table_captions, figure_captions = _caption_lines(body)
     # document language: front matter wins, then the job field, then the English default.
     # Chromium uses it for hyphenation and line breaking, so a German default on an
     # English document hyphenates with the wrong rules.
@@ -695,6 +883,7 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
         _use_named_blocks(parser)
     if obsidian:
         dialects.inline_plugin(parser, stats=stats)
+    _reference_plugin(parser)
     renderer = _code_renderer(geom, job, style, stats, code_base_pt)
     parser.add_render_rule("fence", renderer)
     parser.add_render_rule("code_block", renderer)
@@ -705,12 +894,15 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
         markup = dialects.render_callouts(markup, stats)
 
     markup = _tasks(markup, stats)
-    table_widths, table_captions = _table_meta(body)
+    table_widths = _table_widths(body)
     markup = _tables(markup, job, geom, stats, widths=table_widths, captions=table_captions)
-    markup = _figures(markup, job)
+    markup = _figures(markup, job, figure_captions)
     markup = _drop_caps(markup, job)
     if c.footnotes:
         markup = _clean_footnote_labels(markup, job)
+    # caption numbers and the references to them, *before* the TOC is built: the TOC's own
+    # `<h2>` title would otherwise count as a chapter and shift every `Figure 2.1`
+    markup = _captions_of(markup, job, stats)
     markup, outline, toc = _heading_ids_and_toc(markup, job, toc_pages, toc)
     stats.headings = len(outline)
     stats.footnotes = len(re.findall(r'class="footnote-item"', markup))

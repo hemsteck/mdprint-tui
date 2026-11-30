@@ -448,6 +448,11 @@ FIELDS: tuple[Field, ...] = (
          ("above", "below", "off"),
          "a line reading \"Table: …\" directly above a table becomes its caption, with the "
          "same styling as a figure caption"),
+    _fmt("content.caption_numbers", "Caption numbers", "Document", "enum",
+         ("off", "document", "section"),
+         "\"Figure 1.\" / \"Table 3.\" in front of every caption — document counts through the "
+         "whole file, section numbers by chapter (Figure 2.1); a caption ending in {#fig:name} "
+         "or {#tbl:name} can then be referred to as @fig:name / @tbl:name"),
     _fmt("content.table_wrap", "Wrap text around tables", "Tables", "enum",
          ("off", "left", "right"),
          "off = the table fills the column · left/right = the table floats there and the "

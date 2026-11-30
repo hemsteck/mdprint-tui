@@ -156,6 +156,11 @@ class ContentSpec:
     measure: str = ""                   # --mdp-measure: extra max-width, e.g. "38em"
     font_features: str = ""             # --mdp-font-features, e.g. "tabular-nums"
 
+    #: "Figure 1." / "Table 3." in front of every caption: `document` counts through the whole
+    #: document, `section` numbers by chapter (`Figure 2.1`), `off` leaves captions as written.
+    #: A caption may carry a label — `{#fig:flow}` / `{#tbl:bench}` at its end — which
+    #: `@fig:flow` / `@tbl:bench` in the text then resolves to its number.
+    caption_numbers: str = "off"        # off|document|section
     # ---- lists -------------------------------------------------------------
     list_marker: str = "style"          # style|disc|square|dash|dot|none
     marker_color: str = ""              # --mdp-marker-color
