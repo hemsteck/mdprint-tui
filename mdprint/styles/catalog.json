@@ -1,0 +1,273 @@
+[
+  {
+    "id": "01-ieee-compact",
+    "name": "IEEE Compact",
+    "family": "Technical",
+    "file": "01-ieee-compact.css",
+    "description": "Two-up justified Times-set conference look with booktabs rules and uppercase section heads.",
+    "face": "Times New Roman",
+    "usage": "A4/A5 conference paper, A7 booklet",
+    "density": 5,
+    "tags": [
+      "serif",
+      "two-column",
+      "dense"
+    ],
+    "default_columns": 2,
+    "ref": "A4"
+  },
+  {
+    "id": "02-blueprint-nested",
+    "name": "Blueprint Nested",
+    "family": "Technical",
+    "file": "02-blueprint-nested.css",
+    "description": "Blueprint-toned sans with filled h1, barred h2, dashed h3 and dashed column rules.",
+    "face": "Segoe UI",
+    "usage": "A7/A6 technical booklet, A4 plan",
+    "density": 4,
+    "tags": [
+      "sans",
+      "nested",
+      "blue"
+    ],
+    "default_columns": 2,
+    "ref": "A7"
+  },
+  {
+    "id": "03-ledger-mono",
+    "name": "Ledger Mono",
+    "family": "Technical",
+    "file": "03-ledger-mono.css",
+    "description": "Monospaced ledger on warm paper with boxed uppercase heads and a green-bar account table.",
+    "face": "Cascadia Mono",
+    "usage": "A7/A6 ledger, A4 accounts",
+    "density": 5,
+    "tags": [
+      "mono",
+      "tabular",
+      "single-column"
+    ],
+    "default_columns": 1,
+    "ref": "A7"
+  },
+  {
+    "id": "04-signal-matrix",
+    "name": "Signal Matrix",
+    "family": "Technical",
+    "file": "04-signal-matrix.css",
+    "description": "Semi-condensed telemetry sheet with marker heads, dark header bars and zebra tables.",
+    "face": "Bahnschrift",
+    "usage": "A7/A6 data booklet, A4 telemetry",
+    "density": 5,
+    "tags": [
+      "condensed",
+      "tables",
+      "teal"
+    ],
+    "default_columns": 2,
+    "ref": "A7"
+  },
+  {
+    "id": "05-journal-serif",
+    "name": "Journal Serif",
+    "family": "Editorial",
+    "file": "05-journal-serif.css",
+    "description": "Justified serif journal with small-caps heads, airy leading, indents and booktabs.",
+    "face": "Cambria",
+    "usage": "A4/A5 journal, A7 essay",
+    "density": 2,
+    "tags": [
+      "serif",
+      "justified",
+      "airy"
+    ],
+    "default_columns": 2,
+    "ref": "A4"
+  },
+  {
+    "id": "06-gazette-four",
+    "name": "Gazette Four",
+    "family": "Editorial",
+    "file": "06-gazette-four.css",
+    "description": "Four-ruled-column broadsheet on A4 portrait with a huge serif masthead and one red accent.",
+    "face": "Georgia",
+    "usage": "A4 portrait newspaper",
+    "density": 4,
+    "tags": [
+      "newspaper",
+      "four-column",
+      "red"
+    ],
+    "default_columns": 4,
+    "ref": "A4"
+  },
+  {
+    "id": "07-pocket-reader",
+    "name": "Pocket Reader",
+    "family": "Editorial",
+    "file": "07-pocket-reader.css",
+    "description": "Single-column 7pt serif reading sheet with open leading, warm paper and a sepia accent.",
+    "face": "Georgia",
+    "usage": "A7/A6 reading booklet",
+    "density": 1,
+    "tags": [
+      "serif",
+      "large-type",
+      "single-column"
+    ],
+    "default_columns": 1,
+    "ref": "A7"
+  },
+  {
+    "id": "08-atlas-marginalia",
+    "name": "Atlas Marginalia",
+    "family": "Editorial",
+    "file": "08-atlas-marginalia.css",
+    "description": "Two-zone page: narrow tinted notes rail beside a wide justified serif column.",
+    "face": "Cambria",
+    "usage": "A4/A5 annotated report, A7 notes",
+    "density": 3,
+    "tags": [
+      "rail",
+      "annotated",
+      "serif"
+    ],
+    "default_columns": 2,
+    "ref": "A4"
+  },
+  {
+    "id": "09-swiss-minimal",
+    "name": "Swiss Minimal",
+    "family": "Swiss",
+    "file": "09-swiss-minimal.css",
+    "description": "Light-grotesque Swiss grid: flat asymmetric columns, uppercase accent heads, hairline tables.",
+    "face": "Segoe UI Semilight",
+    "usage": "A7/A6 booklet, A4 memo",
+    "density": 4,
+    "tags": [
+      "minimal",
+      "asymmetric"
+    ],
+    "default_columns": 2,
+    "ref": "A7"
+  },
+  {
+    "id": "10-hairline-grid",
+    "name": "Hairline Grid",
+    "family": "Swiss",
+    "file": "10-hairline-grid.css",
+    "description": "Pure monochrome hairline grid with no accent colour, double-hairline heads, ruled lists.",
+    "face": "Segoe UI",
+    "usage": "A4/A5 grid sheet, A6 booklet",
+    "density": 4,
+    "tags": [
+      "monochrome",
+      "grid",
+      "hairline"
+    ],
+    "default_columns": 2,
+    "ref": "A4"
+  },
+  {
+    "id": "11-condensed-index",
+    "name": "Condensed Index",
+    "family": "Swiss",
+    "file": "11-condensed-index.css",
+    "description": "Condensed Bahnschrift index with vertical section tabs, orange accent, tight rhythm.",
+    "face": "Bahnschrift",
+    "usage": "A7/A6 index, A4 reference",
+    "density": 5,
+    "tags": [
+      "condensed",
+      "tabs",
+      "orange"
+    ],
+    "default_columns": 2,
+    "ref": "A7"
+  },
+  {
+    "id": "12-tabular-report",
+    "name": "Tabular Report",
+    "family": "Swiss",
+    "file": "12-tabular-report.css",
+    "description": "Single-column data report with a ruled masthead, blue bars and a striped numeric table.",
+    "face": "Segoe UI",
+    "usage": "A4/A5 data report",
+    "density": 4,
+    "tags": [
+      "report",
+      "tables",
+      "striped"
+    ],
+    "default_columns": 1,
+    "ref": "A4"
+  },
+  {
+    "id": "13-zine-punk",
+    "name": "Zine Punk",
+    "family": "Expressive",
+    "file": "13-zine-punk.css",
+    "description": "Cut-and-paste zine: tilted solid title, condensed caps heads, inverted code, loud magenta.",
+    "face": "Trebuchet MS",
+    "usage": "A5/A6 zine, A7 booklet",
+    "density": 4,
+    "tags": [
+      "loud",
+      "condensed",
+      "magenta"
+    ],
+    "default_columns": 2,
+    "ref": "A5"
+  },
+  {
+    "id": "14-flashcard-large",
+    "name": "Flashcard Large",
+    "family": "Expressive",
+    "file": "14-flashcard-large.css",
+    "description": "Very large centred single-column flashcard on a dashed cut frame, built for A7/A6.",
+    "face": "Segoe UI",
+    "usage": "A7/A6 flashcard, A5 card",
+    "density": 1,
+    "tags": [
+      "large-type",
+      "centred",
+      "cut-frame"
+    ],
+    "default_columns": 1,
+    "ref": "A7"
+  },
+  {
+    "id": "15-terminal-sheet",
+    "name": "Terminal Sheet",
+    "family": "Expressive",
+    "file": "15-terminal-sheet.css",
+    "description": "Monospace terminal sheet on grey blocks with bracketed uppercase heads, phosphor green.",
+    "face": "Cascadia Mono",
+    "usage": "A7/A6 terminal sheet, A4 log",
+    "density": 5,
+    "tags": [
+      "mono",
+      "bracketed",
+      "green"
+    ],
+    "default_columns": 2,
+    "ref": "A7"
+  },
+  {
+    "id": "16-boxed-modular",
+    "name": "Boxed Modular",
+    "family": "Expressive",
+    "file": "16-boxed-modular.css",
+    "description": "Boxed modular form: framed page, filled card headers, framed code and tables, checkboxes.",
+    "face": "Corbel",
+    "usage": "A7/A6 form booklet, A4 checklist",
+    "density": 3,
+    "tags": [
+      "cards",
+      "form",
+      "checkboxes"
+    ],
+    "default_columns": 2,
+    "ref": "A7"
+  }
+]

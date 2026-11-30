@@ -1,0 +1,9 @@
+[
+  {"id": "t-plain", "file": "t-plain.css", "name": "Test Plain", "family": "Test",
+   "description": "Minimaler Teststil ohne Dekoration.", "face": "Segoe UI",
+   "usage": "A7/A4", "density": 3, "tags": ["test"], "default_columns": 2, "ref": "A7"},
+  {"id": "t-air", "file": "t-air.css", "name": "Test Airy", "family": "Test",
+   "description": "Luftiger Teststil mit Serifen und groesseren Raendern.", "face": "Georgia",
+   "usage": "A5/A4", "density": 1, "tags": ["test", "serif"], "default_columns": 1,
+   "ref": "A5"}
+]

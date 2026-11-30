@@ -1,0 +1,1183 @@
+"""Reusable Tk widgets for the mdprint GUI: scroll frames, form grid, sheet map, PDF preview."""
+from __future__ import annotations
+
+import tkinter as tk
+from . import theme
+from tkinter import ttk
+from pathlib import Path
+
+from .. import impose, overlay, presets
+from ..spec import MODE_PRESETS
+from ..tui import fields as F
+
+#: labels for the overlay levels; the token is what the job/PDF carries
+LEVEL_TEXT = {
+    "off": "off",
+    "area": "Margins",
+    "area+columns": "Margins + columns",
+    "area+columns+cells": "Margins + columns + cells",
+    "all": "everything + mm rulers",
+}
+LEVEL_TOKEN = {label: token for token, label in LEVEL_TEXT.items()}
+
+
+class ScrollFrame(ttk.Frame):
+    """A vertically scrollable frame that sizes itself to its content."""
+
+    def __init__(self, master, **kw):
+        super().__init__(master, **kw)
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0)
+        self.vsb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.inner = ttk.Frame(self.canvas)
+        self._window = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.canvas.configure(yscrollcommand=self.vsb.set)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.vsb.pack(side="right", fill="y")
+        self.inner.bind("<Configure>", self._on_inner)
+        self.canvas.bind("<Configure>", self._on_canvas)
+        for widget in (self.canvas, self.inner):
+            widget.bind("<MouseWheel>", self._on_wheel)
+
+    def _on_inner(self, _event=None):
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    def _on_canvas(self, event):
+        self.canvas.itemconfigure(self._window, width=event.width)
+
+    def _on_wheel(self, event):
+        self.canvas.yview_scroll(int(-event.delta / 120), "units")
+
+
+class FormGrid(ttk.Frame):
+    """Builds one option tab from the shared field table.
+
+    Widget type per field kind; every change calls `on_change(key)` once (the
+    caller debounces).  Values are read/written through the same
+    ``fields.get_value``/``set_value`` helpers the TUI uses, so both front ends
+    expose exactly the same option surface.
+    """
+
+    #: text fields that get an "Aa…" button opening the font browser
+    FONT_KEYS = ("content.body_font", "content.mono_font")
+
+    def __init__(self, master, tab: str, job, on_change=None, locks=None,
+                 on_lock=None, on_font_pick=None, **kw):
+        super().__init__(master, **kw)
+        self.on_font_pick = on_font_pick
+        self.job = job
+        self.on_change = on_change or (lambda key: None)
+        self.on_lock = on_lock or (lambda key, locked: None)
+        self.locks: set[str] = set(locks or ())
+        self.widgets: dict[str, tk.Widget] = {}
+        self.vars: dict[str, tk.Variable] = {}
+        self.labels: dict[str, ttk.Label] = {}
+        self.lock_vars: dict[str, tk.BooleanVar] = {}
+        self.columnconfigure(1, weight=1)
+        row = 0
+        for field in F.fields_of_tab(tab):
+            # slim, dense rows: label and input on one line, the hint line
+            # underneath in a smaller face — the input column is shared, so every
+            # box in the window aligns
+            label = ttk.Label(self, text=field.label, width=24, anchor="w")
+            label.grid(row=row, column=0, sticky="w", padx=(4, 3), pady=0)
+            self.labels[field.key] = label
+            widget = self._make(field)
+            widget.grid(row=row, column=1, columnspan=2, sticky="ew", pady=0)
+            self._make_lock(field.key, row)
+            if field.help:
+                ttk.Label(self, text=field.help, foreground="#8a8a8a",
+                          font=(theme.FONT_UI, 7), anchor="w", justify="left",
+                          wraplength=240).grid(
+                    row=row + 1, column=1, columnspan=2, sticky="w",
+                    padx=(2, 4), pady=(0, 2))
+            row += 2
+        self.locks = {key for key in self.locks if key in self.lock_vars}
+        for key in self.labels:
+            self._paint_lock(key)
+
+    def _make_lock(self, key: str, row: int) -> None:
+        """A 'pin' checkbox per row: presets must not overwrite this value."""
+        var = tk.BooleanVar(value=key in self.locks)
+        self.lock_vars[key] = var
+        box = ttk.Checkbutton(self, text="pin", variable=var, style="Lock.TCheckbutton",
+                              command=lambda k=key: self._toggle_lock(k))
+        box.grid(row=row, column=3, sticky="e", padx=(4, 6))
+
+    def _toggle_lock(self, key: str) -> None:
+        if key in self.locks:
+            self.locks.discard(key)
+        else:
+            self.locks.add(key)
+        self._paint_lock(key)
+        self.on_lock(key, key in self.locks)
+
+    def _paint_lock(self, key: str) -> None:
+        label = self.labels.get(key)
+        if label is None:
+            return
+        locked = key in self.locks
+        label.configure(font=(theme.FONT_UI, 9, "bold") if locked else (theme.FONT_UI, 9),
+                        foreground="#8a5a00" if locked else "")
+
+    def set_locks(self, keys) -> None:
+        """Adopt a lock set (e.g. loaded from disk) and repaint.
+
+        Only the keys that belong to *this* tab are kept: every form holding the union
+        would re-add the other tabs' keys on the next merge, so a released lock came back.
+        """
+        self.locks = {str(k) for k in (keys or ()) if str(k) in self.lock_vars}
+        for key, var in self.lock_vars.items():
+            var.set(key in self.locks)
+        for key in self.labels:
+            self._paint_lock(key)
+
+    def lock_text(self) -> dict[str, str]:
+        """Raw text of every locked field, exactly as shown in the widgets."""
+        out: dict[str, str] = {}
+        for key in self.locks:
+            widget = self.widgets.get(key)
+            if widget is None:
+                continue
+            field = F.FIELDS_BY_KEY.get(key)
+            if field is not None and field.kind == "multiline":
+                out[key] = widget.get("1.0", "end-1c")
+            else:
+                var = self.vars.get(key)
+                out[key] = var.get() if var is not None else ""
+        return out
+
+    def set_text(self, values: dict[str, str]) -> None:
+        """Write raw widget strings back (used to restore locked values)."""
+        for key, raw in values.items():
+            widget = self.widgets.get(key)
+            if widget is None:
+                continue
+            field = F.FIELDS_BY_KEY.get(key)
+            if field is not None and field.kind == "multiline":
+                widget.delete("1.0", "end")
+                widget.insert("1.0", "" if raw is None else str(raw))
+                continue
+            var = self.vars.get(key)
+            if var is not None:
+                var.set("" if raw is None else str(raw))
+
+    def _make(self, field: F.Field) -> tk.Widget:
+        value = F.get_value(self.job, field.key)
+        key = field.key
+        if field.kind == "bool":
+            var = tk.BooleanVar(value=bool(value))
+            widget = ttk.Checkbutton(self, variable=var,
+                                     command=lambda: self.on_change(key))
+        elif field.kind == "enum":
+            var = tk.StringVar(value="" if value is None else str(value))
+            widget = ttk.Combobox(self, textvariable=var, state="readonly",
+                                  values=[str(c) for c in field.choices])
+            var.trace_add("write", lambda *_: self.on_change(key))
+        elif field.kind == "multiline":
+            widget = tk.Text(self, height=9, wrap="none", undo=True)
+            widget.insert("1.0", "" if value is None else str(value))
+            widget.bind("<KeyRelease>", lambda _e: self.on_change(key))
+            self.vars[key] = None            # type: ignore[assignment]
+            self.widgets[key] = widget
+            return widget
+        elif field.kind == "path":
+            holder = ttk.Frame(self)
+            var = tk.StringVar(value="" if value is None else str(value))
+            entry = ttk.Entry(holder, textvariable=var)
+            entry.pack(side="left", fill="x", expand=True)
+            ttk.Button(holder, text="…", width=3,
+                       command=lambda: self._browse(key)).pack(side="left")
+            var.trace_add("write", lambda *_: self.on_change(key))
+            self.vars[key] = var
+            self.widgets[key] = holder
+            return holder
+        elif key in self.FONT_KEYS and self.on_font_pick:
+            holder = ttk.Frame(self)
+            var = tk.StringVar(value="" if value is None else str(value))
+            ttk.Entry(holder, textvariable=var).pack(side="left", fill="x", expand=True)
+            ttk.Button(holder, text="Aa…", width=4,
+                       command=lambda: self.on_font_pick(key)).pack(side="left", padx=(2, 0))
+            var.trace_add("write", lambda *_: self.on_change(key))
+            self.vars[key] = var
+            self.widgets[key] = holder
+            return holder
+        else:
+            var = tk.StringVar(value="" if value is None else str(value))
+            widget = ttk.Entry(self, textvariable=var)
+            var.trace_add("write", lambda *_: self.on_change(key))
+        self.vars[key] = var
+        self.widgets[key] = widget
+        return widget
+
+    def _browse(self, key: str) -> None:
+        from tkinter import filedialog
+        if "font_dir" in key or "style_dir" in key or "output_dir" in key:
+            chosen = filedialog.askdirectory(title="Choose folder")
+        else:
+            chosen = filedialog.askopenfilename(
+                title="Choose file",
+                filetypes=[("Markdown", "*.md *.markdown"), ("All", "*.*")])
+        if chosen:
+            self.vars[key].set(chosen)
+
+    @staticmethod
+    def _noop(_event):
+        return None
+
+    def read(self) -> None:
+        """Copy every widget value into the job."""
+        for field in F.FIELDS:
+            key = field.key
+            if key not in self.widgets:
+                continue
+            widget = self.widgets[key]
+            if field.kind == "multiline":
+                raw = widget.get("1.0", "end-1c")
+            else:
+                raw = self.vars[key].get()
+            F.set_value(self.job, key, raw)
+
+    def bind_job(self, job) -> None:
+        """Follow the app when it swaps in a new Job (preset load, job load, mode change).
+
+        Without this a form keeps writing into the *old* job object, so a loaded
+        preset appears to be applied while the widgets still hold the old values.
+        """
+        self.job = job
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Push job values back into the widgets (used after loading a job)."""
+        for field in F.FIELDS:
+            if field.key not in self.widgets:
+                continue
+            value = F.get_value(self.job, field.key)
+            if field.kind == "multiline":
+                widget = self.widgets[field.key]
+                widget.delete("1.0", "end")
+                widget.insert("1.0", "" if value is None else str(value))
+            else:
+                self.vars[field.key].set("" if value is None else str(value))
+
+
+class PresetStrip(ttk.Frame):
+    """A 'From preset:' picker at the top of a print-set-up tab.
+
+    Selecting a name applies it (the caller does the work); `mark()` shows the applied
+    preset and a '· modified' hint once the fields drift from it.
+    """
+
+    def __init__(self, master, on_pick=None, **kw):
+        super().__init__(master, **kw)
+        self.on_pick = on_pick
+        self.names: list[str] = []
+        ttk.Label(self, text="From preset:").pack(side="left")
+        self.cmb = ttk.Combobox(self, state="readonly", width=30)
+        self.cmb.pack(side="left", padx=(6, 4))
+        self.cmb.bind("<<ComboboxSelected>>", lambda _e: self._picked())
+        self.lbl = ttk.Label(self, text="", style="Hint.TLabel")
+        self.lbl.pack(side="left")
+
+    def set_presets(self, names: list[str]) -> None:
+        self.names = list(names)
+        self.cmb.configure(values=self.names)
+        if self.cmb.get() not in self.names:
+            self.cmb.set(self.names[0] if self.names else "")
+
+    def mark(self, name: str | None, modified: bool = False) -> None:
+        if name and name in self.names:
+            self.cmb.set(name)
+        self.lbl.configure(text="· modified" if modified else "")
+
+    def mark_modified(self) -> None:
+        if self.cmb.get():                      # no badge until a preset is actually shown
+            self.lbl.configure(text="· modified")
+
+    def _picked(self) -> None:
+        if self.on_pick and self.cmb.get():
+            self.on_pick(self.cmb.get())
+
+
+class SheetMap(tk.Canvas):
+    """Draws the imposition: one box per page slot, fold and cut lines included."""
+
+    COLORS = {"cell": "#ffffff", "blank": "#f2f2f2", "edge": "#555555",
+              "fold": "#999999", "cut": "#cc4444", "text": "#111111",
+              "label": "#444444", "sheet": "#222222"}
+
+    def __init__(self, master, *, max_sheets: int = 1, **kw):
+        kw.setdefault("background", theme.MAP_BG)
+        kw.setdefault("highlightthickness", 0)
+        super().__init__(master, **kw)
+        self.max_sheets = max_sheets
+        self.plan = None
+        self.bind("<Configure>", lambda _e: self.draw())
+
+    def set_plan(self, plan) -> None:
+        self.plan = plan
+        self.draw()
+
+    def draw(self) -> None:
+        self.delete("all")
+        plan = self.plan
+        if plan is None:
+            return
+        width = max(80, self.winfo_width())
+        height = max(60, self.winfo_height())
+        geom = plan.geom
+        sheet_ratio = geom.sheet_h_mm / geom.sheet_w_mm
+        names = ["Front", "Back", "Page 3", "Page 4"]
+        y = 6
+        shown = plan.sheets[:max(1, self.max_sheets)]
+        for sheet in shown:
+            faces = sheet.faces
+            per_face = width / max(1, len(faces))
+            box_w = max(40, per_face - 14)
+            box_h = min(box_w * sheet_ratio, (height - 30) / max(1, len(shown)))
+            if box_h < 24:
+                box_h = 24
+            x = 7
+            self.create_text(8, y, anchor="nw", fill=self.COLORS["label"],
+                             text=f"Sheet {sheet.index + 1}   "
+                                  f"{geom.cols}x{geom.rows} per printed page",
+                             font=(theme.FONT_UI, 9, "bold"))
+            y += 16
+            for fi, face in enumerate(faces):
+                self.create_rectangle(x, y, x + box_w, y + box_h,
+                                      outline=self.COLORS["sheet"])
+                cw, ch = box_w / max(1, geom.cols), box_h / max(1, geom.rows)
+                for r, line in enumerate(face):
+                    for c, page in enumerate(line):
+                        x0, y0 = x + c * cw, y + r * ch
+                        blank = page is None
+                        self.create_rectangle(
+                            x0, y0, x0 + cw, y0 + ch,
+                            fill=self.COLORS["blank"] if blank else self.COLORS["cell"],
+                            outline=self.COLORS["edge"] if not blank else "#dddddd")
+                        if not blank:
+                            size = max(7, min(13, int(ch * 0.4)))
+                            self.create_text(x0 + cw / 2, y0 + ch / 2, text=str(page),
+                                             fill=self.COLORS["text"],
+                                             font=(theme.FONT_UI, size, "bold"))
+                # guides in sheet fractions
+                for item in plan.fold_lines:
+                    colour = self.COLORS["fold"]
+                    if item["orientation"] == "v":
+                        gx = x + box_w * float(item["at"])
+                        self.create_line(gx, y, gx, y + box_h, fill=colour, dash=(3, 2))
+                    else:
+                        gy = y + box_h * float(item["at"])
+                        self.create_line(x, gy, x + box_w, gy, fill=colour, dash=(3, 2))
+                for item in plan.cut_lines:
+                    if item["orientation"] == "h":
+                        gy = y + box_h * float(item["at"])
+                        self.create_line(x + box_w * float(item.get("start", 0.0)), gy,
+                                         x + box_w * float(item.get("end", 1.0)), gy,
+                                         fill=self.COLORS["cut"], width=2)
+                    else:
+                        gx = x + box_w * float(item["at"])
+                        self.create_line(gx, y + box_h * float(item.get("start", 0.0)),
+                                         gx, y + box_h * float(item.get("end", 1.0)),
+                                         fill=self.COLORS["cut"], width=2)
+                self.create_text(x + 4, y + box_h + 9, anchor="w",
+                                 text=names[fi] if fi < len(names) else f"Page {fi + 1}",
+                                 fill=self.COLORS["label"], font=(theme.FONT_UI, 8))
+                x += per_face
+            y += box_h + 30
+        if len(plan.sheets) > len(shown):
+            self.create_text(8, y, anchor="nw", fill=self.COLORS["label"],
+                             text=f"… {len(plan.sheets) - len(shown)} more sheets",
+                             font=(theme.FONT_UI, 9))
+
+
+class PdfPreview(ttk.Frame):
+    """Shows rendered pages (PyMuPDF → PNG → Tk): fitted, zoomed, spread, with guides.
+
+    Modes: `Anpassen` (page inside a centred square), `Breite` (fills the pane's width,
+    scrolls vertically) and fixed magnifications (96 × factor dpi, real size on screen).
+    Zoomed or width-fitted the canvas scrolls and can be dragged (wheel scrolls,
+    Shift+wheel sideways, Ctrl+wheel zooms, left/middle-drag pans).  `2 Seiten
+    nebeneinander` draws consecutive pages side by side; `Hilfslinien` overlays the type
+    area (margins) and the column rules so text blocks can be judged precisely.
+    """
+
+    ZOOM_CHOICES = ("Fit", "Width", "50 %", "75 %", "100 %", "125 %", "150 %",
+                    "200 %", "300 %", "Real (4K 27″)")
+
+    def __init__(self, master, scratch: Path, on_pdf_guides=None, **kw):
+        super().__init__(master, **kw)
+        self.scratch = scratch
+        self.on_pdf_guides = on_pdf_guides
+        self.pages: list[Path] = []
+        self.index = 0
+        self.pdf: Path | None = None
+        self.print_pdf: Path | None = None
+        self.reader_pdf: Path | None = None
+        self.page_count = 0
+        self.geom = None
+        self.gap_mm = 0.0
+        self.rotations: dict = {}
+        self.plan = None
+        self._photos: list[tk.PhotoImage] = []
+        self._photo = None
+        self._last_size = (0, 0)
+        self._resize_job = None
+        self._drag_from = None
+        self._view = (0.5, 0.5)                 # preserved across re-renders
+
+        bar = ttk.Frame(self)
+        bar.pack(fill="x")
+        ttk.Button(bar, text="◀", width=3, command=lambda: self.step(-1)).pack(side="left")
+        self.label_info = ttk.Label(bar, text="no preview")
+        self.label_info.pack(side="left", padx=6)
+        ttk.Button(bar, text="▶", width=3, command=lambda: self.step(1)).pack(side="left")
+        ttk.Button(bar, text="1:1", width=4,
+                   command=lambda: self.set_zoom("100 %")).pack(side="left", padx=(8, 0))
+        ttk.Button(bar, text="−", width=2, command=self.zoom_out).pack(side="left")
+        self.var_zoom = tk.StringVar(value="Fit")
+        combo = ttk.Combobox(bar, textvariable=self.var_zoom, state="readonly", width=9,
+                             values=self.ZOOM_CHOICES)
+        combo.pack(side="left", padx=2)
+        combo.bind("<<ComboboxSelected>>", lambda _e: self.set_zoom(self.var_zoom.get()))
+        ttk.Button(bar, text="+", width=2, command=self.zoom_in).pack(side="left")
+        ttk.Button(bar, text="Fit",
+                   command=lambda: self.set_zoom("Fit")).pack(side="left", padx=2)
+        ttk.Button(bar, text="Width",
+                   command=lambda: self.set_zoom("Width")).pack(side="left", padx=(0, 8))
+        self.var_source = tk.StringVar(value="print")
+        ttk.Radiobutton(bar, text="Reading pages", value="reader", variable=self.var_source,
+                        command=self._source_changed).pack(side="right", padx=2)
+        ttk.Radiobutton(bar, text="Sheet", value="print", variable=self.var_source,
+                        command=self._source_changed).pack(side="right", padx=2)
+
+        bar2 = ttk.Frame(self)
+        bar2.pack(fill="x")
+        self.var_spread = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bar2, text="two pages side by side", variable=self.var_spread,
+                        command=self._render_current).pack(side="left")
+        # the pane shows the page in view; the whole document is opt-in (each further
+        # page is another raster, and the reading-order PDF can run to hundreds)
+        self.var_all_pages = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bar2, text="all pages", variable=self.var_all_pages,
+                        command=self._pages_scope_changed).pack(side="left", padx=8)
+        self.var_guides = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bar2, text="Guides (type area)",
+                        variable=self.var_guides,
+                        command=self._render_current).pack(side="left", padx=8)
+        ttk.Label(bar2, text="into PDF:", style="Hint.TLabel").pack(side="left", padx=(8, 2))
+        self.var_pdf_guides = tk.StringVar(value=LEVEL_TEXT["off"])
+        self.cmb_pdf_guides = ttk.Combobox(bar2, textvariable=self.var_pdf_guides,
+                                           state="readonly", width=27,
+                                           values=[LEVEL_TEXT[name] for name in overlay.OVERLAY_CHOICES])
+        self.cmb_pdf_guides.pack(side="left")
+        self.cmb_pdf_guides.bind("<<ComboboxSelected>>",
+                                 lambda _e: self._pdf_guides_toggled())
+        self.label_guides = ttk.Label(bar2, text="", style="Hint.TLabel")
+        self.label_guides.pack(side="left")
+
+        self.canvas = tk.Canvas(self, background=theme.WELL_BG, highlightthickness=0,
+                                height=430, width=430)
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.bind("<Configure>", self._on_resize)
+        self.canvas.focus_set()
+        for seq, handler in (("<MouseWheel>", self._on_wheel),
+                             ("<Shift-MouseWheel>", self._on_wheel),
+                             ("<Control-MouseWheel>", self._on_ctrl_wheel),
+                             ("<ButtonPress-1>", self._on_press),
+                             ("<B1-Motion>", self._on_drag),
+                             ("<ButtonRelease-1>", lambda _e: self._end_drag()),
+                             ("<ButtonPress-2>", self._on_press),
+                             ("<B2-Motion>", self._on_drag),
+                             ("<ButtonRelease-2>", lambda _e: self._end_drag()),
+                             ("<Left>", lambda _e: (self.step(-1), "break")),
+                             ("<Right>", lambda _e: (self.step(1), "break")),
+                             ("<Home>", lambda _e: self._go_to(0)),
+                             ("<End>", lambda _e: self._go_to(self.page_count - 1))):
+            self.canvas.bind(seq, handler)
+
+    def set_geometry(self, geom, gap_mm: float = 0.0, *, rotations: dict | None = None,
+                     plan=None) -> None:
+        """Geometry, fold rotations and plan for the guides overlay (one call per plan)."""
+        self.geom = geom
+        self.gap_mm = float(gap_mm or 0.0)
+        self.rotations = dict(rotations or {})
+        self.plan = plan
+
+    def set_rotations(self, rotations: dict | None, plan=None) -> None:
+        self.rotations = dict(rotations or {})
+        if plan is not None:
+            self.plan = plan
+
+    def pdf_guides_level(self) -> str:
+        """The level behind the shown label (the value the PDF will get)."""
+        return LEVEL_TOKEN.get(self.var_pdf_guides.get(), "off")
+
+    def set_pdf_guides(self, level) -> None:
+        """Reflect the job's `sheet.guides_overlay` (the app owns the job)."""
+        token = overlay.level(level)
+        self.var_pdf_guides.set(LEVEL_TEXT.get(token, LEVEL_TEXT["off"]))
+
+    def _pdf_guides_toggled(self) -> None:
+        """The dropdown is only a view of the job field; the app writes it back."""
+        if self.on_pdf_guides is not None:
+            self.on_pdf_guides(self.pdf_guides_level())
+        self._render_current()
+
+    # ------------------------------------------------------------------ zoom
+    def zoom_mode(self) -> str:
+        """'fit' (Fit), 'width' (Width) or 'zoom' (fixed factor).
+
+        The old German labels are still understood, so a job or test written before the
+        interface was translated keeps working.
+        """
+        raw = (self.var_zoom.get() or "Fit").strip().lower()
+        if raw.startswith("width") or raw.startswith("breite"):
+            return "width"
+        if raw.startswith("fit") or raw.startswith("anpassen") or not raw:
+            return "fit"
+        return "zoom"
+
+    def zoom_factor(self) -> float | None:
+        """None = fit to the pane or fit to width, else the factor (1.0 = 100 %)."""
+        if self.zoom_mode() != "zoom":
+            return None
+        raw = (self.var_zoom.get() or "").strip()
+        if raw.lower().startswith("real"):
+            # a 27″ 4K panel is ~163 DPI — 1.70 screen pixels per printer point
+            return 163.0 / 96.0
+        raw = raw.replace("%", "").replace(",", ".").strip()
+        try:
+            return max(0.1, float(raw) / 100.0)
+        except ValueError:
+            return None
+
+    def set_zoom(self, value: str | float) -> None:
+        if isinstance(value, (int, float)):
+            value = f"{float(value) * 100:.0f} %"
+        self.var_zoom.set(value)
+        self._render_current()
+
+    def zoom_in(self) -> None:
+        self._step_zoom(+1)
+
+    def zoom_out(self) -> None:
+        self._step_zoom(-1)
+
+    def _step_zoom(self, delta: int) -> None:
+        choices = list(self.ZOOM_CHOICES)
+        current = self.var_zoom.get() if self.var_zoom.get() in choices else choices[0]
+        index = min(len(choices) - 1, max(0, choices.index(current) + delta))
+        self.set_zoom(choices[index])
+
+    def _on_ctrl_wheel(self, event) -> str:
+        self.zoom_in() if event.delta > 0 else self.zoom_out()
+        return "break"
+
+    # ------------------------------------------------------------------ panning
+    def scrollable(self) -> bool:
+        return self.zoom_mode() != "fit"
+
+    def _on_wheel(self, event) -> str:
+        if not self.scrollable():
+            return "break"
+        if event.state & 0x0001:                     # Shift
+            self.canvas.xview_scroll(int(-event.delta / 120), "units")
+        else:
+            self.canvas.yview_scroll(int(-event.delta / 120), "units")
+        self._remember_view()
+        return "break"
+
+    def _on_press(self, event) -> None:
+        self._drag_from = (event.x, event.y,
+                           self.canvas.canvasx(0), self.canvas.canvasy(0))
+
+    def _on_drag(self, event) -> None:
+        if self._drag_from is None or not self.scrollable():
+            return
+        x0, y0, vx, vy = self._drag_from
+        box = self.canvas.bbox("all") or (0, 0, 1, 1)
+        self.canvas.xview_moveto((vx - (event.x - x0)) / max(1, box[2]))
+        self.canvas.yview_moveto((vy - (event.y - y0)) / max(1, box[3]))
+        self._remember_view()
+
+    def _end_drag(self) -> None:
+        self._drag_from = None
+
+    def _remember_view(self) -> None:
+        self._view = (self.canvas.xview()[0] if self.scrollable() else 0.5,
+                      self.canvas.yview()[0] if self.scrollable() else 0.5)
+
+    # ------------------------------------------------------------------ sources
+    def set_sources(self, print_pdf: Path | str | None,
+                    reader_pdf: Path | str | None = None) -> None:
+        """Remember both PDFs; the radio buttons decide which one is shown."""
+        self.print_pdf = Path(print_pdf) if print_pdf else None
+        self.reader_pdf = Path(reader_pdf) if reader_pdf and Path(reader_pdf).is_file() else None
+        if self.reader_pdf is None:
+            self.var_source.set("print")
+        self._source_changed()
+
+    def _source_changed(self) -> None:
+        target = self.reader_pdf if self.var_source.get() == "reader" else self.print_pdf
+        if target is None:
+            target = self.print_pdf or self.reader_pdf
+        if target is not None:
+            self.load_pdf(target)
+
+    def showing_reader(self) -> bool:
+        return self.var_source.get() == "reader" and self.reader_pdf is not None
+
+    # ------------------------------------------------------------------ loading
+    PAGE_VIEW, PAGE_ALL = 1, 200
+
+    def load_pdf(self, pdf: Path | str, max_pages: int | None = None) -> int:
+        """Show `pdf`, holding only the page in view unless "all pages" is ticked."""
+        pdf = Path(pdf)
+        limit = (max_pages if max_pages is not None
+                 else (self.PAGE_ALL if self.var_all_pages.get() else self.PAGE_VIEW))
+        same = self.pdf == pdf and self.page_count and getattr(self, "_limit", None) == limit
+        self.pdf = pdf
+        self._limit = limit
+        if not same:
+            import pymupdf as fitz
+            doc = fitz.open(str(pdf))
+            self.doc_pages = doc.page_count          # the real length, for the label
+            self.page_count = min(doc.page_count, limit)
+            doc.close()
+            self.index = 0
+            self._view = (0.5, 0.5)
+        self._render_current()
+        return self.page_count
+
+    def _pages_scope_changed(self) -> None:
+        """"all pages" toggled: reload the shown source with the new page scope."""
+        if self.pdf is not None:
+            self.load_pdf(self.pdf)
+        else:
+            self._source_changed()
+
+    def spread_indices(self) -> list[int]:
+        """Pages drawn side by side: the current one, or an aligned pair in spread mode."""
+        if not self.page_count:
+            return []
+        if not self.var_spread.get() or self.page_count < 2:
+            return [self.index]
+        first = self.index - (self.index % 2)
+        return [first] if first + 1 >= self.page_count else [first, first + 1]
+
+    def step(self, delta: int) -> None:
+        if not self.page_count:
+            return
+        step = 2 if self.var_spread.get() and self.page_count > 1 else 1
+        self.index = (self.index + delta * step) % self.page_count
+        self._render_current()
+
+    def _go_to(self, index: int) -> str:
+        """Jump to a page (keyboard: Home/End); clamp instead of wrapping."""
+        if not self.page_count:
+            return "break"
+        self.index = max(0, min(self.page_count - 1, index))
+        self._render_current()
+        return "break"
+
+    # ------------------------------------------------------------------ drawing
+    def _on_resize(self, event=None) -> None:
+        size = (self.canvas.winfo_width(), self.canvas.winfo_height())
+        if size == self._last_size:
+            return
+        self._last_size = size
+        if self._resize_job is not None:
+            try:
+                self.after_cancel(self._resize_job)
+            except Exception:
+                pass
+        self._resize_job = self.after(180, self._render_current)
+
+    def _raster(self, doc, index: int, dpi: int) -> tuple[Path, int, int]:
+        page = doc[index]
+        out = self.scratch / f"preview_{self.pdf.stem}_{index}_{dpi}.png"
+        if not out.exists() or out.stat().st_mtime < self.pdf.stat().st_mtime:
+            page.get_pixmap(dpi=dpi).save(out)
+        return out, int(page.rect.width / 72 * dpi + 0.5), int(page.rect.height / 72 * dpi + 0.5)
+
+    def _render_current(self) -> None:
+        self._resize_job = None
+        self.canvas.delete("all")
+        self._photos = []
+        if not self.pdf or not self.page_count:
+            self.label_info.configure(text="no preview")
+            return
+        import pymupdf as fitz
+        width = max(80, self.canvas.winfo_width())
+        height = max(80, self.canvas.winfo_height())
+        mode = self.zoom_mode()
+        factor = self.zoom_factor()
+        indices = self.spread_indices()
+        doc = fitz.open(str(self.pdf))
+        try:
+            page_w_pt = doc[indices[0]].rect.width
+            page_h_pt = doc[indices[0]].rect.height
+            gap = 8                                   # px between two pages
+            if mode == "fit":                         # fit the block into a square
+                side = max(80, min(width, height) - 10)
+                dpi = int(min(side / page_w_pt, side / page_h_pt) * 72 * 0.96)
+                dpi = max(40, min(400, dpi))
+            elif mode == "width":                     # fill the pane's width
+                total_pt = page_w_pt * len(indices) + (gap / 96 * 72 if len(indices) > 1 else 0)
+                dpi = int(round((width - 12) / total_pt * 72))
+                dpi = max(24, min(400, dpi))
+            else:                                     # real size on screen
+                dpi = max(20, min(400, int(96 * factor)))
+            rasters = [self._raster(doc, i, dpi) for i in indices]
+            page_w, page_h = rasters[0][1], rasters[0][2]
+        finally:
+            doc.close()
+
+        block_w = page_w * len(rasters) + gap * (len(rasters) - 1)
+        block_h = page_h
+        if mode == "fit":
+            if len(rasters) == 1:
+                # a single page sits centred in a square frame (the fit affordance)
+                side = max(80, min(width, height) - 10)
+                left = (width - side) / 2
+                top = (height - side) / 2
+                self.canvas.create_rectangle(left, top, left + side, top + side,
+                                             outline="#6a6a6a", dash=(2, 3))
+                left = (width - page_w) / 2
+                top = (height - page_h) / 2
+            else:                                     # a spread gets framed as a block
+                left = (width - block_w) / 2
+                top = (height - block_h) / 2
+                self.canvas.create_rectangle(left - 5, top - 5, left + block_w + 5,
+                                             top + block_h + 5,
+                                             outline="#6a6a6a", dash=(2, 3))
+            for n, (path, w, h) in enumerate(rasters):
+                image = tk.PhotoImage(file=str(path))
+                self._photos.append(image)
+                x = left + n * (page_w + gap)
+                self.canvas.create_image(x, top, image=image, anchor="nw")
+                if self.var_guides.get():
+                    self._draw_guides(x, top, w, h, reader=self.showing_reader(),
+                                      page_index=indices[n])
+            self.canvas.configure(scrollregion=(0, 0, width, height))
+        else:
+            for n, (path, w, h) in enumerate(rasters):
+                image = tk.PhotoImage(file=str(path))
+                self._photos.append(image)
+                x = n * (page_w + gap)
+                self.canvas.create_image(x, 0, image=image, anchor="nw")
+                if self.var_guides.get():
+                    self._draw_guides(x, 0, w, h, reader=self.showing_reader(),
+                                      page_index=indices[n])
+            self.canvas.configure(scrollregion=(0, 0, block_w, block_h))
+            self.canvas.xview_moveto(max(0.0, min(1.0, self._view[0])))
+            self.canvas.yview_moveto(max(0.0, min(1.0, self._view[1])))
+        zoom_text = {"fit": "Fit", "width": "Width"}.get(mode)
+        if zoom_text is None:
+            zoom_text = ("Real (4K 27″)" if (self.var_zoom.get() or "").strip().lower()
+                         .startswith("real") else f"{factor * 100:.0f} %")
+        pages = ("Page " + ", ".join(str(i + 1) for i in indices)) if len(indices) > 1 \
+            else f"Page {self.index + 1}"
+        scope = ""
+        if self.page_count == 1 and getattr(self, "doc_pages", 1) > 1:
+            scope = f"  ·  of {self.doc_pages} – “all pages” to page through"
+        self.label_info.configure(text=f"{pages} / {self.page_count}"
+                                       f"  ·  {zoom_text} ({dpi} dpi)"
+                                       f"  ·  {Path(self.pdf).name[:24]}{scope}")
+
+    # ------------------------------------------------------------------ guides
+    def _guide_parts(self) -> tuple[str, ...]:
+        """What to draw: the PDF level when one is chosen, else the eye-check set."""
+        chosen = overlay.parts(self.pdf_guides_level())
+        return chosen or overlay.LEVELS[overlay.DEFAULT_LEVEL]
+
+    def _face_index(self, page_index: int) -> int:
+        if self.plan is None:
+            return 0
+        try:
+            return impose.face_index_for_page(self.plan, int(page_index))[1]
+        except Exception:
+            return 0
+
+    def _draw_guides(self, x0: float, y0: float, img_w: float, img_h: float, *,
+                     reader: bool, page_index: int = 0) -> None:
+        """Guides over the drawn page, exactly as `mdprint` would stamp them.
+
+        The rectangles come from `mdprint.overlay` and the per-cell rotation from the
+        imposition itself, so the window cannot promise something the PDF omits, and the
+        drawn extent follows the "ins PDF" level (plus the plain eye-check set when that
+        is off).
+        """
+        geom = self.geom
+        if geom is None:
+            return
+        chosen = self._guide_parts()
+        face = self._face_index(page_index)
+        if reader:
+            boxes = overlay.page_guides(geom)
+            size_mm = (geom.page_w_mm or 1.0, geom.page_h_mm or 1.0)
+        else:
+            boxes = overlay.sheet_guides(geom, self.gap_mm, rotations=self.rotations,
+                                        face_index=face)
+            size_mm = (geom.sheet_w_mm or 1.0, geom.sheet_h_mm or 1.0)
+        scale_x = img_w / size_mm[0]
+        scale_y = img_h / size_mm[1]
+        area_colour = overlay.hex_colour(overlay.AREA_COLOUR)
+        cell_colour = overlay.hex_colour(overlay.CELL_COLOUR)
+        ruler_colour = overlay.hex_colour(overlay.RULER_COLOUR)
+        multi = len(boxes) > 1
+        for box in boxes:
+            if multi and "cells" in chosen:            # outline the cell itself
+                cx0, cy0, cx1, cy1 = box.cell
+                self.canvas.create_rectangle(x0 + cx0 * scale_x, y0 + cy0 * scale_y,
+                                             x0 + cx1 * scale_x, y0 + cy1 * scale_y,
+                                             outline=cell_colour, dash=(4, 4))
+            if "area" in chosen:
+                ax0, ay0, ax1, ay1 = box.area
+                self.canvas.create_rectangle(x0 + ax0 * scale_x, y0 + ay0 * scale_y,
+                                             x0 + ax1 * scale_x, y0 + ay1 * scale_y,
+                                             outline=area_colour, dash=(3, 3), width=1)
+            if "columns" in chosen:
+                for (rx0, ry0), (rx1, ry1) in box.rules:
+                    self.canvas.create_line(x0 + rx0 * scale_x, y0 + ry0 * scale_y,
+                                            x0 + rx1 * scale_x, y0 + ry1 * scale_y,
+                                            fill=area_colour, dash=(1, 3))
+        if "rulers" in chosen:                          # mm ticks, numbers only on screen
+            for ((tx0, ty0), (tx1, ty1)), label in overlay.ruler_ticks(geom, reader=reader):
+                self.canvas.create_line(x0 + tx0 * scale_x, y0 + ty0 * scale_y,
+                                        x0 + tx1 * scale_x, y0 + ty1 * scale_y,
+                                        fill=ruler_colour)
+                if label:
+                    self.canvas.create_text(x0 + max(tx0, tx1) * scale_x + 9,
+                                            y0 + max(ty0, ty1) * scale_y + 5,
+                                            text=label, fill=ruler_colour, font=(theme.FONT_UI, 6),
+                                            anchor="n")
+        note = overlay.guide_note(geom, reader=reader, gap_mm=self.gap_mm)
+        self.label_guides.configure(text=f"{note} · PDF: {overlay.level(self.pdf_guides_level())}"
+                                         f"{'' if self.pdf_guides_level() != 'off' else ' (view only)'}")
+
+
+class StyleSwatch(ttk.Frame):
+    """Small rendered sample of the selected style (filled from outside)."""
+
+    def __init__(self, master, **kw):
+        super().__init__(master, **kw)
+        self._photo = None
+        self.label = ttk.Label(self, text="Style sample", style="Hint.TLabel")
+        self.label.pack(fill="x")
+        self.canvas = tk.Canvas(self, background=theme.WELL_BG, highlightthickness=0,
+                                height=300, width=300)
+        self.canvas.pack(fill="both", expand=True)
+        self._path: Path | None = None
+        self._note = ""
+        self.canvas.bind("<Configure>", lambda _e: self._draw())
+
+    def show(self, png: Path | str, note: str = "") -> None:
+        self._path = Path(png)
+        self._note = note
+        self._draw()
+
+    def set_status(self, text: str) -> None:
+        self._note = text
+        self._path = None
+        self._draw()
+
+    def _draw(self) -> None:
+        self.canvas.delete("all")
+        width = max(60, self.canvas.winfo_width())
+        height = max(60, self.canvas.winfo_height())
+        if self._path is None or not Path(self._path).is_file():
+            self.canvas.create_text(8, 8, anchor="nw", fill="#bbbbbb",
+                                    text=self._note or "no style sample", width=width - 16,
+                                    font=(theme.FONT_UI, 9))
+            return
+        image = tk.PhotoImage(file=str(self._path))
+        self._photo = image
+        scale = min(1.0, (width - 8) / image.width(), (height - 24) / image.height())
+        if scale < 0.995:
+            keep = int(1 / scale)
+            image = image.subsample(keep, keep)
+            self._photo = image
+        self.canvas.create_rectangle(2, 2, width - 2, height - 2, outline="#5a5a5a")
+        self.canvas.create_image(width / 2, (height - 18) / 2 + 2, image=image)
+        if self._note:
+            self.canvas.create_text(width / 2, height - 6, anchor="s", fill="#cfcfcf",
+                                    text=self._note[:64], font=(theme.FONT_UI, 8))
+
+
+class StyleGrid(ttk.Frame):
+    """A reflowing grid of style cards (swatch image + metadata), click to select."""
+
+    CELL_W = 212
+    CELL_H = 302
+    IMG_W = 190
+    IMG_H = 230
+
+    def __init__(self, master, on_pick=None, on_activate=None, **kw):
+        super().__init__(master, **kw)
+        self.on_pick = on_pick or (lambda style_id: None)
+        self.on_activate = on_activate or (lambda style_id: None)
+        self.styles: list = []
+        self.cells: dict[str, dict] = {}
+        self.choice: str | None = None
+        self._columns = 0
+        self._photos: dict[str, tk.PhotoImage] = {}
+        self.scroller = ScrollFrame(self)
+        self.scroller.pack(fill="both", expand=True)
+        self.inner = self.scroller.inner
+        self.inner.bind("<Configure>", self._reflow)
+
+    # ------------------------------------------------------------------ build
+    def set_styles(self, styles) -> None:
+        """Rebuild the cards; already fetched images stay in the cache."""
+        for child in list(self.inner.winfo_children()):
+            child.destroy()
+        self.cells.clear()
+        self.styles = list(styles)
+        for style in self.styles:
+            card = tk.Frame(self.inner, background=theme.CARD_BG, highlightthickness=1,
+                            highlightbackground=theme.CARD_EDGE, highlightcolor=theme.CARD_EDGE)
+            canvas = tk.Canvas(card, width=self.IMG_W, height=self.IMG_H,
+                               background=theme.WELL_BG, highlightthickness=0)
+            canvas.pack(padx=6, pady=(6, 2))
+            title = ttk.Label(card, text=f"{style.name}  ({style.family})",
+                              font=(theme.FONT_UI, 9, "bold"), wraplength=self.CELL_W - 18)
+            title.pack(fill="x", padx=6)
+            meta = ttk.Label(card, text=f"{style.id} · {style.base_pt():.2f} pt · "
+                                        f"Density {style.density}/5 · {style.usage}",
+                             style="Hint.TLabel", wraplength=self.CELL_W - 18,
+                             justify="left")
+            meta.pack(fill="x", padx=6, pady=(0, 6))
+            for widget in (card, canvas, title, meta):
+                widget.bind("<Button-1>", lambda _e, sid=style.id: self.pick(sid))
+                widget.bind("<Double-Button-1>",
+                            lambda _e, sid=style.id: self.activate(sid))
+            self.cells[style.id] = {"card": card, "canvas": canvas, "label": meta,
+                                    "note": "rendering …", "shown": False}
+            self._photos.pop(style.id, None)
+        self._columns = 0
+        self._reflow()
+
+    def _reflow(self, event=None) -> None:
+        width = max(self.CELL_W, self.inner.winfo_width() or self.winfo_width())
+        columns = max(1, int(width // self.CELL_W))
+        if columns == self._columns:
+            return
+        self._columns = columns
+        for index, style in enumerate(self.styles):
+            cell = self.cells.get(style.id)
+            if cell is None:
+                continue
+            cell["card"].grid(row=index // columns, column=index % columns,
+                              padx=3, pady=3, sticky="n")
+        self.inner.update_idletasks()
+
+    def visible_columns(self) -> int:
+        return self._columns
+
+    # ------------------------------------------------------------------ content
+    def set_image(self, style_id: str, png, note: str = "") -> None:
+        cell = self.cells.get(style_id)
+        if cell is None:
+            return
+        image = tk.PhotoImage(file=str(png))
+        factor = max(1, int(max(image.width() / self.IMG_W,
+                                image.height() / self.IMG_H, 1.0)))
+        if factor > 1:
+            image = image.subsample(factor, factor)
+        self._photos[style_id] = image
+        canvas = cell["canvas"]
+        canvas.delete("all")
+        canvas.create_rectangle(1, 1, self.IMG_W - 1, self.IMG_H - 1, outline="#5a5a5a")
+        canvas.create_image(self.IMG_W / 2, self.IMG_H / 2, image=image)
+        cell["shown"] = True
+        cell["note"] = note
+        if note:
+            cell["canvas"].create_text(self.IMG_W / 2, self.IMG_H - 8, anchor="s",
+                                       fill="#dddddd", text=note[:40],
+                                       font=(theme.FONT_UI, 8))
+
+    def set_pending(self, style_id: str, text: str = "rendering …") -> None:
+        cell = self.cells.get(style_id)
+        if cell is None:
+            return
+        canvas = cell["canvas"]
+        canvas.delete("all")
+        canvas.create_rectangle(1, 1, self.IMG_W - 1, self.IMG_H - 1, outline="#5a5a5a")
+        canvas.create_text(8, 8, anchor="nw", fill="#bbbbbb", width=self.IMG_W - 16,
+                           text=f"{style_id}\n{text}", font=(theme.FONT_UI, 9))
+        cell["shown"] = False
+
+    # ------------------------------------------------------------------ selection
+    def pick(self, style_id: str) -> None:
+        if style_id not in self.cells:
+            return
+        self.choice = style_id
+        for sid, cell in self.cells.items():
+            chosen = sid == style_id
+            cell["card"].configure(highlightbackground="#0a6fd4" if chosen else theme.CARD_EDGE,
+                                   highlightthickness=3 if chosen else 1,
+                                   background="#dce9f8" if chosen else theme.CARD_BG)
+        self.on_pick(style_id)
+
+    def activate(self, style_id: str) -> None:
+        self.pick(style_id)
+        self.on_activate(style_id)
+
+    def scroll_to(self, style_id: str) -> None:
+        cell = self.cells.get(style_id)
+        if cell is not None:
+            self.scroller.canvas.yview_moveto(
+                max(0.0, cell["card"].winfo_y() / max(1, self.inner.winfo_height())))
+
+
+class StylePicker(tk.Toplevel):
+    """Gallery dialog: every style as a rendered card, side by side (4–6 per row)."""
+
+    def __init__(self, master, styles, *, cached, request=None, current: str = "",
+                 on_apply=None):
+        super().__init__(master)
+        self.title("Style picker — compare samples")
+        self.geometry("1180x860")
+        self.transient(master)
+        self.on_apply = on_apply or (lambda style_id: None)
+        self._cached = cached                    # style_id -> Path | None
+        self._request = request                  # (style_id, callback) -> None
+        self._all = list(styles)
+        self._shown: set[str] = set()
+
+        head = ttk.Frame(self, padding=6)
+        head.pack(fill="x")
+        ttk.Label(head, text="Filter").pack(side="left")
+        self.var_filter = tk.StringVar(value="")
+        entry = ttk.Entry(head, textvariable=self.var_filter, width=24)
+        entry.pack(side="left", padx=4)
+        self.var_family = tk.StringVar(value="all")
+        families = ["all"] + sorted({s.family for s in self._all if s.family})
+        combo = ttk.Combobox(head, textvariable=self.var_family, state="readonly",
+                             values=families, width=14)
+        combo.pack(side="left", padx=4)
+        ttk.Button(head, text="Render all style samples",
+                   command=self.render_missing).pack(side="left", padx=6)
+        self.var_status = tk.StringVar(value="")
+        ttk.Label(head, textvariable=self.var_status, style="Hint.TLabel").pack(
+            side="left", padx=6)
+        for var in (self.var_filter, self.var_family):
+            var.trace_add("write", lambda *_: self._refresh())
+
+        self.grid_view = StyleGrid(self, on_pick=self._picked,
+                                   on_activate=self._apply_and_close)
+        self.grid_view.pack(fill="both", expand=True)
+
+        foot = ttk.Frame(self, padding=6)
+        foot.pack(fill="x")
+        self.var_choice = tk.StringVar(value="no style chosen")
+        ttk.Label(foot, textvariable=self.var_choice).pack(side="left")
+        ttk.Button(foot, text="Cancel", command=self.destroy).pack(side="right")
+        ttk.Button(foot, text="Apply", style="Accent.TButton",
+                   command=self._apply_and_close).pack(side="right", padx=6)
+
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<Return>", lambda _e: self._apply_and_close())
+        self._refresh()
+        if current:
+            self.grid_view.pick(current)
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        try:
+            if master.winfo_viewable():
+                self.grab_set()
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------------ content
+    def _matches(self, style) -> bool:
+        family = self.var_family.get()
+        if family not in ("", "all") and style.family != family:
+            return False
+        needle = (self.var_filter.get() or "").strip().lower()
+        if not needle:
+            return True
+        return needle in f"{style.id} {style.name} {style.family} {' '.join(style.tags)}".lower()
+
+    def shown_styles(self) -> list:
+        return [s for s in self._all if self._matches(s)]
+
+    def _refresh(self) -> None:
+        styles = self.shown_styles()
+        self.grid_view.set_styles(styles)
+        self._shown = {s.id for s in styles}
+        cached = 0
+        for style in styles:
+            png = self._cached(style.id)
+            if png is not None:
+                self.grid_view.set_image(style.id, png, self._note(style))
+                cached += 1
+            else:
+                self.grid_view.set_pending(style.id)
+        self.var_status.set(f"{len(styles)} styles · {cached} with samples ready")
+        if self.grid_view.choice in self._shown:
+            self.grid_view.pick(self.grid_view.choice)
+
+    def _note(self, style) -> str:
+        return f"{style.base_pt():.2f} pt"
+
+    def render_missing(self) -> None:
+        """Ask the app to render every visible swatch that is not cached yet."""
+        if self._request is None:
+            return
+        for style in self.shown_styles():
+            if self._cached(style.id) is None:
+                self._request(style.id, self._arrived)
+
+    def _arrived(self, style_id: str, png) -> None:
+        if style_id not in self._shown:
+            return
+        style = next((s for s in self._all if s.id == style_id), None)
+        self.grid_view.set_image(style_id, png, self._note(style) if style else "")
+        ready = sum(1 for sid in self._shown if self._cached(sid) is not None)
+        self.var_status.set(f"{len(self._shown)} styles · {ready} style samples ready")
+
+    def _picked(self, style_id: str) -> None:
+        style = next((s for s in self._all if s.id == style_id), None)
+        if style is not None:
+            self.var_choice.set(f"{style.name} ({style.id}) · {style.family} · "
+                                f"{style.base_pt():.2f} pt · Use: {style.usage}")
+
+    def _apply_and_close(self) -> None:
+        choice = self.grid_view.choice
+        if choice:
+            self.on_apply(choice)
+        self.destroy()
+
+
+class LogPane(ttk.Frame):
+    """Append-only log with a coloured tag per level."""
+
+    def __init__(self, master, height: int = 8, **kw):
+        super().__init__(master, **kw)
+        self.text = tk.Text(self, height=height, wrap="word", state="disabled",
+                            background=theme.LOG_BG, foreground=theme.LOG_FG,
+                            insertbackground=theme.LOG_FG, font=(theme.FONT_MONO, 9))
+        sb = ttk.Scrollbar(self, orient="vertical", command=self.text.yview)
+        self.text.configure(yscrollcommand=sb.set)
+        self.text.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.text.tag_configure("err", foreground="#ff7b72")
+        self.text.tag_configure("warn", foreground="#e3b341")
+        self.text.tag_configure("ok", foreground="#7ee787")
+        self.text.tag_configure("dim", foreground="#8b949e")
+
+    def write(self, message: str, level: str = "") -> None:
+        self.text.configure(state="normal")
+        self.text.insert("end", message + "\n", level)
+        self.text.see("end")
+        self.text.configure(state="disabled")
+
+    def clear(self) -> None:
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        self.text.configure(state="disabled")
+
+
+def preset_choices() -> list[str]:
+    return sorted(MODE_PRESETS)

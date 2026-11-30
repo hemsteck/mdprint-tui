@@ -1,0 +1,8 @@
+mdprint – assembly instructions (nup)
+Paper size: A4 210x297mm (portrait)
+Logical page: 148.50x210.00mm (DIN A5), 1 columns
+Grid: 1 x 2 per printed side, single-sided
+Sheets: 1  ·  logical pages: 1 (padded to 2)
+
+1. Print as specified (no scaling).
+2. Separate at the crop marks if needed.

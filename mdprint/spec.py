@@ -1,0 +1,353 @@
+"""Job specification: every option the TUI and the CLI expose lives here.
+
+The spec is the single source of truth.  ``cssbuild`` turns it into CSS custom
+properties, ``impose`` reads the sheet/geometry part, ``mdrender`` reads the
+content part.  Everything is JSON-serialisable so jobs can be saved, shared and
+replayed (``--job job.json``).
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable
+
+from .paper import paper as get_paper
+
+MODES = ("pages", "nup", "booklet", "zine", "pocketfold")
+#: modes of older jobs/presets that were merged into another mode on load.  The
+#: PocketMod is the classic one-cut zine fold, so its mode maps onto `zine`.
+MODE_ALIASES = {"pocketmod": "zine"}
+ORIENTATIONS = ("auto", "portrait", "landscape")
+COLUMN_RULES = ("style", "none", "hairline", "solid", "dashed")
+GUIDES = ("style", "none", "fold", "fold+cut", "crop", "frame")
+MARKS = ("none", "corners", "crosses")
+
+
+def _f(value, default=None):
+    if value is None or value == "":
+        return default
+    return float(value)
+
+
+def _i(value, default=None):
+    if value is None or value == "":
+        return default
+    return int(float(value))
+
+
+@dataclass
+class ContentSpec:
+    """Typography and column behaviour of the *logical* page."""
+
+    columns: int = 0                    # 0 = the style's default_columns
+    column_gap_mm: float | None = None
+    column_rule: str = "style"          # style|none|hairline|solid|dashed
+    balance_columns: bool = True
+
+    body_size_pt: float | None = None   # None → style default
+    leading: float | None = None        # line-height factor
+    weight: int | None = None           # 300..900
+    body_font: str | None = None        # full CSS font stack override
+    mono_font: str | None = None
+
+    margins_mm: list[float] | None = None   # [top,right,bottom,left]; None → style
+    bleed_mm: float = 0.0
+
+    # Relative content scaling (multipliers on the style's own values).
+    headings_scale: float = 1.0
+    code_scale: float = 1.0
+    inline_code_scale: float = 1.0
+    table_scale: float = 1.0
+    list_scale: float = 1.0
+    quote_scale: float = 1.0
+    image_scale: float = 1.0
+
+    para_gap_mm: float | None = None
+    heading_gap_mm: float | None = None
+    list_indent_mm: float | None = None
+    list_step_mm: float | None = None
+    first_line_indent_mm: float = 0.0
+    hanging_indent_mm: float = 0.0
+
+    hyphenate: bool = True
+    justify: bool = False
+    text_direction: str = "ltr"
+
+    code_autofit: bool = True           # shrink overlong code lines to fit
+    code_min_pt: float = 1.6
+    code_font_ratio: float = 0.60       # monospace advance width in em
+    code_wrap: bool = False
+    tab_size: int = 4
+    auto_scale: bool = True             # scale type with the logical page size
+    scale_exponent: float = 0.25        # f = (page area / reference area) ** exponent
+    scale_override: float | None = None # 1.0 disables scaling
+    scale_spacing: bool = True          # also scale mm-based rhythm variables
+    span_wide_tables: bool = True       # wide tables break out of the text columns
+    span_min_table_cols: int = 2        # floor: narrower tables stay inside their column;
+                                        # the span itself follows the table's width
+    frontmatter_mode: str = "title-block"   # title-block|verbatim|both|hide
+    heading_decoration: str = "style"   # style|plain|none
+    section_numbering: bool = False
+    drop_caps: bool = False             # initial caps on the paragraph after a heading
+    figure_captions: bool = True        # ![alt](url) becomes a captioned figure
+    widows: int = 2                     # min lines a paragraph must leave on a page
+    orphans: int = 2                    # min lines a paragraph must keep on the page
+    small_caps: bool = False
+    letter_spacing: str = ""            # e.g. "0.02em" or "0.6pt"
+    table_banding: str = "off"          # off|shade|accent — zebra rows
+    table_spacing: str = ""             # extra margin AROUND tables, e.g. "1.5mm"
+    table_wrap: str = "off"             # off|left|right — text flows around the table
+    toc: bool = False
+    footnotes: bool = True               # [^1] footnotes + Term/: definition lists
+    title_block: bool = True
+    boxes: bool = True                  # style keeps its fenced boxes/shading
+    variables: dict[str, str] = field(default_factory=dict)  # raw CSS var overrides
+
+
+@dataclass
+class SheetSpec:
+    """Physical paper and imposition."""
+
+    paper: str = "A4"
+    orientation: str = "auto"
+    duplex: bool = True
+    flip: str = "short"                 # short|long
+
+    sheet_margin_mm: float = 0.0        # printer non-printable inset
+    rows: int | None = None             # grid on the sheet (nup/booklet)
+    cols: int | None = None
+    pages_per_sheet: int | None = None  # logical pages per printed sheet
+                                        # (nup: both sides add up; duplex=False → per face)
+    gap_mm: float = 0.0                 # gap between imposed pages
+    gutter_mm: float = 0.0              # extra spine-side gap for booklets
+    pad_to_even: bool = True            # blank page so duplex pairs stay aligned
+    guides: str = "style"               # GUIDES
+    marks: str = "none"                 # MARKS (registration/crop marks)
+    page_numbers: str = "footer-center"  # off|footer-center|footer-outer|header-outer
+    reader_pdf: bool = True             # also emit reading-order PDF (booklet/zine)
+    cover_page: bool = False            # force blank first page
+    auto_rotate: bool = False           # nup: keep the logical page portrait and turn
+                                        # it on a landscape cell instead of reshaping it
+    page_offset: int = 1                # number of the first logical page
+    watermark: str = ""
+    fold_marks_on_folded: bool = True
+    guides_overlay: str = "off"         # type-area parts printed into the PDF
+                                        # off|area|area+columns|area+columns+cells|all
+
+
+@dataclass
+class CssSpec:
+    style_id: str = ""                 # "" = preferred default of the catalogue
+    style_dir: str = ""                 # alternative styles/ folder
+    font_dir: str = ""                  # optional folder with local .ttf/.otf faces
+    extra_css: str = ""                 # appended last (wins)
+    extra_css_file: str = ""
+    disable_style_css: bool = False     # use 00_base.css only
+    disable_base_css: bool = False
+    variables: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class Job:
+    inputs: list[str] = field(default_factory=list)
+    mode: str = "booklet"
+    style_id: str = ""                 # "" = preferred default of the catalogue
+    content: ContentSpec = field(default_factory=ContentSpec)
+    sheet: SheetSpec = field(default_factory=SheetSpec)
+    css: CssSpec = field(default_factory=CssSpec)
+    output_dir: str = ""
+    name_suffix: str = ""
+    open_after: bool = False
+    combine: bool = False                 # build all inputs as ONE document
+    keep_html: bool = False
+    renderer: str = "auto"              # auto|chromium|weasyprint
+    heading_max_chars: int = 120
+
+    # ---------------------------------------------------------------- helpers
+    def effective_style_id(self) -> str:
+        return self.css.style_id or self.style_id
+
+    def set_mode(self, mode: str) -> "Job":
+        mode = mode.strip().lower()
+        if mode not in MODES:
+            raise ValueError(f"mode must be one of {MODES}")
+        self.mode = mode
+        return self
+
+    def to_dict(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Job":
+        data = dict(data or {})
+        # a mode that was merged away (e.g. pocketmod → zine) is migrated on load, so
+        # jobs and presets written before the change keep working
+        requested = str(data.get("mode", "") or "").strip().lower()
+        if requested in MODE_ALIASES:
+            data["mode"] = MODE_ALIASES[requested]
+        job = cls._from_dict_unmigrated(data)
+        if requested in MODE_ALIASES:
+            job.__dict__["_migrated_mode"] = requested
+            # the legacy mode was stated on the portrait face; the fold it maps onto
+            # needs the landscape face (4 columns x 2 rows for A7 panels)
+            if job.sheet.orientation == "portrait":
+                job.sheet.orientation = "landscape"
+                job.__dict__["_migrated_orientation"] = True
+        return job
+
+    @classmethod
+    def _from_dict_unmigrated(cls, data: dict[str, Any]) -> "Job":
+        content = ContentSpec(**{k: v for k, v in (data.pop("content", None) or {}).items()
+                                 if k in {f.name for f in dataclasses.fields(ContentSpec)}})
+        sheet = SheetSpec(**{k: v for k, v in (data.pop("sheet", None) or {}).items()
+                             if k in {f.name for f in dataclasses.fields(SheetSpec)}})
+        css = CssSpec(**{k: v for k, v in (data.pop("css", None) or {}).items()
+                         if k in {f.name for f in dataclasses.fields(CssSpec)}})
+        known = {f.name for f in dataclasses.fields(cls)}
+        rest = {k: v for k, v in data.items() if k in known}
+        return cls(content=content, sheet=sheet, css=css, **rest)
+
+    def to_json(self, indent: int = 2) -> str:
+        return json.dumps(self.to_dict(), indent=indent, ensure_ascii=False)
+
+    @classmethod
+    def from_json(cls, text: str) -> "Job":
+        return cls.from_dict(json.loads(text))
+
+    def save(self, path: str | Path) -> Path:
+        p = Path(path)
+        p.write_text(self.to_json(), encoding="utf-8")
+        return p
+
+    @classmethod
+    def load(cls, path: str | Path) -> "Job":
+        return cls.from_json(Path(path).read_text(encoding="utf-8"))
+
+    def validate(self) -> list[str]:
+        """Return human-readable warnings; raise only on impossible geometry."""
+        warn: list[str] = []
+        if self.mode not in MODES:
+            raise ValueError(f"mode must be one of {MODES}")
+        get_paper(self.sheet.paper)
+        c = self.content
+        if c.columns < 0 or c.columns > 12:
+            raise ValueError("columns must be between 0 (style default) and 12")
+        if self.sheet.orientation not in ORIENTATIONS:
+            raise ValueError(f"orientation must be one of {ORIENTATIONS}")
+        if self.sheet.flip not in ("short", "long"):
+            raise ValueError("flip must be 'short' or 'long'")
+        if c.body_size_pt is not None and not (2.0 <= c.body_size_pt <= 24.0):
+            raise ValueError("body size must be between 2 and 24 pt")
+        if self.sheet.pages_per_sheet is not None and self.sheet.pages_per_sheet < 1:
+            raise ValueError("pages_per_sheet must be >= 1")
+        if self.sheet.pages_per_sheet and self.sheet.pages_per_sheet > 32:
+            warn.append("pages per sheet > 32: text will be very small")
+        if c.headings_scale <= 0 or c.code_scale <= 0 or c.table_scale <= 0:
+            raise ValueError("content scale factors must be > 0")
+        if c.body_size_pt is None and max(c.headings_scale, c.code_scale) > 2.5:
+            warn.append("large scale factors with default body size")
+        if self.sheet.guides == "fold+cut" and self.mode not in ("zine", "booklet"):
+            warn.append("cut guides make sense for folded sheet modes")
+        if self.mode == "zine" and self.sheet.duplex:
+            warn.append(f"{self.mode} prints single-sided; duplex ignored")
+        migrated = self.__dict__.get("_migrated_mode")
+        if migrated:
+            extra = (" the sheet was turned to landscape (the fold needs 4 columns x 2"
+                     " rows)." if self.__dict__.get("_migrated_orientation") else "")
+            warn.append(f"mode '{migrated}' no longer exists – loaded as '{self.mode}' "
+                        f"(the PocketMod is the zine fold: one sheet, one cut, 8 pages)."
+                        f"{extra}")
+        from . import overlay as _overlay        # local import: spec stays cheap to load
+        selected = _overlay.parts(self.sheet.guides_overlay)
+        if selected:
+            warn.append(f"type-area guides are printed into the PDF "
+                        f"({_overlay.level(self.sheet.guides_overlay)}: "
+                        f"{', '.join(selected)}) – for checking, not for the final print")
+        return warn
+
+
+# --------------------------------------------------------------------------- presets
+def _p(**kw) -> dict[str, Any]:
+    return kw
+
+
+MODE_PRESETS: dict[str, Job] = {}
+
+# A preset carries one *kind* of settings:
+#   output  — mode, paper, imposition, marks, files (the "print set-up")
+#   format  — content/typography/columns and CSS (the "look")
+# They are applied independently, so any output set-up can be combined with any look.
+PRESET_KINDS = ("output", "format")
+#: kind of every built-in preset (user presets carry theirs in the store)
+PRESET_KIND: dict[str, str] = {}
+#: a fresh session starts from these two
+DEFAULT_OUTPUT_PRESET = "a4-1sheet"
+#: legacy names that must keep resolving (old CLI flags, stored jobs, scripts)
+PRESET_ALIASES = {"a4-1seite": "a4-1sheet"}
+DEFAULT_FORMAT_PRESET = "a4-2column"
+
+
+def _register(name: str, job: Job, kind: str = "output") -> None:
+    MODE_PRESETS[name] = job
+    PRESET_KIND[name] = kind
+
+
+_register("a4-1sheet", Job(mode="pages",
+    sheet=SheetSpec(paper="A4", orientation="portrait", pages_per_sheet=1,
+                    duplex=False, guides="none", marks="none",
+                    page_numbers="footer-center"),
+    content=ContentSpec(columns=1)))
+
+_register("a7-booklet-a4", Job(mode="booklet",
+    sheet=SheetSpec(paper="A4", orientation="landscape", pages_per_sheet=16,
+                    duplex=True, flip="short", guides="fold"),
+    content=ContentSpec(columns=2)))
+
+_register("a6-booklet-a4", Job(mode="booklet",
+    sheet=SheetSpec(paper="A4", orientation="auto", pages_per_sheet=8,
+                    duplex=True, flip="short", guides="fold"),
+    content=ContentSpec(columns=2)))
+
+_register("a5-booklet-a4", Job(mode="booklet",
+    sheet=SheetSpec(paper="A4", orientation="landscape", pages_per_sheet=4,
+                    duplex=True, flip="short", guides="fold"),
+    content=ContentSpec(columns=2)))
+
+_register("a4-3column", Job(mode="pages",
+    sheet=SheetSpec(paper="A4", orientation="portrait", duplex=False),
+    content=ContentSpec(columns=3, body_size_pt=6.0)), kind="format")
+
+_register("a4-2column", Job(mode="pages",
+    sheet=SheetSpec(paper="A4", orientation="portrait", duplex=False),
+    content=ContentSpec(columns=2, body_size_pt=7.5)), kind="format")
+
+_register("nup-4-handout", Job(mode="nup",
+    sheet=SheetSpec(paper="A4", orientation="auto", pages_per_sheet=4, duplex=False,
+                    flip="long", guides="frame"),
+    content=ContentSpec(columns=1)))
+
+_register("zine-a4", Job(mode="zine",
+    sheet=SheetSpec(paper="A4", orientation="landscape", duplex=False, guides="fold+cut",
+                    page_numbers="off"),
+    content=ContentSpec(columns=1, body_size_pt=6.5)))
+
+# PocketMod: no own mode — the PocketMod is this zine fold (one sheet, one cut, 8
+# pages).  An old job/preset that still says `pocketmod` is loaded as `zine`
+# (spec.MODE_ALIASES) and reported as such.
+
+_register("pocketfold-a4", Job(mode="pocketfold",
+    sheet=SheetSpec(paper="A4", orientation="landscape", duplex=False,
+                    guides="fold", page_numbers="off"),
+    content=ContentSpec(columns=1, body_size_pt=6.5)))
+
+
+def preset_names() -> list[str]:
+    return sorted(MODE_PRESETS)
+
+
+def preset(name: str) -> Job:
+    if name not in MODE_PRESETS:
+        raise KeyError(f"unknown preset {name!r}: {', '.join(preset_names())}")
+    return Job.from_dict(MODE_PRESETS[name].to_dict())

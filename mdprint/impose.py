@@ -1,0 +1,512 @@
+"""Imposition: turn logical pages into printed sheets.
+
+Modes
+    pages    one logical page per sheet face (no reordering)
+    nup       rows x cols logical pages per face, reading order, duplex aware
+    booklet  saddle-stitch signature: cols must be even; leaves = cols/2 x rows
+    zine / pocketfold
+             fold templates from `folds` (one sheet per chunk of panels); `zine` is
+             also the PocketMod (one cut), `pocketfold` is the gate fold (no cut)
+
+The booklet formula reproduces the layout the original A7 droplet used for
+A4 landscape / 16 pages per sheet / 4x2 grid (front row 0 = [16, 1, 14, 3] …)
+and generalises it: leaf k (0-based, outermost first) carries the front pair
+(S-2k, 1+2k) and the back pair (2+2k, S-1-2k), where S = pages per sheet.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pymupdf as fitz
+
+from . import overlay, pdfops
+from .geometry import Geometry
+from .paper import PT_PER_MM
+
+PAGE = int | None
+FaceGrid = list[list[PAGE]]
+
+
+@dataclass
+class SheetPlan:
+    index: int
+    faces: list[FaceGrid]
+
+    def page_numbers(self) -> list[int]:
+        return [p for face in self.faces for row in face for p in row if p]
+
+
+@dataclass
+class Plan:
+    mode: str
+    page_count: int
+    padded: int
+    per_sheet: int
+    geom: Geometry
+    sheets: list[SheetPlan] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    fold_lines: list[dict] = field(default_factory=list)
+    cut_lines: list[dict] = field(default_factory=list)
+    template_note: str = ""
+
+    @property
+    def sheet_count(self) -> int:
+        return len(self.sheets)
+
+    @property
+    def blank_slots(self) -> int:
+        total = sum(len(f) * len(f[0]) for s in self.sheets for f in s.faces)
+        return total - sum(len(s.page_numbers()) for s in self.sheets)
+
+    def as_dict(self) -> dict:
+        return {
+            "mode": self.mode, "page_count": self.page_count, "padded": self.padded,
+            "per_sheet": self.per_sheet, "sheets": self.sheet_count,
+            "faces_per_sheet": len(self.sheets[0].faces) if self.sheets else 0,
+            "blank_slots": self.blank_slots, "notes": self.notes,
+            "template_note": self.template_note,
+        }
+
+
+# --------------------------------------------------------------------------- helpers
+def _empty_face(rows: int, cols: int) -> FaceGrid:
+    return [[None for _ in range(cols)] for _ in range(rows)]
+
+
+def _put(face: FaceGrid, row: int, col: int, page: PAGE) -> None:
+    if 0 <= row < len(face) and 0 <= col < len(face[row]):
+        face[row][col] = page
+
+
+def _page_or_none(number: int, count: int) -> PAGE:
+    return number if 1 <= number <= count else None
+
+
+def pad_to(page_count: int, multiple: int) -> int:
+    if multiple <= 0:
+        return page_count
+    return int(math.ceil(page_count / multiple) * multiple) if page_count else multiple
+
+
+# --------------------------------------------------------------------------- plans
+def _plan_pages(page_count: int, geom: Geometry, job) -> Plan:
+    pad_even = bool(getattr(job.sheet, "pad_to_even", True))
+    padded = pad_to(page_count, 2) if (geom.duplex and pad_even) else page_count
+    plan = Plan("pages", page_count, padded, 1, geom)
+    step = 2 if geom.duplex else 1
+    for start in range(0, max(padded, 0), step):
+        faces_grid = [[[_page_or_none(start + 1, page_count)]]]
+        if geom.duplex:
+            faces_grid.append([[_page_or_none(start + 2, page_count)]])
+        plan.sheets.append(SheetPlan(len(plan.sheets), faces_grid))
+    return plan
+
+
+def _plan_nup(page_count: int, geom: Geometry, job) -> Plan:
+    cols, rows, per_face = geom.cols, geom.rows, geom.pages_per_face
+    per_sheet = geom.pages_per_sheet
+    padded = pad_to(page_count, per_sheet)
+    plan = Plan("nup", page_count, padded, per_sheet, geom)
+    flip = job.sheet.flip
+    for start in range(0, max(padded, 1), per_sheet):
+        front = _empty_face(rows, cols)
+        for i in range(per_face):
+            r, c = divmod(i, cols)
+            _put(front, r, c, _page_or_none(start + i + 1, page_count))
+        faces = [front]
+        if geom.duplex:
+            back = _empty_face(rows, cols)
+            for i in range(per_face):
+                r, c = divmod(i, cols)
+                if flip == "long":
+                    pr, pc = rows - 1 - r, cols - 1 - c
+                else:
+                    pr, pc = r, cols - 1 - c
+                _put(back, pr, pc, _page_or_none(start + per_face + i + 1, page_count))
+            faces.append(back)
+        plan.sheets.append(SheetPlan(len(plan.sheets), faces))
+    return plan
+
+
+def _plan_booklet(page_count: int, geom: Geometry, job) -> Plan:
+    cols, rows = geom.cols, geom.rows
+    if cols % 2:
+        raise ValueError(f"booklet needs an even number of columns per face, got {cols}")
+    per_face = geom.pages_per_face
+    # Pages carried by one printed sheet: both sides when duplex, front only otherwise.
+    S = geom.pages_per_sheet if geom.duplex else per_face
+    leaves_per_face = per_face // 2          # one leaf spans two page cells
+    leaf_cols, leaf_rows = cols // 2, rows
+    if leaf_cols * leaf_rows != leaves_per_face:
+        raise ValueError(
+            f"booklet grid {cols}x{rows} does not form complete leaves "
+            f"({leaf_cols * leaf_rows} leaves vs {leaves_per_face} expected)")
+    padded = pad_to(page_count, S)
+    plan = Plan("booklet", page_count, padded, S, geom)
+    for sheet_index in range(max(1, padded // S)):
+        front = _empty_face(rows, cols)
+        back = _empty_face(rows, cols)
+        for leaf in range(leaves_per_face):
+            # Global nesting: the first sheet is the outermost of the booklet, so it
+            # carries page 1 and the last page (classic saddle-stitch assembly).
+            k = sheet_index * leaves_per_face + leaf
+            lr, lc = divmod(leaf, leaf_cols)
+
+            def clip(n):
+                return _page_or_none(n, page_count)
+
+            _put(front, lr, 2 * lc, clip(padded - 2 * k))
+            _put(front, lr, 2 * lc + 1, clip(1 + 2 * k))
+            if geom.duplex:
+                _put(back, lr, cols - 2 - 2 * lc, clip(2 + 2 * k))
+                _put(back, lr, cols - 1 - 2 * lc, clip(padded - 1 - 2 * k))
+        faces = [front] + ([back] if geom.duplex else [])
+        plan.sheets.append(SheetPlan(len(plan.sheets), faces))
+    # guides: cuts between leaves (both axes), fold down the middle of every leaf
+    cell_w = 1.0 / cols
+    cell_h = 1.0 / rows
+    for i in range(1, leaf_cols):
+        plan.cut_lines.append({"kind": "cut", "orientation": "v", "at": i * 2 * cell_w,
+                               "start": 0.0, "end": 1.0})
+    for j in range(1, leaf_rows):
+        plan.cut_lines.append({"kind": "cut", "orientation": "h", "at": j * cell_h,
+                               "start": 0.0, "end": 1.0})
+    for i in range(leaf_cols):
+        plan.fold_lines.append({"kind": "fold", "orientation": "v",
+                                "at": (2 * i + 1) * cell_w, "start": 0.0, "end": 1.0})
+    return plan
+
+
+def _plan_fold_mode(page_count: int, geom: Geometry, job) -> Plan:
+    from . import folds  # imported lazily: fold maps are optional
+    template_fn, kind = {
+        "zine": (folds.zine_template, "zine"),
+        "pocketfold": (folds.pocketfold_template, "pocketfold"),
+    }[job.mode]
+    slots = template_fn()
+    n = len(slots)
+    padded = pad_to(page_count, n)
+    plan = Plan(job.mode, page_count, padded, n, geom)
+    for start in range(0, max(padded, 1), n):
+        sides: dict[int, FaceGrid] = {}
+        for slot in slots:
+            face = sides.setdefault(slot.side, _empty_face(geom.rows, geom.cols))
+            _put(face, slot.row, slot.col,
+                 _page_or_none(start + slot.offset + 1, page_count))
+        plan.sheets.append(SheetPlan(len(plan.sheets), [sides[k] for k in sorted(sides)]))
+    for g in folds.fold_guides(kind):
+        item = dict(g)
+        (plan.cut_lines if item.get("kind") == "cut" else plan.fold_lines).append(item)
+    plan.template_note = getattr(folds, "TEMPLATE_NOTES", {}).get(kind, "")
+    return plan
+
+
+def build_plan(page_count: int, geom: Geometry, job) -> Plan:
+    """Assign logical pages to sheet faces/cells for the job's mode."""
+    if geom.mode == "pages":
+        plan = _plan_pages(page_count, geom, job)
+    elif geom.mode == "nup":
+        plan = _plan_nup(page_count, geom, job)
+    elif geom.mode == "booklet":
+        plan = _plan_booklet(page_count, geom, job)
+    elif geom.mode in ("zine", "pocketfold"):
+        plan = _plan_fold_mode(page_count, geom, job)
+    else:
+        raise ValueError(f"unknown mode {geom.mode!r}")
+    if not plan.sheets:
+        raise RuntimeError("no pages to impose")
+    plan.notes.extend(geom.notes)
+    return plan
+
+
+# --------------------------------------------------------------------------- rendering
+def _cell_rect(geom: Geometry, face_index: int, row: int, col: int, job) -> fitz.Rect:
+    w = geom.sheet_w_mm * PT_PER_MM
+    h = geom.sheet_h_mm * PT_PER_MM
+    cw, ch = w / geom.cols, h / geom.rows
+    rect = fitz.Rect(col * cw, row * ch, (col + 1) * cw, (row + 1) * ch)
+    gap = float(job.sheet.gap_mm or 0.0) * PT_PER_MM / 2
+    if gap:
+        rect = fitz.Rect(rect.x0 + gap, rect.y0 + gap, rect.x1 - gap, rect.y1 - gap)
+    return rect
+
+
+def _inject_links(page, src_page, rect, rotate: int) -> None:
+    """Re-add a source page's external links, mapped into the imposed cell.
+
+    `show_pdf_page` places pixels but not annotations, so every URI link a document
+    carries would be lost on an imposed sheet.  Internal (GoTo) links are left alone —
+    they refer to the logical document, not the sheet.  Rotation is mapped for 0/180;
+    a 90/270 cell is skipped (rare, and the reading PDF keeps the links).
+    """
+    try:
+        src_rect = src_page.rect
+        sx = rect.width / src_rect.width
+        sy = rect.height / src_rect.height
+        cx = rect.x0 + rect.width / 2
+        cy = rect.y0 + rect.height / 2
+
+        def at(x, y):
+            if rotate % 180 == 0:
+                return (rect.x0 + (x - src_rect.x0) * sx, rect.y0 + (y - src_rect.y0) * sy)
+            # 180 within the cell: mirror about the cell centre
+            return (cx - (x - src_rect.x0) * sx, cy - (y - src_rect.y0) * sy)
+
+        for link in src_page.get_links():
+            uri = link.get("uri")
+            # PyMuPDF reports the clickable rectangle under "from" (also seen as
+            # "rect" in some versions): accept either so a link is never dropped
+            r = link.get("rect") or link.get("from")
+            if not uri or not r:
+                continue
+            a = at(r.x0, r.y0)
+            b = at(r.x1, r.y1)
+            page.insert_link({
+                "kind": fitz.LINK_URI, "uri": uri,
+                "from": fitz.Rect(min(a[0], b[0]), min(a[1], b[1]),
+                                  max(a[0], b[0]), max(a[1], b[1])),
+            })
+    except Exception:
+        pass                     # links are cosmetic; the render must never fail for them
+
+
+def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
+                *, cut_lines: list[dict] | None = None) -> dict:
+    """Draw every sheet face and save the print-ready PDF."""
+    geom = plan.geom
+    src = fitz.open(str(src_pdf))
+    out = fitz.open()
+    W, H = geom.sheet_w_mm * PT_PER_MM, geom.sheet_h_mm * PT_PER_MM
+    rotate_map = _slot_rotations(plan, job)
+    if getattr(geom, "rotate_page", False) and plan.mode == "nup" and not rotate_map:
+        # a portrait logical page turned onto a landscape cell: every cell holds it 90°
+        rotate_map = {(f, r, c): 90
+                      for f in range(len(plan.sheets[0].faces))
+                      for r in range(geom.rows) for c in range(geom.cols)}
+    for sheet in plan.sheets:
+        for face_index, face in enumerate(sheet.faces):
+            page = out.new_page(width=W, height=H)
+            for row, line in enumerate(face):
+                for col, number in enumerate(line):
+                    if not number:
+                        continue
+                    if number - 1 >= src.page_count:
+                        continue
+                    rect = _cell_rect(geom, face_index, row, col, job)
+                    rotate = rotate_map.get((face_index, row, col), 0)
+                    keep_proportion = False
+                    src_page = src[number - 1]
+                    pr, cr = (src_page.rect.width / max(1e-6, src_page.rect.height),
+                              rect.width / max(1e-6, rect.height))
+                    if abs(pr - cr) > 0.02 and rotate % 180 == 0:
+                        keep_proportion = True
+                        side = min(rect.width / src_page.rect.width,
+                                   rect.height / src_page.rect.height)
+                        bw, bh = src_page.rect.width * side, src_page.rect.height * side
+                        rect = fitz.Rect(rect.x0 + (rect.width - bw) / 2,
+                                         rect.y0 + (rect.height - bh) / 2,
+                                         rect.x0 + (rect.width + bw) / 2,
+                                         rect.y0 + (rect.height + bh) / 2)
+                    page.show_pdf_page(rect, src, number - 1, keep_proportion=keep_proportion,
+                                       rotate=rotate)
+                    if rotate % 180 == 0:
+                        _inject_links(page, src_page, rect, rotate)
+            guides = job.sheet.guides
+            if guides == "style":
+                guides = "fold+cut" if plan.cut_lines and geom.mode in (
+                    "zine", "pocketfold") else (
+                    "fold" if geom.mode == "booklet" else "none")
+            cuts = (plan.cut_lines or []) + list(cut_lines or [])
+            pdfops.draw_grid_guides(page, geom, guides, cut_lines=cuts)
+            if overlay.overlay_enabled(job):
+                overlay.draw_sheet_cells(page, geom, float(job.sheet.gap_mm or 0.0),
+                                         parts=job.sheet.guides_overlay,
+                                         rotations=rotate_map, face_index=face_index)
+            if job.sheet.marks != "none":
+                rects = [_cell_rect(geom, face_index, r, c, job)
+                         for r in range(geom.rows) for c in range(geom.cols)]
+                pdfops.draw_cell_marks(page, rects, job.sheet.marks)
+    flip = job.sheet.flip
+    if geom.duplex and flip == "long" and geom.mode in ("pages", "nup"):
+        # Back faces of a long-edge (side-bound) pack must carry a half-turn so the
+        # second side reads upright when the sheet is flipped over its long edge.
+        # Set the /Rotate flag on the odd (back) pages instead of re-rendering the
+        # whole PDF through a second document: the output is identical (content,
+        # guides and overlay turn together) and the injected URI links survive —
+        # the old copy loop dropped every annotation on *both* faces.
+        for i in range(1, out.page_count, 2):
+            out[i].set_rotation((out[i].rotation + 180) % 360)
+    out.set_metadata({"title": Path(out_pdf).stem,
+                      "subject": f"mdprint {plan.mode}: {plan.sheet_count} sheets, "
+                                 f"{plan.padded} logical pages, duplex={geom.duplex} "
+                                 f"flip={flip}, {geom.cols}x{geom.rows} per face"})
+    out.save(str(out_pdf), garbage=4, deflate=True)
+    out.close()
+    src.close()
+    return plan.as_dict() | {"path": str(out_pdf)}
+
+
+def slot_rotations(plan: Plan, job) -> dict:
+    """Rotation per cell for fold templates (identical on every sheet).
+
+    Keys are ``(face_index, row, col)``.  Fold templates only ever use 0/180 — a
+    half-turn leaves a type area where it was, which is why the overlay can treat
+    "90/270" as the only case that swaps margins and column direction.
+    """
+    if plan.mode not in ("zine", "pocketfold"):
+        return {}
+    try:
+        from . import folds
+    except Exception:
+        return {}
+    tpl = {"zine": folds.zine_template,
+           "pocketfold": folds.pocketfold_template}[plan.mode]()
+    return {(slot.side, slot.row, slot.col): getattr(slot, "rotate", 0) for slot in tpl}
+
+
+#: kept for callers that used the private name
+_slot_rotations = slot_rotations
+
+
+def face_index_for_page(plan: Plan, page_index: int) -> tuple[int, int]:
+    """(sheet, face) of the imposed PDF page with this 0-based index.
+
+    Walks the plan instead of assuming a fixed number of faces per sheet, so a plan
+    whose last sheet carries fewer faces cannot shift the mapping.
+    """
+    if page_index < 0:
+        raise ValueError("page_index must be >= 0")
+    for sheet in plan.sheets:
+        count = len(sheet.faces)
+        if page_index < count:
+            return sheet.index, page_index
+        page_index -= count
+    last = plan.sheets[-1].index if plan.sheets else 0
+    return last, 0
+
+
+def printed_index_for_page(plan: Plan, logical_page: int) -> int | None:
+    """0-based printed PDF page that carries this 1-based logical page (None if dropped).
+
+    The inverse of `face_index_for_page`, used to point PDF bookmarks at the sheet a
+    chapter actually lands on.
+    """
+    index = 0
+    for sheet in plan.sheets:
+        for face in sheet.faces:
+            for line in face:
+                for number in line:
+                    if number == logical_page:
+                        return index
+            index += 1
+    return None
+
+
+# --------------------------------------------------------------------------- reports
+FACE_NAMES = ("Front", "Back")
+
+
+def sheet_outline(plan: Plan, entries: list) -> list[list]:
+    """Bookmark tree for an imposed PDF: one node per printed face, headings nested.
+
+    `entries` is [[level, title, logical page], …]; every heading is placed under the
+    face that carries its logical page, so the outline of a booklet reads
+    "Sheet 1 · Front → chapter …".
+    """
+    tree: list[list] = []
+    printed = 0
+    for sheet in plan.sheets:
+        for face_index, face in enumerate(sheet.faces):
+            printed += 1
+            name = FACE_NAMES[face_index] if face_index < len(FACE_NAMES) \
+                else f"Page {face_index + 1}"
+            tree.append([1, f"Sheet {sheet.index + 1} · {name}", printed])
+            numbers = {number for line in face for number in line if number}
+            for entry in entries or []:
+                if int(entry[2]) in numbers:
+                    tree.append([min(6, max(2, int(entry[0]) + 1)), str(entry[1]), printed])
+    return tree
+
+
+def face_text(face: FaceGrid) -> list[str]:
+    width = max((len(str(p)) if p else 2) for line in face for p in line)
+    return [" ".join((str(p).rjust(width) if p else "·".rjust(width)) for p in line)
+            for line in face]
+
+
+def plan_text(plan: Plan, max_sheets: int = 6) -> str:
+    """ASCII map of the first sheets — used by the CLI and the TUI preview."""
+    lines: list[str] = []
+    names = ["Front", "Back"]
+    for sheet in plan.sheets[:max_sheets]:
+        lines.append(f"Sheet {sheet.index + 1}")
+        for fi, face in enumerate(sheet.faces):
+            header = "  " + (names[fi] if fi < len(names) else f"Page {fi + 1}")
+            lines.append(header)
+            for row in face_text(face):
+                lines.append("    " + row)
+    if len(plan.sheets) > max_sheets:
+        lines.append(f"… {len(plan.sheets) - max_sheets} more sheets")
+    return "\n".join(lines)
+
+
+def assembly_instructions(plan: Plan, job) -> str:
+    geom = plan.geom
+    out = [f"mdprint – assembly instructions ({plan.mode})",
+           f"Paper size: {geom.sheet_paper} {geom.sheet_w_mm:.0f}x{geom.sheet_h_mm:.0f}mm "
+           f"({geom.orientation})",
+           f"Logical page: {geom.page_w_mm:.2f}x{geom.page_h_mm:.2f}mm "
+           f"({geom.page_paper_name}), {geom.content_columns} columns",
+           f"Grid: {geom.cols} x {geom.rows} per printed side, "
+           f"{'duplex, short edge' if geom.duplex and job.sheet.flip == 'short' else ''}"
+           f"{'duplex, long edge' if geom.duplex and job.sheet.flip == 'long' else ''}"
+           f"{'single-sided' if not geom.duplex else ''}",
+           f"Sheets: {plan.sheet_count}  ·  logical pages: {plan.page_count} "
+           f"(padded to {plan.padded})", ""]
+    if plan.mode == "booklet":
+        cuts_v = [c for c in plan.cut_lines if c["orientation"] == "v"]
+        cuts_h = [c for c in plan.cut_lines if c["orientation"] == "h"]
+        folds_v = [f for f in plan.fold_lines if f["orientation"] == "v"]
+        out += [
+            "1. Print at 100 % / actual size, do NOT enable the booklet option",
+            "   in the printer driver – the PDF is already imposed.",
+            f"2. Cut lengthwise: {len(cuts_v)} cut(s) – also split the sheet",
+            f"   edges crosswise: {len(cuts_h)} cut(s).",
+            f"3. Fold: {len(folds_v)} fold line(s) per sheet (see fold marks).",
+            "4. Nest the folded sheets into each other at the centre, sorted by",
+            "   the printed page numbers; staple at the spine if needed.",
+        ]
+    elif plan.mode == "zine":
+        out += [
+            "1. Print single-sided, 100 %, no scaling.",
+            "2. Crease every fold line with a bone folder first, then open again.",
+            "3. Cut through the cut line (dashed).",
+            "4. Push the sheet together like a concertina until page 1",
+            "   ends up at the front and the pages read in sequence.",
+            "",
+            "Note: this is exactly how a PocketMod is folded – the PocketMod is",
+            "   this 8-page fold (one sheet, one cut).",
+        ]
+        if plan.template_note:
+            out += ["", f"Note: {plan.template_note}"]
+    elif plan.mode == "pocketfold":
+        out += [
+            "1. Print single-sided, 100 %, no scaling.",
+            "2. Fold in half lengthwise (x = 50 %), then open again.",
+            "3. Fold in half crosswise (y = 50 %).",
+            "4. Fold the two outer arms (x = 25 % / 75 %) inward –",
+            "   no cut needed; the inside ends up on the back.",
+            "5. Closed, page 1 faces front and page 8 faces back;",
+            "   open it up to reveal the long inner spread (pages 4-7).",
+        ]
+        if plan.template_note:
+            out += ["", f"Note: {plan.template_note}"]
+    else:
+        out += ["1. Print as specified (no scaling).",
+                "2. Separate at the crop marks if needed."]
+    if geom.duplex:
+        edge = "short sheet edge" if job.sheet.flip == "short" else "long sheet edge"
+        out += ["", f"Printer: duplex, flip on the {edge}."]
+    return "\n".join(out)

@@ -1,0 +1,387 @@
+"""Markdown → HTML for print, with width-aware code fitting and print structure."""
+from __future__ import annotations
+
+import html as _html
+import re
+import unicodedata
+from dataclasses import dataclass, field
+
+from markdown_it import MarkdownIt
+from mdit_py_plugins.deflist import deflist_plugin
+from mdit_py_plugins.footnote import footnote_plugin
+
+from .geometry import Geometry
+from .paper import PT_PER_MM
+from .spec import Job
+from .styles import Style
+
+_NUMERIC = re.compile(r"^[-+\u2212]?\s?\d[\d\s.,]*(?:\s?(?:%|mm|cm|pt|\u20ac|\$|kg|g|h|min|s|ms|dB|kHz))?$")
+_SLUG = re.compile(r"[^a-z0-9]+")
+
+
+def code_cells(s: str) -> int:
+    """Terminal cells of a string (wide CJK/emoji count as two)."""
+    count = 0
+    for c in s:
+        if unicodedata.combining(c) or c in ("\ufe0f", "\ufe0e", "\u200d"):
+            continue
+        count += 2 if unicodedata.east_asian_width(c) in ("W", "F") or ord(c) > 0xFFFF else 1
+    return count
+
+
+def slugify(text: str) -> str:
+    t = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return _SLUG.sub("-", t.lower()).strip("-") or "section"
+
+
+@dataclass
+class RenderStats:
+    code_blocks: int = 0
+    wide_code_blocks: int = 0
+    shrunk_code_blocks: int = 0
+    headings: int = 0
+    footnotes: int = 0
+    images: int = 0
+    tables: int = 0
+    wide_tables: int = 0
+    span_widths: list[int] = field(default_factory=list)   # text columns each table spans
+    tasks: int = 0
+    chars: int = 0
+    words: int = 0
+    frontmatter_keys: list[str] = None  # type: ignore[assignment]
+    frontmatter: dict = field(default_factory=dict)
+    outline: list = field(default_factory=list)     # [[level, title], …] for PDF bookmarks
+
+    def as_dict(self) -> dict:
+        d = self.__dict__.copy()
+        d["frontmatter_keys"] = list(self.frontmatter_keys or [])
+        d["outline"] = [list(item) for item in self.outline]
+        d["frontmatter"] = dict(self.frontmatter)
+        d["span_widths"] = list(self.span_widths)
+        return d
+
+
+# --------------------------------------------------------------------------- frontmatter
+def split_frontmatter(text: str) -> tuple[dict[str, str], str]:
+    """Minimal YAML frontmatter reader (key: value, quoted or plain)."""
+    if not text.startswith("---"):
+        return {}, text
+    m = re.match(r"^---[ \t]*\r?\n(.*?)\r?\n(?:---|\.\.\.)[ \t]*\r?\n?", text, re.S)
+    if not m:
+        return {}, text
+    body, out = m.group(1), {}
+    for line in body.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        v = v.strip().strip("'\"")
+        if v.startswith("[") and v.endswith("]"):
+            v = ", ".join(x.strip().strip("'\"") for x in v[1:-1].split(",") if x.strip())
+        out[k.strip()] = v
+    return out, text[m.end():]
+
+
+META_KEYS = ("author", "autor", "date", "datum", "version", "status", "tags",
+             "project", "source", "client", "kunde", "kurs", "ort")
+
+
+def title_block_html(meta: dict[str, str]) -> str:
+    title = meta.get("title") or meta.get("titel") or ""
+    subtitle = meta.get("subtitle") or meta.get("untertitel") or meta.get("description") or ""
+    rest = [f"{k}: {meta[k]}" for k in META_KEYS if meta.get(k)]
+    parts = ['<div class="mdp-title-block">']
+    if title:
+        parts.append(f"<h1>{_html.escape(title)}</h1>")
+    if subtitle:
+        parts.append(f'<p class="mdp-subtitle">{_html.escape(subtitle)}</p>')
+    if rest:
+        parts.append(f'<p class="mdp-meta">{_html.escape("  ·  ".join(rest))}</p>')
+    parts.append("</div>")
+    return "".join(parts) if (title or subtitle or rest) else ""
+
+
+# --------------------------------------------------------------------------- code fitting
+def fit_code_size(longest_cells: int, narrow_pt: float, wide_pt: float, want_pt: float,
+                  ratio: float, min_pt: float) -> tuple[float, bool]:
+    """Return (pt, wide). Prefers staying inside one column; spans both if needed."""
+    cells = max(1, longest_cells)
+    narrow = narrow_pt / cells / ratio * 0.985
+    wide = wide_pt / cells / ratio * 0.985
+    if narrow >= min(want_pt, 2.35):
+        return max(min_pt, min(want_pt, narrow)), False
+    if wide > narrow * 1.04 and wide > min_pt:
+        return max(min_pt, min(want_pt, wide)), True
+    return max(min_pt, min(want_pt, narrow)), False
+
+
+def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, base_pt: float):
+    c = job.content
+    ratio = c.code_font_ratio
+    narrow_pt = geom.column_w_mm * PT_PER_MM - 0.85 * PT_PER_MM
+    wide_pt = geom.usable_w_mm * PT_PER_MM - 0.85 * PT_PER_MM
+
+    def render(_renderer, tokens, idx, _options, _env):
+        token = tokens[idx]
+        info = (token.info or "").strip()
+        if info == "pagebreak":
+            # a fence of the form ```pagebreak — the one sanctioned way to force a page
+            # break (also used to join combined files); not a code block
+            return '<div class="mdp-break"></div>'
+        code = (token.content.replace("\r\n", "\n").replace("\r", "\n")
+                .expandtabs(c.tab_size))
+        lines = code.split("\n")
+        while lines and not lines[-1].strip():
+            lines.pop()
+        longest = max((code_cells(line) for line in lines), default=1)
+        stats.code_blocks += 1
+        lang = (token.info or "").strip().split()[0] if token.info else ""
+        classes = ["mdp-code"]
+        style_attr = ""
+        if c.code_wrap:
+            classes.append("mdp-wrap")
+        else:
+            size, wide = fit_code_size(longest, narrow_pt, wide_pt, base_pt, ratio,
+                                       c.code_min_pt if c.code_autofit else base_pt)
+            if wide:
+                stats.wide_code_blocks += 1
+                classes.append("mdp-wide")
+            else:
+                classes.append("mdp-narrow")
+            if size < base_pt * 0.999:
+                stats.shrunk_code_blocks += 1
+                style_attr = f' style="font-size:{size:.3f}pt"'
+        if len(lines) > 46:
+            classes.append("mdp-long")
+        attr = f' data-lang="{_html.escape(lang)}"' if lang else ""
+        return (f'<pre class="{" ".join(classes)}"{attr}{style_attr}><code>'
+                f"{_html.escape(code)}</code></pre>\n")
+
+    return render
+
+
+# --------------------------------------------------------------------------- post-processing
+def _tasks(markup: str, stats: RenderStats) -> str:
+    def repl(m):
+        done = m.group(1).lower() == "x"
+        stats.tasks += 1
+        cls = "mdp-task mdp-done-item" if done else "mdp-task"
+        box = 'mdp-box mdp-done' if done else 'mdp-box'
+        return f'<li class="{cls}"><span class="{box}"></span>'
+
+    return re.sub(r"<li>\[([ xX])\]\s*", repl, markup)
+
+
+def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats) -> str:
+    c = job.content
+
+    def table_repl(m):
+        block = m.group(0)
+        head = re.search(r"<tr>(.*?)</tr>", block, re.S)
+        ncols = len(re.findall(r"<th[\s>]", head.group(1))) if head else 0
+        stats.tables += 1
+        classes = ""
+        # Grade the widening by the table's own width: in a 4-column layout a 2-column
+        # table spans 2 columns, a 3-column table spans 3, and anything as wide or wider
+        # than the text spans all of them.  `span_min_table_cols` is the floor (narrower
+        # tables stay inside their column), the text width is the ceiling.
+        span = min(ncols, geom.content_columns) if ncols else 0
+        # A floated table cannot also span columns (column-span and float fight in
+        # Chromium) — text-wrap mode wins over widening: the table keeps its own
+        # part of the column and the paragraphs flow around it.
+        if c.table_wrap in ("left", "right"):
+            classes = f' class="mdp-table-wrap-{c.table_wrap}"'
+        elif (c.span_wide_tables and geom.content_columns > 1
+                and ncols >= max(2, c.span_min_table_cols)):
+            # the full width needs no width rule: `table{width:100%}` already spans it
+            grade = f" mdp-span-{span}" if span < geom.content_columns else ""
+            classes = f' class="mdp-span{grade} mdp-table-wide"'
+            stats.wide_tables += 1
+            stats.span_widths.append(span)
+        return f"<table{classes}>" + block[len("<table>"):]
+
+    markup = re.sub(r"<table>.*?</table>", table_repl, markup, flags=re.S)
+
+    def cell_repl(m):
+        attrs = m.group(1) or ""
+        inner = m.group(2)
+        text = re.sub(r"<[^>]+>", "", inner).strip()
+        if _NUMERIC.match(text):
+            cls = "mdp-num"
+            if 'class="' in attrs:
+                attrs = attrs.replace('class="', f'class="{cls} ', 1)
+            else:
+                attrs = f' class="{cls}"' + attrs
+        return f"<td{attrs}>{inner}</td>"
+
+    return re.sub(r"<td([^>]*)>(.*?)</td>", cell_repl, markup, flags=re.S)
+
+
+def _clean_footnote_labels(markup: str) -> str:
+    """Show `[1]` for every reference to note 1.
+
+    The plugin puts the anchor id (`fnref1:1`) into the visible label as well, so a
+    second reference to the same note reads `[1:1]` — the suffix is only needed in the
+    anchor.  The distinct anchors stay, which keeps one back-arrow per reference.
+    """
+    def repl(match: re.Match) -> str:
+        number = re.sub(r"\D", "", match.group("href")) or "?"
+        return f"{match.group('pre')}[{number}]"
+
+    return re.sub(r'(?P<pre><sup class="footnote-ref"><a href="#(?P<href>fn[^"]+)"[^>]*>)'
+                  r"\[[^\]]*\]", repl, markup)
+
+
+def _figures(markup: str, job: Job) -> str:
+    """Turn an image with alt text into a captioned figure.
+
+    The base stylesheet styles figure/figcaption but nothing ever emits them —
+    `![alt](url)` came out as a bare `<img>` in a paragraph, so the alt text was
+    invisible and the caption styles were dead.  With `figure_captions` on, an
+    image that has non-empty alt text becomes `<figure><img…><figcaption>alt</figcaption>
+    </figure>`; a title in the markdown link (`![alt](url "Title")`) wins over alt.
+    """
+    if not job.content.figure_captions:
+        return markup
+
+    def repl(m):
+        whole = m.group(0)
+        tag = m.group("tag")
+        alt = ""
+        m_alt = re.search(r'alt="([^"]*)"', tag)
+        if m_alt:
+            alt = _html.unescape(m_alt.group(1))
+        m_title = re.search(r'title="([^"]*)"', tag)
+        caption = _html.unescape(m_title.group(1)) if m_title and m_title.group(1) else alt
+        if not caption:
+            return whole
+        # a standalone image (only content of its paragraph) becomes a figure;
+        # an image inline in running text keeps the paragraph
+        pre, post = m.group("pre") or "", m.group("post") or ""
+        if re.fullmatch(r"\s*<p>\s*", pre) and re.fullmatch(r"\s*</p>", post):
+            return f"<figure>{tag}<figcaption>{_html.escape(caption)}</figcaption></figure>"
+        return whole
+
+    pattern = r"(?P<pre><p>)?(?P<tag><img[^>]*>)(?P<post></p>)?"
+    return re.sub(pattern, repl, markup)
+
+
+def _drop_caps(markup: str, job: Job) -> str:
+    """Put the drop-cap class on the first paragraph after a heading.
+
+    The base stylesheet styles `p.mdp-dropcap::first-letter` (floated initial,
+    sized by --mdp-dropcap-size) — mark this paragraph here so a heading's first
+    paragraph opens with a decorated initial.  Only h1/h2 open a section.
+    """
+    if not job.content.drop_caps:
+        return markup
+
+    def repl(m):
+        p_open = m.group("open")
+        return m.group("head") + p_open.replace(
+            "<p", '<p class="mdp-dropcap"', 1) + m.group("rest")
+
+    pattern = (r"(?P<head><h[12][^>]*>.*?</h[12]>\s*)"
+               r"(?P<open><p[ >][^>]*>)(?P<rest>.*?)(?=<h[12]|$)")
+    return re.sub(pattern, repl, markup, flags=re.S)
+
+
+def _heading_ids_and_toc(markup: str, job: Job) -> tuple[str, list[tuple[int, str, str]], str]:
+    """Assign stable ids to h1..h3, collect them for the PDF outline, optionally build a TOC."""
+    entries: list[tuple[int, str, str]] = []
+    seen: dict[str, int] = {}
+
+    def repl(m):
+        level, inner = int(m.group(1)), m.group(2)
+        label = re.sub(r"<[^>]+>", "", inner)
+        label = _html.unescape(label).strip()
+        slug = slugify(label)
+        if slug in seen:
+            seen[slug] += 1
+            slug = f"{slug}-{seen[slug]}"
+        else:
+            seen[slug] = 0
+        entries.append((level, slug, label))
+        return f'<h{level} id="{slug}">{inner}</h{level}>'
+
+    markup = re.sub(r"<h([1-3])>(.*?)</h\1>", repl, markup, flags=re.S)
+    toc = ""
+    if job.content.toc and entries:
+        items = []
+        for level, slug, label in entries:
+            cls = f' class="mdp-toc-l{level}"' if level > 1 else ""
+            items.append(f'<li{cls}><a href="#{slug}">{_html.escape(label)}</a></li>')
+        toc = ('<nav class="mdp-toc">' + "".join(items) + "</nav>")
+    return markup, entries, toc
+
+
+# --------------------------------------------------------------------------- main entry
+def build_html(source: str, geom: Geometry, style: Style, job: Job,
+               code_base_pt: float) -> tuple[str, str, dict]:
+    """Return (markup_for_<main>, raw_text_used, stats_dict)."""
+    c = job.content
+    stats = RenderStats()
+    stats.chars = len(source)
+    stats.words = len(source.split())
+
+    meta, body = split_frontmatter(source)
+    stats.frontmatter_keys = sorted(meta)
+
+    prelude = ""
+    if meta:
+        verbatim = c.frontmatter_mode in ("verbatim", "both")
+        if verbatim:
+            blob = "---\n" + "\n".join(f"{k}: {v}" for k, v in meta.items()) + "\n---"
+            prelude += ('<pre class="mdp-frontmatter">' + _html.escape(blob) + "</pre>")
+        if c.title_block and c.frontmatter_mode in ("title-block", "both"):
+            prelude += title_block_html(meta)
+
+    parser = (MarkdownIt("default", {"html": False, "typographer": False, "breaks": False,
+                                     "linkify": False})
+              .enable(["table", "strikethrough"]))
+    if c.footnotes:
+        parser.use(footnote_plugin)
+    parser.use(deflist_plugin)
+    renderer = _code_renderer(geom, job, style, stats, code_base_pt)
+    parser.add_render_rule("fence", renderer)
+    parser.add_render_rule("code_block", renderer)
+    markup = parser.render(body)
+
+    markup = _tasks(markup, stats)
+    markup = _tables(markup, job, geom, stats)
+    markup = _figures(markup, job)
+    markup = _drop_caps(markup, job)
+    if c.footnotes:
+        markup = _clean_footnote_labels(markup)
+    markup, outline, toc = _heading_ids_and_toc(markup, job)
+    stats.headings = len(outline)
+    stats.footnotes = len(re.findall(r'class="footnote-item"', markup))
+    stats.images = len(re.findall(r"<img[\s>]", markup))
+    if toc:
+        markup = toc + markup
+
+    classes = []
+    if c.section_numbering:
+        classes.append("mdp-numbered")
+    if c.heading_decoration == "plain":
+        classes.append("mdp-plain-headings")
+    elif c.heading_decoration == "none":
+        classes.append("mdp-no-decoration")
+    if not c.boxes:
+        classes.append("mdp-nobox")
+    main_open = f'<main class="{" ".join(classes)}">' if classes else "<main>"
+    markup_out = main_open + prelude + markup + "</main>"
+    # the caller needs the outline (PDF bookmarks) and the front matter (PDF metadata)
+    stats.outline = [[level, label] for level, _slug, label in outline]
+    stats.frontmatter = dict(meta)
+    return markup_out, body, stats.as_dict()
+
+
+def html_document(markup: str, css: str, base_url: str | None = None,
+                  lang: str = "de") -> str:
+    base = f"<base href='{_html.escape(base_url, quote=True)}'>" if base_url else ""
+    return ("<!doctype html><html lang='" + lang + "'>"
+            "<head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+            f"{base}<style>{css}</style></head><body>{markup}</body></html>")

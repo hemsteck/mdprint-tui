@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# mdprint runtime artifacts (never commit generated output)
+out/
+.cache/
+mdprint-check/
+*.pdf
+*.css
+*.html
+*.job.json
+*_Montage.txt
+*_Leseseiten.pdf
+*_Kontrolle.txt
+*_Kontrolle.pdf
+
+# secrets / credentials
+gh_token_local.txt
+*.token
+.env
+
+# OS / editors
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/

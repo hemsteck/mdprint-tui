@@ -1,0 +1,319 @@
+"""Resolve a job + style into concrete page/sheet geometry (millimetres).
+
+One rule everywhere: the *logical page* is the page the Markdown is typeset on,
+the *sheet* is the paper that comes out of the printer, and the grid is the
+cols x rows arrangement of logical pages on one face of that sheet.
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+
+from .paper import Paper, paper as get_paper
+from .styles import Style
+
+A_ASPECT = 1.0 / math.sqrt(2.0)          # portrait ISO page aspect (w/h)
+
+
+def _clamp(v, lo, hi):
+    return max(lo, min(hi, v))
+
+
+def _length_var(value: str | None, default: float) -> float:
+    """Read a simple length from a style variable ('1mm', '0.5pt', '2')."""
+    if not value:
+        return default
+    m = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|in|pt)?\s*$", value)
+    if not m:
+        return default
+    v, unit = float(m.group(1)), (m.group(2) or "mm").lower()
+    return {"mm": v, "cm": v * 10, "in": v * 25.4, "pt": v * 25.4 / 72.0}[unit]
+
+
+@dataclass
+class Geometry:
+    mode: str
+    page_w_mm: float
+    page_h_mm: float
+    sheet_w_mm: float
+    sheet_h_mm: float
+    orientation: str
+    cols: int = 1
+    rows: int = 1
+    margins: tuple[float, float, float, float] = (2.0, 2.0, 2.0, 2.0)
+    content_columns: int = 1
+    column_gap_mm: float = 1.0
+    column_rule: str = "style"
+    pages_per_face: int = 1
+    pages_per_sheet: int = 1
+    duplex: bool = True
+    rotate_page: bool = False
+    scale: float = 1.0                   # typographic auto-scale factor
+    margin_ratio: float = 0.028
+    notes: list[str] = field(default_factory=list)
+    sheet_paper: str = "A4"
+    page_paper_name: str = ""
+
+    # ------------------------------------------------------------------ derived
+    @property
+    def cell_w_mm(self) -> float:
+        return self.sheet_w_mm / self.cols
+
+    @property
+    def cell_h_mm(self) -> float:
+        return self.sheet_h_mm / self.rows
+
+    @property
+    def usable_w_mm(self) -> float:
+        return self.page_w_mm - self.margins[1] - self.margins[3]
+
+    @property
+    def usable_h_mm(self) -> float:
+        return self.page_h_mm - self.margins[0] - self.margins[2]
+
+    @property
+    def column_w_mm(self) -> float:
+        n = max(1, self.content_columns)
+        return (self.usable_w_mm - (n - 1) * self.column_gap_mm) / n
+
+    def nearest_paper_name(self) -> str:
+        """Nearest ISO/US paper name for the logical page (for reports/instructions)."""
+        from .paper import PAPERS
+        best, bestd = None, 1e9
+        for p in PAPERS.values():
+            for w, h in (p.portrait, p.landscape):
+                d = abs(w - self.page_w_mm) + abs(h - self.page_h_mm)
+                if d < bestd:
+                    best, bestd = p, d
+        if best is None:
+            return f"{self.page_w_mm:.2f}×{self.page_h_mm:.2f}mm"
+        landscape = self.page_w_mm > self.page_h_mm
+        name = best.name + (" (landscape)" if landscape else "")
+        if bestd <= 0.5:
+            return name
+        return f"~{name} ({self.page_w_mm:.2f}×{self.page_h_mm:.2f}mm)"
+
+    def describe(self) -> str:
+        duplex = "duplex" if self.duplex else "single-sided"
+        return (f"{self.mode}: {self.page_w_mm:.2f}x{self.page_h_mm:.2f}mm logical "
+                f"({self.content_columns} columns) on {self.sheet_paper} "
+                f"{self.sheet_w_mm:.0f}x{self.sheet_h_mm:.0f}mm {self.orientation}, "
+                f"{self.cols}x{self.rows} per side, {duplex}"
+                f"{', typo scaling x%.2f' % self.scale if self.scale != 1 else ''}")
+
+
+def template_grid(mode: str) -> tuple[int, int]:
+    """cols, rows of a fold template (imported lazily so folds.py stays optional)."""
+    from . import folds
+    tpl = {"zine": folds.zine_template,
+           "pocketfold": folds.pocketfold_template}[mode]()
+    return max(s.col for s in tpl) + 1, max(s.row for s in tpl) + 1
+
+
+def grid_score(cols: int, rows: int, sheet_w: float, sheet_h: float,
+               target_aspect: float = A_ASPECT) -> float:
+    """How close a cols x rows grid comes to portrait ISO page cells (lower better)."""
+    ar = (sheet_w / cols) / (sheet_h / rows)
+    score = abs(math.log(ar / target_aspect)) + 0.02 * abs(rows - 1)
+    if ar > 1.1:                      # landscape cells: fine for nup, poor for booklets
+        score += 0.1
+    return score
+
+
+def split_grid(pages_per_face: int, sheet_w: float, sheet_h: float,
+               target_aspect: float = A_ASPECT,
+               prefer_landscape: bool = False,
+               even_cols: bool = False) -> tuple[int, int, bool]:
+    """Pick cols x rows for `pages_per_face` pages on a sheet of the given size.
+
+    Cells should end up as close to a portrait ISO page as possible; if the
+    best cell is wider than tall the logical page is used rotated.
+    ``even_cols`` restricts to even column counts (required for booklet
+    signatures, where one leaf spans two page cells).
+    """
+    best = None
+    for cols in range(1, pages_per_face + 1):
+        if pages_per_face % cols:
+            continue
+        if even_cols and cols % 2:
+            continue
+        rows = pages_per_face // cols
+        cell_w, cell_h = sheet_w / cols, sheet_h / rows
+        ar = cell_w / cell_h
+        # cells should look like a portrait ISO page; landscape cells are worse
+        score = abs(math.log(ar / target_aspect))
+        # prefer fewer horizontal creases
+        score += 0.02 * abs(rows - 1)
+        if prefer_landscape:
+            score += 0.001
+        if best is None or score < best[0]:
+            best = (score, cols, rows, ar > 1.0)
+    _, cols, rows, rotated = best
+    return cols, rows, rotated
+
+
+def canonical_orientation(mode: str) -> str | None:
+    if mode in ("zine", "pocketfold"):
+        # both single-sheet 8-panel folds are stated on the landscape face
+        return "landscape"
+    return None
+
+
+def resolve(job, style: Style) -> Geometry:
+    """Build the Geometry for a job."""
+    sheet = job.sheet
+    content = job.content
+    p: Paper = get_paper(sheet.paper)
+    mode = job.mode
+    notes: list[str] = []
+
+    duplex = bool(sheet.duplex)
+    if mode == "zine":
+        if sheet.duplex:
+            notes.append(f"{mode} is printed single-sided (duplex ignored)")
+        duplex = False
+    if mode in ("zine", "pocketfold"):
+        # follow the fold template: no back-face slots → single-sided
+        try:
+            from . import folds
+            tpl = {"zine": folds.zine_template,
+                   "pocketfold": folds.pocketfold_template}[mode]()
+            if not any(s.side == 1 for s in tpl):
+                if duplex and mode != "zine":
+                    notes.append(f"{mode} uses only one sheet side – printed single-sided")
+                duplex = False
+            elif not duplex:
+                notes.append(f"{mode} needs both sheet sides – duplex forced")
+                duplex = True
+        except Exception:                      # folds.py optional: keep the sheet setting
+            pass
+
+    wanted = canonical_orientation(mode)
+    orientation = sheet.orientation
+    if orientation != "auto" and wanted and orientation != wanted:
+        notes.append(f"{mode} is designed for {wanted}; printing {orientation}")
+
+    def dims(ori: str) -> tuple[float, float]:
+        return p.landscape if ori == "landscape" else p.portrait
+
+    # ------------------------------------------------------------- grid + sheet
+    cols = rows = 1
+    if mode == "pages":
+        ori = "portrait" if orientation == "auto" else orientation
+        sheet_w, sheet_h = dims(ori)
+    elif mode in ("zine", "pocketfold"):
+        cols, rows = template_grid(mode)
+        ori = (wanted or "portrait") if orientation == "auto" else orientation
+        sheet_w, sheet_h = dims(ori)
+    else:
+        per_sheet = int(sheet.pages_per_sheet or (16 if mode == "booklet" else 4))
+        per_face = max(1, per_sheet // (2 if duplex else 1))
+        even_cols = mode == "booklet"
+        ori_list = ("portrait", "landscape") if orientation == "auto" else (orientation,)
+        candidates = []
+        for ori_c in ori_list:
+            w, h = dims(ori_c)
+            if sheet.cols or sheet.rows:
+                c = int(sheet.cols or 1)
+                r = int(sheet.rows or max(1, per_face // c))
+                if c * r != per_face:
+                    notes.append(f"grid {c}x{r} does not match {per_sheet} pages "
+                                 f"per sheet ({per_face} per printed side)")
+            else:
+                c, r, _ = split_grid(per_face, w, h, even_cols=even_cols)
+            score = (round(grid_score(c, r, w, h), 6), 0 if ori_c == "portrait" else 1)
+            candidates.append((score, ori_c, w, h, c, r))
+        candidates.sort(key=lambda t: t[0])
+        _, ori, sheet_w, sheet_h, cols, rows = candidates[0]
+        if even_cols and cols % 2:
+            notes.append(f"grid {cols}x{rows} has an odd column count – "
+                         f"a booklet needs an even number of columns")
+    orientation = ori
+    pages_per_face = cols * rows
+    pages_per_sheet = pages_per_face * (2 if duplex else 1)
+
+    # ------------------------------------------------------- logical page size
+    rotate_page = False
+    if mode == "pages":
+        page_w, page_h = sheet_w, sheet_h
+    else:
+        page_w, page_h = sheet_w / cols, sheet_h / rows
+        cell_landscape = (sheet_w / cols) > (sheet_h / rows)
+        if mode == "nup" and getattr(sheet, "auto_rotate", False) and cell_landscape:
+            # keep the logical page portrait and turn it on the cell: the page shape
+            # changes and `impose` rotates each placed page 90° to match the cell
+            page_w, page_h = page_h, page_w
+            rotate_page = True
+
+    # ------------------------------------------------------------------ margins
+    ratio = _length_var(style.var("--mdp-margin-ratio"), 0.028)
+    if content.margins_mm:
+        m = [float(x) for x in content.margins_mm]
+        if len(m) == 1:
+            m = m * 4
+        if len(m) != 4:
+            raise ValueError("margins_mm must have 1 or 4 values [top,right,bottom,left]")
+        margins = (m[0], m[1], m[2], m[3])
+    else:
+        base = _clamp(ratio * min(page_w, page_h), 1.0, 14.0)
+        if content.bleed_mm:
+            base = max(0.0, base - float(content.bleed_mm))
+        margins = (base, base, base, base)
+    if (page_w - margins[1] - margins[3]) < 12:
+        notes.append("margins leave less than 12 mm of type width")
+
+    # ------------------------------------------------------------ content columns
+    col_gap = content.column_gap_mm
+    if col_gap is None:
+        col_gap = _length_var(style.var("--mdp-column-gap"), 1.0)
+    col_gap = max(0.0, float(col_gap))
+
+    usable = page_w - margins[1] - margins[3]
+    columns = content.columns or style.default_columns or 1
+    max_cols = max(1, int((usable + col_gap) // (12 + col_gap)))
+    if columns > max_cols:
+        notes.append(f"{columns} columns are too narrow for {page_w:.1f}mm; "
+                     f"limited to {max_cols}")
+        columns = max_cols
+    if columns > 1 and (usable - (columns - 1) * col_gap) / columns < 12:
+        notes.append("column width under 12 mm")
+
+    # ------------------------------------------------------------ typographic scale
+    if content.scale_override:
+        scale = float(content.scale_override)
+    elif content.auto_scale:
+        ref = get_paper(style.ref or "A7")
+        ref_area = ref.w_mm * ref.h_mm
+        area = page_w * page_h
+        scale = (area / ref_area) ** float(content.scale_exponent)
+    else:
+        scale = 1.0
+    scale = _clamp(scale, 0.45, 2.6)
+    # keep the resulting body size inside a printable window unless asked otherwise
+    if content.body_size_pt is None and not content.scale_override:
+        base_pt = style.base_pt() or 5.0
+        if base_pt * scale > 16.0:
+            scale = 16.0 / base_pt
+            notes.append(f"scaling limited to x{scale:.2f} (otherwise "
+                         f"{base_pt * scale:.1f} pt body size)")
+        elif base_pt * scale < 2.2:
+            scale = 2.2 / base_pt
+            notes.append(f"scaling raised to x{scale:.2f} (otherwise "
+                         f"{base_pt * scale:.2f} pt body size)")
+        scaled = base_pt * scale
+        if scaled < 3.4:
+            notes.append(f"body size {scaled:.2f} pt is very small for a booklet – "
+                         f"set --body-size or choose a style meant for A7")
+
+    geom = Geometry(
+        mode=mode, page_w_mm=page_w, page_h_mm=page_h, sheet_w_mm=sheet_w,
+        sheet_h_mm=sheet_h, orientation=orientation, cols=cols, rows=rows,
+        margins=margins, content_columns=int(columns), column_gap_mm=col_gap,
+        column_rule=content.column_rule, pages_per_face=pages_per_face,
+        pages_per_sheet=pages_per_sheet, duplex=duplex, rotate_page=rotate_page,
+        scale=scale, margin_ratio=ratio, notes=notes, sheet_paper=sheet.paper.upper(),
+        page_paper_name="",
+    )
+    geom.page_paper_name = geom.nearest_paper_name()
+    return geom

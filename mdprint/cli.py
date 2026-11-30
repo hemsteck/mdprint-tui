@@ -1,0 +1,713 @@
+"""Command line interface: `python -m mdprint <command> …`."""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import sys
+from pathlib import Path
+
+from . import cache as cachelib
+from . import pipeline
+from .geometry import resolve as resolve_geometry
+from .impose import build_plan, plan_text
+from .overlay import OVERLAY_CHOICES
+from .paper import PAPERS
+from .spec import MODES, ContentSpec, CssSpec, Job, SheetSpec
+from .styles import get_style, load_styles, style_table
+
+
+def _add_build_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("inputs", nargs="*", help="Markdown file(s)")
+    p.add_argument("--mode", choices=MODES, default=None,
+                   help="Default: pages on A4 (1 page per sheet)")
+    p.add_argument("--style", default="", help="style ID, number or name (empty = catalogue default)")
+    p.add_argument("--style-dir", default=None, help="alternative styles/ directory")
+    p.add_argument("--paper", default="A4", help=f"paper size: {', '.join(sorted(PAPERS))}")
+    p.add_argument("--orientation", choices=("auto", "portrait", "landscape"), default="auto")
+    p.add_argument("--pages-per-sheet", type=int, default=None,
+                   help="logical pages per sheet (booklet: 4/8/16, nup: 2/4/6/8/9/16)")
+    p.add_argument("--rows", type=int, default=None, help="grid rows per printed page")
+    p.add_argument("--cols", type=int, default=None, help="grid columns per printed page")
+    p.add_argument("--duplex", dest="duplex", action="store_true", default=None)
+    p.add_argument("--auto-rotate", dest="auto_rotate", action="store_true", default=False,
+                   help="nup: rotate the portrait logical page 90° to fit a landscape cell")
+    p.add_argument("--single-sided", dest="duplex", action="store_false")
+    p.add_argument("--flip", choices=("short", "long"), default="short")
+    p.add_argument("--gap-mm", type=float, default=0.0, help="gap between the pages")
+    p.add_argument("--gutter-mm", type=float, default=0.0)
+    p.add_argument("--guides", choices=("style", "none", "fold", "fold+cut", "crop", "frame"),
+                   default="style")
+    p.add_argument("--marks", choices=("none", "corners", "crosses"), default="none")
+    p.add_argument("--guides-overlay", nargs="?", const="area+columns+cells",
+                   choices=("off", "area", "area+columns", "area+columns+cells", "all"),
+                   default="off",
+                   help="print type-area guides into the PDF: area (margin), "
+                        "+columns, +cells (cells), all (+mm rulers); no value = "
+                        "area+columns+cells")
+    p.add_argument("--page-numbers",
+                   choices=("off", "footer-center", "footer-outer", "header-outer"),
+                   default="footer-center")
+    p.add_argument("--page-offset", type=int, default=1)
+    p.add_argument("--watermark", default="")
+    p.add_argument("--no-reader-pdf", dest="reader_pdf", action="store_false", default=True)
+    p.add_argument("--combine", action="store_true",
+                   help="build all input files as ONE document (each file starts "
+                        "on a new page)")
+
+    p.add_argument("--columns", type=int, default=0, help="text columns (0 = style default)")
+    p.add_argument("--column-gap", type=float, default=None, help="column gap in mm")
+    p.add_argument("--column-rule", choices=("style", "none", "hairline", "solid", "dashed"),
+                   default="style")
+    p.add_argument("--body-size", type=float, default=None, help="body size in pt")
+    p.add_argument("--leading", type=float, default=None, help="leading (factor)")
+    p.add_argument("--weight", type=int, default=None, help="font weight 300..900")
+    p.add_argument("--font", default=None, help="CSS font-family Stack")
+    p.add_argument("--mono-font", default=None)
+    p.add_argument("--font-dir", default=None, help="folder with local .ttf/.otf")
+    p.add_argument("--margin", type=float, default=None, help="page margin in mm")
+    p.add_argument("--margins", default=None, help="four values: top,right,bottom,left")
+    p.add_argument("--scale", type=float, default=None,
+                   help="force type scaling (1.0 = none)")
+    p.add_argument("--no-auto-scale", action="store_true",
+                   help="no automatic font fitting to the page size")
+    p.add_argument("--scale-exponent", type=float, default=0.25)
+    p.add_argument("--heading-scale", type=float, default=1.0, help="headings relative")
+    p.add_argument("--code-scale", type=float, default=1.0)
+    p.add_argument("--inline-code-scale", type=float, default=1.0)
+    p.add_argument("--table-scale", type=float, default=1.0)
+    p.add_argument("--list-scale", type=float, default=1.0)
+    p.add_argument("--quote-scale", type=float, default=1.0)
+    p.add_argument("--image-scale", type=float, default=1.0, help="max. image width (factor)")
+    p.add_argument("--para-gap", type=float, default=None, help="paragraph spacing in mm")
+    p.add_argument("--heading-gap", type=float, default=None)
+    p.add_argument("--list-indent", type=float, default=None)
+    p.add_argument("--first-indent", type=float, default=0.0, help="first-line indent in mm")
+    p.add_argument("--justify", action="store_true", help="justified")
+    p.add_argument("--no-hyphenate", dest="hyphenate", action="store_false", default=True)
+    p.add_argument("--no-code-autofit", dest="code_autofit", action="store_false", default=True)
+    p.add_argument("--code-wrap", action="store_true", help="wrap code instead of shrinking it")
+    p.add_argument("--tab-size", type=int, default=4)
+    p.add_argument("--heading-decoration", choices=("style", "plain", "none"), default="style")
+    p.add_argument("--toc", action="store_true", help="table of contents (h1-h3)")
+    p.add_argument("--no-footnotes", dest="footnotes", action="store_false", default=True,
+                   help="[^1] footnotes and Term/: definition lists are not evaluated")
+    p.add_argument("--numbering", action="store_true", help="number sections")
+    p.add_argument("--drop-caps", action="store_true",
+                   help="large decorated initial on the paragraph after a heading")
+    p.add_argument("--no-figure-captions", dest="figure_captions", action="store_false",
+                   default=True, help="![alt](url) stays a bare image, no caption")
+    p.add_argument("--widows", type=int, default=2, help="min lines a paragraph leaves on a page")
+    p.add_argument("--orphans", type=int, default=2, help="min lines a paragraph keeps on a page")
+    p.add_argument("--small-caps", action="store_true")
+    p.add_argument("--letter-spacing", default="", help="extra tracking, e.g. 0.02em")
+    p.add_argument("--table-banding", choices=("off", "shade", "accent"), default="off",
+                   help="zebra rows on tables")
+    p.add_argument("--table-spacing", default="",
+                   help="extra margin around tables, e.g. 1.5mm")
+    p.add_argument("--table-wrap", choices=("off", "left", "right"), default="off",
+                   help="text flows around the table (left/right float)")
+    p.add_argument("--no-title-block", dest="title_block", action="store_false", default=True)
+    p.add_argument("--frontmatter", choices=("title-block", "verbatim", "both", "hide"),
+                   default="title-block")
+    p.add_argument("--no-boxes", dest="boxes", action="store_false", default=True)
+    p.add_argument("--css-var", action="append", default=[], metavar="NAME=VALUE",
+                   help="set an arbitrary CSS variable (repeatable)")
+    p.add_argument("--css", default="", help="additional CSS (text)")
+    p.add_argument("--css-file", default="", help="additional CSS file (wins last)")
+    p.add_argument("--no-style-css", action="store_true", help="use only 00_base.css")
+    p.add_argument("--no-base-css", action="store_true")
+    p.add_argument("--renderer", choices=("auto", "chromium", "weasyprint"), default="auto")
+    p.add_argument("--browser", default=None, help="path to msedge/chrome")
+    p.add_argument("--out", default="", help="output folder")
+    p.add_argument("--suffix", default="", help="name suffix")
+    p.add_argument("--open", dest="open_after", action="store_true", default=False)
+    p.add_argument("--keep-html", action="store_true")
+    p.add_argument("--job", default="", help="load job JSON (overrides options)")
+    p.add_argument("--preset", default="",
+                   help="preset as a starting point (see: mdprint presets); "
+                        "fine-tuning with --body-size/--scale/--columns/--css-var …")
+    p.add_argument("--save-job", default="", help="write job JSON")
+    p.add_argument("--json", action="store_true", help="print the result as JSON")
+    p.add_argument("--quiet", action="store_true")
+
+
+def apply_job_overrides(job: Job, args) -> Job:
+    """Apply the 'tweak on replay' flags when --job provided the base job."""
+    c = job.content
+    if args.body_size:
+        c.body_size_pt = float(args.body_size)
+    if args.scale:
+        c.scale_override = float(args.scale)
+    if args.columns:
+        c.columns = int(args.columns)
+    if args.column_gap is not None:
+        c.column_gap_mm = float(args.column_gap)
+    if args.leading:
+        c.leading = float(args.leading)
+    if args.font:
+        c.body_font = args.font
+    if getattr(args, "drop_caps", False):
+        c.drop_caps = True
+    if getattr(args, "figure_captions", True) is False:
+        c.figure_captions = False
+    if getattr(args, "widows", 2) != 2:
+        c.widows = int(args.widows)
+    if getattr(args, "orphans", 2) != 2:
+        c.orphans = int(args.orphans)
+    if getattr(args, "small_caps", False):
+        c.small_caps = True
+    if getattr(args, "letter_spacing", ""):
+        c.letter_spacing = args.letter_spacing
+    if getattr(args, "table_banding", "off") != "off":
+        c.table_banding = args.table_banding
+    if getattr(args, "table_spacing", ""):
+        c.table_spacing = args.table_spacing
+    if getattr(args, "table_wrap", "off") != "off":
+        c.table_wrap = args.table_wrap
+    if args.css_var:
+        for item in args.css_var:
+            if "=" in item:
+                k, v = item.split("=", 1)
+                c.variables[k.strip() if k.startswith("--") else f"--mdp-{k.strip()}"] = v.strip()
+    if args.css:
+        job.css.extra_css = args.css
+    if args.css_file:
+        job.css.extra_css_file = args.css_file
+    if args.font_dir:
+        job.css.font_dir = args.font_dir
+    if args.style_dir:
+        job.css.style_dir = args.style_dir
+    if args.auto_rotate:
+        job.sheet.auto_rotate = True
+    if args.guides != "style":
+        job.sheet.guides = args.guides
+    if args.marks != "none":
+        job.sheet.marks = args.marks
+    if args.guides_overlay != "off":
+        job.sheet.guides_overlay = args.guides_overlay
+    if args.page_numbers != "footer-center":
+        job.sheet.page_numbers = args.page_numbers
+    if args.watermark:
+        job.sheet.watermark = args.watermark
+    if args.suffix:
+        job.name_suffix = args.suffix
+    job.open_after = bool(args.open_after)     # replays stay quiet unless --open
+    if getattr(args, "combine", False):
+        job.combine = True                     # an explicit flag beats the preset
+    return job
+
+
+def job_from_args(args) -> Job:
+    """Build a Job from the CLI arguments, or from --job/--preset plus overrides."""
+    if getattr(args, "preset", "") and not args.job:
+        from . import presets as store
+        job = apply_job_overrides(store.get_preset(args.preset), args)
+        job.inputs = [str(x) for x in args.inputs]
+        if args.style:                      # empty default → keep the preset style
+            job.css.style_id = args.style
+        if args.mode:
+            job.mode = args.mode
+        if args.out:
+            job.output_dir = args.out
+        return job
+    if args.job:
+        job = apply_job_overrides(Job.load(args.job), args)
+        if args.inputs:
+            job.inputs = [str(x) for x in args.inputs]
+        if args.style:                      # empty default → keep the saved style
+            job.css.style_id = args.style
+        if args.mode:                       # None = keep the saved mode
+            job.mode = args.mode
+        if args.out:
+            job.output_dir = args.out
+        if args.open_after:
+            job.open_after = True
+        return job
+    variables = {}
+    for item in args.css_var:
+        if "=" not in item:
+            raise SystemExit(f"--css-var expects NAME=VALUE, got {item!r}")
+        k, v = item.split("=", 1)
+        variables[k.strip()] = v.strip()
+    content = ContentSpec(
+        columns=args.columns, column_gap_mm=args.column_gap,
+        column_rule=args.column_rule, body_size_pt=args.body_size, leading=args.leading,
+        weight=args.weight, body_font=args.font, mono_font=args.mono_font,
+        headings_scale=args.heading_scale, code_scale=args.code_scale,
+        inline_code_scale=args.inline_code_scale, table_scale=args.table_scale,
+        list_scale=args.list_scale, quote_scale=args.quote_scale,
+        image_scale=args.image_scale, para_gap_mm=args.para_gap,
+        heading_gap_mm=args.heading_gap, list_indent_mm=args.list_indent,
+        first_line_indent_mm=args.first_indent, justify=args.justify,
+        hyphenate=args.hyphenate, code_autofit=args.code_autofit, code_wrap=args.code_wrap,
+        tab_size=args.tab_size, auto_scale=not args.no_auto_scale,
+        scale_exponent=args.scale_exponent, scale_override=args.scale,
+        heading_decoration=args.heading_decoration, toc=args.toc,
+        footnotes=args.footnotes,
+        section_numbering=args.numbering, title_block=args.title_block,
+        frontmatter_mode=args.frontmatter, boxes=args.boxes,
+        margins_mm=([args.margin] * 4 if args.margin is not None else None),
+        variables=variables,
+    )
+    if args.margins:
+        content.margins_mm = [float(x) for x in args.margins.replace(";", ",").split(",")]
+    sheet = SheetSpec(
+        paper=args.paper, orientation=args.orientation,
+        duplex=(args.duplex if args.duplex is not None else (args.mode or "pages") != "pages"),
+        flip=args.flip,
+        pages_per_sheet=(args.pages_per_sheet if args.pages_per_sheet is not None
+                         else (1 if (args.mode or "pages") == "pages" else None)),
+        rows=args.rows, cols=args.cols,
+        gap_mm=args.gap_mm, gutter_mm=args.gutter_mm, guides=args.guides,
+        marks=args.marks, page_numbers=args.page_numbers, page_offset=args.page_offset,
+        watermark=args.watermark, reader_pdf=args.reader_pdf,
+        guides_overlay=args.guides_overlay,
+    )
+    css = CssSpec(style_id=args.style, style_dir=args.style_dir or "",
+                  font_dir=args.font_dir or "",
+                  extra_css=args.css, extra_css_file=args.css_file,
+                  disable_style_css=args.no_style_css,
+                  disable_base_css=args.no_base_css)
+    return Job(inputs=[str(x) for x in args.inputs], mode=args.mode or "pages",
+               style_id=args.style,
+               content=content, sheet=sheet, css=css, output_dir=args.out,
+               name_suffix=args.suffix, open_after=args.open_after,
+               combine=bool(getattr(args, "combine", False)),
+               keep_html=args.keep_html, renderer=args.renderer)
+
+
+def cmd_build(args) -> int:
+    job = job_from_args(args)
+    if not job.inputs:
+        raise SystemExit("Please specify at least one Markdown file.")
+    if args.save_job:
+        job.save(args.save_job)
+        print(f"Job saved: {args.save_job}")
+
+    def progress(stage: str, detail: str = ""):
+        if not args.quiet:
+            print(f"  [{stage:9}] {detail}")
+
+    style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
+    results = pipeline.build_job(job, progress=progress, style=style)
+    errors = [r for r in results if not r.print_pdf]
+    for r in results:
+        if r.print_pdf:
+            print(f"\n{Path(r.source).name}: {r.summary()}")
+            for w in r.warnings:
+                print(f"  ! {w}")
+    if args.json:
+        print(json.dumps([r.as_dict() for r in results], indent=2, ensure_ascii=False))
+    return 1 if errors else 0
+
+
+def cmd_check(args) -> int:
+    """Build with the type-area overlay, verify the imposition, write the report."""
+    from . import check as checkmod
+    job = job_from_args(args)
+    if not job.inputs:
+        raise SystemExit("Please specify at least one Markdown file.")
+
+    def progress(stage: str, detail: str = ""):
+        if not args.quiet:
+            print(f"  [{stage:9}] {detail}")
+
+    style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
+    sources = list(job.inputs)
+    if job.combine and len(sources) > 1:
+        sources = [sources[0]]          # one check over the merged document
+    reports = []
+    for index, source in enumerate(sources, start=1):
+        one = copy.deepcopy(job)
+        one.inputs = list(job.inputs) if job.combine else [source]
+        report = checkmod.run(one, source, level=args.level, out_dir=args.out or None,
+                              report=not args.no_report, style=style, progress=progress,
+                              fail_on_warning=bool(getattr(args, "fail_on_warning", False)))
+        reports.append(report)
+        print()
+        print(checkmod.report_text(report))
+    if args.json:
+        payload = reports[0].as_dict() if len(reports) == 1 else [r.as_dict() for r in reports]
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    return 0 if all(r.passed for r in reports) else 1
+
+
+def cmd_plan(args) -> int:
+    """Show the sheet map without rendering (fast geometry check)."""
+    job = job_from_args(args)
+    style = get_style(job.css.style_id, args.style_dir)
+    geom = resolve_geometry(job, style)
+    pages = 0
+    if str(args.pages).strip().lower() in ("auto", "gezaehlt", "count"):
+        if not job.inputs:
+            print("--pages auto needs a Markdown file")
+            return 2
+        pages, how = pipeline.count_logical_pages(job, job.inputs[0], style=style)
+        if how == "zu_gross":
+            print(f"document too large for counting (>{pipeline.COUNT_MAX_CHARS} characters); "
+                  f"specify --pages N")
+            return 2
+        print(f"document: {pages} logical pages ({how})")
+    else:
+        pages = int(args.pages) or 16
+    plan = build_plan(pages, geom, job)
+    print(geom.describe())
+    print()
+    print(plan_text(plan))
+    print()
+    from .impose import assembly_instructions
+    print(assembly_instructions(plan, job))
+    return 0
+
+
+def cmd_styles(args) -> int:
+    if args.json:
+        print(json.dumps([s.as_dict() for s in load_styles(args.style_dir)],
+                         indent=2, ensure_ascii=False))
+    else:
+        print(style_table(args.style_dir))
+    return 0
+
+
+def cmd_fonts(args) -> int:
+    """Search the installed fonts and manage favourites."""
+    from . import fonts
+    changed = False
+    for name in args.fav or []:
+        print(("added to favourites: " if fonts.add_favourite(name)
+               else "already a favourite: ") + name)
+        changed = True
+    for name in args.unfav or []:
+        print(("removed from favourites: " if fonts.remove_favourite(name)
+               else "not a favourite: ") + name)
+        changed = True
+    if changed and not (args.query or args.mono or args.kind or args.favourites):
+        return 0
+    pool = fonts.installed() + fonts.folder_families(args.font_dir)
+    rows = fonts.search(" ".join(args.query), families=pool, kind=args.kind,
+                        mono=True if args.mono else None,
+                        favourites_only=args.favourites)
+    if args.favourites:                       # keep favourites that are no longer installed
+        have = {r.name.lower() for r in rows}
+        rows += [f for f in fonts.favourite_families()
+                 if f.name.lower() not in have and not args.query]
+    stars = {n.lower() for n in fonts.favourite_names()}
+    if args.json:
+        print(json.dumps([{"family": f.name, "kind": f.kind, "monospace": f.mono,
+                           "source": f.source, "favourite": f.name.lower() in stars,
+                           "css": f.stack} for f in rows], indent=2, ensure_ascii=False))
+        return 0
+    for fam in rows:
+        mark = "*" if fam.name.lower() in stars else " "
+        note = {"folder": "  (font folder)", "missing": "  (not installed)"}.get(fam.source, "")
+        print(f"{mark} {fam.name:<34} {fam.kind:<11}{note}")
+    print(f"{len(rows)} font(s)" + ("" if not args.query else f" matching '{' '.join(args.query)}'")
+          + f" · {len(stars)} favourite(s) · * = favourite")
+    return 0
+
+
+def cmd_presets(args) -> int:
+    """List every preset (built-ins plus your own) with its effective geometry."""
+    from . import presets as store
+    names = store.all_presets()
+    if getattr(args, "json", False):
+        print(json.dumps({n: store.as_blob(j) for n, j in names.items()},
+                         indent=2, ensure_ascii=False))
+        return 0
+    print(f"Preset file: {store.store_path()}\n")
+    for name, job in sorted(names.items()):
+        kind = "built-in" if store.is_builtin(name) else "own"
+        try:
+            g = resolve_geometry(job, get_style(job.css.style_id or None,
+                                                job.css.style_dir or None))
+            geom = (f"{g.sheet_paper} {g.cols}x{g.rows} "
+                    f"{g.page_w_mm:.1f}x{g.page_h_mm:.1f}mm  "
+                    f"{store.columns_text(g.content_columns)}"
+                    f"{' duplex' if g.duplex else ''}")
+        except Exception as exc:
+            geom = f"(geometry not resolvable: {exc})"
+        print(f"{name:20} {kind} {job.mode:10} {geom}")
+    print("\nApply presets:  mdprint build FILE.md --preset NAME [--columns 3 …]")
+    print("Own presets:    mdprint preset-save NAME … · preset-delete NAME")
+    return 0
+
+
+def cmd_locks(args) -> int:
+    """Show or change which fields a preset may not overwrite."""
+    from . import presets as store
+    from .tui import fields as F
+    locked = store.load_locks()
+    for key in args.lock or []:
+        if key not in F.FIELDS_BY_KEY:
+            print(f"unknown field: {key}")
+            return 2
+        locked.add(key)
+    for key in args.unlock or []:
+        locked.discard(key)
+    if args.clear:
+        locked.clear()
+    if args.lock or args.unlock or args.clear:
+        store.save_locks(locked)
+        print(f"Locks saved: {store.locks_path()}")
+    print(f"{len(locked)} field(s) locked:")
+    for key in sorted(locked):
+        field = F.FIELDS_BY_KEY.get(key)
+        label = field.label if field else "?"
+        value = ""
+        try:
+            value = f"  (current: {F.get_value(store.default_job(), key)})"
+        except Exception:
+            pass
+        print(f"  {key:32} {label}{value}")
+    if not locked:
+        print("  — none: presets overwrite every value again")
+    print("\nLocks apply in the GUI and TUI (“locked” next to the field). "
+          "The CLI stays explicit:\nflags always win, locks are not applied there.")
+    return 0
+
+
+def cmd_swatch(args) -> int:
+    """Render style swatches to disk (the GUI does this in the background)."""
+    from . import presets as store, swatch
+    job = store.get_preset(args.preset) if args.preset else store.default_job()
+    if args.paper:
+        job.sheet.paper = args.paper
+    if args.columns:
+        job.content.columns = args.columns
+    cache = (Path(args.out) if args.out
+             else cachelib.cache_dir() / "swatches")
+    styles = load_styles(args.style_dir or None)
+    needle = (args.style or "").strip().lower()
+    wanted = [s for s in styles
+              if not needle or needle in
+              f"{s.id} {s.name} {s.family} {' '.join(s.tags)}".lower()]
+    if not wanted:
+        print("no matching style found")
+        return 2
+
+    def progress(style_id, info):
+        if isinstance(info, str):
+            print(f"  {style_id:22} {info}")
+        else:
+            print(f"  {style_id:22} {info * 1000:6.0f} ms")
+
+    swatch.prewarm(job, cache, wanted, progress=progress)
+    print(f"\nStyle samples: {cache}")
+    print(swatch.sample_path(cache))
+    return 0
+
+
+def cmd_preset_save(args) -> int:
+    """Save the job described by the given options as a named preset."""
+    from . import presets as store
+    args.job = getattr(args, "job", "") or ""
+    job = job_from_args(args)
+    job.inputs = []                      # a preset never carries the file list
+    path = store.save_preset(args.name, job)
+    print(f"Preset saved: {args.name} → {path}")
+    print(f"  {store.describe(args.name, store.capture(job))}")
+    return 0
+
+
+def cmd_preset_delete(args) -> int:
+    from . import presets as store
+    if store.delete_preset(args.name):
+        print(f"Preset deleted: {args.name}")
+        return 0
+    if store.is_builtin(args.name):
+        print(f"“{args.name}” is a built-in preset (read-only) – "
+              f"nothing deleted.")
+        return 1
+    print(f"Preset not found: {args.name}")
+    return 1
+
+
+def cmd_preset_import(args) -> int:
+    from . import presets as store
+    touched = store.import_presets(args.path, overwrite=not args.keep)
+    print(f"{len(touched)} preset(s) imported: {', '.join(touched) or '—'}")
+    return 0 if touched else 1
+
+
+def cmd_preset_export(args) -> int:
+    from . import presets as store
+    out = store.export_presets(args.path, names=args.name or None)
+    print(f"Presets exported: {out}")
+    return 0
+
+
+def cmd_doctor(args) -> int:
+    info = pipeline.doctor()
+    for k, v in info.items():
+        print(f"{k:12} {v}")
+    return 0 if info.get("browser") and info.get("styles") else 2
+
+
+def cmd_cache(args) -> int:
+    """Show and shrink the scratch cache (previews, style samples, browser profiles)."""
+    root = cachelib.cache_dir(args.dir or None)
+    before = cachelib.stats(root)
+    report = None
+    if args.clear:
+        report = cachelib.clear(root)
+    elif args.prune:
+        report = cachelib.prune(root, budget_mb=args.max_mb)
+    after = cachelib.stats(root)
+    if args.json:
+        print(json.dumps({"before": before, "after": after, "report": report},
+                         ensure_ascii=False, indent=2))
+        return 0
+    print(f"Cache: {root}")
+    print(f"  {after['mb']:.1f} MB in {after['files']} files")
+    for kind, bucket in sorted(after["kinds"].items()):
+        print(f"    {kind:9} {bucket['mb']:7.1f} MB  {bucket['files']:5} files")
+    if report is not None:
+        print("  " + cachelib.describe(report))
+    elif before["mb"] > args.max_mb:
+        print(f"  over budget ({args.max_mb:.0f} MB) – `mdprint cache --prune` cleans up")
+    if not args.stats:
+        print("  Actions: --prune (delete the oldest) · --clear (delete everything)")
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="mdprint", description="Markdown → print-ready PDFs (booklet, A4 columns, "
+                                    "zine, PocketMod) with TUI and CLI.")
+    parser.add_argument("--version", action="store_true")
+    sub = parser.add_subparsers(dest="command")
+
+    p_build = sub.add_parser("build", help="generate PDF(s)")
+    _add_build_options(p_build)
+    p_build.set_defaults(func=cmd_build)
+
+    p_plan = sub.add_parser("plan", help="show the imposition plan (without rendering)")
+    _add_build_options(p_plan)
+    p_plan.add_argument("--pages", default="16",
+                        help="test page count or 'auto' (count the document – renders once)")
+    p_plan.set_defaults(func=cmd_plan)
+
+    p_check = sub.add_parser("check", help="control sheet: overlay PDF, imposition "
+                                           "check and one-sided report")
+    _add_build_options(p_check)
+    p_check.add_argument("--level", choices=OVERLAY_CHOICES, default=None,
+                         help="scope of the guides (default: as in the job, otherwise all)")
+    p_check.add_argument("--no-report", action="store_true",
+                         help="no report PDF (the text report is still printed)")
+    p_check.add_argument("--fail-on-warning", action="store_true",
+                         help="exit code 1 on warnings too (own "
+                              "type-area notes do not count)")
+    p_check.set_defaults(func=cmd_check)
+
+    p_styles = sub.add_parser("styles", help="show the style catalogue")
+    p_styles.add_argument("--json", action="store_true")
+    p_styles.add_argument("--style-dir", default=None)
+    p_styles.set_defaults(func=cmd_styles)
+
+    p_fonts = sub.add_parser("fonts", help="search installed fonts, manage favourites")
+    p_fonts.add_argument("query", nargs="*", help="words that must all appear in the name")
+    p_fonts.add_argument("--mono", action="store_true", help="monospace families only")
+    p_fonts.add_argument("--kind", choices=("serif", "sans-serif", "monospace", "cursive",
+                                            "fantasy"), default=None)
+    p_fonts.add_argument("--favourites", "--favorites", action="store_true",
+                         help="only your favourites")
+    p_fonts.add_argument("--fav", action="append", metavar="NAME", help="add a favourite")
+    p_fonts.add_argument("--unfav", action="append", metavar="NAME",
+                         help="remove a favourite")
+    p_fonts.add_argument("--font-dir", default=None,
+                         help="also list the families a font folder provides")
+    p_fonts.add_argument("--json", action="store_true")
+    p_fonts.set_defaults(func=cmd_fonts)
+
+    p_presets = sub.add_parser("presets", help="show presets "
+                                                "(built-in + own)")
+    p_presets.add_argument("--json", action="store_true")
+    p_presets.set_defaults(func=cmd_presets)
+
+    p_psave = sub.add_parser("preset-save", help="save the current options as a preset")
+    _add_build_options(p_psave)
+    p_psave.add_argument("name", help="name of the preset")
+    p_psave.set_defaults(func=cmd_preset_save)
+
+    p_pdel = sub.add_parser("preset-delete", help="delete a custom preset")
+    p_pdel.add_argument("name")
+    p_pdel.set_defaults(func=cmd_preset_delete)
+
+    p_pimp = sub.add_parser("preset-import", help="import presets from JSON")
+    p_pimp.add_argument("path")
+    p_pimp.add_argument("--keep", action="store_true",
+                        help="do not overwrite existing presets")
+    p_pimp.set_defaults(func=cmd_preset_import)
+
+    p_pexp = sub.add_parser("preset-export", help="export presets as JSON")
+    p_pexp.add_argument("path")
+    p_pexp.add_argument("--name", action="append", default=None,
+                        help="only this preset (repeatable)")
+    p_pexp.set_defaults(func=cmd_preset_export)
+
+    p_locks = sub.add_parser("locks", help="show/change locked fields "
+                                           "(presets may not overwrite them)")
+    p_locks.add_argument("--lock", action="append", default=None, metavar="FIELD",
+                         help="lock a field, e.g. content.columns")
+    p_locks.add_argument("--unlock", action="append", default=None, metavar="FIELD")
+    p_locks.add_argument("--clear", action="store_true", help="clear all locks")
+    p_locks.set_defaults(func=cmd_locks)
+
+    p_sw = sub.add_parser("swatch", help="render style samples (like in the GUI)")
+    p_sw.add_argument("--style", default="", help="only this style (ID or name)")
+    p_sw.add_argument("--style-dir", default=None)
+    p_sw.add_argument("--preset", default="", help="starting preset (default: A4/1 page)")
+    p_sw.add_argument("--paper", default="", help="override the paper size")
+    p_sw.add_argument("--columns", type=int, default=0)
+    p_sw.add_argument("--out", default="", help="output folder (default: ./.cache/swatches)")
+    p_sw.set_defaults(func=cmd_swatch)
+
+    p_doctor = sub.add_parser("doctor", help="check the environment")
+    p_doctor.set_defaults(func=cmd_doctor)
+
+    p_cache = sub.add_parser("cache", help="inspect and clean the cache "
+                                           "(previews, style samples)")
+    p_cache.add_argument("--stats", action="store_true", help="show the size only")
+    p_cache.add_argument("--prune", action="store_true",
+                         help="delete the oldest entries until the budget fits")
+    p_cache.add_argument("--clear", action="store_true", help="delete the entire cache")
+    p_cache.add_argument("--max-mb", type=float, default=cachelib.DEFAULT_BUDGET_MB,
+                         help="budget in MB (default: %(default)s)")
+    p_cache.add_argument("--json", action="store_true", help="machine-readable output")
+    p_cache.add_argument("--dir", default="", help="a different cache folder")
+    p_cache.set_defaults(func=cmd_cache)
+
+    p_tui = sub.add_parser("tui", help="start the terminal UI (slower, remote-friendly)")
+    p_tui.add_argument("inputs", nargs="*")
+    p_tui.add_argument("--job", default="")
+    p_tui.set_defaults(func=None)
+
+    p_gui = sub.add_parser("gui", help="start the graphical UI (Tkinter, fast)")
+    p_gui.add_argument("inputs", nargs="*")
+    p_gui.add_argument("--job", default="")
+    p_gui.add_argument("--style-dir", default=None)
+    p_gui.add_argument("--theme", default=None, choices=("light", "dark"),
+                       help="window theme (remembered; overrides the saved choice "
+                            "for this start)")
+    p_gui.set_defaults(func=None)
+
+    args = parser.parse_args(argv)
+    if args.version or args.command is None:
+        from . import __version__
+        print(f"mdprint {__version__}")
+        if args.command is None and not args.version:
+            parser.print_help()
+        return 0
+    if args.command == "tui":
+        from .tui.app import run
+        return run(inputs=args.inputs, job_path=args.job or None)
+    if args.command == "gui":
+        from .gui.app import run
+        return run(inputs=args.inputs, job_path=args.job or None,
+                   style_dir=args.style_dir or None, theme_name=args.theme)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

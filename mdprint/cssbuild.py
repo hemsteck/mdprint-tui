@@ -1,0 +1,406 @@
+"""Compose the stylesheet: base + style + generated overrides + user CSS.
+
+Resolution order (later wins, no !important needed):
+  1. @font-face rules for locally dropped-in font files (css.font_dir)
+  2. 00_base.css
+  3. the selected style file
+  4. the engine block: literal @page rule, behavioural rules, decoration
+     switches, every :root override derived from the job spec
+  5. css.extra_css_file, then css.extra_css (raw text)
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from .geometry import Geometry
+from .spec import Job
+from .styles import Style, base_css_text, base_vars, strip_at_page
+
+FONT_EXT = (".ttf", ".otf", ".woff2", ".woff")
+
+# Style variables holding a single length that follow the typographic scale.
+SCALED_LENGTH_VARS = (
+    "--mdp-para-gap", "--mdp-block-gap", "--mdp-heading-gap-above",
+    "--mdp-heading-gap-below", "--mdp-list-indent", "--mdp-list-step",
+    "--mdp-list-gap", "--mdp-hr-gap", "--mdp-quote-indent",
+)
+# Style variables holding a whitespace list of lengths only.
+SCALED_PAD_VARS = (
+    "--mdp-cell-pad", "--mdp-code-pad", "--mdp-code-margin",
+    "--mdp-inline-code-pad", "--mdp-h1-pad", "--mdp-h2-pad", "--mdp-h3-pad",
+    "--mdp-quote-pad",
+)
+
+_LEN = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|in|pt|em|rem|ch)?\s*$")
+_REL = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*(em|rem|ch|%)?\s*$")
+_TO_PT = {"mm": 72 / 25.4, "cm": 72 / 2.54, "in": 72.0, "pt": 1.0, "": 1.0}
+
+
+def parse_len(value: str | None) -> tuple[float, str] | None:
+    """Return (number, unit) for a simple absolute length, else None."""
+    if not value:
+        return None
+    m = _LEN.match(str(value))
+    if not m or m.group(2) in ("em", "rem", "ch"):
+        return None
+    return float(m.group(1)), (m.group(2) or "pt")
+
+
+def parse_relative(value: str | None) -> tuple[float, str] | None:
+    """Return (number, unit) for a relative value ('0.88em', '1.2', '84%')."""
+    if not value:
+        return None
+    m = _REL.match(str(value))
+    if not m:
+        return None
+    return float(m.group(1)), (m.group(2) or "")
+
+
+def _fmt(n: float) -> str:
+    return f"{n:.4f}".rstrip("0").rstrip(".") or "0"
+
+
+def _scale_single(value: str | None, factor: float) -> str | None:
+    parsed = parse_len(value)
+    if not parsed or factor == 1.0:
+        return value if parsed or value is None else None
+    n, unit = parsed
+    return f"{_fmt(n * factor)}{unit}"
+
+
+def _scale_list(value: str | None, factor: float) -> str | None:
+    if not value or factor == 1.0:
+        return value
+    tokens = str(value).split()
+    out: list[str] = []
+    for tok in tokens:
+        parsed = parse_len(tok)
+        if not parsed:
+            return None            # colours, var(), keywords: leave untouched
+        n, unit = parsed
+        out.append(f"{_fmt(n * factor)}{unit}")
+    return " ".join(out)
+
+
+# --------------------------------------------------------------------------- fonts
+def _face_rules(font_dir: str | Path | None) -> str:
+    """@font-face rules for every font file in a folder (family = file stem)."""
+    if not font_dir:
+        return ""
+    d = Path(font_dir).expanduser()
+    if not d.is_dir():
+        raise FileNotFoundError(f"font_dir does not exist: {d}")
+    rules: list[str] = []
+    for f in sorted(d.iterdir()):
+        if f.suffix.lower() not in FONT_EXT:
+            continue
+        stem = f.stem
+        weight, style = "normal", "normal"
+        low = stem.lower()
+        for name, w in (("black", 900), ("heavy", 900), ("extrabold", 800),
+                        ("semibold", 600), ("demibold", 600), ("medium", 500),
+                        ("light", 300), ("thin", 200), ("bold", 700)):
+            if name in low:
+                weight = str(w)
+                break
+        if "italic" in low or "oblique" in low:
+            style = "italic"
+        family = re.sub(r"[-_](bold|italic|oblique|light|regular|medium|black|thin|"
+                        r"semibold|extrabold|heavy|demibold)$", "", stem,
+                        flags=re.I).replace("_", " ")
+        uri = f.as_uri()
+        rules.append(f'@font-face{{font-family:"{family}";src:url("{uri}");'
+                     f"font-weight:{weight};font-style:{style};font-display:block;}}")
+    return "\n".join(rules)
+
+
+# ------------------------------------------------------------------------ @page
+def at_page_rule(geom: Geometry) -> str:
+    t, r, b, l = geom.margins
+    return (f"@page {{ size: {_fmt(geom.page_w_mm)}mm {_fmt(geom.page_h_mm)}mm; "
+            f"margin: {_fmt(t)}mm {_fmt(r)}mm {_fmt(b)}mm {_fmt(l)}mm; }}")
+
+
+ENGINE_BEHAVIOUR = """
+/* --- engine behaviour (works with or without 00_base.css) ---------------- */
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+main .mdp-span{column-span:all;break-inside:avoid;max-width:100%}
+/* A widened table may use only part of the text width: N columns plus the N-1 gaps.
+   `column-span:all` is the browser's only way out of the column flow, so the graded
+   width is what makes a 2-of-4 span possible — text does not run beside it. */
+main .mdp-span-2{width:calc(2*var(--mdp-column-width) + var(--mdp-column-gap))}
+main .mdp-span-3{width:calc(3*var(--mdp-column-width) + 2*var(--mdp-column-gap))}
+main .mdp-span-4{width:calc(4*var(--mdp-column-width) + 3*var(--mdp-column-gap))}
+main .mdp-span-5{width:calc(5*var(--mdp-column-width) + 4*var(--mdp-column-gap))}
+main .mdp-span-6{width:calc(6*var(--mdp-column-width) + 5*var(--mdp-column-gap))}
+main .mdp-span-7{width:calc(7*var(--mdp-column-width) + 6*var(--mdp-column-gap))}
+main .mdp-span-8{width:calc(8*var(--mdp-column-width) + 7*var(--mdp-column-gap))}
+pre.mdp-code{white-space:pre;break-inside:avoid;overflow-wrap:normal;word-break:normal;
+  hyphens:none;font-family:var(--mdp-mono-font)}
+pre.mdp-code.mdp-wrap{white-space:pre-wrap;overflow-wrap:anywhere}
+pre.mdp-code.mdp-long{break-inside:auto}
+pre.mdp-code.mdp-wide{column-span:all}
+pre.mdp-code>code{font:inherit;white-space:inherit;padding:0;background:transparent}
+code,pre,kbd,samp{font-family:var(--mdp-mono-font)}
+.mdp-wide-glyph{display:inline-block;width:2ch;white-space:nowrap;vertical-align:baseline}
+h1,h2,h3,h4,h5,h6{break-after:avoid}
+p.mdp-dropcap::first-letter{font-size:var(--mdp-dropcap-size,2.6em);
+  line-height:var(--mdp-dropcap-leading,.82);font-weight:var(--mdp-dropcap-weight,700);
+  color:var(--mdp-dropcap-color,currentColor);font-family:var(--mdp-dropcap-font,inherit);
+  float:left;padding:0 .08em 0 0}
+figure{break-inside:avoid;margin:var(--mdp-block-gap,0.3mm) 0}
+figcaption{font-size:var(--mdp-figure-size,.82em);color:var(--mdp-figure-color,var(--mdp-ink-2));
+  font-style:var(--mdp-figure-style,italic);margin-top:.1mm}
+tr,figure,blockquote,li{break-inside:avoid}
+table{width:100%;border-collapse:collapse;margin:var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) 0}
+table.mdp-table-wrap-left{float:left;width:48%;margin:var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) 0}
+table.mdp-table-wrap-right{float:right;width:48%;margin:var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) 0 var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm))}
+td.mdp-num,th.mdp-num{text-align:right;font-variant-numeric:tabular-nums}
+td.mdp-center,th.mdp-center{text-align:center}
+li.mdp-task{list-style:none}
+.mdp-box{display:inline-block;width:1.6mm;height:1.6mm;border:0.35pt solid currentColor;
+  margin-right:0.5mm;vertical-align:-0.1mm}
+li.mdp-done-item>.mdp-box{background:currentColor}
+img{max-width:calc(100% * var(--mdp-img-scale,1));height:auto}
+main.mdp-plain-headings h1,main.mdp-plain-headings h2,main.mdp-plain-headings h3{
+  background:none;border-left:0;border-bottom:0.3pt solid #999;padding:0}
+main.mdp-no-decoration h1,main.mdp-no-decoration h2,main.mdp-no-decoration h3,
+main.mdp-no-decoration h4{background:none!important;border:0!important;padding:0!important}
+main.mdp-nobox h1,main.mdp-nobox h2,main.mdp-nobox h3,main.mdp-nobox blockquote,
+main.mdp-nobox pre.mdp-code,main.mdp-nobox table,main.mdp-nobox th,main.mdp-nobox td{
+  background:transparent!important;border:0!important}
+main.mdp-numbered{counter-reset:mdp-sec mdp-sub}
+main.mdp-numbered h2{counter-increment:mdp-sec;counter-reset:mdp-sub}
+main.mdp-numbered h2::before{content:counter(mdp-sec) "  "}
+main.mdp-numbered h3{counter-increment:mdp-sub}
+main.mdp-numbered h3::before{content:counter(mdp-sec) "." counter(mdp-sub) "  "}
+"""
+
+
+def _rule_from_spec(kind: str, style: Style) -> str | None:
+    """Column rule declaration derived from the spec choice."""
+    if kind == "style":
+        return None
+    if kind == "none":
+        return "0"
+    return {"hairline": "0.18pt", "solid": "0.4pt", "dashed": "0.3pt"}.get(kind, "0.18pt")
+
+
+def _rule_style(kind: str, style: Style) -> str | None:
+    if kind == "dashed":
+        return "dashed"
+    if kind in ("hairline", "solid"):
+        return "solid"
+    return None
+
+
+def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
+    """The effective :root override map for a job (also used by the TUI report)."""
+    c = job.content
+    out: dict[str, str] = {}
+    f = geom.scale if c.scale_spacing else 1.0
+    fs = geom.scale
+    base = base_vars()
+
+    def val(name: str, default: str | None = None) -> str | None:
+        """Style value, else the 00_base.css default."""
+        return style.var(name) or base.get(name) or default
+
+    out["--mdp-page-w"] = f"{_fmt(geom.page_w_mm)}mm"
+    out["--mdp-page-h"] = f"{_fmt(geom.page_h_mm)}mm"
+    out["--mdp-margin-t"] = f"{_fmt(geom.margins[0])}mm"
+    out["--mdp-margin-r"] = f"{_fmt(geom.margins[1])}mm"
+    out["--mdp-margin-b"] = f"{_fmt(geom.margins[2])}mm"
+    out["--mdp-margin-l"] = f"{_fmt(geom.margins[3])}mm"
+    out["--mdp-columns"] = str(geom.content_columns)
+    out["--mdp-column-gap"] = f"{_fmt(geom.column_gap_mm)}mm"
+    #: one column's width: lets CSS size a widened table to N columns (`--mdp-span-N`)
+    out["--mdp-column-width"] = f"{_fmt(geom.column_w_mm)}mm"
+    out["--mdp-column-fill"] = "balance" if c.balance_columns else "auto"
+
+    rule_w = _rule_from_spec(c.column_rule, style)
+    if rule_w is not None:
+        out["--mdp-column-rule-width"] = rule_w
+    rule_s = _rule_style(c.column_rule, style)
+    if rule_s:
+        out["--mdp-column-rule-style"] = rule_s
+    if c.column_rule != "style":
+        out["--mdp-column-rule-color"] = val("--mdp-ink-3", "#999999")
+
+    # ---- body
+    body_pt = c.body_size_pt if c.body_size_pt else style.base_pt() * fs
+    out["--mdp-body-size"] = f"{_fmt(body_pt)}pt"
+    if c.leading:
+        out["--mdp-leading"] = _fmt(c.leading)
+    if c.weight:
+        out["--mdp-body-weight"] = str(int(c.weight))
+    if c.body_font:
+        out["--mdp-body-font"] = c.body_font
+    if c.mono_font:
+        out["--mdp-mono-font"] = c.mono_font
+    out["--mdp-text-align"] = "justify" if c.justify else "left"
+    out["--mdp-hyphens"] = "auto" if c.hyphenate else "none"
+    out["--mdp-tab-size"] = str(int(c.tab_size))
+    out["--mdp-img-scale"] = _fmt(c.image_scale)
+
+    # ---- typography refinements (item: top styling features) — emitted only when
+    # they differ from the base 00_base.css defaults, so the variable table keeps
+    # showing unchanged values as "the base default"
+    if int(c.widows) != 2:
+        out["--mdp-widows"] = str(int(c.widows))
+    if int(c.orphans) != 2:
+        out["--mdp-orphans"] = str(int(c.orphans))
+    if c.small_caps:
+        out["--mdp-small-caps"] = "small-caps"
+    if c.letter_spacing:
+        out["--mdp-letter-spacing"] = str(c.letter_spacing)
+    banding = {"shade": "var(--mdp-shade-2)",
+               "accent": "color-mix(in srgb, var(--mdp-accent) 12%, transparent)"}
+    if c.table_banding in banding:
+        out["--mdp-row-stripe"] = banding[c.table_banding]
+    if c.table_spacing:
+        out["--mdp-table-spacing"] = str(c.table_spacing)
+
+    # ---- relative content scaling (heading ladder, code, tables, lists, quotes)
+    for name in ("--mdp-h1-scale", "--mdp-h2-scale", "--mdp-h3-scale", "--mdp-h4-scale",
+                 "--mdp-h5-scale", "--mdp-h6-scale"):
+        parsed = parse_relative(val(name, "1"))
+        b = parsed[0] if parsed else 1.0
+        out[name] = _fmt(b * c.headings_scale)
+
+    code_parsed = parse_len(val("--mdp-code-size"))
+    code_base = (code_parsed[0] if code_parsed else style.base_pt() * 0.7) * fs * c.code_scale
+    out["--mdp-code-size"] = f"{_fmt(code_base)}pt"
+    out["--mdp-code-leading"] = val("--mdp-code-leading", "1.06")
+    inline = parse_relative(val("--mdp-inline-code-size"))
+    if inline:
+        out["--mdp-inline-code-size"] = f"{_fmt(inline[0] * c.inline_code_scale)}{inline[1]}"
+
+    table = parse_relative(val("--mdp-table-size"))
+    if table:
+        out["--mdp-table-size"] = f"{_fmt(table[0] * c.table_scale)}{table[1]}"
+    quote = parse_relative(val("--mdp-quote-size"))
+    if quote:
+        out["--mdp-quote-size"] = f"{_fmt(quote[0] * c.quote_scale)}{quote[1]}"
+
+    # ---- rhythm
+    gap = c.para_gap_mm if c.para_gap_mm is not None else None
+    if gap is not None:
+        out["--mdp-para-gap"] = f"{_fmt(gap)}mm"
+    elif f != 1.0:
+        v = _scale_single(val("--mdp-para-gap"), f)
+        if v:
+            out["--mdp-para-gap"] = v
+    hgap = c.heading_gap_mm if c.heading_gap_mm is not None else None
+    if hgap is not None:
+        out["--mdp-heading-gap-above"] = f"{_fmt(hgap)}mm"
+        out["--mdp-heading-gap-below"] = f"{_fmt(hgap * 0.55)}mm"
+    elif f != 1.0:
+        for name in ("--mdp-heading-gap-above", "--mdp-heading-gap-below",
+                     "--mdp-block-gap", "--mdp-hr-gap"):
+            v = _scale_single(val(name), f)
+            if v:
+                out[name] = v
+    if c.list_indent_mm is not None:
+        out["--mdp-list-indent"] = f"{_fmt(c.list_indent_mm)}mm"
+    if c.list_step_mm is not None:
+        out["--mdp-list-step"] = f"{_fmt(c.list_step_mm)}mm"
+    if c.list_scale != 1.0 or f != 1.0:
+        for name in ("--mdp-list-indent", "--mdp-list-step", "--mdp-list-gap"):
+            if name in out:
+                continue
+            v = _scale_single(val(name), f * c.list_scale)
+            if v:
+                out[name] = v
+    if c.first_line_indent_mm:
+        out["--mdp-first-indent"] = f"{_fmt(c.first_line_indent_mm)}mm"
+    if f != 1.0:
+        for name in SCALED_PAD_VARS:
+            if name in out:
+                continue
+            v = _scale_list(val(name), f)
+            if v:
+                out[name] = v
+
+    # ---- raw user variables win over everything derived above
+    for k, v in (c.variables or {}).items():
+        name = k if k.startswith("--") else f"--mdp-{k}"
+        out[name] = str(v)
+    for k, v in (job.css.variables or {}).items():
+        name = k if k.startswith("--") else f"--mdp-{k}"
+        out[name] = str(v)
+    return out
+
+
+def _vars_block(variables: dict[str, str]) -> str:
+    if not variables:
+        return ""
+    body = "".join(f"\n  {k}: {v};" for k, v in variables.items())
+    return f":root {{{body}\n}}"
+
+
+def build_css(job: Job, style: Style, geom: Geometry, *,
+              include_base: bool | None = None) -> str:
+    """Full stylesheet text for a job."""
+    include_base = (not job.css.disable_base_css) if include_base is None else include_base
+    parts: list[str] = []
+    faces = _face_rules(job.css.font_dir)
+    if faces:
+        parts.append("/* --- locally embedded font files (css.font_dir) --- */\n" + faces)
+    if include_base:
+        parts.append("/* --- 00_base.css --- */\n" + strip_at_page(base_css_text(style.path.parent
+                     if style.path else None)))
+    if not job.css.disable_style_css:
+        parts.append(f"/* --- style: {style.id} {style.name} --- */\n"
+                     + strip_at_page(style.text))
+
+    engine = [at_page_rule(geom), ENGINE_BEHAVIOUR.strip()]
+    overrides = _vars_block(override_vars(job, style, geom))
+    if overrides:
+        engine.append("/* --- job overrides (spec) --- */\n" + overrides)
+    if job.css.extra_css_file:
+        p = Path(job.css.extra_css_file).expanduser()
+        if not p.is_file():
+            raise FileNotFoundError(f"extra_css_file not found: {p}")
+        engine.append(f"/* --- extra_css_file: {p.name} --- */\n"
+                      + p.read_text(encoding="utf-8"))
+    if job.css.extra_css.strip():
+        engine.append("/* --- extra_css (user) --- */\n" + job.css.extra_css.strip())
+    parts.append("\n".join(engine))
+    return "\n\n".join(p for p in parts if p.strip()) + "\n"
+
+
+def css_summary(job: Job, style: Style, geom: Geometry) -> list[tuple[str, str]]:
+    """(variable, effective value) pairs for the TUI's live CSS inspector."""
+    return [(name, value) for name, value, _source in css_variables(job, style, geom)]
+
+
+def css_variables(job: Job, style: Style, geom: Geometry) -> list[tuple[str, str, str]]:
+    """(name, effective value, source) for every CSS variable that can apply.
+
+    ``source`` says where the value comes from, which is what makes a style that is
+    *missing* a setting visible:
+
+    ``setting``  the job/geometry computes it (page size, margins, body size, …)
+    ``style``    the selected stylesheet declares it
+    ``default``  nothing sets it — the shared base stylesheet's default applies
+
+    The last group is the interesting one: those rows show what a style leaves to the
+    foundation, so the GUI can print the default and mark it as such.
+    """
+    from .styles import base_vars
+    defaults = dict(base_vars())
+    style_vars = dict(style.variables)
+    computed = dict(override_vars(job, style, geom))
+    rows: list[tuple[str, str, str]] = []
+    for name in sorted(set(defaults) | set(style_vars) | set(computed)):
+        if name in computed:
+            value, source = computed[name], "setting"
+        elif name in style_vars:
+            value, source = style_vars[name], "style"
+        else:
+            value, source = defaults[name], "default"
+        rows.append((name, str(value), source))
+    return rows

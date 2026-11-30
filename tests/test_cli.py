@@ -1,0 +1,188 @@
+"""CLI tests: default job (A4, one page), preset listing and preset management."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from mdprint import presets, render
+from mdprint.cli import main
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+def render_ok() -> bool:
+    return render.find_browser() is not None
+
+
+def run_cli(*argv: str) -> tuple[int, str]:
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+        code = main(list(argv))
+    return code, buffer.getvalue()
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old = os.environ.get("MDPRINT_PRESETS")
+        self._old_locks = os.environ.get("MDPRINT_LOCKS")
+        os.environ["MDPRINT_PRESETS"] = str(Path(self._tmp.name) / "presets.json")
+        os.environ["MDPRINT_LOCKS"] = str(Path(self._tmp.name) / "locks.json")
+
+    def tearDown(self):
+        for key, old in (("MDPRINT_PRESETS", self._old),
+                         ("MDPRINT_LOCKS", self._old_locks)):
+            if old is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = old
+        self._tmp.cleanup()
+
+    # ------------------------------------------------------------------ defaults
+    def test_default_build_targets_a4_single_page(self):
+        code, out = run_cli("plan", "example.md")
+        self.assertEqual(code, 0)
+        self.assertIn("A4", out)
+        self.assertIn("210.0", out)
+        self.assertIn("pages", out)
+
+    def test_preset_flag_supplies_the_whole_recipe(self):
+        code, out = run_cli("plan", "example.md", "--preset", "a7-booklet-a4")
+        self.assertEqual(code, 0)
+        self.assertIn("booklet", out)
+        self.assertIn("74.25", out)           # A7 width in mm
+
+    def test_preset_flag_with_override(self):
+        code, out = run_cli("plan", "example.md", "--preset", "a4-1sheet",
+                            "--columns", "3")
+        self.assertEqual(code, 0)
+        self.assertIn("3 columns", out)
+
+    # ------------------------------------------------------------------ listing
+    def test_presets_listing_marks_builtins(self):
+        code, out = run_cli("presets")
+        self.assertEqual(code, 0)
+        self.assertIn("a4-1sheet", out)
+        self.assertIn("built-in", out)
+        self.assertIn("Preset file", out)
+
+    def test_presets_json_round_trips(self):
+        code, out = run_cli("presets", "--json")
+        self.assertEqual(code, 0)
+        blob = json.loads(out)
+        self.assertIn("a4-1sheet", blob)
+        self.assertNotIn("inputs", blob["a4-1sheet"])
+        self.assertEqual(blob["a4-1sheet"]["sheet"]["paper"], "A4")
+
+    # ------------------------------------------------------------------ management
+    def test_preset_save_from_options(self):
+        code, out = run_cli("preset-save", "cli-preset", "--columns", "3",
+                            "--paper", "A5", "--body-size", "8.5")
+        self.assertEqual(code, 0)
+        self.assertIn("cli-preset", out)
+        saved = presets.get_preset("cli-preset")
+        self.assertEqual(saved.content.columns, 3)
+        self.assertEqual(saved.content.body_size_pt, 8.5)
+        self.assertEqual(saved.sheet.paper, "A5")
+        self.assertEqual(saved.inputs, [])
+
+    def test_guides_overlay_flag_reaches_the_job(self):
+        code, out = run_cli("preset-save", "overlay-probe", "--guides-overlay")
+        self.assertEqual(code, 0)
+        self.assertEqual(presets.get_preset("overlay-probe").sheet.guides_overlay,
+                         "area+columns+cells", "no value -> the useful default level")
+        code, out = run_cli("preset-save", "overlay-all", "--guides-overlay", "all")
+        self.assertEqual(code, 0)
+        self.assertEqual(presets.get_preset("overlay-all").sheet.guides_overlay, "all")
+        code, out = run_cli("preset-save", "overlay-area", "--guides-overlay", "area")
+        self.assertEqual(code, 0)
+        self.assertEqual(presets.get_preset("overlay-area").sheet.guides_overlay, "area")
+        code, out = run_cli("preset-save", "plain-probe")
+        self.assertEqual(code, 0)
+        self.assertEqual(presets.get_preset("plain-probe").sheet.guides_overlay, "off")
+
+    def test_preset_delete_and_protection(self):
+        run_cli("preset-save", "cli-preset")
+        code, out = run_cli("preset-delete", "cli-preset")
+        self.assertEqual(code, 0)
+        self.assertNotIn("cli-preset", presets.user_presets())
+        code, out = run_cli("preset-delete", "a4-1sheet")
+        self.assertEqual(code, 1, "built-ins must not be deletable")
+        self.assertIn("built-in preset", out)
+
+    def test_preset_export_and_import(self):
+        run_cli("preset-save", "tour", "--columns", "2")
+        share = Path(self._tmp.name) / "share.json"
+        code, out = run_cli("preset-export", str(share))
+        self.assertEqual(code, 0)
+        self.assertTrue(share.is_file())
+        presets.delete_preset("tour")
+        code, out = run_cli("preset-import", str(share))
+        self.assertEqual(code, 0)
+        self.assertEqual(presets.get_preset("tour").content.columns, 2)
+
+    def test_preset_export_selection(self):
+        run_cli("preset-save", "eins", "--columns", "1")
+        run_cli("preset-save", "zwei", "--columns", "2")
+        share = Path(self._tmp.name) / "one.json"
+        run_cli("preset-export", str(share), "--name", "zwei")
+        blob = json.loads(share.read_text(encoding="utf-8"))
+        self.assertEqual(list(blob["presets"]), ["zwei"])
+
+    def test_styles_command_still_works(self):
+        code, out = run_cli("styles")
+        self.assertEqual(code, 0)
+        self.assertGreater(len(out.splitlines()), 5)
+
+    # ------------------------------------------------------------------ locks
+    def test_locks_list_lock_unlock_clear(self):
+        code, out = run_cli("locks")
+        self.assertEqual(code, 0)
+        self.assertIn("none", out)
+        code, out = run_cli("locks", "--lock", "content.columns")
+        self.assertEqual(code, 0)
+        self.assertIn("content.columns", out)
+        self.assertEqual(presets.load_locks(), {"content.columns"})
+        code, out = run_cli("locks", "--lock", "sheet.paper", "--unlock", "content.columns")
+        self.assertEqual(code, 0)
+        self.assertEqual(presets.load_locks(), {"sheet.paper"})
+        code, out = run_cli("locks", "--clear")
+        self.assertEqual(code, 0)
+        self.assertEqual(presets.load_locks(), set())
+
+    def test_locks_rejects_unknown_field(self):
+        code, out = run_cli("locks", "--lock", "gibts.nicht")
+        self.assertEqual(code, 2)
+        self.assertIn("unknown field", out)
+        self.assertEqual(presets.load_locks(), set())
+
+    @unittest.skipUnless(render_ok(), "no Chromium/Edge for rendering")
+    def test_swatch_command_renders(self):
+        out_dir = Path(self._tmp.name) / "sw"
+        code, out = run_cli("swatch", "--style", "t-plain",
+                            "--style-dir", str(FIXTURES / "styles"), "--out", str(out_dir))
+        self.assertEqual(code, 0, out)
+        pngs = list(out_dir.glob("swatch_*.png"))
+        self.assertEqual(len(pngs), 1, out)
+        self.assertIn("Style samples", out)
+        # second run reuses the cache (no new file, no new render time line)
+        code, out2 = run_cli("swatch", "--style", "t-plain",
+                             "--style-dir", str(FIXTURES / "styles"), "--out", str(out_dir))
+        self.assertEqual(code, 0)
+        self.assertEqual(len(list(out_dir.glob("swatch_*.png"))), 1)
+
+    def test_swatch_reports_unknown_style(self):
+        code, out = run_cli("swatch", "--style", "gibtsnicht",
+                            "--style-dir", str(FIXTURES / "styles"),
+                            "--out", str(Path(self._tmp.name) / "sw2"))
+        self.assertEqual(code, 2)
+        self.assertIn("no matching style", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
