@@ -326,11 +326,25 @@ class PresetStrip(ttk.Frame):
 
 
 class SheetMap(tk.Canvas):
-    """Draws the imposition: one box per page slot, fold and cut lines included."""
+    """Draws the imposition: one box per page slot, fold and cut lines included.
 
-    COLORS = {"cell": "#ffffff", "blank": "#f2f2f2", "edge": "#555555",
-              "fold": "#999999", "cut": "#cc4444", "text": "#111111",
-              "label": "#444444", "sheet": "#222222"}
+    The paper itself stays light in both themes — it stands for a printed sheet — but the
+    chrome around it (sheet captions, edges, the tint of an unused slot) follows the window
+    theme: dark grey captions on a dark canvas were unreadable.
+    """
+
+    COLORS = {"cell": "#ffffff", "blank": "#f2f2f2", "blank_edge": "#dddddd",
+              "edge": "#555555", "fold": "#999999", "cut": "#cc4444",
+              "text": "#111111", "label": "#444444", "sheet": "#222222"}
+    #: the same map for a dark window: paper is muted a little so it does not glare
+    DARK_COLORS = {"cell": "#f4f4f6", "blank": "#d9d9de", "blank_edge": "#b9bcc2",
+                   "edge": "#7f858e", "fold": "#6c727b", "cut": "#e2667a",
+                   "text": "#16181c", "label": "#c9ced6", "sheet": "#b9bec7"}
+
+    def colors(self) -> dict:
+        """The palette for the theme the window is in right now."""
+        dark = theme.current(self.winfo_toplevel()) == theme.DARK
+        return self.DARK_COLORS if dark else self.COLORS
 
     def __init__(self, master, *, max_sheets: int = 1, **kw):
         kw.setdefault("background", theme.MAP_BG)
@@ -339,6 +353,8 @@ class SheetMap(tk.Canvas):
         self.max_sheets = max_sheets
         self.plan = None
         self.bind("<Configure>", lambda _e: self.draw())
+        # canvas *items* are not widget options, so a theme switch has to repaint them
+        self._mdp_redraw = self.draw
 
     def set_plan(self, plan) -> None:
         self.plan = plan
@@ -349,6 +365,7 @@ class SheetMap(tk.Canvas):
         plan = self.plan
         if plan is None:
             return
+        colours = self.colors()
         width = max(80, self.winfo_width())
         height = max(60, self.winfo_height())
         geom = plan.geom
@@ -364,14 +381,14 @@ class SheetMap(tk.Canvas):
             if box_h < 24:
                 box_h = 24
             x = 7
-            self.create_text(8, y, anchor="nw", fill=self.COLORS["label"],
+            self.create_text(8, y, anchor="nw", fill=colours["label"],
                              text=f"Sheet {sheet.index + 1}   "
                                   f"{geom.cols}x{geom.rows} per printed page",
                              font=(theme.FONT_UI, 9, "bold"))
             y += 16
             for fi, face in enumerate(faces):
                 self.create_rectangle(x, y, x + box_w, y + box_h,
-                                      outline=self.COLORS["sheet"])
+                                      outline=colours["sheet"])
                 cw, ch = box_w / max(1, geom.cols), box_h / max(1, geom.rows)
                 for r, line in enumerate(face):
                     for c, page in enumerate(line):
@@ -379,16 +396,16 @@ class SheetMap(tk.Canvas):
                         blank = page is None
                         self.create_rectangle(
                             x0, y0, x0 + cw, y0 + ch,
-                            fill=self.COLORS["blank"] if blank else self.COLORS["cell"],
-                            outline=self.COLORS["edge"] if not blank else "#dddddd")
+                            fill=colours["blank"] if blank else colours["cell"],
+                            outline=colours["edge"] if not blank else colours["blank_edge"])
                         if not blank:
                             size = max(7, min(13, int(ch * 0.4)))
                             self.create_text(x0 + cw / 2, y0 + ch / 2, text=str(page),
-                                             fill=self.COLORS["text"],
+                                             fill=colours["text"],
                                              font=(theme.FONT_UI, size, "bold"))
                 # guides in sheet fractions
                 for item in plan.fold_lines:
-                    colour = self.COLORS["fold"]
+                    colour = colours["fold"]
                     if item["orientation"] == "v":
                         gx = x + box_w * float(item["at"])
                         self.create_line(gx, y, gx, y + box_h, fill=colour, dash=(3, 2))
@@ -400,19 +417,19 @@ class SheetMap(tk.Canvas):
                         gy = y + box_h * float(item["at"])
                         self.create_line(x + box_w * float(item.get("start", 0.0)), gy,
                                          x + box_w * float(item.get("end", 1.0)), gy,
-                                         fill=self.COLORS["cut"], width=2)
+                                         fill=colours["cut"], width=2)
                     else:
                         gx = x + box_w * float(item["at"])
                         self.create_line(gx, y + box_h * float(item.get("start", 0.0)),
                                          gx, y + box_h * float(item.get("end", 1.0)),
-                                         fill=self.COLORS["cut"], width=2)
+                                         fill=colours["cut"], width=2)
                 self.create_text(x + 4, y + box_h + 9, anchor="w",
                                  text=names[fi] if fi < len(names) else f"Page {fi + 1}",
-                                 fill=self.COLORS["label"], font=(theme.FONT_UI, 8))
+                                 fill=colours["label"], font=(theme.FONT_UI, 8))
                 x += per_face
             y += box_h + 30
         if len(plan.sheets) > len(shown):
-            self.create_text(8, y, anchor="nw", fill=self.COLORS["label"],
+            self.create_text(8, y, anchor="nw", fill=colours["label"],
                              text=f"… {len(plan.sheets) - len(shown)} more sheets",
                              font=(theme.FONT_UI, 9))
 

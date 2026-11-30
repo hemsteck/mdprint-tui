@@ -84,6 +84,16 @@ FIELDS: tuple[Field, ...] = (
            "space around every page on the sheet"),
     _sheet("sheet.gutter_mm", "Gutter (mm)", "float", (),
            "extra margin at the spine"),
+    _sheet("sheet.paper_thickness_mm", "Paper thickness (mm)", "float", (),
+           "one sheet — used for the spine estimate and to derive the booklet creep "
+           "(e.g. 0.10 for 100 g/m², 0.13 for 120 g/m²)"),
+    _sheet("sheet.creep_mm", "Creep (mm)", "float", (),
+           "booklet creep compensation: the innermost leaf is shifted this far toward the "
+           "spine so a folded, untrimmed booklet lines up (empty + a paper thickness "
+           "derives it from the leaf count)"),
+    _sheet("sheet.signature_pages", "Signature (pages)", "int", (),
+           "booklet only: split the document into signatures of this many pages, each "
+           "folded and stapled on its own (empty = one signature; rounded up to whole sheets)"),
     _sheet("sheet.guides", "Fold/cut guides", "enum", GUIDE_CHOICES,
            "style = a sensible default for the mode: fold lines, the cut line of a zine, "
            "a frame for handouts"),
@@ -250,7 +260,10 @@ FIELDS: tuple[Field, ...] = (
          ("title-block", "verbatim", "both", "hide"),
          "title-block = rendered · verbatim = as raw text · both · hide"),
     _fmt("content.toc", "Table of contents", "Document", "bool", (),
-         "built from h1–h3, with page numbers where they can be resolved"),
+         "built from h1–h3 (tick page numbers below to print the page each heading is on)"),
+    _fmt("content.toc_page_numbers", "TOC page numbers", "Document", "bool", (),
+         "print the page for every TOC entry — costs two extra renders, because the pages "
+         "are only known once the document has been typeset"),
     _fmt("content.footnotes", "Footnotes", "Document", "bool", (),
          "on: [^1] becomes a real endnote; off keeps the literal marker"),
     _fmt("content.doc_lang", "Language", "Document", "text", (),

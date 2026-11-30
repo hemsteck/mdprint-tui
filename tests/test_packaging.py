@@ -60,5 +60,24 @@ class RequirementsTest(unittest.TestCase):
         self.assertEqual(missing, [], f"imported but not in requirements.txt: {missing}")
 
 
+class Python310SyntaxTest(unittest.TestCase):
+    """The package must stay parseable on Python 3.10 (`requires-python = ">=3.10"`).
+
+    Newer syntax is invisible on a modern interpreter: an f-string whose replacement field
+    spans lines runs fine on 3.12 and is a SyntaxError on 3.10/3.11.  `ast.parse` with
+    `feature_version` is the only cheap way to see it without a second interpreter.
+    """
+
+    def test_every_module_parses_as_python_310(self):
+        failures = []
+        for path in sorted(PKG.rglob("*.py")):
+            try:
+                ast.parse(path.read_text(encoding="utf-8"), filename=str(path),
+                          feature_version=(3, 10))
+            except SyntaxError as exc:
+                failures.append(f"{path.name}:{exc.lineno}: {exc.msg}")
+        self.assertEqual(failures, [], "these modules do not parse on Python 3.10")
+
+
 if __name__ == "__main__":
     unittest.main()

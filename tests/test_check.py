@@ -390,6 +390,7 @@ class CheckCliTest(unittest.TestCase):
     def run_cli(self, *argv) -> tuple[int, str]:
         import contextlib
         import io
+
         from mdprint import cli
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):

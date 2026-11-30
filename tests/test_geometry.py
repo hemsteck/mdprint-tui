@@ -74,7 +74,6 @@ class TestGeometry(unittest.TestCase):
         self.assertAlmostEqual(g.page_h_mm, 148.5, places=2)
 
     def test_auto_scale_matches_area_exponent(self):
-        s7 = get_style("t-plain", FIXTURES)
         job, style, g_a7 = geom_for(mode="pages", paper="A7", orientation="portrait")
         self.assertAlmostEqual(g_a7.scale, 1.0, places=6)
         job, style, g_a4 = geom_for(mode="pages", paper="A4", orientation="portrait")

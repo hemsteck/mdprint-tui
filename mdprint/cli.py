@@ -36,6 +36,15 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--flip", choices=("short", "long"), default="short")
     p.add_argument("--gap-mm", type=float, default=0.0, help="gap between the pages")
     p.add_argument("--gutter-mm", type=float, default=0.0)
+    p.add_argument("--paper-thickness", type=float, default=0.0, metavar="MM",
+                   help="one sheet, in mm (0.10 for 100 g/m²) — gives the booklet spine "
+                        "estimate and, with --creep left empty, the creep compensation")
+    p.add_argument("--creep", type=float, default=0.0, metavar="MM",
+                   help="booklet creep: shift the innermost leaf this far toward the spine "
+                        "so a folded, untrimmed booklet lines up")
+    p.add_argument("--signature", type=int, default=0, metavar="PAGES",
+                   help="booklet: split into folded signatures of this many pages "
+                        "(0 = one signature)")
     p.add_argument("--guides", choices=("style", "none", "fold", "fold+cut", "crop", "frame"),
                    default="style")
     p.add_argument("--marks", choices=("none", "corners", "crosses"), default="none")
@@ -95,6 +104,9 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--tab-size", type=int, default=4)
     p.add_argument("--heading-decoration", choices=("style", "plain", "none"), default="style")
     p.add_argument("--toc", action="store_true", help="table of contents (h1-h3)")
+    p.add_argument("--toc-pages", action="store_true",
+                   help="table of contents with the page each heading lands on (implies "
+                        "--toc; costs two extra renders)")
     p.add_argument("--no-footnotes", dest="footnotes", action="store_false", default=True,
                    help="[^1] footnotes and Term/: definition lists are not evaluated")
     p.add_argument("--numbering", action="store_true", help="number sections")
@@ -195,6 +207,15 @@ def apply_job_overrides(job: Job, args) -> Job:
         job.sheet.marks = args.marks
     if args.guides_overlay != "off":
         job.sheet.guides_overlay = args.guides_overlay
+    if getattr(args, "toc_pages", False):
+        c.toc = True
+        c.toc_page_numbers = True
+    if getattr(args, "paper_thickness", 0.0):
+        job.sheet.paper_thickness_mm = float(args.paper_thickness)
+    if getattr(args, "creep", 0.0):
+        job.sheet.creep_mm = float(args.creep)
+    if getattr(args, "signature", 0):
+        job.sheet.signature_pages = int(args.signature)
     if args.page_numbers != "footer-center":
         job.sheet.page_numbers = args.page_numbers
     if args.watermark:
@@ -252,7 +273,9 @@ def job_from_args(args) -> Job:
         hyphenate=args.hyphenate, code_autofit=args.code_autofit, code_wrap=args.code_wrap,
         tab_size=args.tab_size, auto_scale=not args.no_auto_scale,
         scale_exponent=args.scale_exponent, scale_override=args.scale,
-        heading_decoration=args.heading_decoration, toc=args.toc,
+        heading_decoration=args.heading_decoration,
+        toc=args.toc or bool(getattr(args, "toc_pages", False)),
+        toc_page_numbers=bool(getattr(args, "toc_pages", False)),
         footnotes=args.footnotes,
         section_numbering=args.numbering, title_block=args.title_block,
         frontmatter_mode=args.frontmatter, boxes=args.boxes,
@@ -270,6 +293,9 @@ def job_from_args(args) -> Job:
                          else (1 if (args.mode or "pages") == "pages" else None)),
         rows=args.rows, cols=args.cols,
         gap_mm=args.gap_mm, gutter_mm=args.gutter_mm, guides=args.guides,
+        paper_thickness_mm=float(getattr(args, "paper_thickness", 0.0) or 0.0),
+        creep_mm=float(getattr(args, "creep", 0.0) or 0.0),
+        signature_pages=int(getattr(args, "signature", 0) or 0),
         marks=args.marks, page_numbers=args.page_numbers, page_offset=args.page_offset,
         watermark=args.watermark, reader_pdf=args.reader_pdf,
         cover_page=bool(getattr(args, "cover_page", False)),
@@ -311,6 +337,61 @@ def cmd_build(args) -> int:
     if args.json:
         print(json.dumps([r.as_dict() for r in results], indent=2, ensure_ascii=False))
     return 1 if errors else 0
+
+
+def _input_state(paths: list[Path]) -> dict[str, tuple[int, int] | None]:
+    """(mtime_ns, size) per input, or None for a path that is not there (yet).
+
+    The watcher compares these snapshots: a missing file is a legitimate state (it may be
+    written by whatever generates the Markdown), so it must not raise.
+    """
+    state: dict[str, tuple[int, int] | None] = {}
+    for path in paths:
+        try:
+            st = path.stat()
+            state[str(path)] = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            state[str(path)] = None
+    return state
+
+
+def cmd_watch(args) -> int:
+    """Rebuild whenever an input file changes — the edit loop."""
+    import time
+
+    job = job_from_args(args)
+    if not job.inputs:
+        raise SystemExit("Please specify at least one Markdown file.")
+    paths = [Path(p) for p in job.inputs]
+    for path in paths:
+        if not path.exists():
+            print(f"  ! {path} does not exist yet — waiting for it", file=sys.stderr)
+    interval = max(0.2, float(args.interval))
+    limit = max(0, int(args.iterations or 0))
+    print(f"Watching {len(paths)} file(s) every {interval:g}s"
+          + (f", stopping after {limit} build(s)" if limit else " — Ctrl+C to stop"))
+    seen: dict[str, tuple[int, int] | None] = {}
+    builds = 0
+    try:
+        while True:
+            state = _input_state(paths)
+            if state != seen:
+                seen = state
+                builds += 1
+                print(f"\n--- build {builds} — {time.strftime('%H:%M:%S')} ---")
+                try:
+                    cmd_build(args)
+                except SystemExit as exc:           # a bad job must not end the watch
+                    if exc.code not in (0, None):
+                        print(f"  ! build stopped: {exc}", file=sys.stderr)
+                except Exception as exc:            # noqa: BLE001 - keep watching
+                    print(f"  ! build failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+            if limit and builds >= limit:
+                break
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    return 0
 
 
 def cmd_print(args) -> int:
@@ -408,6 +489,12 @@ def cmd_plan(args) -> int:
     print()
     from .impose import assembly_instructions
     print(assembly_instructions(plan, job))
+    if args.svg:
+        from . import svgexport
+        written = svgexport.export_svg(plan, args.svg, job,
+                                       show_type_area=bool(args.svg_type_area))
+        print()
+        print(f"Sheet map written: {written}")
     return 0
 
 
@@ -622,7 +709,12 @@ def cmd_cache(args) -> int:
     return 0
 
 
-def main(argv=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The whole command line interface.
+
+    Kept apart from `main` so tests (and the docs) can build an argument namespace without
+    running anything; `main` only parses and dispatches.
+    """
     parser = argparse.ArgumentParser(
         prog="mdprint", description="Markdown → print-ready PDFs (booklet, A4 columns, "
                                     "zine, PocketMod) with TUI and CLI.")
@@ -643,10 +735,25 @@ def main(argv=None) -> int:
                          help="show the print command without printing")
     p_print.set_defaults(func=cmd_print)
 
+    p_watch = sub.add_parser("watch", help="rebuild whenever an input file changes "
+                                           "(edit loop; Ctrl+C to stop)")
+    _add_build_options(p_watch)
+    p_watch.add_argument("--interval", default="1.0",
+                         help="how often to look for changes, in seconds (minimum 0.2)")
+    p_watch.add_argument("--iterations", default="0",
+                         help="stop after this many builds (0 = run until Ctrl+C; useful "
+                              "for scripts and tests)")
+    p_watch.set_defaults(func=cmd_watch)
+
     p_plan = sub.add_parser("plan", help="show the imposition plan (without rendering)")
     _add_build_options(p_plan)
     p_plan.add_argument("--pages", default="16",
                         help="test page count or 'auto' (count the document – renders once)")
+    p_plan.add_argument("--svg", default="",
+                        help="also write the sheet map as SVG (viewBox in mm, so it can be "
+                             "plotted or printed 1:1)")
+    p_plan.add_argument("--svg-type-area", action="store_true",
+                        help="include the type area and column rules in the SVG")
     p_plan.set_defaults(func=cmd_plan)
 
     p_check = sub.add_parser("check", help="control sheet: overlay PDF, imposition "
@@ -753,6 +860,11 @@ def main(argv=None) -> int:
                             "for this start)")
     p_gui.set_defaults(func=None)
 
+    return parser
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     if args.version or args.command is None:
         from . import __version__

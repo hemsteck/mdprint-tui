@@ -5,12 +5,12 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
+import pymupdf as fitz
+
 from mdprint.geometry import resolve
 from mdprint.impose import build_plan, pad_to, plan_text
 from mdprint.spec import ContentSpec, CssSpec, Job, SheetSpec
 from mdprint.styles import get_style
-
-import pymupdf as fitz
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "styles"
 
@@ -245,6 +245,7 @@ class TestFlipRenderPath(unittest.TestCase):
 
     def _render(self, flip: str):
         import tempfile
+
         from mdprint import impose
         job, style = make_job("nup", paper="A4", orientation="portrait",
                               duplex=True, flip=flip, pages_per_sheet=8)
@@ -284,7 +285,7 @@ class TestFlipRenderPath(unittest.TestCase):
                 self.assertEqual(vis, (0, 0), "reader's top-left is page 5")
         # the injected URI links survive the /Rotate turn (old copy loop dropped them);
         # the 2x2 back face carries pages 5-8 → exactly 4 links
-        links = [l for l in back.get_links() if l.get("uri")]
+        links = [link for link in back.get_links() if link.get("uri")]
         self.assertEqual(len(links), 4)
         doc.close()
 

@@ -100,6 +100,7 @@ class ContentSpec:
     table_spacing: str = ""             # extra margin AROUND tables, e.g. "1.5mm"
     table_wrap: str = "off"             # off|left|right — text flows around the table
     toc: bool = False
+    toc_page_numbers: bool = False      # page numbers in the TOC (needs extra renders)
     footnotes: bool = True               # [^1] footnotes + Term/: definition lists
     title_block: bool = True
     boxes: bool = True                  # style keeps its fenced boxes/shading
@@ -122,6 +123,10 @@ class SheetSpec:
                                         # (nup: both sides add up; duplex=False → per face)
     gap_mm: float = 0.0                 # gap between imposed pages
     gutter_mm: float = 0.0              # extra spine-side gap for booklets
+    paper_thickness_mm: float = 0.0     # one sheet, for the spine estimate and creep
+    creep_mm: float = 0.0               # booklet creep: shift of the innermost leaf (mm);
+                                        # 0 + a thickness derives it from the leaf count
+    signature_pages: int = 0            # booklet: pages per folded signature (0 = one)
     pad_to_even: bool = True            # blank page so duplex pairs stay aligned
     guides: str = "style"               # GUIDES
     marks: str = "none"                 # MARKS (registration/crop marks)

@@ -126,7 +126,7 @@ Verified by grep (0 uses outside `spec.py`/`fields.py`):
 idea that was never wired; `cover_page` and `fold_marks_on_folded` are self-explanatory features
 worth one small implementation each.
 
-### B7 — M — The TOC has no page numbers, but its field help promises them
+### B7 — M — The TOC has no page numbers, but its field help promises them  ✅ **fixed in 1.3.0**
 `mdprint/tui/fields.py:250-251` ("built from h1–h3, with page numbers where they can be resolved")
 vs `mdrender._heading_ids_and_toc` (`:290-316`), which emits only `<a href="#slug">` entries.
 CSS `target-counter(page)` is never used. **Fix:** either implement page-numbered TOC (needs a
@@ -146,7 +146,7 @@ The project's stated policy is "every user-visible string is English". Reproduce
 `mdprint/` (not `.venv`) and translate; keep the *data* names (`_Leseseiten`, `_Montage`,
 `_Kontrolle`) as they are.
 
-### B9 — L — Dark theme does not recolour canvas-drawn content
+### B9 — L — Dark theme does not recolour canvas-drawn content  ✅ **fixed in 1.3.0**
 `gui/theme.py:297-322` swaps widget *options* and `Text` *tags*, but `tk.Canvas` items are not
 walked, so `widgets.SheetMap` cells (literal `#ffffff`/`#f2f2f2`/`#555555`), the preview guide
 overlay and the ruler labels keep their light colours in dark mode. **Fix:** route canvas item
@@ -235,41 +235,45 @@ Ordered by leverage. Each is small enough to land independently.
 
 ## 4. Extended roadmap
 
-### Phase 0 — Correctness & hygiene (sprint, ~1–2 days)
+**Status at v1.3.0** — Phase 0 ✅, Phase 1 ✅, Phase 2 ✅ except the `gui/app.py` split and the
+`Session`/`Job` split (still open); Phase 3: items 2–6 ✅, items 1 and 7 open.
+
+### Phase 0 — Correctness & hygiene (sprint, ~1–2 days) ✅
 B1 (stable keys), B2 (requirements), B5 (reader-vs-print selection), B6 (wire or drop the four
 dead options), B3 (`lang`), B8 (English sweep), B10, B12 (docs). All are small and independently
 verifiable; B1 and B2 are the two that a user would actually notice today.
 
-### Phase 1 — Distribution & guardrails (2–4 days)
+### Phase 1 — Distribution & guardrails (2–4 days) ✅
 `pyproject.toml` + console script; CI (browser-free on push, full on schedule); `ruff` + a growing
 `mypy` allowlist; `CHANGELOG`; the two missing regression tests (cache-key stability, requirements
-completeness). Outcome: `pipx install .` works, and B1/B2 cannot regress.
+completeness). Outcome: `pipx install .` works, and B1/B2 cannot regress. The lint gate now covers
+`tests/` too and caught a real 3.10-syntax regression the moment it was extended.
 
-### Phase 2 — Architecture (1–2 weeks)
-Extract `mdprint/units.py`, `mdprint/keys.py` (stable digests in one place), and split
-`gui/app.py`. Introduce the `Session`/`Job` split so the GUI never again writes derived values
-onto the presets' currency object. Add the reproducible-output switch. Net effect: the two front
+### Phase 2 — Architecture (1–2 weeks) — mostly done
+Extract `mdprint/units.py`, `mdprint/keys.py` (stable digests in one place) ✅, reproducible output ✅;
+**open**: split `gui/app.py` (~2,250 LOC of `MdprintGui`) and introduce the `Session`/`Job` split so
+the GUI never again writes derived values onto the presets' currency object. Net effect: the two front
 ends and the CLI keep sharing one option table but stop sharing mutable instance state.
 
 ### Phase 3 — Features the engine is one step from (ongoing, prioritised)
 1. **True 90° page rotation** — `Geometry.rotate_page` exists but is consumed only by the `nup`
    `auto_rotate` path; wire it through `impose`/`render` so "landscape content, portrait sheet"
    and 4-up-of-landscape stop being expressed by reshaping the page. (Explicitly asked for by the
-   skill notes as the "auto-rotate" request.)
-2. **Booklet creep / shingling compensation** — for ≥16-page saddle-stitch the inner leaves push
-   out; a per-leaf inward shift (fraction of sheet, driven by paper thickness) is a small, high-value
-   addition, and the `Plan` already knows leaf depth.
-3. **Multi-signature booklets with spine width** — `saddle_signature(N)` exists and is verified;
-   expose N (4/8/16/32) and signature grouping in the job, plus a spine-width estimate in the
-   instructions.
-4. **Cover support** — implement the dead `cover_page` and add a distinct cover stock size
-   (common in booklet workflows).
-5. **Imposition export to SVG/PNG** — a vector sheet map for documentation and for users who want
-   the guides as an overlay file rather than a stamped PDF.
-6. **Watch / batch mode** — `mdprint watch FILE.md --preset …` using the existing fingerprint
-   logic; pairs with the remote/R1 use case.
+   skill notes as the "auto-rotate" request.) — **open**
+2. **Booklet creep / shingling compensation** — ✅ `sheet.creep_mm` / `--creep`, interpolated by leaf
+   depth, toward the spine; derived from `sheet.paper_thickness_mm` when left empty. `Plan.creep`
+   carries the per-cell shift and the renderer applies it to the final rect.
+3. **Multi-signature booklets with spine width** — ✅ `sheet.signature_pages` / `--signature`; each
+   signature is its own nested unit with its own page numbering and its own creep depth, and the
+   spine is reported per signature and for the whole book.
+4. **Cover support** — ✅ the dead `cover_page` is implemented (`pdfops.add_blank_first`, inserted
+   *after* page numbering so the cover stays unnumbered). A separate cover *stock* is still open.
+5. **Imposition export to SVG/PNG** — ✅ `mdprint plan --svg` (`mdprint/svgexport.py`): vector sheet
+   map with a millimetre viewBox, optional type area; no renderer involved. PNG export is still open.
+6. **Watch / batch mode** — ✅ `mdprint watch FILE.md` with `--interval`/`--iterations`, tolerant of a
+   failing build and of a file that does not exist yet.
 7. **Remote/text mode** — a small `mdprint serve` (HTTP) or a richer TUI "plan-only" view for the
-   R1/small-screen case, since the GUI is desktop-only and the TUI needs a terminal.
+   R1/small-screen case, since the GUI is desktop-only and the TUI needs a terminal. — **open**
 
 ### Phase 4 — Quality-of-life (ongoing)
 Pane-layout persistence; drag-reorder of inputs (TUI already lists them, GUI could); a
@@ -289,6 +293,18 @@ a docs site generated from `fields.py` (the help strings are already written for
 | B6 options | grep gate in CI: every `spec` field has ≥1 non-`spec/fields` reader, or is listed as intentionally-unwired |
 | B3 language | render an English doc with a long word; assert `html lang='en'` |
 | regression suite | `python -m unittest tests.test_geometry tests.test_impose tests.test_folds tests.test_presets` (91 pass, 1.9 s) and the Edge modules separately |
+
+### Added in 1.3.0 — how each one is proven
+
+| Change | Proof |
+|:--|:--|
+| TOC page numbers (B7) | `tests/test_toc_pages.py` (placeholder → real numbers, `??` on a miss) plus a live build where the TOC reads `Alpha 2 · Bravo 3 · Cygnus 4 · Delta 5` and the headings are searched back at exactly those pages |
+| Dark map (B9) | `tests/test_gui.py::TestGuiThemeRepaint` — switch to dark, read the canvas item fills, assert the light palette is gone and the dark one is in use |
+| Booklet creep | `tests/test_creep.py` — the plan's shift per leaf *and* a synthetic render proving the placed page moves by `creep × PT_PER_MM` |
+| Multi-signature | `tests/test_signature.py` — signature 2's grid equals signature 1's plus the offset; padding invents no page numbers; creep restarts per signature |
+| SVG sheet map | `tests/test_svg.py` — parse the file, count cells/lines, check the mm viewBox and that a zine has one cut and a gate fold none |
+| `mdprint watch` | `tests/test_watch.py` — `cmd_build` replaced by a counter: rebuild on change, survive a raising build, honour `--iterations` |
+| Python 3.10 syntax | `tests/test_packaging.py::Python310SyntaxTest` — `ast.parse(..., feature_version=(3, 10))` over every module (an f-string with a multi-line replacement field is 3.12+ only) |
 
 ---
 

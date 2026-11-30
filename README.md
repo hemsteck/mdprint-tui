@@ -266,6 +266,8 @@ python -m mdprint swatch --style swiss --out out/style-samples
 
 **Sheet / imposition** — paper (A4/A3/A5/A6/A7/Letter/Legal/Tabloid…), orientation,
 pages per sheet, explicit rows/cols grid, duplex, flip edge (short/long), gap, gutter,
+paper thickness (`--paper-thickness`, gives the spine estimate), booklet creep
+(`--creep`) and signature length (`--signature`),
 fold ticks / fold lines / cut lines / cell frames / crop marks, registration marks,
 page numbers (center/outer/top/off), start number, watermark, blank cover page
 (`--cover-page`), pad-to-even, reading-order
@@ -349,6 +351,38 @@ Heading pages are found by searching the *logical* pages for the heading text (i
 order, so repeated headings resolve to successive occurrences; a wrapped heading falls back
 to a shorter prefix). A heading that cannot be located is left out rather than pointed at
 the wrong page, and outline levels are flattened so the hierarchy is always valid.
+
+### Table of contents with page numbers
+
+`--toc` prints a table of contents from h1–h3; `--toc-pages` (or the **TOC page numbers**
+field) adds the page each heading lands on:
+
+```
+python -m mdprint build note.md --toc-pages
+```
+
+A TOC lists every heading, so the *first* place its text appears in the rendered PDF is the
+TOC itself — resolving pages from such a document puts every entry on page 1. The build
+therefore renders once **without** the TOC to find the real pages, once **with** it to learn
+how many pages it costs, and once again with the final numbers. That is two extra renders,
+which is why it is off by default; the entry's page column is a fixed-width placeholder in
+the earlier passes, so filling it in cannot shift the layout. Verified: TOC `Alpha 2 ·
+Bravo 3 · Cygnus 4 · Delta 5` matches the pages those headings actually sit on.
+
+## Sheet map as SVG — `mdprint plan --svg`
+
+`plan` prints the imposition *without* rendering, and can write the sheet map as SVG:
+
+```
+python -m mdprint plan note.md --mode booklet --pages 16 --svg out/booklet.svg
+python -m mdprint plan note.md --mode zine --pages 8 --svg out/zine.svg --svg-type-area
+```
+
+The SVG viewBox is in **millimetres** (1 user unit = 1 mm), so the file measures as it
+prints and can be scaled 1:1 to paper — or sent to a plotter. It draws the sheet and cell
+outlines, the page number in every cell, the fold creases (dashed grey) and the cut lines
+(dashed red), plus a caption per face; `--svg-type-area` adds the type area and the column
+rules. Pure geometry: no renderer and no PDF library are involved, so it costs milliseconds.
 
 ## Styles
 
@@ -487,6 +521,43 @@ regression.
 A job or preset that still says `mode: pocketmod` loads as `zine` (rotated to landscape
 if needed) and says so in the validation warnings; see `spec.MODE_ALIASES`.
 
+### Saddle-stitch creep, signatures and the spine
+
+A folded signature pushes its inner leaves outward, so an untrimmed booklet no longer lines
+up: the inner pages need to move toward the spine. Two fields cover it:
+
+```
+python -m mdprint build note.md --preset a7-booklet-a4 --paper-thickness 0.10 --creep 1.2
+python -m mdprint build book.md --preset a7-booklet-a4 --paper-thickness 0.13 --signature 16
+```
+
+* `--paper-thickness MM` — one sheet (0.10 for 100 g/m²). It produces the **spine estimate**
+  in `plan` and in the assembly instructions, and — if `--creep` is left empty — derives the
+  creep as `(leaves − 1) × thickness`.
+* `--creep MM` — the shift applied to the **innermost** leaf, in mm, toward the spine
+  (0 = outermost, full value = innermost, interpolated by leaf depth). Cells left of the
+  sheet's centre move right, cells right of it move left.
+* `--signature PAGES` — booklet only: split a long document into signatures of N pages, each
+  printed, folded and stapled on its own (rounded up to whole sheets). Every signature
+  numbers its own pages — signature 2 repeats signature 1's layout plus the offset — and the
+  creep depth restarts at each signature's outermost sheet. The last signature is padded
+  with blank cells, never with invented page numbers.
+
+Both are also reachable in the window (the same fields in the sheet options) and through a
+preset/job replay.
+
+## Watching a file — `mdprint watch`
+
+```
+python -m mdprint watch note.md --preset a7-booklet-a4 --out out --interval 1
+```
+
+Builds once, then rebuilds whenever an input file changes (mtime or size), so the PDF
+follows your editor. `--interval` sets the poll interval (floor 0.2 s), `--iterations N`
+stops after N builds (used by the tests), Ctrl+C stops it. A failing build — a syntax
+error, a job that cannot be imposed — is reported and *does not* end the watch; a file that
+does not exist yet is waited for rather than treated as an error.
+
 ## Layout
 
 ```
@@ -553,18 +624,24 @@ CHANGELOG.md    what changed per version
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-440+ tests.  A **browser-free subset** of 238 runs in ~16 s and is the CI gate on every
+525 tests.  A **browser-free subset** of 315 runs in ~17 s and is the CI gate on every
 push (`tests.test_geometry`, `test_impose`, `test_folds`, `test_presets`, `test_cache`,
 `test_cache_keys`, `test_packaging`, `test_lang`, `test_cover`, `test_printout`,
+`test_units`, `test_reproducible`,
 `test_table_spans`, `test_overlay`, `test_outline`, `test_auto_rotate`, `test_combine`,
+`test_svg`, `test_creep`, `test_signature`, `test_toc_pages`, `test_watch`,
 `test_css_render`, `test_cli`); the Edge/TUI/GUI modules run nightly in CI
 (`.github/workflows/ci.yml`).  Covers geometry/grid selection, imposition invariants (nesting, mirrored backs,
-compatibility with the original A7 placement), CSS composition and scaling, Markdown
-rendering (footnotes, definition lists, page breaks), file combining, fold maps, the
+compatibility with the original A7 placement), booklet creep and signature splitting,
+the SVG sheet map, CSS composition and scaling, Markdown
+rendering (footnotes, definition lists, page breaks, TOC page numbers), file combining,
+fold maps, the
 preset store (full-value apply, CRUD, shadowing, import/export,
 the A4/1-page default), the CLI (`presets`,
 `preset-save/delete/import/export`, `--preset`, `check`, `--combine`,
-`--fail-on-warning`), the type-area guides overlay
+`--fail-on-warning`), the watcher's change detection and failure tolerance,
+the unit table and the Python 3.10 parse of every module,
+the type-area guides overlay
 (`parts`/level parsing, per-level drawing counts, the "guides never add text" invariant,
 fold rotation agreement), PDF bookmarks and metadata (heading→page resolution including
 repeated and wrapped headings, level flattening, sheet trees) and `mdprint check`

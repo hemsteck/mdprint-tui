@@ -50,6 +50,14 @@ class Plan:
     fold_lines: list[dict] = field(default_factory=list)
     cut_lines: list[dict] = field(default_factory=list)
     template_note: str = ""
+    #: booklet creep: (sheet, face, row, col) -> mm the placed page moves toward the spine
+    creep: dict = field(default_factory=dict)
+    #: estimated spine thickness in mm (needs sheet.paper_thickness_mm)
+    spine_mm: float = 0.0
+    #: pages per signature when the booklet is split into several (0 = one signature)
+    signature_pages: int = 0
+    #: spine thickness of a single signature, in mm
+    signature_spine_mm: float = 0.0
 
     @property
     def sheet_count(self) -> int:
@@ -88,6 +96,22 @@ def pad_to(page_count: int, multiple: int) -> int:
     if multiple <= 0:
         return page_count
     return int(math.ceil(page_count / multiple) * multiple) if page_count else multiple
+
+
+def booklet_creep_mm(job, leaves: int) -> float:
+    """How far the innermost leaf is shifted toward the spine, in millimetres.
+
+    Saddle-stitch creep (shingling): a folded signature pushes its inner leaves outward by
+    roughly one sheet thickness per leaf inside them, so the printed pages no longer line
+    up in the closed booklet.  An explicit ``sheet.creep_mm`` wins; otherwise
+    ``sheet.paper_thickness_mm`` gives the physical estimate, ``(leaves - 1) * thickness``.
+    Zero disables compensation.
+    """
+    explicit = float(getattr(job.sheet, "creep_mm", 0.0) or 0.0)
+    if explicit:
+        return abs(explicit)
+    thickness = float(getattr(job.sheet, "paper_thickness_mm", 0.0) or 0.0)
+    return max(0.0, thickness * max(0, leaves - 1))
 
 
 # --------------------------------------------------------------------------- plans
@@ -144,26 +168,42 @@ def _plan_booklet(page_count: int, geom: Geometry, job) -> Plan:
             f"booklet grid {cols}x{rows} does not form complete leaves "
             f"({leaf_cols * leaf_rows} leaves vs {leaves_per_face} expected)")
     padded = pad_to(page_count, S)
+    # A signature is one folded unit.  With `signature_pages` set the document is cut into
+    # several of them (each printed, folded and stapled on its own, then stacked/glued),
+    # which is how anything thicker than a few millimetres is bound; without it the whole
+    # document is a single nested signature.
+    sig = max(S, pad_to(int(getattr(job.sheet, "signature_pages", 0) or 0), S))
+    if not getattr(job.sheet, "signature_pages", 0) or sig >= padded:
+        sig = padded
+    signatures = max(1, padded // sig)
+    sheets_per_sig = max(1, sig // S)
+    leaves_per_sig = max(1, sheets_per_sig * leaves_per_face)
     plan = Plan("booklet", page_count, padded, S, geom)
-    for sheet_index in range(max(1, padded // S)):
-        front = _empty_face(rows, cols)
-        back = _empty_face(rows, cols)
-        for leaf in range(leaves_per_face):
-            # Global nesting: the first sheet is the outermost of the booklet, so it
-            # carries page 1 and the last page (classic saddle-stitch assembly).
-            k = sheet_index * leaves_per_face + leaf
-            lr, lc = divmod(leaf, leaf_cols)
+    if signatures > 1:
+        plan.signature_pages = sig
+    for signature in range(signatures):
+        base = signature * sig
+        for local_sheet in range(sheets_per_sig):
+            front = _empty_face(rows, cols)
+            back = _empty_face(rows, cols)
+            for leaf in range(leaves_per_face):
+                # Nesting is local to the signature: its first sheet is the outermost of
+                # that signature, so it carries the signature's first and last page.
+                k = local_sheet * leaves_per_face + leaf
+                lr, lc = divmod(leaf, leaf_cols)
 
-            def clip(n):
-                return _page_or_none(n, page_count)
+                def clip(n, base=base):
+                    if n > sig:
+                        return None
+                    return _page_or_none(base + n, page_count)
 
-            _put(front, lr, 2 * lc, clip(padded - 2 * k))
-            _put(front, lr, 2 * lc + 1, clip(1 + 2 * k))
-            if geom.duplex:
-                _put(back, lr, cols - 2 - 2 * lc, clip(2 + 2 * k))
-                _put(back, lr, cols - 1 - 2 * lc, clip(padded - 1 - 2 * k))
-        faces = [front] + ([back] if geom.duplex else [])
-        plan.sheets.append(SheetPlan(len(plan.sheets), faces))
+                _put(front, lr, 2 * lc, clip(sig - 2 * k))
+                _put(front, lr, 2 * lc + 1, clip(1 + 2 * k))
+                if geom.duplex:
+                    _put(back, lr, cols - 2 - 2 * lc, clip(2 + 2 * k))
+                    _put(back, lr, cols - 1 - 2 * lc, clip(sig - 1 - 2 * k))
+            faces = [front] + ([back] if geom.duplex else [])
+            plan.sheets.append(SheetPlan(len(plan.sheets), faces))
     # guides: cuts between leaves (both axes), fold down the middle of every leaf
     cell_w = 1.0 / cols
     cell_h = 1.0 / rows
@@ -176,6 +216,40 @@ def _plan_booklet(page_count: int, geom: Geometry, job) -> Plan:
     for i in range(leaf_cols):
         plan.fold_lines.append({"kind": "fold", "orientation": "v",
                                 "at": (2 * i + 1) * cell_w, "start": 0.0, "end": 1.0})
+
+    # creep / shingling compensation: the inner leaves of a folded signature sit further
+    # from the spine, so their content is moved *toward* the spine by an amount that grows
+    # with the leaf's depth (0 for the outermost leaf, the full value for the innermost).
+    total_leaves = max(1, signatures * leaves_per_sig)
+    innermost = booklet_creep_mm(job, leaves_per_sig)
+    if innermost > 0 and leaves_per_sig > 1:
+        for sheet_index in range(len(plan.sheets)):
+            # depth is counted inside the signature: every signature's outermost sheet is
+            # exposed on both sides, so it needs no compensation
+            local_sheet = sheet_index % sheets_per_sig
+            for leaf in range(leaves_per_face):
+                depth = (local_sheet * leaves_per_face + leaf) / (leaves_per_sig - 1)
+                amount = innermost * depth
+                if not amount:
+                    continue
+                lr, lc = divmod(leaf, leaf_cols)
+                front = (2 * lc, 2 * lc + 1)
+                back = (cols - 2 - 2 * lc, cols - 1 - 2 * lc)
+                for col in front:
+                    plan.creep[(sheet_index, 0, lr, col)] = (
+                        amount if col + 0.5 < cols / 2 else -amount)
+                if geom.duplex:
+                    for col in back:
+                        plan.creep[(sheet_index, 1, lr, col)] = (
+                            amount if col + 0.5 < cols / 2 else -amount)
+    thickness = float(getattr(job.sheet, "paper_thickness_mm", 0.0) or 0.0)
+    if thickness:
+        plan.spine_mm = round(total_leaves * thickness, 2)
+        plan.signature_spine_mm = round(leaves_per_sig * thickness, 2)
+    if signatures > 1:
+        plan.notes.append(
+            f"{signatures} signatures of {sig} pages ({sheets_per_sig} sheets each); "
+            f"print, fold and staple each group on its own")
     return plan
 
 
@@ -309,6 +383,12 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
                                          rect.y0 + (rect.height - bh) / 2,
                                          rect.x0 + (rect.width + bw) / 2,
                                          rect.y0 + (rect.height + bh) / 2)
+                    shift = plan.creep.get((sheet.index, face_index, row, col), 0.0)
+                    if shift:
+                        # creep: move the placed page toward the spine (mm → pt); applied to
+                        # the final rect so a centred or rotated page shifts with it
+                        dx = shift * PT_PER_MM
+                        rect = fitz.Rect(rect.x0 + dx, rect.y0, rect.x1 + dx, rect.y1)
                     page.show_pdf_page(rect, src, number - 1, keep_proportion=keep_proportion,
                                        rotate=rotate)
                     if rotate % 180 == 0:
@@ -479,6 +559,17 @@ def assembly_instructions(plan: Plan, job) -> str:
             "4. Nest the folded sheets into each other at the centre, sorted by",
             "   the printed page numbers; staple at the spine if needed.",
         ]
+        if plan.spine_mm:
+            out.append(f"5. Spine ≈ {plan.spine_mm:g} mm ({plan.padded // 4} leaves × "
+                       f"paper thickness) – size the cover and the staple position for "
+                       f"that width.")
+        if plan.signature_pages:
+            out.append(f"6. Split into signatures: every {plan.signature_pages} pages "
+                       f"(≈ {plan.signature_spine_mm:g} mm thick) is folded and stapled on "
+                       f"its own; stack the finished signatures in order.")
+        if plan.creep:
+            out.append("7. Creep compensation is on: inner leaves are shifted toward the "
+                       "spine, so the margins line up in the closed, untrimmed booklet.")
     elif plan.mode == "zine":
         out += [
             "1. Print single-sided, 100 %, no scaling.",

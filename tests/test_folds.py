@@ -7,15 +7,15 @@ import unittest
 from mdprint import folds
 from mdprint.folds import (
     Slot,
-    published_map,
-    template_matches_published,
-    zine_template,
-    pocketfold_template,
-    saddle_signature,
-    template_reading_order,
-    verify_template,
-    verify_signature,
     fold_guides,
+    pocketfold_template,
+    published_map,
+    saddle_signature,
+    template_matches_published,
+    template_reading_order,
+    verify_signature,
+    verify_template,
+    zine_template,
 )
 
 # Published maps (see docs/folding.md for the source URLs).  Each entry is the

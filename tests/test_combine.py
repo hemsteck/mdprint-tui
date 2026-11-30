@@ -166,6 +166,7 @@ class CombinedCliTest(unittest.TestCase):
     def run_cli(self, *argv) -> int:
         import contextlib
         import io
+
         from mdprint import cli
         with contextlib.redirect_stdout(io.StringIO()):
             return cli.main(list(argv))

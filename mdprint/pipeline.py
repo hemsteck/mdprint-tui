@@ -116,9 +116,15 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     override = cssbuild.override_vars(job, style, geom)
     code_pt = float(str(override["--mdp-code-size"]).removesuffix("pt") or 3.5)
 
-    markup, _body, stats = mdrender.build_html(source, geom, style, job, code_pt)
-    html_text = mdrender.html_document(markup, css, base_url=md.resolve().parent.as_uri() + "/",
-                                       lang=stats.get("lang") or "en")
+    def typeset(toc_pages: dict | None = None, toc: bool | None = None):
+        """Markdown → HTML for one pass of the render."""
+        markup, _body, stats = mdrender.build_html(source, geom, style, job, code_pt,
+                                                   toc_pages=toc_pages, toc=toc)
+        text = mdrender.html_document(markup, css, base_url=md.resolve().parent.as_uri() + "/",
+                                      lang=stats.get("lang") or "en")
+        return text, stats
+
+    html_text, stats = typeset()
     say("render", f"{len(source):,} characters Markdown → {len(html_text):,} characters HTML")
 
     outdir = _outdir(job, md)
@@ -130,8 +136,31 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     with tempfile.TemporaryDirectory(prefix="mdprint_") as tmp:
         tmpdir = Path(tmp)
         html_path = tmpdir / "input.html"
-        html_path.write_text(html_text, encoding="utf-8")
         raw_pdf = tmpdir / "raw.pdf"
+
+        if job.content.toc and job.content.toc_page_numbers:
+            # A TOC lists every heading, so the *first* place a heading's text appears in the
+            # rendered PDF is the TOC itself — searching there would put every entry on page
+            # 1. Pass 1 therefore renders without the TOC and finds the real pages; pass 2
+            # measures what the TOC costs in pages (its page column is fixed-width, so its
+            # height does not depend on the numbers); pass 3 prints the final numbers.
+            plain_html, plain_stats = typeset(toc=False)
+            html_path.write_text(plain_html, encoding="utf-8")
+            render.render_html_to_pdf(html_path, raw_pdf, renderer=job.renderer)
+            found = pdfops.resolve_outline_pages(raw_pdf, plain_stats.get("outline") or [])
+            before = pdfops.count_pages(raw_pdf)
+
+            placeholder_html, _ignored = typeset()
+            html_path.write_text(placeholder_html, encoding="utf-8")
+            render.render_html_to_pdf(html_path, raw_pdf, renderer=job.renderer)
+            shift = max(0, pdfops.count_pages(raw_pdf) - before)
+
+            html_text, stats = typeset(toc_pages={
+                str(title): int(page) + shift for _level, title, page in found})
+            say("toc", f"{len(found)} TOC entries with page numbers"
+                       + (f" ({shift} page(s) used by the TOC itself)" if shift else ""))
+
+        html_path.write_text(html_text, encoding="utf-8")
         engine = render.render_html_to_pdf(html_path, raw_pdf, renderer=job.renderer)
         say("pdf", engine["engine"])
         if not pdfops.size_matches(raw_pdf, geom.page_w_mm, geom.page_h_mm):

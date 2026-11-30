@@ -16,8 +16,8 @@ from mdprint import geometry, overlay, presets, render
 from mdprint.gui import app as gui_app
 from mdprint.gui.app import MdprintGui
 from mdprint.tui import fields as F
-from tests.speed import needs_idle
 from mdprint.tui.app import _wid  # noqa: F401  (import guard: shared field ids)
+from tests.speed import needs_idle
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SAMPLE = FIXTURES / "sample.md"
@@ -929,6 +929,7 @@ class TestGuiBasics(GuiTestCase):
     def test_pdf_guides_dropdown_shows_every_level_in_full(self):
         """No label may be clipped — the longest is 'everything + mm rulers' plus padding."""
         from tkinter import font as tkfont
+
         from mdprint.gui.widgets import LEVEL_TEXT
         app = self.make_app()
         app.update_idletasks()
@@ -1233,6 +1234,60 @@ class BuildWorkerSnapshotTest(GuiTestCase):
             app._build_worker()
         self.assertIs(seen.get("same_object"), False,
                       "the build worker ran on the live job the UI keeps editing")
+
+
+class TestGuiThemeRepaint(GuiTestCase):
+    """Canvas *items* are not widget options, so a theme switch must repaint them.
+
+    The sheet map draws into a canvas, so the option swap in `theme.apply` never reached
+    its captions: on a dark window the sheet captions and cut lines stayed dark grey on a
+    near-black canvas and became unreadable.
+    """
+
+    def _fills(self, app) -> list[str]:
+        return [str(app.map.itemcget(item, "fill")) for item in app.map.find_all()]
+
+    def test_the_sheet_map_repaints_in_the_new_palette(self):
+        from mdprint.gui import theme, widgets
+
+        app = self.make_app()
+        app.var_mode.set("booklet")
+        app.on_mode_change()
+        self.assertIsNotNone(app.map.plan, "the map must have drawn something")
+
+        with mock.patch.object(theme, "remember"):   # never write the real preference
+            app.set_theme("light")
+            app.update()
+            light = self._fills(app)
+            app.set_theme("dark")
+            app.update()
+            dark = self._fills(app)
+            app.set_theme("light")                   # leave the window as we found it
+            app.update()
+
+        self.assertIn(widgets.SheetMap.COLORS["label"], light)
+        self.assertNotIn(widgets.SheetMap.COLORS["label"], dark,
+                         "the light caption colour must be gone after switching")
+        self.assertIn(widgets.SheetMap.DARK_COLORS["label"], dark)
+        self.assertIn(widgets.SheetMap.DARK_COLORS["cut"], dark,
+                      "fold/cut guides have to stay visible on a dark canvas")
+
+    def test_the_palette_follows_the_theme_id(self):
+        from mdprint.gui import theme, widgets
+
+        app = self.make_app()
+        expected = (widgets.SheetMap.DARK_COLORS if theme.current(app) == theme.DARK
+                    else widgets.SheetMap.COLORS)
+        self.assertEqual(app.map.colors(), expected)
+
+    def test_the_map_stays_drawable_without_a_plan(self):
+        from mdprint.gui import theme
+
+        app = self.make_app()
+        app.map.plan = None
+        with mock.patch.object(theme, "remember"):
+            app.set_theme("dark")                    # a repaint with nothing to draw
+            app.set_theme("light")
 
 
 if __name__ == "__main__":

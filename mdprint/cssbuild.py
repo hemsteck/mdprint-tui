@@ -129,6 +129,9 @@ pre.mdp-code.mdp-wide{column-span:all}
 pre.mdp-code>code{font:inherit;white-space:inherit;padding:0;background:transparent}
 code,pre,kbd,samp{font-family:var(--mdp-mono-font)}
 .mdp-wide-glyph{display:inline-block;width:2ch;white-space:nowrap;vertical-align:baseline}
+/* TOC page numbers: keep the number on its entry's line, pushed to the right edge. */
+nav.mdp-toc li{display:flex;justify-content:space-between;align-items:baseline;gap:1em}
+nav.mdp-toc .mdp-toc-page{font-variant-numeric:tabular-nums;white-space:nowrap}
 h1,h2,h3,h4,h5,h6{break-after:avoid}
 p.mdp-dropcap::first-letter{font-size:var(--mdp-dropcap-size,2.6em);
   line-height:var(--mdp-dropcap-leading,.82);font-weight:var(--mdp-dropcap-weight,700);

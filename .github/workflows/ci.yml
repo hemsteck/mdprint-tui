@@ -25,7 +25,7 @@ jobs:
       - name: Lint (ruff)
         run: |
           python -m pip install ruff
-          ruff check mdprint
+          ruff check mdprint tests
       - name: Browser-free test suite
         shell: bash
         run: |
@@ -36,7 +36,8 @@ jobs:
             tests.test_printout tests.test_units tests.test_reproducible \
             tests.test_table_spans tests.test_overlay \
             tests.test_outline tests.test_auto_rotate tests.test_combine \
-            tests.test_css_render tests.test_cli -v
+            tests.test_svg tests.test_creep tests.test_signature tests.test_toc_pages \
+            tests.test_watch tests.test_css_render tests.test_cli -v
 
   full:
     name: full (Edge renderer)

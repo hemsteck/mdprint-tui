@@ -2,6 +2,47 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.3.0
+
+### Added
+- **Imposition as SVG** (`mdprint plan --svg out.svg`, new `mdprint/svgexport.py`):
+  the sheet map written as real vector geometry with a viewBox in millimetres, so it
+  measures as it prints and can go straight to a plotter. Cells, page numbers, fold and
+  cut strokes and the face captions; `--svg-type-area` adds the type area and column rules.
+  Pure geometry — no renderer, no PDF library.
+- **Booklet creep (shingling) compensation** (`sheet.creep_mm`, `--creep`): a folded
+  signature pushes its inner leaves outward, so their content is now shifted toward the
+  spine by an amount that grows with the leaf's depth. Left unset, a
+  `sheet.paper_thickness_mm` / `--paper-thickness` derives it as `(leaves − 1) × thickness`.
+- **Multi-signature booklets** (`sheet.signature_pages`, `--signature`): split a long
+  document into signatures of N pages, each printed, folded and stapled on its own. Every
+  signature numbers its own pages (signature 2 repeats signature 1's layout plus the
+  offset), the creep depth restarts per signature, and the last one is padded with blanks
+  rather than invented pages.
+- **Spine estimate**: with a paper thickness, `plan` and the assembly instructions report
+  the spine width of the signature and of the whole book.
+- **`mdprint watch FILE.md`** — the edit loop: rebuilds whenever an input changes,
+  survives a failing build, `--interval`, and `--iterations` to stop after N builds.
+- **TOC page numbers** (`content.toc_page_numbers`, `--toc-pages`): the table of contents
+  now prints the page each heading lands on. Costs two extra renders, because the pages are
+  only known once the document has been typeset — see *Fixed* below for why.
+- `build_parser()` is now separate from `main()`, so tests and scripts can get an argument
+  namespace without running anything.
+
+### Fixed
+- **The TOC page column was a promise the code never kept** (its help text said "with page
+  numbers where they can be resolved"). It is now real, and it needed care: a TOC lists
+  every heading, so the *first* place a heading's text appears in the rendered PDF is the
+  TOC itself — resolving pages from that document puts every entry on page 1. The build
+  therefore renders once without the TOC to find the real pages, once with it to measure
+  what it costs in pages, and once with the final numbers (fixed-width placeholders keep
+  the TOC's height stable, so filling them in cannot shift the layout).
+- **Dark theme: the sheet map kept its light palette.** Canvas *items* are not widget
+  options, so the theme swap never reached them — dark grey captions and cut lines on a
+  near-black canvas. `theme.apply` now asks any widget that defines `_mdp_redraw` to
+  repaint, and `SheetMap` picks its palette from the live theme (paper stays light, the
+  chrome follows the window).
+
 ## 1.2.0
 
 ### Fixed

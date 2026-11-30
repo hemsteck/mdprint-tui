@@ -88,7 +88,6 @@ class GuiReworkTest(unittest.TestCase):
 
     # ---- item 6: prewarm respects the environment and the idle gate
     def test_prewarm_is_off_in_the_test_harness(self):
-        started = []
         with mock.patch.object(self.app, "_prewarm_thread") as fn:
             for _ in range(2):
                 self.app._prewarm_now()
@@ -97,7 +96,6 @@ class GuiReworkTest(unittest.TestCase):
         _A._PREWARMED.clear()
 
     def test_prewarm_waits_for_the_idle_gate(self):
-        started = []
         fake_now = [time.time()]
         with mock.patch.dict(os.environ, {"MDPRINT_PREWARM": "1"}), \
                 mock.patch.object(self.app, "last_results", []), \

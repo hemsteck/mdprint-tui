@@ -288,8 +288,15 @@ def _drop_caps(markup: str, job: Job) -> str:
     return re.sub(pattern, repl, markup, flags=re.S)
 
 
-def _heading_ids_and_toc(markup: str, job: Job) -> tuple[str, list[tuple[int, str, str]], str]:
-    """Assign stable ids to h1..h3, collect them for the PDF outline, optionally build a TOC."""
+def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
+                         toc_enabled: bool | None = None
+                         ) -> tuple[str, list[tuple[int, str, str]], str]:
+    """Assign stable ids to h1..h3, collect them for the PDF outline, optionally build a TOC.
+
+    ``toc_pages`` maps a heading's label to the page it lands on; while it is missing the
+    page column is filled with a fixed-width placeholder, so the TOC keeps its height and
+    the real numbers cannot shift the layout when they are filled in later.
+    """
     entries: list[tuple[int, str, str]] = []
     seen: dict[str, int] = {}
 
@@ -308,19 +315,30 @@ def _heading_ids_and_toc(markup: str, job: Job) -> tuple[str, list[tuple[int, st
 
     markup = re.sub(r"<h([1-3])>(.*?)</h\1>", repl, markup, flags=re.S)
     toc = ""
-    if job.content.toc and entries:
+    want_toc = job.content.toc if toc_enabled is None else bool(toc_enabled)
+    if want_toc and entries:
+        numbered = bool(job.content.toc_page_numbers)
         items = []
         for level, slug, label in entries:
             cls = f' class="mdp-toc-l{level}"' if level > 1 else ""
-            items.append(f'<li{cls}><a href="#{slug}">{_html.escape(label)}</a></li>')
+            page = ""
+            if numbered:
+                value = "00" if toc_pages is None else toc_pages.get(label, "??")
+                page = f'<span class="mdp-toc-page">{value}</span>'
+            items.append(f'<li{cls}><a href="#{slug}">{_html.escape(label)}</a>{page}</li>')
         toc = ('<nav class="mdp-toc">' + "".join(items) + "</nav>")
     return markup, entries, toc
 
 
 # --------------------------------------------------------------------------- main entry
 def build_html(source: str, geom: Geometry, style: Style, job: Job,
-               code_base_pt: float) -> tuple[str, str, dict]:
-    """Return (markup_for_<main>, raw_text_used, stats_dict)."""
+               code_base_pt: float, toc_pages: dict | None = None,
+               toc: bool | None = None) -> tuple[str, str, dict]:
+    """Return (markup_for_<main>, raw_text_used, stats_dict).
+
+    ``toc`` forces the table of contents on or off (None = whatever the job says), and
+    ``toc_pages`` supplies the page numbers for it — see `_heading_ids_and_toc`.
+    """
     c = job.content
     stats = RenderStats()
     stats.chars = len(source)
@@ -359,7 +377,7 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     markup = _drop_caps(markup, job)
     if c.footnotes:
         markup = _clean_footnote_labels(markup)
-    markup, outline, toc = _heading_ids_and_toc(markup, job)
+    markup, outline, toc = _heading_ids_and_toc(markup, job, toc_pages, toc)
     stats.headings = len(outline)
     stats.footnotes = len(re.findall(r'class="footnote-item"', markup))
     stats.images = len(re.findall(r"<img[\s>]", markup))

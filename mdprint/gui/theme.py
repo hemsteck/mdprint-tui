@@ -365,16 +365,25 @@ def apply(root: tk.Misc, name: str | None = None, *, persist: bool = False) -> s
     if previous is None and name == LIGHT:
         root._mdp_theme = name                  # type: ignore[attr-defined]
         return name                             # nothing to swap on a first light start
+    # The theme id has to be current *before* anything repaints, or a canvas would redraw
+    # itself in the palette it is leaving.
+    root._mdp_theme = name                      # type: ignore[attr-defined]
     for widget in _walk(root):
         _to_light(widget)               # undo the previous theme (clears its memory)
         if name == DARK:
             _to_dark(widget)
+        redraw = getattr(widget, "_mdp_redraw", None)
+        if callable(redraw):
+            # canvas items are not widget options: ask the widget to paint itself again
+            try:
+                redraw()
+            except tk.TclError:
+                pass                    # the widget is on its way out
     try:
         face = "#20242a" if name == DARK else "#e6e6ea"
         root.configure(background=face)
     except tk.TclError:
         pass
-    root._mdp_theme = name                      # type: ignore[attr-defined]
     if persist:
         remember(name)
     return name

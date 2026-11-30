@@ -396,7 +396,10 @@ nav.mdp-toc { break-inside: avoid; font-size: 0.9em; margin: 0 0 var(--mdp-para-
               border-top: 0.4pt solid var(--mdp-rule); border-bottom: 0.4pt solid var(--mdp-rule);
               padding: 0.25mm 0; }
 nav.mdp-toc ol { list-style: none; padding-left: 0; margin: 0; border: 0; }
-nav.mdp-toc li { margin: 0; }
+nav.mdp-toc li { margin: 0; display: flex; justify-content: space-between;
+                 align-items: baseline; gap: 1em; }
+/* The page column of a TOC with page numbers: tabular figures keep the digits aligned. */
+nav.mdp-toc .mdp-toc-page { font-variant-numeric: tabular-nums; color: var(--mdp-ink-2); }
 nav.mdp-toc .mdp-toc-l2 { padding-left: 1.6mm; }
 nav.mdp-toc .mdp-toc-l3 { padding-left: 3.2mm; }
 nav.mdp-toc a { text-decoration: none; color: var(--mdp-ink); }
