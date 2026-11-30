@@ -45,6 +45,29 @@ def _fmt(n: float) -> str:
     return f"{n:.4f}".rstrip("0").rstrip(".") or "0"
 
 
+#: a bare hex colour as a human types it: "333", "1f3a5f", "3338"
+BARE_HEX = re.compile(r"[0-9a-fA-F]{3,8}")
+
+
+def _css_value(raw) -> str:
+    """A safe CSS value from something a human typed.
+
+    A bare hex colour gets its ``#`` (typing ``1f3a5f`` should work), anything else passes
+    through — a named colour, ``color-mix(…)``, ``var(--x)``, ``38em``.  A value that would
+    escape the declaration it lands in (a stray ``;`` or ``}``) is dropped entirely:
+    ``override_vars`` output is injected into a ``:root`` block, so it must not be able to
+    close it.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    if any(bad in text for bad in (";", "{", "}")):
+        return ""
+    if BARE_HEX.fullmatch(text):
+        return f"#{text}"
+    return text
+
+
 def _scale_single(value: str | None, factor: float) -> str | None:
     parsed = parse_len(value)
     if not parsed or factor == 1.0:
@@ -122,7 +145,7 @@ main .mdp-span-6{width:calc(6*var(--mdp-column-width) + 5*var(--mdp-column-gap))
 main .mdp-span-7{width:calc(7*var(--mdp-column-width) + 6*var(--mdp-column-gap))}
 main .mdp-span-8{width:calc(8*var(--mdp-column-width) + 7*var(--mdp-column-gap))}
 pre.mdp-code{white-space:pre;break-inside:avoid;overflow-wrap:normal;word-break:normal;
-  hyphens:none;font-family:var(--mdp-mono-font)}
+  hyphens:none;font-family:var(--mdp-mono-font);tab-size:var(--mdp-tab-size,4)}
 pre.mdp-code.mdp-wrap{white-space:pre-wrap;overflow-wrap:anywhere}
 pre.mdp-code.mdp-long{break-inside:auto}
 pre.mdp-code.mdp-wide{column-span:all}
@@ -132,6 +155,7 @@ code,pre,kbd,samp{font-family:var(--mdp-mono-font)}
 /* TOC page numbers: keep the number on its entry's line, pushed to the right edge. */
 nav.mdp-toc li{display:flex;justify-content:space-between;align-items:baseline;gap:1em}
 nav.mdp-toc .mdp-toc-page{font-variant-numeric:tabular-nums;white-space:nowrap}
+nav.mdp-toc .mdp-toc-title{font-size:1.05em;margin:0 0 .15mm;padding:0;background:none;border:0;break-after:avoid}
 h1,h2,h3,h4,h5,h6{break-after:avoid}
 p.mdp-dropcap::first-letter{font-size:var(--mdp-dropcap-size,2.6em);
   line-height:var(--mdp-dropcap-leading,.82);font-weight:var(--mdp-dropcap-weight,700);
@@ -141,6 +165,8 @@ figure{break-inside:avoid;margin:var(--mdp-block-gap,0.3mm) 0}
 figcaption{font-size:var(--mdp-figure-size,.82em);color:var(--mdp-figure-color,var(--mdp-ink-2));
   font-style:var(--mdp-figure-style,italic);margin-top:.1mm}
 tr,figure,blockquote,li{break-inside:avoid}
+/* break-inside is safe as a variable; a page break inside main's columns is not. */
+table{break-inside:var(--mdp-table-break,auto)}
 table{width:100%;border-collapse:collapse;margin:var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) 0}
 table.mdp-table-wrap-left{float:left;width:48%;margin:var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) 0}
 table.mdp-table-wrap-right{float:right;width:48%;margin:var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) 0 var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm))}
@@ -310,6 +336,59 @@ def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
             v = _scale_list(val(name), f)
             if v:
                 out[name] = v
+
+    # ---- ink, accent and the rest of the exposed style variables -------------
+    # Every one of these is a variable the styles already tune (styles/CONTRACT.md), so a
+    # value here recolours the whole document at once instead of style by style.
+    for name, raw in (
+            ("--mdp-ink", c.ink_color),
+            ("--mdp-ink-2", c.muted_color),
+            ("--mdp-accent", c.accent_color),
+            ("--mdp-rule", c.rule_color),
+            ("--mdp-heading-color", c.heading_color),
+            ("--mdp-marker-color", c.marker_color),
+            ("--mdp-code-bg", c.code_bg),
+            ("--mdp-head-bg", c.head_bg),
+    ):
+        value = _css_value(raw)
+        if value:
+            out[name] = value
+    if c.heading_font:
+        out["--mdp-heading-font"] = _css_value(c.heading_font)
+    if c.heading_weight:
+        out["--mdp-heading-weight"] = str(int(c.heading_weight))
+    if c.heading_leading:
+        out["--mdp-heading-leading"] = _fmt(c.heading_leading)
+    if c.heading_transform in ("none", "uppercase", "small-caps"):
+        out["--mdp-heading-transform"] = c.heading_transform
+    if c.heading_gap_below_mm is not None:
+        out["--mdp-heading-gap-below"] = f"{_fmt(c.heading_gap_below_mm)}mm"
+    if c.measure:
+        out["--mdp-measure"] = _css_value(c.measure)
+    if c.font_features:
+        out["--mdp-font-features"] = _css_value(c.font_features)
+
+    markers = {"disc": "disc", "square": "square", "dash": '"–"', "dot": '"·"',
+               "none": "none"}
+    if c.list_marker in markers:
+        out["--mdp-marker-char"] = markers[c.list_marker]
+
+    code_borders = {
+        "none": {"--mdp-code-border-left": "0"},
+        "left": {"--mdp-code-border-left": "0.48pt solid var(--mdp-ink-3)",
+                 "--mdp-code-border": "0"},
+        "full": {"--mdp-code-border": "0.4pt solid var(--mdp-ink-3)",
+                 "--mdp-code-border-left": "0"},
+    }
+    for name, value in code_borders.get(str(c.code_border), {}).items():
+        out[name] = value
+
+    if c.cell_pad:
+        out["--mdp-cell-pad"] = _css_value(c.cell_pad)
+    if c.table_layout in ("fixed", "auto"):
+        out["--mdp-table-layout"] = c.table_layout
+    if c.keep_tables_together:
+        out["--mdp-table-break"] = "avoid"
 
     # ---- raw user variables win over everything derived above
     for k, v in (c.variables or {}).items():

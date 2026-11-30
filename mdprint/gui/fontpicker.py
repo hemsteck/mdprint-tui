@@ -1,6 +1,6 @@
 """Font browser: search the installed fonts, star favourites, apply to body or code.
 
-One dialog serves both font fields of the Typesetting section.  It is deliberately
+One dialog serves both font fields of the *Body text* section.  It is deliberately
 non-modal (the preview behind it keeps updating while you try faces) and there is only
 ever one instance per window.
 """

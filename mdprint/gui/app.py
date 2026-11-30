@@ -1471,8 +1471,13 @@ class MdprintGui(tk.Tk):
     def apply_font(self, role: str, stack: str) -> None:
         """Write a picked font stack into the body or monospace field (and replan)."""
         key = "content.mono_font" if role == "code" else "content.body_font"
-        var = self.forms["Typesetting"].vars[key]
-        var.set(stack)                         # the field's trace schedules the plan
+        # ask the field table which block owns it — the section layout gets re-cut
+        field = F.FIELDS_BY_KEY.get(key)
+        form = self.forms.get(field.tab if field is not None else "Body text")
+        if form is None or key not in form.vars:
+            self.log.write(f"Font ({role}): {stack} — no {key} field in the sidebar", "warn")
+            return
+        form.vars[key].set(stack)              # the field's trace schedules the plan
         self.log.write(f"Font ({'code' if role == 'code' else 'body text'}): {stack}", "dim")
 
     def open_style_picker(self) -> None:
@@ -1655,10 +1660,20 @@ class MdprintGui(tk.Tk):
             return
         self._vars_fingerprint = fingerprint
         try:
-            rows = cssbuild.css_variables(self.job, self.style,
-                                          geometry.resolve(self.job, self.style))
+            geom_now = geometry.resolve(self.job, self.style)
+            rows = cssbuild.css_variables(self.job, self.style, geom_now)
         except Exception:
+            geom_now = None
             rows = []
+        if geom_now is not None:
+            # tell the forms what each slider is *in force* to be: the box stays empty
+            # ("the style decides"), the slider and the hint show the real value
+            try:
+                effective = F.effective_values(self.job, self.style, geom_now)
+            except Exception:
+                effective = {}
+            for form in getattr(self, "forms", {}).values():
+                form.set_effective(effective)
         order = {"setting": 0, "style": 1, "default": 2}
         if getattr(self, "var_varsort", None) and self.var_varsort.get() == "Source":
             rows = sorted(rows, key=lambda r: (order.get(r[2], 3), r[0]))

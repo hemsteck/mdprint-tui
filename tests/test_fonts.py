@@ -205,7 +205,7 @@ class PickerTest(Isolated):
         return [picker.tree.set(i, "family") for i in picker.tree.get_children()]
 
     def test_the_sidebar_buttons_open_one_picker_for_the_right_field(self):
-        self.assertIn("content.body_font", self.app.forms["Typesetting"].vars)
+        self.assertIn("content.body_font", self.app.forms["Body text"].vars)
         self.app.open_font_picker("content.mono_font")
         picker = self.app._font_picker
         self.assertEqual(picker.var_role.get(), "code")

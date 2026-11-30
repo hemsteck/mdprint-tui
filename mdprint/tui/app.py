@@ -2,7 +2,9 @@
 
 Layout
     left    input files, mode/preset, style catalogue
-    centre  option tabs (Sheet · Typesetting · Scaling · Document · CSS · Output · Variables)
+    centre  option tabs — one per section of the field table (`fields.SECTIONS`:
+            Sheet · Output · Style · Layout · Body text · Headings · Paragraphs · Lists ·
+            Code · Tables · Quotes & figures · Colour · Scaling · Document · CSS · …)
     right   geometry summary, sheet map preview, build log
     bottom  actions (Plan · Build · Open · Job · CSS)
 

@@ -298,11 +298,48 @@ PDF, extra cut lines, and the **type-area guides overlay** (`--guides-overlay`, 
 the column rules and the sheet cells into the PDF as dashed guides for checking margins on
 paper or in a viewer (the build warns that such a PDF is not for the final print).
 
-**Columns / typography** — content columns (1–12, `0` = style default), column gap,
+The **Format** side of the window is grouped by *what you adjust*, not by where the value
+lands: **Style**, **Layout**, **Body text**, **Headings**, **Paragraphs**, **Lists**,
+**Code**, **Tables**, **Quotes & figures**, **Colour**, **Scaling**, **Document**, **CSS**.
+An element's own multiplier and colour live with that element (headings own the heading
+scale and heading colour, code owns the code scale and code background, and so on); only the
+things that affect the whole sheet — global scaling, the four document inks — sit in
+*Scaling* and *Colour*. 112 fields in all, 33 of them sliders.
+
+**Sliders.** A scaling value is a range widget with a number box beside it. The **box is the
+source of truth**; dragging the slider writes the snapped number into it, and typing a number
+moves the handle. An empty box means *the style decides* — that is the resting state — so the
+handle parks at the value actually in force (read back from the composed CSS variables), the
+hint names it (`0.34mm`, `1.13`) and the **↺** button puts it back. Dragging therefore always
+creates an explicit override; to keep following the style, clear the box.
+
+**Colour fields** carry a live swatch next to the box: any CSS colour is accepted (`#1f3a5f`,
+`1f3a5f`, `red`, `rgb(31,58,95)`), the swatch shows what it resolves to, and a picker button
+opens the system colour chooser. Values are injected into the generated `:root` block, so a
+value that would break out of a declaration (it contains `;`, `{` or `}`) is dropped rather
+than written — the stylesheet cannot be corrupted from a field.
+
+**Layout / body text** — content columns (1–12, `0` = style default), column gap,
 column rule (style/none/hairline/solid/dashed), column balancing, body size (pt),
 leading, weight, body & mono font stacks, page margins (uniform or top,right,bottom,left),
-paragraph gap, heading gap, list indent/step, first-line indent, justification,
-hyphenation.
+paragraph gap, list indent/step, first-line indent, justification,
+hyphenation, **measure** (extra `max-width` for text, e.g. `38em`), and **OpenType
+features** (`font-feature-settings`, e.g. `tabular-nums, lining-nums`).
+
+**Headings** — heading font (own stack or *inherit*), weight, line height, letter case
+(style/uppercase/lowercase/capitalize), the gap below a heading, and the heading colour.
+The scale ladder stays per level (h1…h6 multipliers in the style), the single *heading
+scale* slider multiplies the whole ladder.
+
+**Paragraphs · Lists · Code · Tables · Quotes** — per element: scale multiplier, and the
+element-specific knobs — widows/orphans and first-line indent (paragraphs); marker glyph
+(*style*, disc, square, `–`, `·`) and indent step (lists); wrap long lines, border
+(style/none/left/full), tab width (code); cell padding, `table-layout` and *keep tables
+together* (tables); quote indent and scale (quotes and figures). *Keep tables together* is a
+CSS variable (`--mdp-table-break`); *each h1 on a new page* is **markup**, because a CSS
+`break-before: page` on an `h1` is demoted to a column break inside the multicol container
+(`main`) — the build emits the column-spanning break element before every chapter after the
+first (the same element the ```pagebreak fence uses).
 
 **Relative content sizing** — independent multipliers for headings, code, inline code,
 tables, lists, quotes and images, plus code auto-fit (shrink long code lines to the
@@ -646,13 +683,13 @@ CHANGELOG.md    what changed per version
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-525 tests.  A **browser-free subset** of 315 runs in ~17 s and is the CI gate on every
+567 tests.  A **browser-free subset** of 357 runs in ~50 s and is the CI gate on every
 push (`tests.test_geometry`, `test_impose`, `test_folds`, `test_presets`, `test_cache`,
 `test_cache_keys`, `test_packaging`, `test_lang`, `test_cover`, `test_printout`,
 `test_units`, `test_reproducible`,
 `test_table_spans`, `test_overlay`, `test_outline`, `test_auto_rotate`, `test_combine`,
 `test_svg`, `test_creep`, `test_signature`, `test_toc_pages`, `test_watch`,
-`test_css_render`, `test_cli`); the Edge/TUI/GUI modules run nightly in CI
+`test_css_render`, `test_cli`, `test_settings`); the Edge/TUI/GUI modules run nightly in CI
 (`.github/workflows/ci.yml`).  Covers geometry/grid selection, imposition invariants (nesting, mirrored backs,
 compatibility with the original A7 placement), booklet creep and signature splitting,
 the SVG sheet map, CSS composition and scaling, Markdown

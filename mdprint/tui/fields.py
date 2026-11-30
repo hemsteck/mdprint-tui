@@ -9,6 +9,16 @@ Every field also declares its **group**, which is what a preset carries:
 * ``format`` — the look: columns, type, margins, CSS (the GUI's format sidebar)
 
 so an output preset and a format preset can be picked independently.
+
+Sections are grouped by **what you are adjusting**, not by where the value ends up: every
+element (headings, lists, code, tables, quotes) owns its own scale multiplier, so the knob
+to make code bigger sits with code.  The *global* scaling controls stay in "Scaling", and
+the ink/accent colours live together in "Colour".
+
+A ``slider`` field is a numeric box with a range widget: the entry stays the source of truth
+(and may be empty = "the style decides"), the slider moves within ``lo``…``hi`` and rests at
+``default`` while the field is empty, and ``var`` names the CSS variable the value feeds —
+which is how the GUI can show the value actually in force.
 """
 from __future__ import annotations
 
@@ -20,7 +30,8 @@ from ..spec import MODES  # noqa: F401  (re-exported: F.MODES is used by front e
 GROUPS = ("output", "format")
 #: sections shown as notebook tabs (output) and as sidebar blocks (format), in order
 SECTIONS_OUTPUT = ("Sheet", "Output")
-SECTIONS_FORMAT = ("Style", "Columns", "Typesetting", "Text area", "Scaling",
+SECTIONS_FORMAT = ("Style", "Layout", "Body text", "Headings", "Paragraphs", "Lists",
+                   "Code", "Tables", "Quotes & figures", "Colour", "Scaling",
                    "Document", "CSS")
 SECTIONS = SECTIONS_OUTPUT + SECTIONS_FORMAT
 #: every section in one tuple — the TUI still renders one tab per section
@@ -31,16 +42,27 @@ TABS = SECTIONS
 class Field:
     key: str                    # dotted path into Job, e.g. "content.columns"
     label: str
-    kind: str = "text"          # text|int|float|bool|enum|multiline|path
+    kind: str = "text"          # text|int|float|bool|enum|multiline|path|slider|color
     choices: tuple = ()
     help: str = ""
     tab: str = "Sheet"
     width: int = 22
     group: str = "output"
+    lo: float = 0.0             # slider range (kind == "slider")
+    hi: float = 1.0
+    step: float = 0.05
+    default: float = 0.0        # where the slider rests while the field is empty
+    var: str = ""               # the CSS variable the value feeds, when there is one
+    integral: bool = False      # a slider that writes an int (columns, widows…)
 
     def as_kwargs(self) -> dict:
-        return {"kind": self.kind, "choices": list(self.choices), "help": self.help,
-                "label": self.label, "width": self.width}
+        out = {"kind": self.kind, "choices": list(self.choices), "help": self.help,
+               "label": self.label, "width": self.width}
+        if self.kind == "slider":
+            out.update({"lo": self.lo, "hi": self.hi, "step": self.step,
+                        "default": self.default, "var": self.var,
+                        "integral": self.integral})
+        return out
 
 
 PAPER_CHOICES = tuple(sorted(PAPERS))
@@ -48,6 +70,39 @@ GUIDE_CHOICES = ("style", "fold", "fold+cut", "frame", "crop", "none")
 MARK_CHOICES = ("none", "corners", "crosses")
 NUMBER_CHOICES = ("footer-center", "footer-outer", "header-outer", "off")
 RULE_CHOICES = ("style", "none", "hairline", "solid", "dashed")
+TRANSFORM_CHOICES = ("style", "none", "uppercase", "small-caps")
+MARKER_CHOICES = ("style", "disc", "square", "dash", "dot", "none")
+BORDER_CHOICES = ("style", "none", "left", "full")
+TABLE_LAYOUT_CHOICES = ("style", "fixed", "auto")
+
+#: Numeric spec fields that may **not** hold None: clearing such a box would write None and
+#: the next plan would fail on `int(None)`.  An empty box falls back to the value here — the
+#: spec's own default.  (A nullable field — body size, leading, body weight, the mm gaps —
+#: really does mean "the style decides" and stays empty.)
+NON_NULLABLE = {
+    "content.columns": 0,
+    "content.headings_scale": 1.0,
+    "content.code_scale": 1.0,
+    "content.inline_code_scale": 1.0,
+    "content.table_scale": 1.0,
+    "content.list_scale": 1.0,
+    "content.quote_scale": 1.0,
+    "content.image_scale": 1.0,
+    "content.first_line_indent_mm": 0.0,
+    "content.code_min_pt": 1.6,
+    "content.code_font_ratio": 0.60,
+    "content.tab_size": 4,
+    "content.scale_exponent": 0.25,
+    "content.span_min_table_cols": 2,
+    "content.widows": 2,
+    "content.orphans": 2,
+    "sheet.gap_mm": 0.0,
+    "sheet.gutter_mm": 0.0,
+    "sheet.paper_thickness_mm": 0.0,
+    "sheet.creep_mm": 0.0,
+    "sheet.signature_pages": 0,
+    "sheet.page_offset": 1,
+}
 
 
 def _sheet(key, label, kind="text", choices=(), help="", width=22):
@@ -60,6 +115,20 @@ def _out(key, label, kind="text", choices=(), help="", width=22):
 
 def _fmt(key, label, section, kind="text", choices=(), help="", width=22):
     return Field(key, label, kind, choices, help, section, width, "format")
+
+
+def _sheet_slider(key, label, lo, hi, step, default, help="", var="", integral=False):
+    return Field(key, label, "slider", (), help, "Sheet", 22, "output",
+                 lo, hi, step, default, var, integral)
+
+
+def _slider(key, label, section, lo, hi, step, default, help="", var="", integral=False):
+    return Field(key, label, "slider", (), help, section, 22, "format",
+                 lo, hi, step, default, var, integral)
+
+
+def _color(key, label, section, help=""):
+    return Field(key, label, "color", (), help, section, 22, "format")
 
 
 FIELDS: tuple[Field, ...] = (
@@ -80,17 +149,17 @@ FIELDS: tuple[Field, ...] = (
            "(instead of reshaping the page to the cell) — the page shape changes"),
     _sheet("sheet.flip", "Flip on", "enum", ("short", "long"),
            "short edge for top-bound booklets, long edge for side-bound"),
-    _sheet("sheet.gap_mm", "Gap (mm)", "float", (),
-           "space around every page on the sheet"),
-    _sheet("sheet.gutter_mm", "Gutter (mm)", "float", (),
-           "extra margin at the spine"),
-    _sheet("sheet.paper_thickness_mm", "Paper thickness (mm)", "float", (),
-           "one sheet — used for the spine estimate and to derive the booklet creep "
-           "(e.g. 0.10 for 100 g/m², 0.13 for 120 g/m²)"),
-    _sheet("sheet.creep_mm", "Creep (mm)", "float", (),
-           "booklet creep compensation: the innermost leaf is shifted this far toward the "
-           "spine so a folded, untrimmed booklet lines up (empty + a paper thickness "
-           "derives it from the leaf count)"),
+    _sheet_slider("sheet.gap_mm", "Gap (mm)", 0, 20, 0.5, 0.0,
+                  "space around every page on the sheet"),
+    _sheet_slider("sheet.gutter_mm", "Gutter (mm)", 0, 20, 0.5, 0.0,
+                  "extra margin at the spine"),
+    _sheet_slider("sheet.paper_thickness_mm", "Paper thickness (mm)", 0, 0.6, 0.01, 0.0,
+                  "one sheet — used for the spine estimate and to derive the booklet creep "
+                  "(0.10 for 100 g/m², 0.13 for 120 g/m²)"),
+    _sheet_slider("sheet.creep_mm", "Creep (mm)", 0, 10, 0.1, 0.0,
+                  "booklet creep compensation: the innermost leaf is shifted this far "
+                  "toward the spine so a folded, untrimmed booklet lines up (empty + a "
+                  "paper thickness derives it from the leaf count)"),
     _sheet("sheet.signature_pages", "Signature (pages)", "int", (),
            "booklet only: split the document into signatures of this many pages, each "
            "folded and stapled on its own (empty = one signature; rounded up to whole sheets)"),
@@ -140,118 +209,187 @@ FIELDS: tuple[Field, ...] = (
          "folder holding catalog.json and the *.css files"),
     _fmt("css.font_dir", "Font folder", "Style", "path", (),
          ".ttf/.otf files in here are embedded as @font-face"),
-
-    # ---------------------------------------------------- format · Columns
-    _fmt("content.columns", "Text columns", "Columns", "int", (),
-         "0 = the style's own default (1…12); a new job starts with 2 columns", 16),
-    _fmt("content.column_gap_mm", "Column gap (mm)", "Columns", "float", (),
-         "space between two text columns"),
-    _fmt("content.column_rule", "Column rule", "Columns", "enum", RULE_CHOICES,
-         "style = what the style defines"),
-    _fmt("content.balance_columns", "Balance columns", "Columns", "bool", (),
-         "off fills the first column completely before the next"),
-
-    # ------------------------------------------------- format · Typesetting
-    _fmt("content.body_size_pt", "Body size (pt)", "Typesetting", "float", (),
-         "empty = the style's value scaled to the logical page size"),
-    _fmt("content.leading", "Line height", "Typesetting", "float", (),
-         "line-height factor, e.g. 1.13"),
-    _fmt("content.weight", "Font weight", "Typesetting", "int", (),
-         "300…900 (400 = normal, 700 = bold)"),
-    _fmt("content.body_font", "Font family", "Typesetting", "text", (),
-         "full CSS font stack, e.g. 'Inter', 'Segoe UI', sans-serif"),
-    _fmt("content.mono_font", "Monospace stack", "Typesetting", "text", (),
-         "font-family used for code and tabular figures"),
-
-    # -------------------------------------------------- format · Text area
-    _fmt("content.margin_mm", "Margin (mm)", "Text area", "float", (),
-         "the same margin on all four sides"),
-    _fmt("content.margins_explicit", "Margins T,R,B,L (mm)", "Text area", "text", (),
-         "e.g. 12,8,12,8 — overrides the single margin"),
-    _fmt("content.para_gap_mm", "Paragraph spacing (mm)", "Text area", "float", (),
-         "space between two paragraphs"),
-    _fmt("content.heading_gap_mm", "Heading spacing (mm)", "Text area", "float", (),
-         "space above a heading"),
-    _fmt("content.list_indent_mm", "List indent (mm)", "Text area", "float", (),
-         "indent of list text"),
-    _fmt("content.list_step_mm", "List step (mm)", "Text area", "float", (),
-         "extra indent per nesting level"),
-    _fmt("content.first_line_indent_mm", "First-line indent (mm)", "Text area", "float",
-         (), "0 = block paragraphs separated by spacing instead"),
-    _fmt("content.justify", "Justified text", "Text area", "bool", (),
-         "flush left and right edges"),
-    _fmt("content.hyphenate", "Hyphenation", "Text area", "bool", (),
-         "break long words at the line end"),
-    _fmt("content.drop_caps", "Drop caps", "Text area", "bool", (),
-         "the paragraph after a heading opens with a large decorated initial"),
-    _fmt("content.widows", "Widows (min lines left)", "Text area", "int", (),
-         "fewest lines a paragraph may leave behind on a page — 1 allows a "
-         "paragraph to end with a single orphaned line, 2+ keeps them paired"),
-    _fmt("content.orphans", "Orphans (min lines kept)", "Text area", "int", (),
-         "fewest lines a paragraph may carry onto a fresh page"),
-    _fmt("content.small_caps", "Small caps", "Text area", "bool", (),
-         "render text in small capitals (font-variant)"),
-    _fmt("content.letter_spacing", "Letter spacing", "Text area", "text", (),
-         "extra tracking, e.g. 0.02em or 0.3pt — empty = the style's value"),
-    _fmt("content.table_banding", "Table banding", "Text area", "enum",
-         ("off", "shade", "accent"),
-         "zebra rows: off · shade = a grey tint · accent = a tint of the "
-         "style's accent colour"),
-    _fmt("content.table_spacing", "Table spacing", "Text area", "text", (),
-         "extra margin AROUND tables, e.g. \"1.5mm\" — empty = the style's "
-         "block gap (usually 0.3mm)"),
-    _fmt("content.table_wrap", "Wrap text around tables", "Text area", "enum",
-         ("off", "left", "right"),
-         "off = the table fills the column · left/right = the table floats "
-         "there and the following paragraphs flow around it (narrower tables "
-         "work best — set a Table spacing to give it a gutter)"),
-    _fmt("content.heading_decoration", "Heading decoration", "Text area", "enum",
-         ("style", "plain", "none"), "style = what the style defines"),
-    _fmt("content.boxes", "Boxes/shading", "Text area", "bool", (),
+    _fmt("content.boxes", "Boxes/shading", "Style", "bool", (),
          "off = purely typographic, no backgrounds"),
 
-    # ----------------------------------------------------- format · Scaling
+    # ----------------------------------------------------- format · Layout
+    _slider("content.columns", "Text columns", "Layout", 0, 12, 1, 2,
+            "0 = the style's own default (1…12); a new job starts with 2 columns",
+            var="--mdp-columns", integral=True),
+    _slider("content.column_gap_mm", "Column gap (mm)", "Layout", 0, 12, 0.1, 1.0,
+            "space between two text columns", var="--mdp-column-gap"),
+    _fmt("content.column_rule", "Column rule", "Layout", "enum", RULE_CHOICES,
+         "style = what the style defines"),
+    _fmt("content.balance_columns", "Balance columns", "Layout", "bool", (),
+         "off fills the first column completely before the next"),
+    _slider("content.margin_mm", "Margin (mm)", "Layout", 0, 40, 0.5, 2.0,
+            "the same margin on all four sides", var="--mdp-margin-t"),
+    _fmt("content.margins_explicit", "Margins T,R,B,L (mm)", "Layout", "text", (),
+         "e.g. 12,8,12,8 — overrides the single margin"),
+    _fmt("content.measure", "Text measure", "Layout", "text", (),
+         "extra max-width for the text block, e.g. 38em — empty = as wide as the columns "
+         "allow"),
+
+    # ------------------------------------------------- format · Body text
+    _slider("content.body_size_pt", "Body size (pt)", "Body text", 3, 16, 0.25, 5.0,
+            "empty = the style's value scaled to the logical page size",
+            var="--mdp-body-size"),
+    _slider("content.leading", "Line height", "Body text", 0.9, 1.8, 0.01, 1.13,
+            "line-height factor, e.g. 1.13", var="--mdp-leading"),
+    _slider("content.weight", "Font weight", "Body text", 300, 900, 50, 500,
+            "300…900 (400 = normal, 700 = bold)", var="--mdp-body-weight",
+            integral=True),
+    _fmt("content.body_font", "Font family", "Body text", "text", (),
+         "full CSS font stack, e.g. 'Inter', 'Segoe UI', sans-serif"),
+    _fmt("content.mono_font", "Monospace stack", "Body text", "text", (),
+         "font-family used for code and tabular figures"),
+    _fmt("content.font_features", "Font features", "Body text", "text", (),
+         "OpenType features, e.g. \"tabular-nums, lining-nums\" — empty = the style's value"),
+    _fmt("content.letter_spacing", "Letter spacing", "Body text", "text", (),
+         "extra tracking, e.g. 0.02em or 0.3pt — empty = the style's value"),
+    _fmt("content.small_caps", "Small caps", "Body text", "bool", (),
+         "render text in small capitals (font-variant)"),
+    _fmt("content.justify", "Justified text", "Body text", "bool", (),
+         "flush left and right edges"),
+    _fmt("content.hyphenate", "Hyphenation", "Body text", "bool", (),
+         "break long words at the line end"),
+
+    # -------------------------------------------------- format · Headings
+    _slider("content.headings_scale", "Heading scale ×", "Headings", 0.5, 2.5, 0.05, 1.0,
+            "multiplier on the style's whole heading ladder (h1…h6)"),
+    _fmt("content.heading_font", "Heading font", "Headings", "text", (),
+         "font-family for headings — empty = inherit the body font"),
+    _slider("content.heading_weight", "Heading weight", "Headings", 300, 900, 50, 750,
+            "300…900 — empty = the style's value", var="--mdp-heading-weight",
+            integral=True),
+    _slider("content.heading_leading", "Heading line height", "Headings", 0.9, 1.6, 0.01,
+            1.07, "line-height factor for headings", var="--mdp-heading-leading"),
+    _fmt("content.heading_transform", "Heading case", "Headings", "enum",
+         TRANSFORM_CHOICES, "style = what the style defines"),
+    _color("content.heading_color", "Heading colour", "Headings",
+           "e.g. 1f3a5f — empty = the text colour"),
+    _fmt("content.heading_decoration", "Heading decoration", "Headings", "enum",
+         ("style", "plain", "none"), "style = what the style defines"),
+    _slider("content.heading_gap_mm", "Space above (mm)", "Headings", 0, 8, 0.05, 0.34,
+            "space before a heading — empty = the style's value",
+            var="--mdp-heading-gap-above"),
+    _slider("content.heading_gap_below_mm", "Space below (mm)", "Headings", 0, 6, 0.05, 0.18,
+            "space after a heading (55 % of the space above by default)",
+            var="--mdp-heading-gap-below"),
+    _fmt("content.section_numbering", "Number sections", "Headings", "bool", (),
+         "prepends 1., 1.1 … to headings"),
+    _fmt("content.chapter_breaks", "Each h1 on a new page", "Headings", "bool", (),
+         "a chapter starts on a fresh page — a sensible default for long texts"),
+
+    # ----------------------------------------------- format · Paragraphs
+    _slider("content.para_gap_mm", "Paragraph spacing (mm)", "Paragraphs", 0, 5, 0.02, 0.22,
+            "space between two paragraphs — empty = the style's value",
+            var="--mdp-para-gap"),
+    _slider("content.first_line_indent_mm", "First-line indent (mm)", "Paragraphs",
+            0, 8, 0.25, 0.0,
+            "0 = block paragraphs separated by spacing instead"),
+    _slider("content.widows", "Widows (min lines left)", "Paragraphs", 1, 5, 1, 2,
+            "fewest lines a paragraph may leave behind on a page — 1 allows a paragraph "
+            "to end with a single orphaned line, 2+ keeps them paired",
+            var="--mdp-widows", integral=True),
+    _slider("content.orphans", "Orphans (min lines kept)", "Paragraphs", 1, 5, 1, 2,
+            "fewest lines a paragraph may carry onto a fresh page", var="--mdp-orphans",
+            integral=True),
+    _fmt("content.drop_caps", "Drop caps", "Paragraphs", "bool", (),
+         "the paragraph after a heading opens with a large decorated initial"),
+
+    # ----------------------------------------------------- format · Lists
+    _slider("content.list_scale", "List scale ×", "Lists", 0.5, 2, 0.05, 1.0,
+            "multiplier on list type"),
+    _slider("content.list_indent_mm", "Indent (mm)", "Lists", 0, 6, 0.1, 1.8,
+            "indent of list text — empty = the style's value", var="--mdp-list-indent"),
+    _slider("content.list_step_mm", "Step (mm)", "Lists", 0, 6, 0.05, 1.45,
+            "extra indent per nesting level — empty = the style's value",
+            var="--mdp-list-step"),
+    _fmt("content.list_marker", "Marker", "Lists", "enum", MARKER_CHOICES,
+         "bullet character — style = what the style defines"),
+    _color("content.marker_color", "Marker colour", "Lists",
+           "empty = the style's value"),
+
+    # ------------------------------------------------------ format · Code
+    _slider("content.code_scale", "Code scale ×", "Code", 0.4, 1.6, 0.05, 1.0,
+            "multiplier on code blocks"),
+    _slider("content.inline_code_scale", "Inline code ×", "Code", 0.5, 1.5, 0.05, 1.0,
+            "multiplier on `code` inside text"),
+    _fmt("content.code_autofit", "Shrink long code lines", "Code", "bool", (),
+         "keeps overlong code inside the column instead of clipping it"),
+    _fmt("content.code_wrap", "Wrap code", "Code", "bool", (),
+         "alternative to shrinking: long lines are wrapped"),
+    _slider("content.code_min_pt", "Code minimum (pt)", "Code", 1, 6, 0.1, 1.6,
+            "shrinking never goes below this size"),
+    _slider("content.code_font_ratio", "Character width (em)", "Code", 0.4, 0.8, 0.01, 0.60,
+            "advance width of the monospace font — Consolas/Cascadia ≈ 0.60"),
+    _slider("content.tab_size", "Tab width", "Code", 1, 12, 1, 4,
+            "spaces per tab character in code blocks", var="--mdp-tab-size",
+            integral=True),
+    _color("content.code_bg", "Code background", "Code",
+           "empty = the style's value; transparent for none"),
+    _fmt("content.code_border", "Code border", "Code", "enum", BORDER_CHOICES,
+         "style = what the style defines · none · left bar · full frame"),
+
+    # ----------------------------------------------------- format · Tables
+    _slider("content.table_scale", "Table scale ×", "Tables", 0.4, 1.6, 0.05, 1.0,
+            "multiplier on table type"),
+    _fmt("content.table_banding", "Row banding", "Tables", "enum",
+         ("off", "shade", "accent"),
+         "zebra rows: off · shade = a grey tint · accent = a tint of the style's accent"),
+    _fmt("content.cell_pad", "Cell padding", "Tables", "text", (),
+         "CSS padding inside every cell, e.g. \"0.12mm 0.2mm\" — empty = the style's value"),
+    _color("content.head_bg", "Header background", "Tables",
+           "empty = the style's value; transparent for none"),
+    _fmt("content.table_layout", "Column sizing", "Tables", "enum", TABLE_LAYOUT_CHOICES,
+         "fixed = columns share the width (predictable) · auto = as wide as the content"),
+    _fmt("content.keep_tables_together", "Keep tables on one page", "Tables", "bool", (),
+         "no table is split across pages — a table taller than a page still breaks"),
+    _fmt("content.table_spacing", "Table spacing", "Tables", "text", (),
+         "extra margin AROUND tables, e.g. \"1.5mm\" — empty = the style's block gap"),
+    _fmt("content.table_wrap", "Wrap text around tables", "Tables", "enum",
+         ("off", "left", "right"),
+         "off = the table fills the column · left/right = the table floats there and the "
+         "following paragraphs flow around it (narrower tables work best — set a Table "
+         "spacing to give it a gutter)"),
+    _fmt("content.span_wide_tables", "Wide tables span the columns", "Tables", "bool", (),
+         "a table is widened to as many text columns as it is wide — in a 4-column layout "
+         "a 2-column table spans 2, a 3-column one 3, a 4-column one all 4 (it breaks out "
+         "of the column flow, so text does not run beside it)"),
+    _slider("content.span_min_table_cols", "…from at least this many columns", "Tables",
+            1, 8, 1, 2,
+            "floor: a table needs at least this many table columns before it is widened "
+            "(1-column tables always stay inside their column)", integral=True),
+
+    # -------------------------------------------- format · Quotes & figures
+    _slider("content.quote_scale", "Quote scale ×", "Quotes & figures", 0.5, 1.6, 0.05, 1.0,
+            "multiplier on block-quote type"),
+    _slider("content.image_scale", "Image width ×", "Quotes & figures", 0.2, 1.0, 0.05, 1.0,
+            "maximum width of images", var="--mdp-img-scale"),
+    _fmt("content.figure_captions", "Figure captions", "Quotes & figures", "bool", (),
+         "an image with alt text becomes a captioned figure (its alt text is the caption; "
+         "a title in the link wins)"),
+
+    # ------------------------------------------------ format · Colour
+    _color("content.accent_color", "Accent", "Colour",
+           "rules, numbers, drop caps and shaded boxes at once (e.g. 1f3a5f)"),
+    _color("content.ink_color", "Text", "Colour", "the body text colour"),
+    _color("content.muted_color", "Secondary text", "Colour",
+           "captions, page numbers, meta text"),
+    _color("content.rule_color", "Rules & hairlines", "Colour",
+           "the colour of generic rules (table cell borders keep their own)"),
+
+    # --------------------------------------------------- format · Scaling
     _fmt("content.scale_mode", "Scaling", "Scaling", "enum", ("auto", "manual", "none"),
          "auto: type follows the logical page size — an A7 panel gets smaller type than "
          "an A4 page"),
-    _fmt("content.scale_override", "Scale ×", "Scaling", "float", (),
-         "only with manual scaling, e.g. 1.2"),
-    _fmt("content.scale_exponent", "Scaling exponent", "Scaling", "float", (),
-         "0.25 = subtle, 0.5 = stronger reaction to page size"),
+    _slider("content.scale_override", "Scale ×", "Scaling", 0.5, 2, 0.05, 1.0,
+            "only with manual scaling, e.g. 1.2 — 1.0 = unchanged"),
+    _slider("content.scale_exponent", "Scaling exponent", "Scaling", 0, 0.6, 0.01, 0.25,
+            "0.25 = subtle, 0.5 = stronger reaction to page size"),
     _fmt("content.scale_spacing", "Scale spacing too", "Scaling", "bool", (),
          "mm-based rhythm (paragraphs, headings) follows the scale"),
-    _fmt("content.headings_scale", "Headings ×", "Scaling", "float", (),
-         "multiplier on the style's heading size"),
-    _fmt("content.code_scale", "Code ×", "Scaling", "float", (),
-         "multiplier on code blocks"),
-    _fmt("content.inline_code_scale", "Inline code ×", "Scaling", "float", (),
-         "multiplier on `code` inside text"),
-    _fmt("content.table_scale", "Tables ×", "Scaling", "float", (),
-         "multiplier on table type"),
-    _fmt("content.list_scale", "Lists ×", "Scaling", "float", (),
-         "multiplier on list type"),
-    _fmt("content.quote_scale", "Quotes ×", "Scaling", "float", (),
-         "multiplier on block-quote type"),
-    _fmt("content.image_scale", "Images ×", "Scaling", "float", (),
-         "maximum width of images"),
-    _fmt("content.code_autofit", "Shrink long code lines", "Scaling", "bool", (),
-         "keeps overlong code inside the column instead of clipping it"),
-    _fmt("content.code_min_pt", "Code minimum (pt)", "Scaling", "float", (),
-         "shrinking never goes below this size"),
-    _fmt("content.code_font_ratio", "Character width (em)", "Scaling", "float", (),
-         "advance width of the monospace font — Consolas/Cascadia ≈ 0.60"),
-    _fmt("content.code_wrap", "Wrap code", "Scaling", "bool", (),
-         "alternative to shrinking: long lines are wrapped"),
-    _fmt("content.tab_size", "Tab width", "Scaling", "int", (),
-         "spaces per tab character in code blocks"),
-    _fmt("content.span_wide_tables", "Wide tables span the columns", "Scaling", "bool", (),
-         "a table is widened to as many text columns as it is wide — in a 4-column "
-         "layout a 2-column table spans 2, a 3-column one 3, a 4-column one all 4 (it "
-         "breaks out of the column flow, so text does not run beside it)"),
-    _fmt("content.span_min_table_cols", "…from at least this many table columns",
-         "Scaling", "int",
-         (), "floor: a table needs at least this many table columns before it is "
-             "widened (default 2 — 1-column tables always stay inside their column)"),
 
     # ---------------------------------------------------- format · Document
     _fmt("content.title_block", "Title block from front matter", "Document", "bool", (),
@@ -261,6 +399,8 @@ FIELDS: tuple[Field, ...] = (
          "title-block = rendered · verbatim = as raw text · both · hide"),
     _fmt("content.toc", "Table of contents", "Document", "bool", (),
          "built from h1–h3 (tick page numbers below to print the page each heading is on)"),
+    _fmt("content.toc_title", "TOC heading", "Document", "text", (),
+         "label printed above the table of contents, e.g. Contents — empty = no label"),
     _fmt("content.toc_page_numbers", "TOC page numbers", "Document", "bool", (),
          "print the page for every TOC entry — costs two extra renders, because the pages "
          "are only known once the document has been typeset"),
@@ -269,11 +409,6 @@ FIELDS: tuple[Field, ...] = (
     _fmt("content.doc_lang", "Language", "Document", "text", (),
          "BCP-47 tag for hyphenation and accessibility (e.g. en, de, fr) — empty = "
          "the front matter's lang:, else en"),
-    _fmt("content.section_numbering", "Number sections", "Document", "bool", (),
-         "prepends 1., 1.1 … to headings"),
-    _fmt("content.figure_captions", "Figure captions", "Document", "bool", (),
-         "an image with alt text becomes a captioned figure (its alt text is the "
-         "caption; a title in the link wins)"),
 
     # --------------------------------------------------------- format · CSS
     _fmt("css.extra_css_file", "CSS file", "CSS", "path", (),
@@ -301,6 +436,33 @@ fields_of_tab = fields_of_section
 
 def fields_of_group(group: str) -> list[Field]:
     return [f for f in FIELDS if f.group == group]
+
+
+def slider_fields(var_only: bool = False) -> list[Field]:
+    """Every slider field — and, with `var_only`, those that feed a CSS variable."""
+    return [f for f in FIELDS if f.kind == "slider" and (f.var or not var_only)]
+
+
+def effective_values(job, style, geom) -> dict[str, str]:
+    """The value each slider field is *in force* to have, read from the CSS variables.
+
+    A slider whose box is empty means "the style decides" — the box stays empty, and this
+    map is what lets a front end park the slider at the real value, name it in the hint and
+    offer it back through the ↺ button.  Only fields that feed a variable can be reported:
+    a multiplier on a per-level ladder (the heading scale) has no single value to read.
+
+    The values come from the variable table, not from the override map: the override map
+    only lists what the job *changed*, while the table resolves every variable to whatever
+    is in force — the style's declaration or the base stylesheet's default.
+    """
+    from .. import cssbuild  # here, so cssbuild never needs the UI table
+    reported = {name: value for name, value, _source in
+                cssbuild.css_variables(job, style, geom)}
+    out: dict[str, str] = {}
+    for field in FIELDS:
+        if field.kind == "slider" and field.var and field.var in reported:
+            out[field.key] = str(reported[field.var])
+    return out
 
 
 def group_of(key: str) -> str:
@@ -366,17 +528,27 @@ def set_value(job, key: str, raw) -> None:
         return
     obj, attr = _container(job, key)
     kind = f.kind if f else "text"
-    if kind == "bool":
+    integral = kind == "int" or (kind == "slider" and f is not None and f.integral)
+    if kind == "enum":
+        text = "" if raw is None else str(raw).strip()
+        if not text:
+            return                   # a choice widget cannot be emptied: keep what is there
+        value = text
+    elif kind == "bool":
         value = bool(raw)
-    elif kind == "int":
+    elif integral:
         value = _as_int(raw)
-    elif kind == "float":
+    elif kind in ("float", "slider"):
         value = _as_float(raw)
     elif kind == "path":
         text = "" if raw is None else str(raw).strip()
         value = text or None
     else:
         value = "" if raw is None else str(raw)
+    if value is None and key in NON_NULLABLE:
+        # the field may not hold None (its spec default is a real number): an empty box
+        # means "back to the default", not "break the next plan on int(None)"
+        value = NON_NULLABLE[key]
     setattr(obj, attr, value)
 
 

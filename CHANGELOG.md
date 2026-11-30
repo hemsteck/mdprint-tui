@@ -16,6 +16,29 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
   is not there. The pane's labels say *Sheet* rather than the file name only.
 
 ### Added
+- **The option surface was re-cut around what you adjust, and the scaling values became
+  sliders** (112 fields, 33 sliders). The *Format* side of the window is now **Style,
+  Layout, Body text, Headings, Paragraphs, Lists, Code, Tables, Quotes & figures, Colour,
+  Scaling, Document, CSS**: an element's multiplier and colour sit with that element
+  (headings own the heading scale and heading colour) instead of in one flat *Scaling* list,
+  and only sheet-wide things stay in *Scaling* and *Colour*. Four new sections and these new
+  settings: *measure* (`--mdp-measure`), OpenType features (`--mdp-font-features`), heading
+  font/weight/line-height/letter case/gap-below/colour, the marker glyph for bullet lists,
+  code border mode, code wrap, cell padding, `table-layout`, *keep tables together*
+  (`--mdp-table-break`) and *start chapters on a new page* (`content.chapter_breaks`, emitted
+  as the column-spanning break element — a CSS `break-before: page` on `h1` is demoted to a
+  *column* break inside `main`'s multicol context, so the variable approach silently did
+  nothing), plus the four document inks as colour fields with a live swatch and a system
+  colour picker.  The new fields feed the same generated `:root` block, so the CLI reaches
+  every one of them with `--css-var` (`--css-var accent=1f3a5f`) and the GUI/TUI reach them
+  as fields.
+- **A slider is a range widget with a number box, and the box stays the source of truth.**
+  Dragging writes the snapped number into the box (the step decides the decimals); typing a
+  number moves the handle. An **empty box means "the style decides"** — the resting state —
+  and a front end can park the handle at the value actually in force (read back from the
+  composed variables through `fields.effective_values`), name it in the hint and offer it
+  back through the **↺** button. A slider whose variable the base stylesheet does not read is
+  now caught by a test, which is how `--mdp-tab-size` was found to be emitted but ignored.
 - **The 1:1 type sample is a window of its own** (`Type sample…`, *Build ▸ Type sample*,
   Ctrl+Shift+T, Esc closes) and it is **live**: while it is open it re-renders whenever the
   look or the document changes, with the same coalescing as the auto-preview, and it carries
@@ -24,6 +47,21 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
   and the sample has its own 3 000-character budget (it is one page of type).
 
 ### Fixed
+- **A slider field used to write a raw string into the job.** Values reached the job through
+  the text path, so `content.leading` could hold `"1.13"` and the next plan failed on
+  `float("")` when the box was cleared; sliders now share the numeric path, an integral
+  slider writes an `int`, and a field whose spec default is a real number (`columns`, `ref`
+  columns, `widows`, `tab_size`) falls back to that default instead of `None`.
+- **`--mdp-tab-size` was emitted but never read**: `pre.mdp-code` hard-coded `tab-size: 4`.
+  The setting now reaches the code block in both the base stylesheet and the generated
+  engine block.
+- **"Start chapters on a new page" did nothing.** It was emitted as `--mdp-h1-break: page`
+  and read by `h1 { break-before: … }` — but all content sits inside a multicol container
+  (`main`), where Chromium demotes a page break to a *column* break, so a two-chapter
+  document stayed one page (verified with a real build: 1 page before, 2 after). The setting
+  now emits the column-spanning break element (`.mdp-break`, the mechanism the ```pagebreak
+  fence and file combining already use) before every `h1` but the first, and the variable is
+  gone.
 - **The preview pane no longer holds the shown PDF open.** A kept-open handle locks the file
   on Windows (WinError 32): a rebuild overwriting it or a user deleting it would fail. Rasters
   and decoded images are cached instead, which is where the time actually goes.
@@ -34,6 +72,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
   `PdfPreview.destroy()`, so they cannot fire on a widget that is going away.
 
 ### Performance (preview pane)
+- **The sidebar scroll region is updated once per idle cycle, not once per row.** Setting
+  `scrollregion` from inside a `<Configure>` handler starts another geometry pass, so building
+  the 112-row option table row by row paid that cascade 112 times: the start path measured
+  1.99 s before and 1.57 s after (same box, same load; the whole row count is ~4 widgets ×
+  ~4 ms plus the layout pass). Pinning a field also no longer repaints every label in the
+  form when nothing is pinned.
 - **The last six decoded page images stay in memory** (keyed by raster path + mtime, so a
   re-rendered page can never be served stale): zooming and paging back and forth no longer
   re-reads and re-decodes the PNG through Tk on every paint.

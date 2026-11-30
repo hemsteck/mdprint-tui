@@ -101,10 +101,49 @@ class ContentSpec:
     table_wrap: str = "off"             # off|left|right — text flows around the table
     toc: bool = False
     toc_page_numbers: bool = False      # page numbers in the TOC (needs extra renders)
+    toc_title: str = ""                 # heading printed above the TOC (e.g. "Contents")
     footnotes: bool = True               # [^1] footnotes + Term/: definition lists
     title_block: bool = True
     boxes: bool = True                  # style keeps its fenced boxes/shading
     variables: dict[str, str] = field(default_factory=dict)  # raw CSS var overrides
+
+    # ---- ink & accent: one place to restyle a whole document ----------------
+    # Empty = whatever the style (and 00_base.css) define.  These are the variables
+    # every style already tunes, so overriding them here recolours rules, numbers,
+    # links and shaded boxes at once instead of style by style.
+    ink_color: str = ""                 # --mdp-ink: the text colour
+    muted_color: str = ""               # --mdp-ink-2: captions, secondary text
+    accent_color: str = ""              # --mdp-accent: rules, numbers, drop caps
+    rule_color: str = ""                # --mdp-rule: generic hairlines
+    heading_color: str = ""             # --mdp-heading-color (defaults to ink)
+
+    # ---- headings beyond the scale ------------------------------------------
+    heading_font: str = ""              # --mdp-heading-font ("" = inherit body font)
+    heading_weight: int | None = None   # --mdp-heading-weight, 300…900
+    heading_leading: float | None = None    # --mdp-heading-leading, e.g. 1.07
+    heading_transform: str = "style"    # style|none|uppercase|small-caps
+    heading_gap_below_mm: float | None = None   # 0.55 × the gap above by default
+
+    # ---- the text block ----------------------------------------------------
+    measure: str = ""                   # --mdp-measure: extra max-width, e.g. "38em"
+    font_features: str = ""             # --mdp-font-features, e.g. "tabular-nums"
+
+    # ---- lists -------------------------------------------------------------
+    list_marker: str = "style"          # style|disc|square|dash|dot|none
+    marker_color: str = ""              # --mdp-marker-color
+
+    # ---- code --------------------------------------------------------------
+    code_bg: str = ""                   # --mdp-code-bg
+    code_border: str = "style"          # style|none|left|full
+
+    # ---- tables ------------------------------------------------------------
+    cell_pad: str = ""                  # --mdp-cell-pad, e.g. "0.12mm 0.2mm"
+    head_bg: str = ""                   # --mdp-head-bg
+    table_layout: str = "style"         # style|fixed|auto
+    keep_tables_together: bool = False  # no table is split across a page
+
+    # ---- document ----------------------------------------------------------
+    chapter_breaks: bool = False        # every h1 starts a new page
 
 
 @dataclass

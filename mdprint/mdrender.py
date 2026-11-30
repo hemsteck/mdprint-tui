@@ -15,6 +15,11 @@ from .paper import PT_PER_MM
 from .spec import Job
 from .styles import Style
 
+#: The only sanctioned page break: it must span the columns, because `main` is a multicol
+#: container and Chromium demotes a plain `break-before: page` inside it to a column break.
+#: Used by the ```pagebreak fence, by file combining and by `content.chapter_breaks`.
+_BREAK = '<div class="mdp-break"></div>'
+
 _NUMERIC = re.compile(r"^[-+\u2212]?\s?\d[\d\s.,]*(?:\s?(?:%|mm|cm|pt|\u20ac|\$|kg|g|h|min|s|ms|dB|kHz))?$")
 _SLUG = re.compile(r"[^a-z0-9]+")
 
@@ -129,7 +134,7 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
         if info == "pagebreak":
             # a fence of the form ```pagebreak — the one sanctioned way to force a page
             # break (also used to join combined files); not a code block
-            return '<div class="mdp-break"></div>'
+            return _BREAK
         code = (token.content.replace("\r\n", "\n").replace("\r", "\n")
                 .expandtabs(c.tab_size))
         lines = code.split("\n")
@@ -299,8 +304,15 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
     """
     entries: list[tuple[int, str, str]] = []
     seen: dict[str, int] = {}
+    # `chapter_breaks` cannot be a CSS `break-before: page` on h1: every element lives
+    # inside `main`, which is a multicol container even at one column, and Chromium
+    # demotes a page break there to a *column* break.  The column-spanning break element
+    # (the same one the ```pagebreak fence emits) puts the break back into page context.
+    break_before_h1 = bool(job.content.chapter_breaks)
+    seen_h1 = False
 
     def repl(m):
+        nonlocal seen_h1
         level, inner = int(m.group(1)), m.group(2)
         label = re.sub(r"<[^>]+>", "", inner)
         label = _html.unescape(label).strip()
@@ -311,7 +323,12 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
         else:
             seen[slug] = 0
         entries.append((level, slug, label))
-        return f'<h{level} id="{slug}">{inner}</h{level}>'
+        prefix = ""
+        if level == 1 and break_before_h1:
+            if seen_h1:                  # the first chapter starts the document anyway
+                prefix = _BREAK
+            seen_h1 = True
+        return f'{prefix}<h{level} id="{slug}">{inner}</h{level}>'
 
     markup = re.sub(r"<h([1-3])>(.*?)</h\1>", repl, markup, flags=re.S)
     toc = ""
@@ -326,7 +343,13 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
                 value = "00" if toc_pages is None else toc_pages.get(label, "??")
                 page = f'<span class="mdp-toc-page">{value}</span>'
             items.append(f'<li{cls}><a href="#{slug}">{_html.escape(label)}</a>{page}</li>')
-        toc = ('<nav class="mdp-toc">' + "".join(items) + "</nav>")
+        # the title is generated after the heading pass, so it never appears in the TOC
+        # or in the PDF outline — it is a label for the list, not a document heading
+        title = ""
+        if str(job.content.toc_title or "").strip():
+            title = ('<h2 class="mdp-toc-title">'
+                     + _html.escape(str(job.content.toc_title).strip()) + "</h2>")
+        toc = '<nav class="mdp-toc">' + title + "".join(items) + "</nav>"
     return markup, entries, toc
 
 

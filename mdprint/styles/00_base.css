@@ -150,6 +150,8 @@
   --mdp-measure: auto;            /* extra max-width for text (e.g. 38em) */
   --mdp-img-scale: 1;             /* image max-width multiplier */
   --mdp-margin-ratio: 0.028;      /* default page margin: ratio x short page edge */
+  --mdp-tab-size: 4;              /* spaces per tab character in code blocks */
+  --mdp-table-break: auto;        /* auto | avoid — keep a table on one page */
 
   /* drop caps (first paragraph after a heading) */
   --mdp-dropcap-size: 2.6em;
@@ -324,7 +326,7 @@ pre.mdp-code, pre.pm-code {
   border-left: var(--mdp-code-border-left);
   border-radius: var(--mdp-code-radius);
   break-inside: avoid;
-  tab-size: 4;
+  tab-size: var(--mdp-tab-size, 4);
   white-space: pre !important;
   overflow-wrap: normal !important;
   word-break: normal !important;
@@ -340,6 +342,7 @@ pre.mdp-code > code { font: inherit; white-space: inherit; padding: 0; backgroun
 
 /* ------------------------------------------------------------------ tables */
 table { border-collapse: collapse; border-spacing: 0; width: 100%;
+        break-inside: var(--mdp-table-break, auto);
         table-layout: var(--mdp-table-layout); font-size: var(--mdp-table-size);
         margin: var(--mdp-table-spacing, var(--mdp-block-gap)) 0;
         border: var(--mdp-table-rule-outer);
@@ -403,6 +406,9 @@ nav.mdp-toc .mdp-toc-page { font-variant-numeric: tabular-nums; color: var(--mdp
 nav.mdp-toc .mdp-toc-l2 { padding-left: 1.6mm; }
 nav.mdp-toc .mdp-toc-l3 { padding-left: 3.2mm; }
 nav.mdp-toc a { text-decoration: none; color: var(--mdp-ink); }
+/* The generated label above the TOC: a heading for the reader, never a document heading. */
+nav.mdp-toc .mdp-toc-title { font-size: 1.05em; margin: 0 0 0.15mm; padding: 0;
+                             background: none; border: 0; break-after: avoid; }
 .mdp-footnote { font-size: 0.8em; color: var(--mdp-ink-2); border-top: 0.3pt solid var(--mdp-rule);
                 padding-top: 0.15mm; margin-top: 0.3mm; }
 

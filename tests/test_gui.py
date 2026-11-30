@@ -190,7 +190,7 @@ class TestGuiBasics(GuiTestCase):
 
     def test_edit_updates_job_and_plan(self):
         app = self.make_app()
-        app.forms["Columns"].vars["content.columns"].set("4")
+        app.forms["Layout"].vars["content.columns"].set("4")
         app.forms["Sheet"].vars["sheet.paper"].set("A5")
         app.refresh_plan()
         self.assertEqual(app.job.content.columns, 4)
@@ -218,7 +218,7 @@ class TestGuiBasics(GuiTestCase):
 
         app.refresh_plan = counting
         for value in ("1", "2", "3", "4", "5"):
-            app.forms["Columns"].vars["content.columns"].set(value)
+            app.forms["Layout"].vars["content.columns"].set(value)
             app.update_idletasks()
         self.assertEqual(len(calls), 0, "debounce fired during the burst")
         deadline = time.time() + 2.0
@@ -231,10 +231,10 @@ class TestGuiBasics(GuiTestCase):
 
     def test_one_edit_latency(self):
         app = self.make_app()
-        app.forms["Columns"].vars["content.columns"].set("3")
+        app.forms["Layout"].vars["content.columns"].set("3")
         app.refresh_plan()          # warm caches
         started = time.perf_counter()
-        app.forms["Columns"].vars["content.columns"].set("2")
+        app.forms["Layout"].vars["content.columns"].set("2")
         app.refresh_plan()
         elapsed = (time.perf_counter() - started) * 1000
         self.assertLess(elapsed, 60, f"edit → plan took {elapsed:.1f} ms")
@@ -262,14 +262,14 @@ class TestGuiBasics(GuiTestCase):
         # the form shows the loaded values, so they can be edited further
         self.assertEqual(app.forms["Sheet"].vars["sheet.paper"].get(),
                          store.sheet.paper)
-        self.assertEqual(app.forms["Columns"].vars["content.columns"].get(),
+        self.assertEqual(app.forms["Layout"].vars["content.columns"].get(),
                          str(store.content.columns) if store.content.columns
-                         else app.forms["Columns"].vars["content.columns"].get())
+                         else app.forms["Layout"].vars["content.columns"].get())
 
     def test_preset_manager_crud(self):
         """Save as, update, rename and delete through the GUI handlers."""
         app = self.make_app()
-        app.forms["Columns"].vars["content.columns"].set("3")
+        app.forms["Layout"].vars["content.columns"].set("3")
         app.forms["Sheet"].vars["sheet.paper"].set("A5")
         app.refresh_plan()
         with mock.patch.object(gui_app.simpledialog, "askstring", return_value="mein-preset"):
@@ -280,7 +280,7 @@ class TestGuiBasics(GuiTestCase):
         self.assertEqual(presets.get_preset("mein-preset").sheet.paper, "A5")
 
         # change values, then write them back into the same preset
-        app.forms["Columns"].vars["content.columns"].set("1")
+        app.forms["Layout"].vars["content.columns"].set("1")
         app.forms["Sheet"].vars["sheet.paper"].set("A6")
         app.refresh_plan()
         app.preset_update("mein-preset")
@@ -300,7 +300,7 @@ class TestGuiBasics(GuiTestCase):
 
     def test_preset_update_on_builtin_shadows_it(self):
         app = self.make_app()
-        app.forms["Columns"].vars["content.columns"].set("4")
+        app.forms["Layout"].vars["content.columns"].set("4")
         app.refresh_plan()
         with mock.patch.object(gui_app.messagebox, "askyesno", return_value=True):
             app.preset_update("zine-a4")
@@ -318,7 +318,7 @@ class TestGuiBasics(GuiTestCase):
         app = self.make_app()
         with tempfile.TemporaryDirectory() as tmp:
             share = Path(tmp) / "presets.json"
-            app.forms["Columns"].vars["content.columns"].set("2")
+            app.forms["Layout"].vars["content.columns"].set("2")
             app.refresh_plan()
             with mock.patch.object(gui_app.simpledialog, "askstring", return_value="teilbar"):
                 app.preset_save_as()
@@ -373,7 +373,7 @@ class TestGuiBasics(GuiTestCase):
         app.refresh_plan()
         self.assertIsNone(app._auto_timer)
         # a real change does (the default job already carries 2 columns)
-        app.forms["Columns"].vars["content.columns"].set("3")
+        app.forms["Layout"].vars["content.columns"].set("3")
         app.refresh_plan()
         self.assertIsNotNone(app._auto_timer)
         app._cancel_auto_timer()
@@ -401,13 +401,13 @@ class TestGuiBasics(GuiTestCase):
         app = self.make_app()
         self.assertEqual(app.locks, {"content.columns"})
         self.assertIn("content.columns", app.var_locks.get())
-        self.assertTrue(app.forms["Columns"].lock_vars["content.columns"].get())
-        self.assertEqual(app.forms["Columns"].locks, {"content.columns"})
+        self.assertTrue(app.forms["Layout"].lock_vars["content.columns"].get())
+        self.assertEqual(app.forms["Layout"].locks, {"content.columns"})
 
     def test_locked_value_survives_a_preset_load(self):
         """The whole point of a lock: a preset may not overwrite it."""
         app = self.make_app()
-        app.forms["Columns"].vars["content.columns"].set("5")
+        app.forms["Layout"].vars["content.columns"].set("5")
         app.forms["Sheet"].vars["sheet.paper"].set("A5")
         app.refresh_plan()
         app.set_lock("content.columns")
@@ -418,12 +418,12 @@ class TestGuiBasics(GuiTestCase):
         self.assertEqual(app.job.sheet.pages_per_sheet, 16)
         # … but not for the pinned field
         self.assertEqual(app.job.content.columns, 5)
-        self.assertEqual(app.forms["Columns"].vars["content.columns"].get(), "5")
+        self.assertEqual(app.forms["Layout"].vars["content.columns"].get(), "5")
         self.assertIn("kept pinned", app.log.text.get("1.0", "end"))
 
     def test_unlocking_lets_the_preset_through_again(self):
         app = self.make_app()
-        app.forms["Columns"].vars["content.columns"].set("5")
+        app.forms["Layout"].vars["content.columns"].set("5")
         app.refresh_plan()
         app.set_lock("content.columns")
         app.unlock_all()
@@ -445,7 +445,7 @@ class TestGuiBasics(GuiTestCase):
 
     def test_locked_value_survives_a_mode_change(self):
         app = self.make_app()
-        app.forms["Columns"].vars["content.columns"].set("4")
+        app.forms["Layout"].vars["content.columns"].set("4")
         app.refresh_plan()
         app.set_lock("content.columns")
         app.var_mode.set("booklet")
@@ -455,7 +455,7 @@ class TestGuiBasics(GuiTestCase):
 
     def test_lock_can_be_released_from_the_checkbox(self):
         app = self.make_app()
-        form = app.forms["Columns"]
+        form = app.forms["Layout"]
         form.lock_vars["content.columns"].set(True)
         form._toggle_lock("content.columns")      # checkbox handler
         self.assertIn("content.columns", app.locks)
@@ -597,7 +597,7 @@ class TestGuiBasics(GuiTestCase):
         self._wait_swatch(app)
         a4 = Path(app.swatch._path)
         app.forms["Sheet"].vars["sheet.paper"].set("A5")
-        app.forms["Columns"].vars["content.columns"].set("2")
+        app.forms["Layout"].vars["content.columns"].set("2")
         app.refresh_plan()
         app._refresh_swatch("09-swiss-minimal")
         self._wait_swatch(app)
@@ -794,7 +794,7 @@ class TestGuiBasics(GuiTestCase):
             app = self.make_app()
             pdf = fake_pdf(tmp, pages=2)
             app.preview.set_sources(pdf, pdf)          # reader view: exact type area
-            app.forms["Columns"].vars["content.columns"].set("3")
+            app.forms["Layout"].vars["content.columns"].set("3")
             app.refresh_plan()                          # geometry for the overlay
             app.preview.set_zoom("Fit")
             app.update()
@@ -1029,7 +1029,7 @@ class TestGuiBasics(GuiTestCase):
             # output_dir/style are owned by the forms, so set them there (a direct
             # job attribute would be overwritten by the next _collect())
             app.forms["Output"].vars["output_dir"].set(tmp)
-            app.forms["Columns"].vars["content.columns"].set("1")
+            app.forms["Layout"].vars["content.columns"].set("1")
             app.job.css.style_dir = str(FIXTURES / "styles")
             app.job.css.style_id = "t-plain"
             app.style = None                 # let check.run resolve the fixture style
@@ -1087,23 +1087,23 @@ class TestGuiBasics(GuiTestCase):
     def test_save_and_load_job_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
             app = self.make_app(inputs=[str(SAMPLE)])
-            app.forms["Columns"].vars["content.columns"].set("3")
+            app.forms["Layout"].vars["content.columns"].set("3")
             app.forms["Sheet"].vars["sheet.paper"].set("A3")
             app.refresh_plan()
             job_file = Path(tmp) / "job.json"
             app.job.save(job_file)
             # move every widget away from the saved values first, so the reload has to
             # push the saved job back through the forms (guards against stale form jobs)
-            app.forms["Columns"].vars["content.columns"].set("1")
+            app.forms["Layout"].vars["content.columns"].set("1")
             app.forms["Sheet"].vars["sheet.paper"].set("A6")
             app.refresh_plan()
             app.load_job_path(str(job_file))
             app.update()
             self.assertEqual(app.job.content.columns, 3)
-            self.assertEqual(app.forms["Columns"].vars["content.columns"].get(), "3")
+            self.assertEqual(app.forms["Layout"].vars["content.columns"].get(), "3")
             self.assertEqual(app.forms["Sheet"].vars["sheet.paper"].get(), "A3")
             # and editing after the reload must land in the *new* job object
-            app.forms["Columns"].vars["content.columns"].set("2")
+            app.forms["Layout"].vars["content.columns"].set("2")
             app.refresh_plan()
             self.assertEqual(app.job.content.columns, 2)
 

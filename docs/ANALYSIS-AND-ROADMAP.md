@@ -343,6 +343,35 @@ while minimised, no held file handle.  **Still open, in rough order of value:**
 6. **Cache the generated CSS per (style, geometry) instead of rebuilding it** on every
    auto-preview.  `cssbuild.build_css` is cheap (<10 ms) but it runs on every keystroke burst.
 
+### The option surface (v1.4) — how each part is proven
+
+| Change | Proof |
+|:--|:--|
+| The grouping is a property of the table, not of a screenshot | `tests/test_settings.py::GroupingTest` — no key twice, no empty section, every field's section is the one its group claims, the per-element knobs sit with their element, the global controls stay in *Scaling* |
+| A field exists end-to-end | `RoundTripTest` walks all 112 fields: the widget value → job → back, every enum choice, an empty box, and (new) that a slider writes a number and never a string |
+| A setting reaches the stylesheet | `NewCssSettingTest` — each new field turns into its `--mdp-*` value (a bare hex gets its `#`, a `;`/`{`/`}` value is dropped), and `--mdp-table-break` is checked to be *consumed* by both CSS sources |
+| A setting that cannot work as CSS is emitted as markup instead | `test_chapter_breaks_put_a_break_before_each_later_h1` — a break element before h1 #2 and #3 but not #1, and no `--mdp-h1-break` anywhere; a live build went from 1 page to 2 with chapter 2 on page 2 |
+| A slider is coupled to a variable that is really used | `test_a_slider_variable_exists_in_the_contract` — every `var=` field's variable is declared in `00_base.css` and read by a rule (this is what found `--mdp-tab-size`, emitted but ignored) |
+| The value in force is reported, not guessed | `EffectiveValueTest` + `SliderWidgetTest` — an empty box parks the handle at the value the variable table resolves, the hint names it, the box stays empty and the job keeps `None`; ↺ returns to it |
+| Clearing a field cannot break a plan | `test_clearing_a_non_nullable_field_keeps_a_number` + `test_every_field_survives_an_empty_box` — the numeric fields with a real spec default fall back to it instead of `None`, and a plan still builds after every field has been cleared |
+| Colour fields are safe | `test_the_colour_swatch_follows_the_box`, `test_a_value_cannot_escape_its_declaration` |
+
+The CLI reaches the new settings through `--css-var NAME=VALUE` (`--css-var accent=1f3a5f` →
+`--mdp-accent: #1f3a5f`); adding 22 more flags would have duplicated a table that already has
+an escape hatch.
+
+**Startup after the re-cut.** The option table went from 74 to 112 rows, and the start path
+(construct + realise + first plan) measures 1.57–2.0 s on this box at ~43 % CPU with the user's
+94 Edge processes running, against 1.5 s for a 74-row table on a quiet one. Measured with the
+rows removed from the table (`fields_of_tab` patched to return nothing): **0.31 s** with no
+rows, **1.03 s** with 59 rows, **1.58 s** with all 112 — so ~10 ms per row under load, of which
+one `ttk.Entry` + label + pin checkbox + hint label is ~4 ms of widget creation and ~1 ms of
+layout in a plain frame; the rest was the scroll-region cascade (now fixed, −0.4 s) and the
+tall-frame layout pass. The absolute threshold stays at 1.5 s rather than being raised: the
+arithmetic puts ~38 extra rows at roughly 0.15–0.3 s on a quiet machine, which the budget
+absorbs. If start time ever bothers the user, the next step is to build the format blocks
+lazily (visible sections first, the rest on idle) — not to raise the number.
+
 ---
 
 ## 6. Ten-item quick-win list (highest value, lowest risk)

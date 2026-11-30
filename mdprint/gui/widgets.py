@@ -1,6 +1,7 @@
 """Reusable Tk widgets for the mdprint GUI: scroll frames, form grid, sheet map, PDF preview."""
 from __future__ import annotations
 
+import re
 import tkinter as tk
 from collections import OrderedDict
 from pathlib import Path
@@ -34,6 +35,7 @@ class ScrollFrame(ttk.Frame):
 
     def __init__(self, master, **kw):
         super().__init__(master, **kw)
+        self._scroll_job = None
         self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0,
                                 yscrollincrement=self.WHEEL_STEP,
                                 xscrollincrement=self.WHEEL_STEP)
@@ -62,7 +64,30 @@ class ScrollFrame(ttk.Frame):
                 pass
 
     def _on_inner(self, _event=None):
-        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        """Coalesce the scrollregion update to the next idle cycle.
+
+        Setting `scrollregion` from inside a `<Configure>` handler kicks off another
+        geometry pass (the scrollbar changes -> the canvas resizes -> the inner frame
+        reconfigures), so building a sidebar row by row paid that cascade once per row:
+        measured on the 112-row option table, one update per idle cycle instead of one
+        per row cut the construct from ~1.16 s to ~0.81 s.
+        """
+        if self._scroll_job is None:
+            self._scroll_job = self.after_idle(self._sync_scrollregion)
+
+    def _sync_scrollregion(self):
+        self._scroll_job = None
+        if self.canvas.winfo_exists():
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    def destroy(self):
+        if self._scroll_job is not None:
+            try:
+                self.after_cancel(self._scroll_job)
+            except Exception:
+                pass
+            self._scroll_job = None
+        super().destroy()
 
     def _on_canvas(self, event):
         self.canvas.itemconfigure(self._window, width=event.width)
@@ -87,6 +112,8 @@ class FormGrid(ttk.Frame):
 
     #: text fields that get an "Aa…" button opening the font browser
     FONT_KEYS = ("content.body_font", "content.mono_font")
+    #: a colour box nobody has filled yet is drawn in this (the style's value)
+    EMPTY_SWATCH = "#dcdce0"
 
     def __init__(self, master, tab: str, job, on_change=None, locks=None,
                  on_lock=None, on_font_pick=None, **kw):
@@ -100,28 +127,50 @@ class FormGrid(ttk.Frame):
         self.vars: dict[str, tk.Variable] = {}
         self.labels: dict[str, ttk.Label] = {}
         self.lock_vars: dict[str, tk.BooleanVar] = {}
+        # slider/colour extras: the range variable, the parked position and the value in
+        # force (the app writes that one in; an empty box still means "the style decides")
+        self.scale_vars: dict[str, tk.DoubleVar] = {}
+        self.scales: dict[str, ttk.Scale] = {}
+        self.resets: dict[str, ttk.Button] = {}
+        self.hints: dict[str, ttk.Label] = {}
+        self.swatches: dict[str, tk.Label] = {}
+        self.effective: dict[str, str] = {}
+        self._syncing = False
         self.columnconfigure(1, weight=1)
         row = 0
         for field in F.fields_of_tab(tab):
             # slim, dense rows: label and input on one line, the hint line
             # underneath in a smaller face — the input column is shared, so every
-            # box in the window aligns
-            label = ttk.Label(self, text=field.label, width=24, anchor="w")
-            label.grid(row=row, column=0, sticky="w", padx=(4, 3), pady=0)
+            # box in the window aligns.
+            # A slider or a colour needs more room than the 99 px the label leaves it
+            # in this sidebar (a slider that short is a joke, and its ↺ button is not
+            # even mapped), so those rows put the label on its own line and give the
+            # controls the full width.
+            wide = field.kind in ("slider", "color")
+            label = ttk.Label(self, text=field.label, width=0 if wide else 24, anchor="w")
+            label.grid(row=row, column=0, columnspan=4 if wide else 1,
+                       sticky="w", padx=(4, 3), pady=0)
             self.labels[field.key] = label
             widget = self._make(field)
-            widget.grid(row=row, column=1, columnspan=2, sticky="ew", pady=0)
+            if wide:
+                widget.grid(row=row + 1, column=0, columnspan=4, sticky="ew",
+                            padx=(6, 6), pady=(0, 0))
+            else:
+                widget.grid(row=row, column=1, columnspan=2, sticky="ew", pady=0)
             self._make_lock(field.key, row)
             if field.help:
-                ttk.Label(self, text=field.help, foreground="#8a8a8a",
-                          font=(theme.FONT_UI, 7), anchor="w", justify="left",
-                          wraplength=240).grid(
-                    row=row + 1, column=1, columnspan=2, sticky="w",
-                    padx=(2, 4), pady=(0, 2))
-            row += 2
+                hint = ttk.Label(self, text=field.help, foreground="#8a8a8a",
+                                 font=(theme.FONT_UI, 7), anchor="w", justify="left",
+                                 wraplength=240)
+                hint.grid(row=row + (2 if wide else 1), column=0 if wide else 1,
+                          columnspan=4 if wide else 2, sticky="w",
+                          padx=(6 if wide else 2, 4), pady=(0, 2))
+                self.hints[field.key] = hint
+            row += 3 if wide else 2
         self.locks = {key for key in self.locks if key in self.lock_vars}
-        for key in self.labels:
-            self._paint_lock(key)
+        if self.locks:                 # nothing pinned? skip 112 configure calls
+            for key in self.labels:
+                self._paint_lock(key)
 
     def _make_lock(self, key: str, row: int) -> None:
         """A 'pin' checkbox per row: presets must not overwrite this value."""
@@ -219,6 +268,53 @@ class FormGrid(ttk.Frame):
             self.vars[key] = var
             self.widgets[key] = holder
             return holder
+        elif field.kind == "slider":
+            holder = ttk.Frame(self)
+            var = tk.StringVar(value="" if value is None else str(value))
+            scale_var = tk.DoubleVar(value=self._rest_value(field, value))
+            scale = ttk.Scale(holder, from_=field.lo, to=field.hi, variable=scale_var,
+                              orient="horizontal")
+            scale.pack(side="left", fill="x", expand=True)
+            ttk.Entry(holder, textvariable=var, width=7).pack(side="left", padx=(3, 0))
+            reset = ttk.Button(holder, text="↺", width=3, style="Lock.TButton",
+                               command=lambda k=key: self.clear_key(k))
+            reset.pack(side="left", padx=(2, 0))
+            scale.configure(command=lambda raw, k=key: self._scale_moved(k, raw))
+
+            def slider_changed(*_a, k=key):
+                self._entry_changed(k)
+                self.on_change(k)
+
+            var.trace_add("write", slider_changed)
+            self.scale_vars[key] = scale_var
+            self.scales[key] = scale
+            self.resets[key] = reset
+            self.vars[key] = var
+            self.widgets[key] = holder
+            return holder
+        elif field.kind == "color":
+            holder = ttk.Frame(self)
+            var = tk.StringVar(value="" if value is None else str(value))
+            ttk.Entry(holder, textvariable=var, width=12).pack(
+                side="left", fill="x", expand=True)
+            swatch = tk.Label(holder, width=3, relief="solid", borderwidth=1,
+                              background=self.swatch_colour(str(var.get())))
+            swatch.pack(side="left", padx=(3, 0))
+            ttk.Button(holder, text="…", width=3,
+                       command=lambda k=key, v=var: self.pick_colour(k, v)).pack(
+                side="left", padx=(2, 0))
+            ttk.Button(holder, text="✕", width=2, style="Lock.TButton",
+                       command=lambda k=key: self.clear_key(k)).pack(side="left", padx=(2, 0))
+
+            def colour_changed(*_a, k=key, sw=swatch, v=var):
+                sw.configure(background=self.swatch_colour(str(v.get())))
+                self.on_change(k)
+
+            var.trace_add("write", colour_changed)
+            self.swatches[key] = swatch
+            self.vars[key] = var
+            self.widgets[key] = holder
+            return holder
         elif key in self.FONT_KEYS and self.on_font_pick:
             holder = ttk.Frame(self)
             var = tk.StringVar(value="" if value is None else str(value))
@@ -247,6 +343,147 @@ class FormGrid(ttk.Frame):
                 filetypes=[("Markdown", "*.md *.markdown"), ("All", "*.*")])
         if chosen:
             self.vars[key].set(chosen)
+
+    # ------------------------------------------------------- sliders & colours
+    @staticmethod
+    def _first_number(text) -> float | None:
+        match = re.search(r"-?\d+(?:[.,]\d+)?", str(text or ""))
+        if not match:
+            return None
+        try:
+            return float(match.group(0).replace(",", "."))
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _quantise(field: F.Field, raw) -> float:
+        """Snap a slider position to its step and keep it inside the range."""
+        value = FormGrid._first_number(raw)
+        if value is None:
+            value = field.default
+        step = field.step or 1.0
+        value = field.lo + round((value - field.lo) / step) * step
+        return round(max(field.lo, min(field.hi, value)), 6)
+
+    @staticmethod
+    def _num_text(value, field: F.Field | None = None) -> str:
+        """The number as the box should show it: the step decides the decimals."""
+        decimals = 0
+        if field is not None and field.step:
+            text = f"{float(field.step):.6f}".rstrip("0")
+            decimals = len(text.split(".")[1]) if "." in text else 0
+        return f"{float(value):.{decimals}f}" if decimals else f"{int(round(float(value)))}"
+
+    def _rest_value(self, field: F.Field, value) -> float:
+        """Where the slider sits while the box is empty: the value actually in force."""
+        raw = "" if value is None else str(value).strip()
+        number = self._first_number(raw) if raw else None
+        if number is None:
+            number = self._first_number(self.effective.get(field.key, ""))
+        if number is None:
+            number = field.default
+        return max(field.lo, min(field.hi, number))
+
+    def _set_scale(self, key: str, value: float) -> None:
+        """Move a slider without echoing back into the entry."""
+        scale_var = self.scale_vars.get(key)
+        if scale_var is None:
+            return
+        self._syncing = True
+        try:
+            scale_var.set(value)
+        finally:
+            self._syncing = False
+
+    def _scale_moved(self, key: str, raw) -> None:
+        """A drag on the range widget: quantise it, then write the number into the box."""
+        field = F.FIELDS_BY_KEY.get(key)
+        var = self.vars.get(key)
+        if field is None or var is None:
+            return
+        value = self._quantise(field, raw)
+        self._set_scale(key, value)              # snap the handle onto the step
+        self._syncing = True
+        try:
+            var.set(self._num_text(value, field))    # the box stays the source of truth
+        finally:
+            self._syncing = False
+
+    def _entry_changed(self, key: str) -> None:
+        """The number box changed: park the slider there (empty → the value in force)."""
+        if self._syncing:
+            return
+        field = F.FIELDS_BY_KEY.get(key)
+        if field is None or field.kind != "slider":
+            return
+        var = self.vars.get(key)
+        self._set_scale(key, self._rest_value(field, "" if var is None else var.get()))
+        self._repaint_reset(key)
+
+    def _repaint_reset(self, key: str) -> None:
+        """Keep the hint honest: the value in force, or *overridden* once the box has one.
+
+        The ↺ button never changes its text: at three characters wide it would clip
+        anything longer, and the hint already names what it goes back to.
+        """
+        field = F.FIELDS_BY_KEY.get(key)
+        hint = self.hints.get(key)
+        var = self.vars.get(key)
+        if field is None or hint is None or var is None:
+            return
+        value = self.effective.get(key, "")
+        overridden = bool(str(var.get() or "").strip())
+        if value and overridden:
+            hint.configure(text=f"{field.help}  →  overridden (↺ back to {value})")
+        elif value:
+            hint.configure(text=f"{field.help}  →  in force: {value}")
+        else:
+            hint.configure(text=field.help)
+
+    def clear_key(self, key: str) -> None:
+        """Back to the style's value — the box goes empty again."""
+        var = self.vars.get(key)
+        if var is not None:
+            var.set("")
+        self._entry_changed(key)
+        self._repaint_reset(key)
+
+    def set_effective(self, values: dict) -> None:
+        """Adopt the values actually in force (the app reads them from the CSS variables).
+
+        The box itself stays empty — writing the number in would silently turn "the style's
+        value" into an override.  Instead the slider rests at it, the hint names it and ↺
+        goes back to it.
+        """
+        for key, text in (values or {}).items():
+            field = F.FIELDS_BY_KEY.get(key)
+            if field is None or field.kind != "slider":
+                continue
+            self.effective[key] = str(text)
+            self._repaint_reset(key)
+            var = self.vars.get(key)
+            if not str("" if var is None else var.get() or "").strip():
+                self._set_scale(key, self._rest_value(field, None))
+
+    def swatch_colour(self, text: str) -> str:
+        """A colour Tk accepts, for the little swatch (empty or unparsable → neutral)."""
+        raw = str(text or "").strip()
+        if not raw:
+            return self.EMPTY_SWATCH
+        candidate = f"#{raw}" if re.fullmatch(r"[0-9a-fA-F]{3,8}", raw) else raw
+        try:
+            self.winfo_rgb(candidate)             # Tk validates the colour for us
+        except tk.TclError:
+            return self.EMPTY_SWATCH
+        return candidate
+
+    def pick_colour(self, key: str, var: tk.StringVar) -> None:
+        """Open the system colour chooser for a colour field."""
+        from tkinter import colorchooser
+        _rgb, chosen = colorchooser.askcolor(color=self.swatch_colour(str(var.get())),
+                                             parent=self, title=f"Choose a colour ({key})")
+        if chosen:
+            var.set(chosen)
 
     @staticmethod
     def _noop(_event):
