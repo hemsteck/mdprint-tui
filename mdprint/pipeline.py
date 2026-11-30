@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import cssbuild, geometry, impose, mdrender, overlay, pdfops, render
+from .keys import stable_digest
 from .paper import PT_PER_MM
 from .spec import Job
 from .styles import Style, get_style
@@ -118,7 +119,8 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     code_pt = float(str(override["--mdp-code-size"]).removesuffix("pt") or 3.5)
 
     markup, _body, stats = mdrender.build_html(source, geom, style, job, code_pt)
-    html_text = mdrender.html_document(markup, css, base_url=md.resolve().parent.as_uri() + "/")
+    html_text = mdrender.html_document(markup, css, base_url=md.resolve().parent.as_uri() + "/",
+                                       lang=stats.get("lang") or "en")
     say("render", f"{len(source):,} characters Markdown → {len(html_text):,} characters HTML")
 
     outdir = _outdir(job, md)
@@ -155,6 +157,14 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             drawn = overlay.stamp_type_area(str(logical), str(overlaid), geom)
             say("overlay", f"type area on {drawn} logical pages")
             logical = overlaid
+        if job.sheet.cover_page:
+            # the cover is added last, so it stays a plain blank page — no page number,
+            # no watermark and no guides — while the first content page keeps number 1
+            with_cover = tmpdir / "cover.pdf"
+            pdfops.add_blank_first(logical, with_cover, geom)
+            logical = with_cover
+            pages += 1
+            say("cover", "blank cover page inserted (unnumbered)")
         say("pages", f"{pages} logical pages at "
                      f"{geom.page_w_mm:.2f}x{geom.page_h_mm:.2f}mm")
 
@@ -320,7 +330,8 @@ def _typeset_html(job: Job, md: Path, style: Style,
         source = source[: cut if cut > 0 else char_limit]
     markup, _body, _stats = mdrender.build_html(source, geom, style, job, code_pt)
     css = cssbuild.build_css(job, style, geom)
-    html = mdrender.html_document(markup, css, base_url=md.resolve().parent.as_uri() + "/")
+    html = mdrender.html_document(markup, css, base_url=md.resolve().parent.as_uri() + "/",
+                                  lang=_stats.get("lang") or "en")
     return html, geom
 
 
@@ -344,7 +355,7 @@ def render_first_page(job: Job, md: str | Path, *, style: Style | None = None,
     html, geom = _typeset_html(job, md, style, char_limit)
     cache = Path(cache_dir) if cache_dir else _default_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
-    stamp = abs(hash((html, geom.page_w_mm, geom.page_h_mm, pages))) % (10 ** 8)
+    stamp = stable_digest(html, geom.page_w_mm, geom.page_h_mm, pages, digits=8)
     html_path = cache / f"preview_{stamp}.html"
     pdf_path = html_path.with_suffix(".pdf")
     if not pdf_path.exists():
@@ -377,7 +388,7 @@ def count_logical_pages(job: Job, md: str | Path, *, style: Style | None = None,
     html, geom = _typeset_html(job, md, style, None)
     cache = Path(cache_dir) if cache_dir else _default_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
-    stamp = abs(hash((html, geom.page_w_mm, geom.page_h_mm, "count"))) % (10 ** 8)
+    stamp = stable_digest(html, geom.page_w_mm, geom.page_h_mm, "count", digits=8)
     html_path = cache / f"count_{stamp}.html"
     pdf_path = html_path.with_suffix(".pdf")
     fresh = not pdf_path.exists()
@@ -412,9 +423,9 @@ def render_first_sheet(job: Job, md: str | Path, *, style: Style | None = None,
     html, geom = _typeset_html(job, md, style, char_limit)
     cache = Path(cache_dir) if cache_dir else _default_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
-    stamp = abs(hash((html, geom.page_w_mm, geom.page_h_mm, job.mode,
-                      job.sheet.duplex, job.sheet.pages_per_sheet,
-                      job.name_suffix))) % (10 ** 8)
+    stamp = stable_digest(html, geom.page_w_mm, geom.page_h_mm, job.mode,
+                          job.sheet.duplex, job.sheet.pages_per_sheet,
+                          job.name_suffix, digits=8)
     html_path = cache / f"sheet_{stamp}.html"
     pdf_path = html_path.with_suffix(".pdf")
     if not pdf_path.exists():

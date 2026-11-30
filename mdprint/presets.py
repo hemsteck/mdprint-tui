@@ -29,14 +29,14 @@ from .spec import (MODE_PRESETS, PRESET_ALIASES, PRESET_KIND, PRESET_KINDS,
 STORE_VERSION = 2
 # Fields a preset may carry at all.
 JOB_FIELDS = ("mode", "style_id", "content", "sheet", "css", "renderer", "keep_html",
-              "name_suffix", "heading_max_chars", "combine")
+              "name_suffix", "combine")
 # Fields that stay with the session and are never taken from a preset.
 SESSION_FIELDS = ("inputs", "output_dir", "open_after")
 # Which part of a job each kind owns (a preset of that kind only ever touches these).
 KIND_PARTS = {
     "output": ("mode", "sheet", "renderer", "keep_html", "name_suffix", "combine"),
     # `style_id` is the job-wide style fallback next to `css.style_id`: the look owns both
-    "format": ("content", "css", "heading_max_chars", "style_id"),
+    "format": ("content", "css", "style_id"),
 }
 #: how a preset marks its kind inside the store
 KIND_KEY = "kind"

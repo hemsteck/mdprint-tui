@@ -22,21 +22,43 @@ LEVEL_TOKEN = {label: token for token, label in LEVEL_TEXT.items()}
 
 
 class ScrollFrame(ttk.Frame):
-    """A vertically scrollable frame that sizes itself to its content."""
+    """A vertically scrollable frame that sizes itself to its content.
+
+    The wheel works anywhere over the pane (Enter/Leave route the binding), scrolls a
+    fixed-sized step and Shift+wheel scrolls sideways, so a sidebar full of option rows
+    is usable without hunting for the scrollbar.
+    """
+
+    WHEEL_STEP = 18            # px per wheel unit
 
     def __init__(self, master, **kw):
         super().__init__(master, **kw)
-        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0)
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0,
+                                yscrollincrement=self.WHEEL_STEP,
+                                xscrollincrement=self.WHEEL_STEP)
         self.vsb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.inner = ttk.Frame(self.canvas)
         self._window = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
         self.canvas.configure(yscrollcommand=self.vsb.set)
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.vsb.pack(side="right", fill="y")
+        self.vsb.pack(side="right", fill="y", padx=(1, 1))
         self.inner.bind("<Configure>", self._on_inner)
         self.canvas.bind("<Configure>", self._on_canvas)
         for widget in (self.canvas, self.inner):
             widget.bind("<MouseWheel>", self._on_wheel)
+        self.bind("<Enter>", self._grab_wheel)
+        self.bind("<Leave>", self._release_wheel)
+
+    def _grab_wheel(self, _event=None):
+        self.canvas.bind_all("<MouseWheel>", self._on_wheel)
+        self.canvas.bind_all("<Shift-MouseWheel>", self._on_wheel_h)
+
+    def _release_wheel(self, _event=None):
+        for seq in ("<MouseWheel>", "<Shift-MouseWheel>"):
+            try:
+                self.canvas.unbind_all(seq)
+            except Exception:
+                pass
 
     def _on_inner(self, _event=None):
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
@@ -45,7 +67,12 @@ class ScrollFrame(ttk.Frame):
         self.canvas.itemconfigure(self._window, width=event.width)
 
     def _on_wheel(self, event):
-        self.canvas.yview_scroll(int(-event.delta / 120), "units")
+        self.canvas.yview_scroll(int(-event.delta / 40), "units")
+        return "break"
+
+    def _on_wheel_h(self, event):
+        self.canvas.xview_scroll(int(-event.delta / 40), "units")
+        return "break"
 
 
 class FormGrid(ttk.Frame):
@@ -404,15 +431,17 @@ class PdfPreview(ttk.Frame):
     ZOOM_CHOICES = ("Fit", "Width", "50 %", "75 %", "100 %", "125 %", "150 %",
                     "200 %", "300 %", "Real (4K 27″)")
 
-    def __init__(self, master, scratch: Path, on_pdf_guides=None, **kw):
+    def __init__(self, master, scratch: Path, on_pdf_guides=None, on_sample=None, **kw):
         super().__init__(master, **kw)
         self.scratch = scratch
         self.on_pdf_guides = on_pdf_guides
+        self.on_sample = on_sample
         self.pages: list[Path] = []
         self.index = 0
         self.pdf: Path | None = None
         self.print_pdf: Path | None = None
         self.reader_pdf: Path | None = None
+        self.sample_pdf: Path | None = None       # 1:1 type sample (first ~3000 chars)
         self.page_count = 0
         self.geom = None
         self.gap_mm = 0.0
@@ -445,6 +474,9 @@ class PdfPreview(ttk.Frame):
         ttk.Button(bar, text="Width",
                    command=lambda: self.set_zoom("Width")).pack(side="left", padx=(0, 8))
         self.var_source = tk.StringVar(value="print")
+        ttk.Radiobutton(bar, text="Type sample 1:1", value="sample",
+                        variable=self.var_source,
+                        command=self._source_changed).pack(side="right", padx=2)
         ttk.Radiobutton(bar, text="Reading pages", value="reader", variable=self.var_source,
                         command=self._source_changed).pack(side="right", padx=2)
         ttk.Radiobutton(bar, text="Sheet", value="print", variable=self.var_source,
@@ -613,11 +645,32 @@ class PdfPreview(ttk.Frame):
         """Remember both PDFs; the radio buttons decide which one is shown."""
         self.print_pdf = Path(print_pdf) if print_pdf else None
         self.reader_pdf = Path(reader_pdf) if reader_pdf and Path(reader_pdf).is_file() else None
-        if self.reader_pdf is None:
+        if self.reader_pdf is None and self.var_source.get() == "reader":
             self.var_source.set("print")
         self._source_changed()
 
+    def set_sample(self, pdf: Path | str | None) -> None:
+        """Show the 1:1 type sample (first ~3000 chars typeset with the current CSS)."""
+        self.sample_pdf = Path(pdf) if pdf else None
+        self.var_source.set("sample")
+        if self.sample_pdf is not None:
+            self.var_zoom.set("100 %")           # a type sample is only useful at 1:1
+            self.load_pdf(self.sample_pdf)
+            self._render_current()
+
+    def clear_sample(self) -> None:
+        """Drop the rendered sample so the next request re-renders (settings changed)."""
+        self.sample_pdf = None
+
     def _source_changed(self) -> None:
+        if self.var_source.get() == "sample":
+            if self.sample_pdf is None:
+                self.label_info.configure(text="rendering the 1:1 type sample …")
+                if self.on_sample is not None:
+                    self.on_sample()
+                return
+            self.load_pdf(self.sample_pdf)
+            return
         target = self.reader_pdf if self.var_source.get() == "reader" else self.print_pdf
         if target is None:
             target = self.print_pdf or self.reader_pdf
@@ -781,9 +834,11 @@ class PdfPreview(ttk.Frame):
         scope = ""
         if self.page_count == 1 and getattr(self, "doc_pages", 1) > 1:
             scope = f"  ·  of {self.doc_pages} – “all pages” to page through"
+        name = "type sample (first 3000 chars)" if self.var_source.get() == "sample" \
+            else Path(self.pdf).name[:24]
         self.label_info.configure(text=f"{pages} / {self.page_count}"
                                        f"  ·  {zoom_text} ({dpi} dpi)"
-                                       f"  ·  {Path(self.pdf).name[:24]}{scope}")
+                                       f"  ·  {name}{scope}")
 
     # ------------------------------------------------------------------ guides
     def _guide_parts(self) -> tuple[str, ...]:

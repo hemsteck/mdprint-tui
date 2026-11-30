@@ -20,6 +20,9 @@ mdprint-check/
 # generated fixture side-files (plan-time CSS dumps) — but keep the style catalogue
 tests/fixtures/sample_nup_*.css
 tests/fixtures/sample_*.css
+# numbered duplicates (_2, _3 …) a test run leaves next to the fixtures
+tests/fixtures/sample_*.json
+tests/fixtures/sample_*_Montage*.txt
 !tests/fixtures/styles/*.css
 
 # secrets / credentials

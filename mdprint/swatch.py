@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from . import pipeline, presets
+from .keys import stable_digest
 from .spec import Job
 from .styles import Style
 
@@ -90,7 +91,9 @@ def swatch_key(job: Job, style_id: str, *, tier: str = "exact") -> str:
             repr(sorted(css.variables.items())), css.extra_css, css.font_dir,
             presets.STORE_VERSION,
         ))
-    return f"{abs(hash(raw)) % (10 ** 10):010d}"
+    # a *stable* key: the sample cache is read on the next start, and Python salts
+    # str hashing per process — `hash()` would miss every time (see mdprint/keys.py)
+    return stable_digest(raw, digits=10)
 
 
 def swatch_paths(job: Job, style: Style, cache_dir: str | Path,

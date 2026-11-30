@@ -101,6 +101,8 @@ FIELDS: tuple[Field, ...] = (
            "keeps front and back together when printing duplex"),
     _sheet("sheet.reader_pdf", "Also write a reading copy", "bool", (),
            "logical pages in reading order, as NAME_Leseseiten.pdf"),
+    _sheet("sheet.cover_page", "Blank cover page", "bool", (),
+           "inserts one empty page before page 1 (the cover carries no page number)"),
     _sheet("sheet.watermark", "Watermark", "text", (),
            "e.g. DRAFT — printed diagonally across the page"),
     _sheet("sheet.pages_per_sheet_preview", "Preview page count", "int", (),
@@ -251,6 +253,9 @@ FIELDS: tuple[Field, ...] = (
          "built from h1–h3, with page numbers where they can be resolved"),
     _fmt("content.footnotes", "Footnotes", "Document", "bool", (),
          "on: [^1] becomes a real endnote; off keeps the literal marker"),
+    _fmt("content.doc_lang", "Language", "Document", "text", (),
+         "BCP-47 tag for hyphenation and accessibility (e.g. en, de, fr) — empty = "
+         "the front matter's lang:, else en"),
     _fmt("content.section_numbering", "Number sections", "Document", "bool", (),
          "prepends 1., 1.1 … to headings"),
     _fmt("content.figure_captions", "Figure captions", "Document", "bool", (),

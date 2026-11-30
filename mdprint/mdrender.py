@@ -51,6 +51,7 @@ class RenderStats:
     frontmatter_keys: list[str] = None  # type: ignore[assignment]
     frontmatter: dict = field(default_factory=dict)
     outline: list = field(default_factory=list)     # [[level, title], …] for PDF bookmarks
+    lang: str = "en"                                # BCP-47 tag of the rendered document
 
     def as_dict(self) -> dict:
         d = self.__dict__.copy()
@@ -327,6 +328,10 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
 
     meta, body = split_frontmatter(source)
     stats.frontmatter_keys = sorted(meta)
+    # document language: front matter wins, then the job field, then the English default.
+    # Chromium uses it for hyphenation and line breaking, so a German default on an
+    # English document hyphenates with the wrong rules.
+    stats.lang = str(meta.get("lang") or meta.get("sprache") or c.doc_lang or "en").strip() or "en"
 
     prelude = ""
     if meta:
@@ -379,7 +384,7 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
 
 
 def html_document(markup: str, css: str, base_url: str | None = None,
-                  lang: str = "de") -> str:
+                  lang: str = "en") -> str:
     base = f"<base href='{_html.escape(base_url, quote=True)}'>" if base_url else ""
     return ("<!doctype html><html lang='" + lang + "'>"
             "<head><meta charset='utf-8'>"

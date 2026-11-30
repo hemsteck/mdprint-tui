@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mdprint"
+description = "Markdown to print-ready PDFs (booklet, A4 columns, zine/PocketMod) with a GUI, TUI and CLI"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+keywords = ["markdown", "pdf", "imposition", "booklet", "zine", "pocketmod", "printing"]
+dynamic = ["version"]
+dependencies = [
+    "markdown-it-py>=3.0,<5",
+    "mdit-py-plugins>=0.4,<1",
+    "PyMuPDF>=1.24,<2",
+    "textual>=1.0",
+]
+
+[project.optional-dependencies]
+weasyprint = ["weasyprint>=62"]
+dev = ["ruff>=0.6", "mypy>=1.11"]
+
+[project.scripts]
+mdprint = "mdprint.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "mdprint.__version__" }
+
+[tool.setuptools]
+packages = ["mdprint", "mdprint.gui", "mdprint.tui"]
+
+[tool.setuptools.package-data]
+mdprint = ["styles/*.css", "styles/*.json", "styles/*.md", "gui/*.png"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+exclude = [".venv", "out", "out-booklet", ".cache"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+# E501: long lines are deliberate in a few flow strings; E402: the CLI imports lazily
+ignore = ["E501", "E402"]
+
+[tool.ruff.lint.per-file-ignores]
+# tests import symbols purely as an import guard
+"tests/*" = ["F401"]

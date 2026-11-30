@@ -212,6 +212,10 @@ def _style_light(root: tk.Misc, style: ttk.Style) -> None:
     style.map("TNotebook.Tab", background=[("selected", bg)])
     style.configure("TPanedwindow", background=bg)
     style.configure("TScrollbar", background=panel, troughcolor="#d4d4da", arrowcolor=fg)
+    style.configure("Vertical.TScrollbar", arrowsize=14, background=panel,
+                    troughcolor="#dcdce2", bordercolor="#b8b8c0", arrowcolor=fg)
+    style.configure("Horizontal.TScrollbar", arrowsize=14, background=panel,
+                    troughcolor="#dcdce2", arrowcolor=fg)
     style.configure("TProgressbar", background=accent, troughcolor="#d4d4da")
     style.configure("Treeview", background=field, fieldbackground=field,
                     foreground=fg, relief="sunken", rowheight=17)
@@ -275,6 +279,10 @@ def _style_dark(root: tk.Misc, style: ttk.Style) -> None:
     style.map("TNotebook.Tab", background=[("selected", opacity)])
     style.configure("TPanedwindow", background=opacity)
     style.configure("TScrollbar", background=panel, troughcolor="#2a3038", arrowcolor=fg)
+    style.configure("Vertical.TScrollbar", arrowsize=14, background=panel,
+                    troughcolor="#2a3038", bordercolor="#3a414d", arrowcolor=fg)
+    style.configure("Horizontal.TScrollbar", arrowsize=14, background=panel,
+                    troughcolor="#2a3038", arrowcolor=fg)
     style.configure("TProgressbar", background="#1f4e79", troughcolor="#1b1e24")
     style.configure("Treeview", background=field, fieldbackground=field,
                     foreground=fg, relief="sunken", rowheight=17)

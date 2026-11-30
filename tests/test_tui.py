@@ -130,7 +130,7 @@ class TestTui(unittest.IsolatedAsyncioTestCase):
             table = app.query_one("#vars")
             # the (large) table is only built while its tab is visible …
             self.assertEqual(table.row_count, 0)
-            app.query_one(TabbedContent).active = "tab-variablen"
+            app.query_one(TabbedContent).active = "tab-variables"
             await pilot.pause()
             app._refresh_vars(force=True)
             await pilot.pause()

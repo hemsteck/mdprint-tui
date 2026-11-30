@@ -21,7 +21,8 @@ worker thread, so editing stays instant.
 
 Start:  python -m mdprint gui [file.md …]   or   mdprint.cmd  (no arguments)
 Keys:   Ctrl+B build · Ctrl+P plan · Ctrl+O open PDF · Ctrl+R refresh preview
-        Ctrl+S save job · Ctrl+L load job · Ctrl+Shift+S update preset · F5 preview
+        Ctrl+S save job · Ctrl+L load job · Ctrl+Shift+S update preset
+        Ctrl+Shift+P print · Ctrl+K control sheet · F5 preview
 """
 from __future__ import annotations
 
@@ -36,8 +37,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .. import (cache as cachelib, check, cssbuild, geometry, impose, overlay, pipeline,
-                 render,
-                presets, render)
+                presets, printout, render)
 from .. import swatch as swatchlib
 from ..spec import MODES, Job
 from ..styles import get_style, load_styles
@@ -56,6 +56,8 @@ POLL_MS = 80
 DEFAULT_AUTO_DELAY_MS = 1200
 COUNT_DELAY_MS = 900            # wait for the settings to settle before counting pages
 COUNT_MAX_KB = 80               # GUI auto-count limit: above this keep the estimate
+SAMPLE_CHARS = 3000             # the 1:1 "type sample" preview typesets only this much
+FILTER_DEBOUNCE_MS = 220        # the style list rebuilds the whole tree — debounce it
 #: the code `pipeline.count_logical_pages` returns, in words (the codes stay stable:
 #: jobs, tests and the CLI compare them)
 HOW_TEXT = {"gezaehlt": "counted", "cache": "from the cache",
@@ -130,6 +132,9 @@ class MdprintGui(tk.Tk):
         self._counting = False
         self._count_timer: str | None = None
         self._counted_value: int | None = None   # what the last count concluded
+        self._filter_timer: str | None = None    # debounce for the style-list filter
+        self._sample_running = False             # a 1:1 type sample is being rendered
+        self._sample_fp: tuple | None = None     # settings the shown sample was rendered for
         # scratch for preview bitmaps, style samples and the warm browser profile
         self.scratch = cachelib.cache_dir()
         self.scratch.mkdir(parents=True, exist_ok=True)
@@ -221,7 +226,8 @@ class MdprintGui(tk.Tk):
         except Exception:
             pass
         for timer in (self._plan_timer, self._pump_timer, self._auto_timer,
-                      self._count_timer, getattr(self, "_prewarm_timer", None)):
+                      self._count_timer, self._filter_timer,
+                      getattr(self, "_prewarm_timer", None)):
             if timer:
                 try:
                     self.after_cancel(timer)
@@ -267,6 +273,9 @@ class MdprintGui(tk.Tk):
         file_menu.add_separator()
         file_menu.add_command(label="Prune cache…", command=self.action_cache_prune)
         file_menu.add_command(label="Clear cache…", command=self.action_cache_clear)
+        file_menu.add_separator()
+        file_menu.add_command(label="Print…", accelerator="Ctrl+Shift+P",
+                              command=self.action_print)
         file_menu.add_command(label="Warm renderer now", command=self.action_warm_now)
         file_menu.add_separator()
         file_menu.add_command(label="Exit", command=self.destroy)
@@ -343,6 +352,8 @@ class MdprintGui(tk.Tk):
         self.bind_all("<Control-y>", lambda _e: self.redo_settings())
         self.bind_all("<Control-Shift-Z>", lambda _e: self.redo_settings())
         self.bind_all("<Control-k>", lambda _e: self.action_check())
+        self.bind_all("<Control-Shift-P>", lambda _e: self.action_print())
+        self.bind_all("<Control-Shift-p>", lambda _e: self.action_print())
         self.bind_all("<F5>", lambda _e: self.action_render_preview())
 
     # ------------------------------------------------------------------ appearance
@@ -376,13 +387,15 @@ class MdprintGui(tk.Tk):
 
     # ------------------------------------------------------------------ layout
     def _build_layout(self) -> None:
-        outer = ttk.Frame(self, padding=6)
+        # no outer padding, and every border a draggable sash: left column | right side
+        outer = ttk.PanedWindow(self, orient="horizontal")
         outer.pack(fill="both", expand=True)
-        left = ttk.Frame(outer, width=360)
-        left.pack(side="left", fill="y")
-        left.pack_propagate(False)
+        left = ttk.Frame(outer, width=340)
+        left.pack_propagate(False)                 # keeps the initial width, still draggable
         right = ttk.Frame(outer)
-        right.pack(side="right", fill="both", expand=True)
+        outer.add(left, weight=1)
+        outer.add(right, weight=4)
+        self.outer_split = outer
 
         self._build_left(left)
         self._build_right(right)
@@ -416,7 +429,7 @@ class MdprintGui(tk.Tk):
         box.pack(fill="x")
         self.list_inputs = tk.Listbox(box, height=4, selectmode="extended",
                                       exportselection=False)
-        self.list_inputs.pack(fill="x", padx=2, pady=2)
+        self.list_inputs.pack(fill="x", padx=4, pady=2)
         row = ttk.Frame(box)
         row.pack(fill="x")
         ttk.Button(row, text="File…", command=self.browse_input).pack(side="left")
@@ -443,7 +456,7 @@ class MdprintGui(tk.Tk):
             sub = ttk.LabelFrame(preset_pane, text=title, padding=4)
             sub.pack(fill="both", expand=True, pady=(6, 0))
             listing = tk.Listbox(sub, height=6, selectmode="browse", exportselection=False)
-            listing.pack(fill="both", expand=True)
+            listing.pack(fill="both", expand=True, padx=4)
             listing.bind("<<ListboxSelect>>", lambda _e, k=kind: self._on_preset_select(k))
             listing.bind("<Double-Button-1>", lambda _e: self.preset_apply())
             self.preset_lists[kind] = listing
@@ -481,7 +494,7 @@ class MdprintGui(tk.Tk):
         self.var_filter = tk.StringVar(value="")
         entry = ttk.Entry(box, textvariable=self.var_filter)
         entry.pack(fill="x")
-        entry.bind("<KeyRelease>", lambda _e: self._load_styles(self.var_filter.get()))
+        entry.bind("<KeyRelease>", lambda _e: self._schedule_style_filter())
         self.tree_styles = ttk.Treeview(box, columns=("id", "pt"), show="tree headings",
                                         height=6, selectmode="browse")
         self.tree_styles.heading("#0", text="Style")
@@ -490,7 +503,7 @@ class MdprintGui(tk.Tk):
         self.tree_styles.column("#0", width=150)
         self.tree_styles.column("id", width=110, anchor="w")
         self.tree_styles.column("pt", width=45, anchor="e")
-        self.tree_styles.pack(fill="x", pady=(4, 0))
+        self.tree_styles.pack(fill="x", padx=4, pady=(4, 0))
         self.tree_styles.bind("<<TreeviewSelect>>", lambda _e: self.on_style_select())
         head = ttk.Frame(box)
         head.pack(fill="x", pady=(4, 0))
@@ -517,7 +530,7 @@ class MdprintGui(tk.Tk):
 
     def _build_right(self, right: ttk.Frame) -> None:
         # the action bar is packed first so Tk can never clip it
-        bar = ttk.Frame(right, padding=(0, 4, 0, 0))
+        bar = ttk.Frame(right, padding=(0, 2, 0, 0))
         bar.pack(side="bottom", fill="x")
         ttk.Button(bar, text="Plan (Ctrl+P)", command=self.refresh_plan).pack(side="left")
         ttk.Button(bar, text="Preview (Ctrl+R)",
@@ -525,6 +538,7 @@ class MdprintGui(tk.Tk):
         ttk.Button(bar, text="Build (Ctrl+B)", style="Accent.TButton",
                    command=self.action_build).pack(side="left", padx=4)
         ttk.Button(bar, text="Open PDF", command=self.action_open_pdf).pack(side="left")
+        ttk.Button(bar, text="Print…", command=self.action_print).pack(side="left", padx=4)
         ttk.Button(bar, text="Control sheet",
                    command=self.action_check).pack(side="left", padx=4)
         ttk.Button(bar, text="Save job",
@@ -581,7 +595,8 @@ class MdprintGui(tk.Tk):
                     textvariable=self.var_auto_delay).pack(side="left")
         ttk.Label(head, text="ms", style="Hint.TLabel").pack(side="left", padx=(2, 0))
         self.preview = PdfPreview(prevbox, self.scratch,
-                                  on_pdf_guides=self._pdf_guides_changed)
+                                  on_pdf_guides=self._pdf_guides_changed,
+                                  on_sample=self._request_sample)
         self.preview.pack(fill="both", expand=True)
 
         infobox = ttk.LabelFrame(centre_col, text="Geometry", padding=4)
@@ -599,7 +614,7 @@ class MdprintGui(tk.Tk):
         side = css_side.inner
         for section in F.SECTIONS_FORMAT:
             head = ttk.Frame(side)
-            head.pack(fill="x", pady=(8, 0))
+            head.pack(fill="x", pady=(4, 0))
             ttk.Label(head, text=section, style="Section.TLabel").pack(side="left")
             form = FormGrid(side, section, self.job, on_change=self._schedule_plan,
                             locks=self.locks, on_lock=self._on_lock_changed,
@@ -609,7 +624,7 @@ class MdprintGui(tk.Tk):
 
         # ------------------------------------------------- CSS variables
         head = ttk.Frame(side)
-        head.pack(fill="x", pady=(10, 0))
+        head.pack(fill="x", pady=(6, 0))
         ttk.Label(head, text="CSS variables", style="Section.TLabel").pack(side="left")
         self.var_varsort = tk.StringVar(value=self._saved_vars_sort())
         ttk.Combobox(head, state="readonly", width=11, textvariable=self.var_varsort,
@@ -627,7 +642,7 @@ class MdprintGui(tk.Tk):
         self.tree_vars.tag_configure("font-missing", foreground="#a04a00")
         self.tree_vars.tag_configure("style", foreground="#111111")
         self.tree_vars.tag_configure("default", foreground="#8a8a8a")
-        self.tree_vars.pack(fill="x", pady=(2, 0))
+        self.tree_vars.pack(fill="x", padx=4, pady=(2, 0))
         self.label_vars = ttk.Label(side, text="", wraplength=320, justify="left",
                                     style="Hint.TLabel")
         self.label_vars.pack(fill="x", pady=(4, 0))
@@ -644,8 +659,6 @@ class MdprintGui(tk.Tk):
         out_scroll = ScrollFrame(out_side)
         out_scroll.pack(fill="both", expand=True)
         notebook = out_scroll.inner
-        notebook.pack_propagate(False)
-        notebook.configure(height=330)
         self.notebook = notebook
         from ..tui.fields import SECTIONS_OUTPUT
         # the print set-up only — every look setting is in the CSS sidebar
@@ -710,7 +723,7 @@ class MdprintGui(tk.Tk):
             return
         kind = ("built-in (read-only — changes are saved as your own preset "
                 "with the same name)" if presets.is_builtin(name)
-                else "eigenes Preset")
+                else "your own preset")
         self.label_preset.configure(
             text=f"{name} — {kind}\n{presets.describe(name, preset)}\n"
                  f"style {preset.css.style_id or 'catalogue default'}")
@@ -853,7 +866,7 @@ class MdprintGui(tk.Tk):
         try:
             touched = presets.import_presets(path)
         except Exception as exc:
-            messagebox.showerror("mdprint", f"Import fehlgeschlagen: {exc}")
+            messagebox.showerror("mdprint", f"Import failed: {exc}")
             return
         self._refresh_presets(select=touched[0] if touched else None)
         self.log.write(f"{len(touched)} preset(s) imported: "
@@ -868,7 +881,7 @@ class MdprintGui(tk.Tk):
         try:
             out = presets.export_presets(path)
         except Exception as exc:
-            messagebox.showerror("mdprint", f"Export fehlgeschlagen: {exc}")
+            messagebox.showerror("mdprint", f"Export failed: {exc}")
             return
         self.log.write(f"Presets exported: {out}", "ok")
 
@@ -881,6 +894,16 @@ class MdprintGui(tk.Tk):
             self.log.write(f"Folder not opened: {exc}", "warn")
 
     # ------------------------------------------------------------------ styles
+    def _schedule_style_filter(self) -> None:
+        """Debounce the style-list rebuild (it rebuilds the whole tree, per keystroke)."""
+        if self._filter_timer is not None:
+            try:
+                self.after_cancel(self._filter_timer)
+            except Exception:
+                pass
+        self._filter_timer = self.after(
+            FILTER_DEBOUNCE_MS, lambda: self._load_styles(self.var_filter.get()))
+
     def _load_styles(self, needle: str = "") -> None:
         try:
             self.style_list = load_styles(self.job.css.style_dir or None)
@@ -950,7 +973,7 @@ class MdprintGui(tk.Tk):
         found = sorted(Path(folder).glob("*.md")) + sorted(Path(folder).glob("*.markdown"))
         for path in found:
             self.add_input(str(path))
-        self.log.write(f"{len(found)} Markdown files in {folder} gefunden")
+        self.log.write(f"found {len(found)} Markdown files in {folder}")
 
     def add_input(self, path: str) -> None:
         p = Path(str(path).strip().strip('"'))
@@ -1075,7 +1098,7 @@ class MdprintGui(tk.Tk):
             return
         names = ", ".join(sorted(self.locks)[:3])
         more = "" if count <= 3 else f" +{count - 3}"
-        self.var_locks.set(f"{count} fest: {names}{more}")
+        self.var_locks.set(f"{count} pinned: {names}{more}")
 
     def set_lock(self, key: str, locked: bool = True) -> None:
         """Pin or release a single field (also used by tests and the menu)."""
@@ -1221,7 +1244,7 @@ class MdprintGui(tk.Tk):
         """Delete everything in the cache (samples, previews, rasters)."""
         info = cachelib.stats(self.scratch)
         if not messagebox.askyesno(
-                "mdprint – Cache leeren",
+                "mdprint – Clear cache",
                 f"Really delete all {info['mb']:.1f} MB ({info['files']} files)?\n\n"
                 f"{self.scratch}\n\n"
                 "Style samples and previews are re-rendered on demand."):
@@ -1339,8 +1362,8 @@ class MdprintGui(tk.Tk):
         if self._prewarm_batch > 0:
             self._prewarm_batch -= 1
             if self._prewarm_batch == 0:
-                self.log.write(f"Style samples ready ({len(self.style_list)} styles) — styles "
-                               f"lassen sich jetzt visuell vergleichen.", "ok")
+                self.log.write(f"Style samples ready ({len(self.style_list)} styles) — "
+                               f"compare styles visually now.", "ok")
 
     def _notify_swatch_listeners(self, style_id: str, png) -> None:
         keep: list = []
@@ -1584,6 +1607,7 @@ class MdprintGui(tk.Tk):
                 self.log.write(note, "warn")
             self._refresh_vars()
             self._maybe_auto_preview(geom)
+            self._maybe_sample_refresh(geom)
             self._maybe_count_pages()
         except Exception as exc:
             self.var_status.set("Plan failed")
@@ -1749,6 +1773,49 @@ class MdprintGui(tk.Tk):
             self._auto_pending = False
             self._maybe_auto_preview()
 
+    # ------------------------------------------------------------------ type sample
+    def _request_sample(self) -> None:
+        """Render the first SAMPLE_CHARS characters with the current CSS, at 1:1.
+
+        This is the "does my type look right" preview: the real document's opening, its
+        real stylesheet, shown at 100 % so a 7.5 pt body is 7.5 pt on screen.  It uses
+        the same truncated-source path as the live preview (one browser run, cached).
+        """
+        if not self.job.inputs:
+            self.log.write("Add a Markdown file to render a 1:1 type sample.", "warn")
+            return
+        if self._sample_running or self._busy:
+            return
+        self._sample_running = True
+        self.var_status.set("Type sample…")
+        job = presets.capture(self.job)          # snapshot for the worker thread
+        source, style_dir = self.job.inputs[0], self.job.css.style_dir
+        threading.Thread(target=self._sample_worker,
+                         args=(job, source, style_dir), daemon=True).start()
+
+    def _sample_worker(self, job: Job, source: str, style_dir: str) -> None:
+        try:
+            style = get_style(job.css.style_id or None, style_dir or None)
+            pdf = pipeline.render_first_page(job, source, style=style,
+                                             char_limit=SAMPLE_CHARS, pages=1)
+            self._queue.put(("sample", str(pdf)))
+        except Exception as exc:
+            self._queue.put(("sample_error", str(exc)))
+
+    def _maybe_sample_refresh(self, geom) -> None:
+        """Re-render the 1:1 type sample when the look changed and it is on screen."""
+        if self.preview.var_source.get() != "sample":
+            return
+        try:
+            fingerprint = self._fingerprint(self.job, geom)
+        except Exception:
+            return
+        if fingerprint == self._sample_fp:
+            return
+        self._sample_fp = fingerprint
+        self.preview.clear_sample()
+        self._request_sample()
+
     # ------------------------------------------------------------------ build
     def action_build(self) -> None:
         self._collect()
@@ -1765,7 +1832,9 @@ class MdprintGui(tk.Tk):
         threading.Thread(target=self._build_worker, daemon=True).start()
 
     def _build_worker(self) -> None:
-        job = self.job
+        # a full copy, not presets.capture(): the capture drops the session fields
+        # (inputs, output_dir), and this worker needs them
+        job = copy.deepcopy(self.job)
         results: list[pipeline.BuildResult] = []
         errors: list[str] = []
         for index, md in enumerate(list(job.inputs), 1):
@@ -1773,7 +1842,7 @@ class MdprintGui(tk.Tk):
                 res = pipeline.build_file(job, md, progress=lambda s, d="":
                                           self._queue.put(("log", f"{s:9} {d}", "dim")))
                 results.append(res)
-                self._queue.put(("log", f"fertig: {res.summary()}", "ok"))
+                self._queue.put(("log", f"done: {res.summary()}", "ok"))
                 for warning in res.warnings:
                     self._queue.put(("log", f"! {warning}", "warn"))
             except Exception as exc:
@@ -1783,7 +1852,7 @@ class MdprintGui(tk.Tk):
         self._queue.put(("done", (results, errors)))
 
     def action_check(self) -> None:
-        """Build a control sheet (`mdprint check`), report PASS/FAIL, open the report."""
+        """Run `mdprint check`: build a control sheet, report PASS/FAIL, open the report."""
         self._collect()
         if not self.job.inputs:
             messagebox.showinfo("mdprint", "Add a Markdown file first.")
@@ -1877,6 +1946,17 @@ class MdprintGui(tk.Tk):
                     self._swatch_thread = None
                     self.swatch.set_status(f"Style sample failed: {payload}")
                     self.log.write(f"Style sample failed: {payload}", "err")
+                elif kind == "sample":
+                    self._sample_running = False
+                    self.preview.set_sample(payload)
+                    self.var_status.set("Type sample ready (1:1)")
+                elif kind == "sample_error":
+                    self._sample_running = False
+                    self._sample_fp = None
+                    if self.preview.var_source.get() == "sample":
+                        self.preview.var_source.set("print")
+                        self.preview._source_changed()
+                    self.log.write(f"Type sample failed: {payload}", "warn")
                 elif kind == "cache_pruned":
                     self.log.write(payload, "dim")
                 elif kind == "pages_counted":
@@ -1895,14 +1975,14 @@ class MdprintGui(tk.Tk):
     def _build_done(self, results, errors) -> None:
         self._busy = False
         self.last_results = results
-        self.var_status.set("fertig" if not errors else f"{len(errors)} errors")
+        self.var_status.set("done" if not errors else f"{len(errors)} errors")
         if results:
             last = results[-1]
             # the build just proved the real length: use it (and skip the count render)
             self.job.__dict__["_preview_pages"] = max(1, last.logical_pages)
             self._pages_source = "from the build"
             self._pages_fp = self._pages_fingerprint()
-            self.log.write(f"Erzeugt: {', '.join(Path(r.print_pdf).name for r in results)}",
+            self.log.write(f"created: {', '.join(Path(r.print_pdf).name for r in results)}",
                            "ok")
             self.action_render_preview(auto=True)
         if errors:
@@ -1920,8 +2000,12 @@ class MdprintGui(tk.Tk):
         for src in self.job.inputs:
             folder = Path(self.job.output_dir) if self.job.output_dir else Path(src).parent
             if folder.is_dir():
+                # the reading copy (_Leseseiten.pdf, historically "Reading pages") is
+                # written *after* the imposed sheet, so without this it would win the
+                # mtime race and Ctrl+O/the preview would open the reading copy
                 candidates += [p for p in folder.glob(f"{Path(src).stem}*.pdf")
-                               if not p.stem.endswith("Reading pages")]
+                               if not p.stem.endswith("_Leseseiten")
+                               and not p.stem.endswith("Reading pages")]
         if not candidates:
             return None
         return max(candidates, key=lambda p: p.stat().st_mtime)
@@ -1951,7 +2035,7 @@ class MdprintGui(tk.Tk):
             self.preview.set_sources(target, self._reader_sibling(target))
             count = self.preview.page_count
             self.log.write(f"Preview: {Path(target).name} ({count} pages, "
-                           f"Quelle: "
+                           f"source: "
                            f"{'Reading pages' if self.preview.var_source.get() == 'reader' else 'Sheet'})")
             self.var_status.set("Preview ready")
         except Exception as exc:
@@ -1959,6 +2043,35 @@ class MdprintGui(tk.Tk):
             self.var_status.set("Preview failed")
 
     # ------------------------------------------------------------------ files
+    def action_print(self) -> None:
+        """Send the print PDF to a printer at 100 % on the job's paper.
+
+        The PDF is already imposed and already sized, so nothing may scale it and the
+        driver must not add its own booklet mode.  SumatraPDF (if present) fixes both
+        settings on the command line; otherwise the shell print verb is used and the
+        log states what could not be guaranteed.
+        """
+        self._collect()
+        target = self._recent_pdf()
+        if target is None or not Path(target).is_file():
+            messagebox.showinfo("mdprint", "No PDF yet — build first (Ctrl+B).")
+            return
+        try:
+            info = printout.print_pdf(target, paper=self.job.sheet.paper)
+        except Exception as exc:
+            messagebox.showerror("mdprint", f"Printing failed:\n{exc}")
+            self.log.write(f"Printing failed: {exc}", "err")
+            return
+        self.var_status.set("sent to the printer")
+        if info["tool"] == "sumatrapdf":
+            self.log.write(f"Printing {Path(target).name} — 100 %, {info['paper']}, "
+                           f"no booklet mode.", "ok")
+        else:
+            self.log.write(f"Sent {Path(target).name} to the default printer. Set the "
+                           f"printer to actual size (100 %) and DIN A4 with no booklet "
+                           f"mode — install SumatraPDF to have this set automatically.",
+                           "warn")
+
     def action_open_pdf(self) -> None:
         target = self._recent_pdf()
         if target is None:
@@ -2020,10 +2133,10 @@ class MdprintGui(tk.Tk):
             out = Path(self.job.output_dir or ".") / "mdprint-preview.css"
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(css, encoding="utf-8")
-            self.log.write(f"CSS geschrieben: {out}", "ok")
+            self.log.write(f"CSS written: {out}", "ok")
             self.log.write(cssbuild.at_page_rule(geom), "dim")
         except Exception as exc:
-            self.log.write(f"CSS fehlgeschlagen: {exc}", "err")
+            self.log.write(f"CSS failed: {exc}", "err")
 
     def action_style_table(self) -> None:
         lines = [f"{s.id:22} {s.family:11} {s.name:26} {s.base_pt():5.2f} pt  "
@@ -2033,7 +2146,7 @@ class MdprintGui(tk.Tk):
     def _about(self) -> None:
         messagebox.showinfo(
             "mdprint",
-            "mdprint — Markdown zu druckfertigen PDFs.\n\n"
+            "mdprint — Markdown to print-ready PDFs.\n\n"
             "Default: DIN A4, two columns. Modes: pages · booklet · nup · zine · "
             "pocketfold.\n"
             "16 styles with rendered samples and a gallery (Ctrl+G), full CSS control, "
@@ -2044,7 +2157,7 @@ class MdprintGui(tk.Tk):
             "Ctrl+wheel zooms,\ntwo pages side by side and guides "
             "for checking the type area.\n\n"
             "Build: Ctrl+B · Plan: Ctrl+P · Preview: Ctrl+R · "
-            "Preset aktualisieren: Ctrl+Shift+S")
+            "Update preset: Ctrl+Shift+S · Print: Ctrl+Shift+P")
 
     def log_exception(self, where: str, exc: BaseException | None = None) -> None:
         """Surface an otherwise-swallowed error in the log pane (never throws)."""

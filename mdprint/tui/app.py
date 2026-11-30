@@ -2,9 +2,9 @@
 
 Layout
     left    input files, mode/preset, style catalogue
-    centre  option tabs (Seite · Satz · Relativ · Inhalt · CSS · Ausgabe · Variablen)
+    centre  option tabs (Sheet · Typesetting · Scaling · Document · CSS · Output · Variables)
     right   geometry summary, sheet map preview, build log
-    bottom  actions (Plan · Bauen · Oeffnen · Job · CSS)
+    bottom  actions (Plan · Build · Open · Job · CSS)
 
 Keys:  F5 build · F6 plan · F7 open · Ctrl+S save job · Ctrl+O load job · Ctrl+Q quit
 """
@@ -139,7 +139,7 @@ class MdprintApp(App):
                                         yield self._widget_for(field)
                                         if field.help:
                                             yield Label(field.help, classes="field-help")
-                    with TabPane("Variables", id="tab-variablen"):
+                    with TabPane("Variables", id="tab-variables"):
                         yield DataTable(id="vars", zebra_stripes=True)
             with Vertical(id="right"):
                 yield Label("Preview", classes="panel-title")
@@ -633,8 +633,8 @@ class MdprintApp(App):
             tabs = self.query_one(TabbedContent)
             active = tabs.active
         except Exception:
-            active = "tab-variablen"
-        if active != "tab-variablen" and not force:
+            active = "tab-variables"
+        if active != "tab-variables" and not force:
             return
         try:
             style = get_style(self.job.css.style_id, self.job.css.style_dir or None)

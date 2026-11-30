@@ -10,7 +10,9 @@ python -m mdprint tui                     # terminal UI (remote-friendly)
 python -m mdprint build note.md --mode booklet --style 09-swiss-minimal
 python -m mdprint plan  note.md --mode nup --pages-per-sheet 4   # sheet map only
 python -m mdprint check note.md --preset a7-booklet-a4           # control sheet + report
-python -m mdprint build note.md --preset a4-1seite --columns 3   # preset + tweak
+python -m mdprint print note.md --preset a7-booklet-a4 --show    # what would be sent, 100 % A4
+python -m mdprint build note.md --preset a4-1sheet --columns 3   # preset + tweak
+python -m mdprint build note.md --cover-page --lang en           # blank cover, English hyphenation
 python -m mdprint presets                 # built-in + own presets
 python -m mdprint styles                  # catalogue
 python -m mdprint doctor                  # environment check
@@ -157,7 +159,7 @@ Built-in presets and their kinds:
 
 | preset | kind | what it sets |
 |:--|:--|:--|
-| `a4-1seite` | output | **default print set-up** — A4 portrait, one page per sheet, single-sided, mode `pages` |
+| `a4-1sheet` | output | **default print set-up** — A4 portrait, one page per sheet, single-sided, mode `pages` (legacy name `a4-1seite` still resolves) |
 | `a7-booklet-a4` | output | A7 saddle-stitch booklet, 16 pages per A4 sheet (A4 landscape, duplex) |
 | `a6-booklet-a4` | output | A6 saddle-stitch booklet, 8 pages per A4 sheet (duplex) |
 | `a5-booklet-a4` | output | A5 saddle-stitch booklet, 4 pages per A4 sheet (A4 landscape, duplex) |
@@ -167,7 +169,7 @@ Built-in presets and their kinds:
 | `a4-2column` | format | **default look** — two text columns, body size 7.5 pt |
 | `a4-3column` | format | three text columns, body size 6.0 pt |
 
-A fresh session starts from `a4-1seite` **plus** `a4-2column`: DIN A4, mode `pages`,
+A fresh session starts from `a4-1sheet` **plus** `a4-2column`: DIN A4, mode `pages`,
 single-sided, **two text columns**.
 
 In the GUI two lists sit side by side: **Presets · print set-up** and **Presets · look**.
@@ -176,7 +178,7 @@ what you want; **Update** (Ctrl+Shift+S) writes the current values back into tha
 **Save as…** creates a new one, plus **Rename…**, **Delete**, **Import…**, **Export…**.
 Apply, Update, Save as…, Rename…, Delete, Import… and Export… all act on the entry selected
 in whichever list, and applying always uses the preset's own kind.  Choosing a new mode loads
-the matching built-in output preset (`a4-1seite` / `a7-booklet-a4` / `nup-4-handout` /
+the matching built-in output preset (`a4-1sheet` / `a7-booklet-a4` / `nup-4-handout` /
 `zine-a4` / `pocketfold-a4`) into the print set-up, leaving the look untouched.
 
 ### Locking values ("pin")
@@ -203,7 +205,9 @@ simply opens as light.)
 
 The preview pane shows the **full print sheet** (the imposed page — exactly what goes
 on paper), auto-updated by default; switch to *Reading pages* on the preview bar for the
-reader copy. To the right of the preview sit two
+reader copy, or to *Type sample 1:1* for the first **3000 characters** of the real document
+typeset with the current CSS at **100 %** (real size on screen — the fastest way to judge
+the type). To the right of the preview sit two
 full-height, resizable sidebars — **CSS options** (every look section plus the CSS variables) and
 **Output options**, whose top shows the **imposition plan** for the first output sheet (pages 1–2).
 
@@ -263,7 +267,8 @@ python -m mdprint swatch --style swiss --out out/style-samples
 **Sheet / imposition** — paper (A4/A3/A5/A6/A7/Letter/Legal/Tabloid…), orientation,
 pages per sheet, explicit rows/cols grid, duplex, flip edge (short/long), gap, gutter,
 fold ticks / fold lines / cut lines / cell frames / crop marks, registration marks,
-page numbers (center/outer/top/off), start number, watermark, pad-to-even, reading-order
+page numbers (center/outer/top/off), start number, watermark, blank cover page
+(`--cover-page`), pad-to-even, reading-order
 PDF, extra cut lines, and the **type-area guides overlay** (`--guides-overlay`, the GUI's
 *Guides (type area)* checkbox with its *ins PDF:* level dropdown) which prints the type area,
 the column rules and the sheet cells into the PDF as dashed guides for checking margins on
@@ -311,6 +316,8 @@ and `--no-style-css` let you start from scratch. Each run also writes the compos
 `.css` next to the PDF so you can keep editing.
 
 **Content** — title block from YAML front matter (or verbatim / both / hidden),
+document language (`--lang`, or the front matter's `lang:`/`sprache:` — drives hyphenation
+and accessibility),
 table of contents (h1–h3), section numbering, heading decoration (style/plain/none),
 fenced boxes on/off, and **footnotes** (`[^1]` → real numbered notes at the end of the
 document, with definition lists from `Term` / `: definition`; `--no-footnotes` keeps the
@@ -431,6 +438,23 @@ mdprint-check/NAME_Kontrolle.txt                the same report as text (greppab
 `--fail-on-warning` the exit code is `1` for *any* warning as well — except the
 type-area guides notice the check itself forces (that one is expected and never counts).
 
+## Sending to a printer
+
+`mdprint print FILE.md …` builds (every usual option and preset applies) and then sends the
+*print* PDF to a printer at **100 % / actual size** on the job's paper (DIN A4 by default):
+
+```
+python -m mdprint print note.md --preset a7-booklet-a4              # default printer
+python -m mdprint print note.md --printer "HP LaserJet" --copies 2
+python -m mdprint print note.md --show                             # print the command only
+```
+
+The PDF is already imposed and already sized, so nothing may scale it and the driver must not
+add its own booklet mode.  Where **SumatraPDF** is installed those settings are fixed on the
+command line (`-print-settings "1x,100%,paper=A4"` with `-print-to-default` / `-print-to NAME`);
+otherwise the system print verb is used and the log states exactly what it could not guarantee.
+In the window it is the action bar's **Print…** button, *File ▸ Print…* or **Ctrl+Shift+P**.
+
 ## Printing
 
 * 100 % / actual size, **no** "booklet" option in the printer driver (the PDF is
@@ -458,6 +482,8 @@ mdprint/
   geometry.py   page/sheet/grid/margin/scale resolution
   overlay.py    type-area guides overlay: type area/cells in mm + PDF stamp (preview shares it)
   check.py      `mdprint check`: imposition proof, measurements, one-page report
+  printout.py   send the finished PDF to a printer at 100 % on a fixed paper
+  keys.py       stable cache keys (blake2b; `hash()` is per-process)
   styles.py     style catalogue, :root parsing, fallback style
   cssbuild.py   CSS composition (base → style → overrides → user CSS)
   mdrender.py   Markdown → HTML: frontmatter, TOC, code fitting, tables, tasks
@@ -469,7 +495,7 @@ mdprint/
   folds.py      verified fold templates and saddle signatures + simulator
   planview.py   ASCII sheet maps and geometry summaries
   pipeline.py   end-to-end build, outputs, doctor(), preview + page count
-  cli.py        argparse front end (gui | tui | build | plan | styles | presets |
+  cli.py        argparse front end (gui | tui | build | print | plan | styles | presets |
                 swatch | cache | check | doctor …)
   gui/          Tkinter window: app.py + widgets.py (form grid, sheet-map canvas,
                 page preview, log), threaded builds, debounced previews, icon PNGs
@@ -480,6 +506,9 @@ tools/          check_styles.py · verify_outputs.py · check_imposition.py
                 and objective layout measurement for verification)
                 warm_probe.py (warm vs one-shot renderer) · preview_speed.py (start,
                 plan, style samples: what the app renders and when)
+pyproject.toml  PEP 621 metadata + the `mdprint` console script (pipx install .)
+CHANGELOG.md    what changed per version
+.github/        CI: browser-free suite on push, full Edge/TUI/GUI suite nightly
 ```
 
 ## Performance notes
@@ -506,7 +535,12 @@ tools/          check_styles.py · verify_outputs.py · check_imposition.py
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-282 tests, ~4.5 min. Covers geometry/grid selection, imposition invariants (nesting, mirrored backs,
+440+ tests.  A **browser-free subset** of 238 runs in ~16 s and is the CI gate on every
+push (`tests.test_geometry`, `test_impose`, `test_folds`, `test_presets`, `test_cache`,
+`test_cache_keys`, `test_packaging`, `test_lang`, `test_cover`, `test_printout`,
+`test_table_spans`, `test_overlay`, `test_outline`, `test_auto_rotate`, `test_combine`,
+`test_css_render`, `test_cli`); the Edge/TUI/GUI modules run nightly in CI
+(`.github/workflows/ci.yml`).  Covers geometry/grid selection, imposition invariants (nesting, mirrored backs,
 compatibility with the original A7 placement), CSS composition and scaling, Markdown
 rendering (footnotes, definition lists, page breaks), file combining, fold maps, the
 preset store (full-value apply, CRUD, shadowing, import/export,

@@ -1137,7 +1137,7 @@ class TestGuiBuild(GuiTestCase):
             app.update()
             self.assertFalse(app._busy, "build did not finish in time")
             self.assertTrue(app.last_results, f"no results, log: {app.log.text.get('1.0','end')}")
-            self.assertIn(app.var_status.get(), ("fertig", "Preview ready"),
+            self.assertIn(app.var_status.get(), ("done", "Preview ready"),
                           "build finished but left an unexpected status")
             pdf = Path(app.last_results[-1].print_pdf)
             self.assertTrue(pdf.is_file())
@@ -1183,6 +1183,56 @@ class TestGuiBuild(GuiTestCase):
             self.assertEqual(app.job.inputs, [str(SAMPLE)], "inputs must survive")
             self.assertFalse(list(Path(tmp).glob("*.pdf")),
                              "auto preview must not write into the output folder")
+
+
+class BuildWorkerSnapshotTest(GuiTestCase):
+    """The build worker must run on a snapshot that still carries the session fields.
+
+    ``presets.capture()`` drops inputs/output_dir by design, so a worker that iterates
+    ``job.inputs`` needs a deepcopy.  This is browser-free on purpose: the property under
+    test is which job the worker sees, not what the renderer does with it.
+    """
+
+    def test_build_worker_keeps_inputs_and_output_dir(self):
+        from mdprint import pipeline
+        seen: dict = {}
+
+        def fake_build(job, md, **kwargs):
+            seen["inputs"] = list(job.inputs)
+            seen["output"] = job.output_dir
+            seen["md"] = str(md)
+            return pipeline.BuildResult(source=str(md), mode=job.mode,
+                                        style=job.style_id, style_name="",
+                                        print_pdf=str(Path(job.output_dir) / "x.pdf"))
+
+        app = self.make_app(inputs=[str(SAMPLE)])
+        app.forms["Output"].vars["output_dir"].set(str(FIXTURES))
+        app._collect()
+        with mock.patch.object(gui_app.pipeline, "build_file", fake_build):
+            app._build_worker()
+        self.assertEqual(seen.get("inputs"), [str(SAMPLE)],
+                         "the worker lost the input list")
+        self.assertEqual(seen.get("output"), str(FIXTURES),
+                         "the worker lost the output folder")
+        self.assertEqual(seen.get("md"), str(SAMPLE))
+
+    def test_worker_does_not_run_on_the_live_job_object(self):
+        """Editing the job while a build runs must not change what is being built."""
+        from mdprint import pipeline
+        seen: dict = {}
+
+        def fake_build(job, md, **kwargs):
+            seen["same_object"] = job is app.job
+            return pipeline.BuildResult(source=str(md), mode=job.mode,
+                                        style=job.style_id, style_name="",
+                                        print_pdf="")
+
+        app = self.make_app(inputs=[str(SAMPLE)])
+        app._collect()
+        with mock.patch.object(gui_app.pipeline, "build_file", fake_build):
+            app._build_worker()
+        self.assertIs(seen.get("same_object"), False,
+                      "the build worker ran on the live job the UI keeps editing")
 
 
 if __name__ == "__main__":

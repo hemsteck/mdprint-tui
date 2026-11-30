@@ -69,11 +69,11 @@ class ContentSpec:
     list_indent_mm: float | None = None
     list_step_mm: float | None = None
     first_line_indent_mm: float = 0.0
-    hanging_indent_mm: float = 0.0
 
     hyphenate: bool = True
     justify: bool = False
     text_direction: str = "ltr"
+    doc_lang: str = ""                  # BCP-47 tag for hyphenation/metadata; "" → front matter, else "en"
 
     code_autofit: bool = True           # shrink overlong code lines to fit
     code_min_pt: float = 1.6
@@ -132,7 +132,6 @@ class SheetSpec:
                                         # it on a landscape cell instead of reshaping it
     page_offset: int = 1                # number of the first logical page
     watermark: str = ""
-    fold_marks_on_folded: bool = True
     guides_overlay: str = "off"         # type-area parts printed into the PDF
                                         # off|area|area+columns|area+columns+cells|all
 
@@ -163,7 +162,6 @@ class Job:
     combine: bool = False                 # build all inputs as ONE document
     keep_html: bool = False
     renderer: str = "auto"              # auto|chromium|weasyprint
-    heading_max_chars: int = 120
 
     # ---------------------------------------------------------------- helpers
     def effective_style_id(self) -> str:

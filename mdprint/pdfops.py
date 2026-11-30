@@ -225,6 +225,29 @@ def apply_outline(path: str | Path, entries: list, *, page_map=None,
     return len(toc)
 
 
+def add_blank_first(src: str | Path, out: str | Path, geom=None) -> int:
+    """Copy `src` to `out` with one blank page inserted at the very front.
+
+    Used by ``sheet.cover_page``: the cover is a real logical page (so imposition and
+    the reading PDF both carry it) but must stay unnumbered, which is why the blank is
+    inserted *before* the page numbers are stamped.  Returns the new page count.
+    """
+    doc = fitz.open(str(src))
+    try:
+        if geom is not None:
+            w, h = geom.page_w_mm * PT_PER_MM, geom.page_h_mm * PT_PER_MM
+        elif doc.page_count:
+            w, h = doc[0].rect.width, doc[0].rect.height
+        else:
+            w, h = 595.0, 842.0
+        doc.new_page(0, width=w, height=h)
+        n = doc.page_count
+        doc.save(str(out), garbage=4, deflate=True)
+    finally:
+        doc.close()
+    return n
+
+
 def add_watermark(src: str | Path, out: str | Path, text: str, geom=None) -> None:
     """Diagonal grey watermark across every page of a PDF (text stays selectable)."""
     doc = fitz.open(str(src))

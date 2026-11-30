@@ -50,6 +50,8 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
                    default="footer-center")
     p.add_argument("--page-offset", type=int, default=1)
     p.add_argument("--watermark", default="")
+    p.add_argument("--cover-page", action="store_true",
+                   help="insert a blank cover page as the first logical page")
     p.add_argument("--no-reader-pdf", dest="reader_pdf", action="store_false", default=True)
     p.add_argument("--combine", action="store_true",
                    help="build all input files as ONE document (each file starts "
@@ -64,6 +66,9 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--weight", type=int, default=None, help="font weight 300..900")
     p.add_argument("--font", default=None, help="CSS font-family Stack")
     p.add_argument("--mono-font", default=None)
+    p.add_argument("--lang", default="",
+                   help="document language for hyphenation/metadata (e.g. en, de) — "
+                        "empty = the front matter's lang:, else en")
     p.add_argument("--font-dir", default=None, help="folder with local .ttf/.otf")
     p.add_argument("--margin", type=float, default=None, help="page margin in mm")
     p.add_argument("--margins", default=None, help="four values: top,right,bottom,left")
@@ -180,6 +185,10 @@ def apply_job_overrides(job: Job, args) -> Job:
         job.css.style_dir = args.style_dir
     if args.auto_rotate:
         job.sheet.auto_rotate = True
+    if getattr(args, "cover_page", False):
+        job.sheet.cover_page = True
+    if getattr(args, "lang", ""):
+        c.doc_lang = args.lang
     if args.guides != "style":
         job.sheet.guides = args.guides
     if args.marks != "none":
@@ -247,6 +256,7 @@ def job_from_args(args) -> Job:
         footnotes=args.footnotes,
         section_numbering=args.numbering, title_block=args.title_block,
         frontmatter_mode=args.frontmatter, boxes=args.boxes,
+        doc_lang=getattr(args, "lang", "") or "",
         margins_mm=([args.margin] * 4 if args.margin is not None else None),
         variables=variables,
     )
@@ -262,6 +272,7 @@ def job_from_args(args) -> Job:
         gap_mm=args.gap_mm, gutter_mm=args.gutter_mm, guides=args.guides,
         marks=args.marks, page_numbers=args.page_numbers, page_offset=args.page_offset,
         watermark=args.watermark, reader_pdf=args.reader_pdf,
+        cover_page=bool(getattr(args, "cover_page", False)),
         guides_overlay=args.guides_overlay,
     )
     css = CssSpec(style_id=args.style, style_dir=args.style_dir or "",
@@ -297,6 +308,45 @@ def cmd_build(args) -> int:
             print(f"\n{Path(r.source).name}: {r.summary()}")
             for w in r.warnings:
                 print(f"  ! {w}")
+    if args.json:
+        print(json.dumps([r.as_dict() for r in results], indent=2, ensure_ascii=False))
+    return 1 if errors else 0
+
+
+def cmd_print(args) -> int:
+    """Build the job, then send the imposed PDF to a printer at 100 % on the chosen paper."""
+    from . import printout
+    job = job_from_args(args)
+    if not job.inputs:
+        raise SystemExit("Please specify at least one Markdown file.")
+
+    def progress(stage: str, detail: str = ""):
+        if not args.quiet:
+            print(f"  [{stage:9}] {detail}")
+
+    style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
+    results = pipeline.build_job(job, progress=progress, style=style)
+    errors = [r for r in results if not r.print_pdf]
+    for r in results:
+        if not r.print_pdf:
+            continue
+        try:
+            info = printout.print_pdf(r.print_pdf, paper=job.sheet.paper,
+                                      copies=max(1, args.copies), printer=args.printer,
+                                      dry_run=args.show)
+        except Exception as exc:
+            print(f"  ! print failed for {Path(r.print_pdf).name}: {exc}")
+            errors.append(r)
+            continue
+        if info.get("dry_run"):
+            print(f"  would print ({info['tool']}): "
+                  f"{' '.join(str(x) for x in info['command'])}")
+            continue
+        print(f"  sent to the printer ({info['tool']}, paper {info['paper']}, 100 %): "
+              f"{Path(r.print_pdf).name}")
+        if info["tool"] == "shell":
+            print("  ! the system print verb cannot fix scale/paper — set the printer to "
+                  "actual size / DIN A4 / no booklet mode")
     if args.json:
         print(json.dumps([r.as_dict() for r in results], indent=2, ensure_ascii=False))
     return 1 if errors else 0
@@ -581,6 +631,16 @@ def main(argv=None) -> int:
     p_build = sub.add_parser("build", help="generate PDF(s)")
     _add_build_options(p_build)
     p_build.set_defaults(func=cmd_build)
+
+    p_print = sub.add_parser("print", help="build, then send the print PDF to a printer "
+                                           "(100 percent, chosen paper, no scaling)")
+    _add_build_options(p_print)
+    p_print.add_argument("--printer", default=None,
+                         help="printer name (default: the system default printer)")
+    p_print.add_argument("--copies", type=int, default=1)
+    p_print.add_argument("--show", action="store_true",
+                         help="show the print command without printing")
+    p_print.set_defaults(func=cmd_print)
 
     p_plan = sub.add_parser("plan", help="show the imposition plan (without rendering)")
     _add_build_options(p_plan)

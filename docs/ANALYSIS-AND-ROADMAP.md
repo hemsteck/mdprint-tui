@@ -1,0 +1,306 @@
+# mdprint — code & product analysis, improvement backlog and roadmap
+
+Scope of this inspection: the whole repository at `C:\Users\Administrator\Documents\mdprint-tui`
+(commit `c71751a`, working tree clean). Read: all 29 modules under `mdprint/` (`~12,020` LOC),
+`tests/` (24 modules, 421 test functions), `tools/`, `README.md`, `docs/folding.md`,
+`requirements.txt`, `mdprint.cmd`, `.gitignore`.
+Executed: `doctor`, `styles`, `plan`, a real Edge build, the browser-free test subset
+(`test_geometry test_impose test_folds test_presets test_speed_tier` → **91 passed**), module
+imports for both front ends, and targeted probes for the findings below. Nothing here is
+inferred from the README alone — every defect B1–B11 was reproduced or read in source.
+
+---
+
+## 1. What the program is
+
+A Markdown → **print-ready, already-imposed** PDF engine. It typesets one Markdown file onto a
+*logical page*, then imposes those logical pages onto *physical sheets* (booklet signatures,
+N-up, one-sheet zines, gate folds). The imposition is the product; the markdown rendering is
+ordinary. Two front ends (a Tkinter GUI, a Textual TUI) and one CLI sit on top of the same
+engine.
+
+Five modes: `pages`, `nup`, `booklet`, `zine` (this **is** the PocketMod), `pocketfold`.
+
+### Architecture (verified, not as-documented)
+
+```
+spec.py ── Job{ContentSpec, SheetSpec, CssSpec}        ← single source of truth (JSON in/out)
+tui/fields.py ── 74 declarative Field rows             ← drives CLI flags, TUI form, GUI form
+      │
+geometry.resolve(job, style) ─► Geometry(page/sheet/grid/margins/scale)
+cssbuild.override_vars ─► :root CSS vars + @page literal + ENGINE_BEHAVIOUR
+mdrender.build_html ─► <main> markup (frontmatter, TOC, code fit, table spans, figures, drop caps)
+render.render_html_to_pdf ─► Edge/Chrome (warm CDP browser, one-shot fallback, WeasyPrint last)
+pdfops ─► size normalisation, page numbers, watermark, guides, crop marks
+overlay ─► type-area guide rectangles (shared by Tk preview and PDF stamp — one implementation)
+impose.build_plan/render_plan ─► Plan(sheets→faces→cells) + show_pdf_page + links + /Rotate
+pipeline.build_file/build_job ─► files on disk (print PDF, Leseseiten PDF, CSS, Montage, job.json)
+check.py ─► control sheet: build with overlay + prove every cell + measure + report
+```
+
+Support: `presets.py` (output/format kinds, locks), `swatch.py` (style samples), `cache.py`
+(budget/prune), `fonts.py` (GDI enumeration + favourites), `folds.py` (verified fold templates +
+a fold *simulator*), `warmbrowser.py` (hand-rolled RFC-6455 WebSocket speaking CDP — no
+third-party dependency), `planview.py`, `paper.py`, `styles.py`.
+
+### Strengths worth protecting
+
+* **One option table, three front ends.** `tui/fields.py` + `spec.py` mean the GUI, TUI and CLI
+  cannot drift. This is the single best design decision in the tree.
+* **Overlay is one implementation** used by both the Tk preview and the PDF stamp
+  (`overlay.py`), so the window cannot promise something the paper omits. The
+  `test_overlay_never_adds_text` invariant (guides are strokes only, never text) is exactly the
+  right kind of test.
+* **`mdprint check` is a real sign-off**, not a smoke test: it re-derives the plan and proves,
+  cell by cell, that each imposed panel holds the planned logical page (180° accepted), that
+  planned blanks are blank, and that page sizes are uniform.
+* **A warm CDP renderer in stdlib only** (`warmbrowser.py`) — 0.65–0.75 s/render vs 1.93 s cold,
+  with the port read back from the browser's own `DevToolsActivePort` rather than probed.
+* **Verification culture**: objective form-verification tooling (`tools/win_capture.py`,
+  `gui_layout_check.py`, `preview_speed.py`), load-gated timing tests (`tests/speed.py`), and
+  documented pitfalls. 91 browser-free tests pass in 1.9 s — the pure logic is well covered.
+* **Fold correctness is actually proven** — `folds.py` carries a fold simulator whose self-test
+  rebuilds the published zine map from the fold, and the pocketfold is honestly declared
+  unverifiable-by-folding rather than faked.
+
+---
+
+## 2. Defects (reproduced)
+
+Severity: **H**igh = wrong behaviour/breaks install; **M**edium = user-visible or trust; **L**ow = cosmetic/consistency.
+
+### B1 — H — Cache keys use Python's randomized `hash()`, so the style-sample and preview caches **never hit across runs**
+`mdprint/swatch.py:93`, `mdprint/pipeline.py:347, 380, 415`.
+Every cache "stamp" is `abs(hash(raw)) % 10**N`. Since Python 3.3 the hash of `str`/`bytes` is
+salted by `PYTHONHASHSEED`, which is per-process. Proof — same job, three processes:
+
+```
+7447776419
+3822682064
+7484094443      # swatch_key(default_job(), "09-swiss-minimal") — changes every run
+```
+
+Consequences: the README's "cached by a key derived from style + settings, so the pane shows the
+cached sample" is only true *within one process*; a restart re-renders all 16 samples and the
+page-count render; `.cache/swatches` fills with duplicates, which is precisely the 201 MB/3310-file
+bloat that `cache.prune` exists to mop up. **Fix:** a stable digest, e.g.
+`hashlib.blake2b(raw.encode(), digest_size=8).hexdigest()`. This one change makes the documented
+caching and the cache budget both do their jobs. Add a regression test that spawns two
+interpreters and asserts the key is equal (a single-process test cannot catch this).
+
+### B2 — H — `mdit_py_plugins` is imported but not declared as a dependency
+`mdprint/mdrender.py:10-11` imports `deflist_plugin`/`footnote_plugin`; `requirements.txt` lists only
+`markdown-it-py`, `PyMuPDF`, `textual`. Verified: `mdit_py_plugins` is **installed 0.7.0 here**
+(left over), but a clean `pip install -r requirements.txt` yields an `ImportError` on the first
+render (footnotes and definition lists are unconditional). **Fix:** add `mdit-py-plugins>=0.4,<1`
+and add a test that imports every module in the package.
+
+### B3 — M — The typeset HTML is hard-coded `lang="de"`
+`mdprint/mdrender.py:381,384` (`html_document(..., lang: str = "de")`). Chromium uses the document
+language for hyphenation and `lang`-sensitive line breaking, so English documents are hyphenated
+with German rules while the interface is English. **Fix:** derive `lang` from the front matter
+(`lang:`/`sprache:`) with an `en`/configurable default, and add a `--lang` flag.
+
+### B4 — M — The GUI build worker shares the live `Job` with the UI thread
+`mdprint/gui/app.py:1768` (`job = self.job`) then `pipeline.build_file(job, md, ...)`, while every
+other worker (auto-preview `:1715`, page count `:1158`, swatch `:1269`) correctly uses
+`presets.capture(self.job)` — a snapshot. `build_file` also mutates the job
+(`job.sheet.pages_per_sheet = _default_pages_per_sheet(job)`, `pipeline.py:109`). So a build running
+in the background reads and writes fields the main thread is editing. **Fix:** snapshot for the
+build worker too (`job = presets.capture(self.job)`), matching the others.
+
+### B5 — M — The "recent PDF" / Open-PDF path can open the *reading copy* instead of the print sheet
+`mdprint/gui/app.py:1923-1924`: `_recent_pdf` filters with `not p.stem.endswith("Reading pages")`,
+but the reader PDF is named `..._Leseseiten.pdf` (German stem). The filter is a no-op, and the
+reader file is often written last, so it wins `max(mtime)` — Ctrl+O / *Open PDF* / the manual
+preview can then show `_Leseseiten.pdf` rather than the imposed sheet the user expects.
+**Fix:** exclude `_Leseseiten` (and any known reader suffix from `pipeline`), or drive the choice
+from `BuildResult.reader_pdf`/`print_pdf` instead of a fresh directory glob.
+
+### B6 — M — Four options are exposed in the UI/CLI/presets but consumed nowhere
+Verified by grep (0 uses outside `spec.py`/`fields.py`):
+`SheetSpec.cover_page`, `SheetSpec.fold_marks_on_folded`, `ContentSpec.hanging_indent_mm`,
+`Job.heading_max_chars`. They appear as fields, are serialised into presets (`presets.JOB_FIELDS`,
+`KIND_PARTS`), and do nothing. `heading_max_chars` is even listed in the `format` preset group.
+**Fix:** implement or remove. `heading_max_chars` looks like a de-hyphenation/heading-overflow
+idea that was never wired; `cover_page` and `fold_marks_on_folded` are self-explanatory features
+worth one small implementation each.
+
+### B7 — M — The TOC has no page numbers, but its field help promises them
+`mdprint/tui/fields.py:250-251` ("built from h1–h3, with page numbers where they can be resolved")
+vs `mdrender._heading_ids_and_toc` (`:290-316`), which emits only `<a href="#slug">` entries.
+CSS `target-counter(page)` is never used. **Fix:** either implement page-numbered TOC (needs a
+two-pass render: build → read the logical PDF outline pages → re-typeset the TOC), or correct the
+help text. The two-pass version reuses `pdfops.resolve_outline_pages`, which already exists.
+
+### B8 — M — German user-facing strings remain in the GUI, CLI and launcher
+The project's stated policy is "every user-visible string is English". Reproduced offenders:
+`gui/app.py:713` ("eigenes Preset"), `:953` ("… gefunden"), `:1078` ("{count} fest:"),
+`:1224` ("mdprint – Cache leeren"), `:1343` ("lassen sich jetzt visuell vergleichen."),
+`:1776` ("fertig:"), `:1898` ("fertig"), `:1905` ("Erzeugt:"), `:1954` ("Quelle:"),
+`:2036` ("Markdown zu druckfertigen PDFs"), `:2047` ("Preset aktualisieren"), `:856/:871`
+("Import/Export fehlgeschlagen"), `:2023/:2026` ("CSS geschrieben/fehlgeschlagen");
+`tui/app.py:4-9` (docstring tab names) and the `tab-variablen` id; `mdprint.cmd` all-German
+("Erstinstallation", "Fehler beim Erzeugen"). `tools/translate_gui.py` and the skill's
+`scan_hardcoded_strings.py` exist for exactly this sweep. **Fix:** re-run the scanner over
+`mdprint/` (not `.venv`) and translate; keep the *data* names (`_Leseseiten`, `_Montage`,
+`_Kontrolle`) as they are.
+
+### B9 — L — Dark theme does not recolour canvas-drawn content
+`gui/theme.py:297-322` swaps widget *options* and `Text` *tags*, but `tk.Canvas` items are not
+walked, so `widgets.SheetMap` cells (literal `#ffffff`/`#f2f2f2`/`#555555`), the preview guide
+overlay and the ruler labels keep their light colours in dark mode. **Fix:** route canvas item
+colours through a palette lookup at draw time, or re-`draw()` on theme switch.
+
+### B10 — L — Duplicate import
+`gui/app.py:38-40` imports `render` twice in the same `from .. import (...)` clause.
+
+### B11 — L — CLI/TUI small inconsistencies
+`tui/app.py:427` globs `*booklet*.pdf` to find "the last PDF" (wrong for every other mode);
+`tui/app.py:304` uses the private `pipeline._default_pages_per_sheet` while the GUI uses the public
+`pipeline.default_pages_per_sheet`; `cmd_locks` (cli.py:459) calls `F.get_value(store.default_job(), key)`
+in a bare `except Exception: pass`.
+
+### B12 — L — README drift
+"282 tests" (there are **421** `test_*` functions in 24 modules); the built-in table names the
+default preset `a4-1seite` where the canonical id is `a4-1sheet` (`PRESET_ALIASES` maps the
+legacy name); "~4.5 min" understates the full Edge-inclusive run (the skill records 12–20 min);
+`README.md:13` uses the legacy `--preset a4-1seite` in an example. `__version__` is `1.0.0` with
+no changelog.
+
+---
+
+## 3. Improvement backlog
+
+Ordered by leverage. Each is small enough to land independently.
+
+### Correctness & testing
+1. **Stable cache keys** (B1) + a cross-process regression test.
+2. **`requirements.txt` completeness** (B2) + an "import every module" test + a
+   `pip install -r requirements.txt` CI job in a clean venv.
+3. **Snapshot the job for every worker thread** (B4); add a GUI test that edits a field during a
+   build and asserts the build used the captured values.
+4. **Deterministic PDF output**: `impose.render_plan`/`pdfops` save with `garbage=4, deflate=True`
+   but no stable `creationDate`; two builds of identical input differ byte-for-byte. Set a fixed
+   doc ID/date when `MDPRINT_REPRODUCIBLE=1` (useful for hashing/regression).
+5. **TOC page numbers** (B7) via the existing two-pass outline resolution.
+6. **`mdprint check` on `pages` mode** currently warns "no reading-pages PDF"; fold that into the
+   findings cleanly instead of a warning.
+
+### Code quality / structure
+7. **Consolidate length parsing** — three parsers today: `paper.parse_mm` (unused),
+   `geometry._length_var`, `cssbuild.parse_len`. One `mdprint/units.py` with a unit table.
+8. **Stable sentinel codes**: `pipeline.count_logical_pages` returns `"gezaehlt"/"cache"/"zu_gross"`
+   — a German-coded public API pinned by tests. Convert to an `Enum` with a compat shim.
+9. **Split `gui/app.py` (2,159 LOC).** Natural seams: `layout.py` (`_build_left/right`),
+   `presets_ui.py`, `preview_ctl.py`, `swatch_ctl.py`, `build_ctl.py`, `theme_ctl.py`. The class
+   already has the boundaries in its method comments.
+10. **Remove dead code**: `paper.grid_fit`, `paper.parse_mm`, `fonts.is_installed`,
+    `presets.heading` (test-only), the duplicate import (B10). Gate with `ruff` (`F401/F811/F841`)
+    so they cannot return.
+11. **Clarify `Job` vs session**: `inputs/output_dir/open_after` already live outside presets;
+    formalise a `Session` wrapper so the GUI stops storing `_preview_pages` on the `Job` instance
+    (a documented source of `_collect()` write-back bugs).
+12. **Type-check baseline**: `mypy --ignore-missing-imports mdprint` with a per-module allowlist,
+    growing over time. Several `# type: ignore` markers point at real coercion gaps
+    (`mdrender.py:51`, `widgets.py:180`).
+
+### Onboarding / distribution
+13. **Packaging**: add a PEP-621 `pyproject.toml` with a `mdprint` console entry point
+    (`mdprint = mdprint.cli:main`), keeping `requirements.txt` for `mdprint.cmd`. Enables
+    `pipx install .`, which is the natural distribution step for a tool like this.
+14. **CI**: GitHub Actions on `windows-latest` running the browser-free modules on every push
+    (fast, no Edge needed) and a scheduled/nightly job for the Edge + TUI + GUI modules; upload
+    the `check` report PDF as an artifact on failure. `tests/speed.py` already load-gates timing.
+15. **`CHANGELOG.md` + version from metadata**; `mdprint --version` reads `importlib.metadata`.
+16. **Docs sync** (B12) + a one-page `docs/architecture.md` distilled from this report.
+
+### UX / product
+17. **Font-fallback warning on plain `build`** — `check.py` warns about uninstalled first-choice
+    fonts; `build` (CLI and GUI) does not. 15 of 16 catalogue styles list a first face that is not
+    installed here, so most first builds silently render in the fallback.
+18. **Remember more GUI state**: pane sash positions, last-open tab (already), and per-preset
+    sidebar scroll.
+19. **TOC / bookmark quality**: expose the resolved outline in `BuildResult` so the GUI can show
+    "bookmarks: N (2 headings not found)" instead of silently dropping unfindable headings.
+20. **`out/` dev-scratch hygiene** — 15 MB of browser profile + probe scripts sit in `out/`
+    (gitignored, but noisy). Move dev scratch to `.cache/dev/` and add a `make clean`.
+21. **Empty-`out/_gh_token.txt`** and sibling probe files: harmless (empty) but they look like
+    leaked secrets in a listing; delete and add a `.gitignore` comment for token-style scratch.
+22. **`--json` everywhere**: `plan`, `build`, `check`, `cache`, `fonts`, `presets` already support
+    it; add it to `doctor` and `styles --json` (present) — a machine-readable surface makes the
+    tool scriptable from other agents.
+
+---
+
+## 4. Extended roadmap
+
+### Phase 0 — Correctness & hygiene (sprint, ~1–2 days)
+B1 (stable keys), B2 (requirements), B5 (reader-vs-print selection), B6 (wire or drop the four
+dead options), B3 (`lang`), B8 (English sweep), B10, B12 (docs). All are small and independently
+verifiable; B1 and B2 are the two that a user would actually notice today.
+
+### Phase 1 — Distribution & guardrails (2–4 days)
+`pyproject.toml` + console script; CI (browser-free on push, full on schedule); `ruff` + a growing
+`mypy` allowlist; `CHANGELOG`; the two missing regression tests (cache-key stability, requirements
+completeness). Outcome: `pipx install .` works, and B1/B2 cannot regress.
+
+### Phase 2 — Architecture (1–2 weeks)
+Extract `mdprint/units.py`, `mdprint/keys.py` (stable digests in one place), and split
+`gui/app.py`. Introduce the `Session`/`Job` split so the GUI never again writes derived values
+onto the presets' currency object. Add the reproducible-output switch. Net effect: the two front
+ends and the CLI keep sharing one option table but stop sharing mutable instance state.
+
+### Phase 3 — Features the engine is one step from (ongoing, prioritised)
+1. **True 90° page rotation** — `Geometry.rotate_page` exists but is consumed only by the `nup`
+   `auto_rotate` path; wire it through `impose`/`render` so "landscape content, portrait sheet"
+   and 4-up-of-landscape stop being expressed by reshaping the page. (Explicitly asked for by the
+   skill notes as the "auto-rotate" request.)
+2. **Booklet creep / shingling compensation** — for ≥16-page saddle-stitch the inner leaves push
+   out; a per-leaf inward shift (fraction of sheet, driven by paper thickness) is a small, high-value
+   addition, and the `Plan` already knows leaf depth.
+3. **Multi-signature booklets with spine width** — `saddle_signature(N)` exists and is verified;
+   expose N (4/8/16/32) and signature grouping in the job, plus a spine-width estimate in the
+   instructions.
+4. **Cover support** — implement the dead `cover_page` and add a distinct cover stock size
+   (common in booklet workflows).
+5. **Imposition export to SVG/PNG** — a vector sheet map for documentation and for users who want
+   the guides as an overlay file rather than a stamped PDF.
+6. **Watch / batch mode** — `mdprint watch FILE.md --preset …` using the existing fingerprint
+   logic; pairs with the remote/R1 use case.
+7. **Remote/text mode** — a small `mdprint serve` (HTTP) or a richer TUI "plan-only" view for the
+   R1/small-screen case, since the GUI is desktop-only and the TUI needs a terminal.
+
+### Phase 4 — Quality-of-life (ongoing)
+Pane-layout persistence; drag-reorder of inputs (TUI already lists them, GUI could); a
+"recent jobs" list beside recent files; per-style sample regeneration button on each gallery card;
+a docs site generated from `fields.py` (the help strings are already written for every field).
+
+---
+
+## 5. Verification matrix (how to prove the fixes)
+
+| Change | Proof to run |
+|:--|:--|
+| B1 stable keys | two subprocesses print the same `swatch_key`/preview stamp |
+| B2 dependency | `python -m venv /tmp/x && pip install -r requirements.txt && python -c "import mdprint.mdrender"` |
+| B4 snapshot | GUI test: start build, edit a field, assert `BuildResult.geometry` matches the captured job |
+| B5 reader/print | build a booklet, assert `_recent_pdf()` returns the print PDF, not `_Leseseiten.pdf` |
+| B6 options | grep gate in CI: every `spec` field has ≥1 non-`spec/fields` reader, or is listed as intentionally-unwired |
+| B3 language | render an English doc with a long word; assert `html lang='en'` |
+| regression suite | `python -m unittest tests.test_geometry tests.test_impose tests.test_folds tests.test_presets` (91 pass, 1.9 s) and the Edge modules separately |
+
+---
+
+## 6. Ten-item quick-win list (highest value, lowest risk)
+
+1. Stable cache keys (B1) — one function, three call sites.
+2. Add `mdit-py-plugins` to `requirements.txt` (B2).
+3. Snapshot the job in the GUI build worker (B4).
+4. Fix the reader/print PDF selection (B5).
+5. `lang` from front matter + `--lang` (B3).
+6. English sweep of GUI/CLI/cmd strings (B8).
+7. Wire or delete `cover_page` / `fold_marks_on_folded` / `hanging_indent_mm` / `heading_max_chars` (B6).
+8. Remove the duplicate import and the four dead helpers; add `ruff` (B10, I10).
+9. `pyproject.toml` + console entry point (I13).
+10. Browser-free CI job + the cache-key regression test (I14, I7).

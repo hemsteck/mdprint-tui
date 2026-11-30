@@ -9,10 +9,10 @@ cd /d "%~dp0"
 
 set "PY=%~dp0.venv\Scripts\python.exe"
 if not exist "%PY%" (
-  echo [mdprint] Erstinstallation: virtuelle Umgebung wird angelegt...
+  echo [mdprint] First run: creating the virtual environment...
   where py >nul 2>nul && (py -3 -m venv "%~dp0.venv") || (python -m venv "%~dp0.venv")
   if not exist "%PY%" (
-    echo [mdprint] Python 3.10+ wurde nicht gefunden. Bitte installieren:
+    echo [mdprint] Python 3.10+ was not found. Please install it:
     echo            https://www.python.org/downloads/windows/
     pause
     exit /b 1
@@ -36,7 +36,7 @@ for %%F in (%*) do set "ARGS=!ARGS! "%%~fF""
 "%PY%" -m mdprint build !ARGS! --mode booklet --open
 if errorlevel 1 (
   echo.
-  echo [mdprint] Fehler beim Erzeugen. Details oben.
+  echo [mdprint] Build failed. See the output above.
   pause
 )
 
