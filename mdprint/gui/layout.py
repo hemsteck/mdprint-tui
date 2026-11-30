@@ -1,0 +1,571 @@
+"""Layout cluster for the main window: the sidebar, the panes and the widgets
+they are made of.
+
+Part of `MdprintGui`, split out because it is a coherent cluster (see the class
+docstring in `app.py`).  The methods use `self.*` exactly as they did inside the
+one class, so this is a move, not a rewrite.
+"""
+from __future__ import annotations
+
+import tkinter as tk
+from tkinter import ttk
+
+from .. import overlay, pipeline, presets
+from ..spec import MODES
+from ..tui import fields as F
+from . import theme
+from .const import DEFAULT_AUTO_DELAY_MS, PANE_MIN_W, TEST_MODE
+from .widgets import (
+    LEVEL_TEXT,
+    FormGrid,
+    LogPane,
+    PdfPreview,
+    PresetStrip,
+    ScrollFrame,
+    SheetMap,
+    StyleSwatch,
+    Tooltip,
+)
+
+
+class LayoutMixin:
+    def _build_menu(self) -> None:
+        menu = tk.Menu(self)
+        file_menu = tk.Menu(menu, tearoff=False)
+        file_menu.add_command(label="Add Markdown…", accelerator="Ctrl+A",
+                              command=self.browse_input)
+        menu_open_recent = tk.Menu(file_menu, tearoff=False)
+        file_menu.add_cascade(label="Open recent", menu=menu_open_recent)
+        self._recent_menu = menu_open_recent
+        file_menu.add_command(label="Load job…", accelerator="Ctrl+L",
+                              command=self.action_load_job)
+        file_menu.add_command(label="Save job…", accelerator="Ctrl+S",
+                              command=self.action_save_job)
+        file_menu.add_separator()
+        file_menu.add_command(label="Write CSS file", command=self.action_show_css)
+        file_menu.add_separator()
+        file_menu.add_command(label="Prune cache…", command=self.action_cache_prune)
+        file_menu.add_command(label="Clear cache…", command=self.action_cache_clear)
+        file_menu.add_separator()
+        file_menu.add_command(label="Print…", accelerator="Ctrl+Shift+P",
+                              command=self.action_print)
+        file_menu.add_command(label="Warm renderer now", command=self.action_warm_now)
+        file_menu.add_separator()
+        file_menu.add_command(label="Exit", command=self.destroy)
+        menu.add_cascade(label="File", menu=file_menu)
+
+        build_menu = tk.Menu(menu, tearoff=False)
+        build_menu.add_command(label="Show plan", accelerator="Ctrl+P",
+                               command=self.refresh_plan)
+        build_menu.add_command(label="Build", accelerator="Ctrl+B",
+                               command=self.action_build)
+        build_menu.add_command(label="Refresh preview", accelerator="Ctrl+R",
+                               command=self.action_render_preview)
+        build_menu.add_command(label="Type sample 1:1 (live window)",
+                               accelerator="Ctrl+Shift+T",
+                               command=self.action_show_sample)
+        build_menu.add_command(label="Open PDF", accelerator="Ctrl+O",
+                               command=self.action_open_pdf)
+        build_menu.add_separator()
+        build_menu.add_command(label="Make control sheet…", accelerator="Ctrl+K",
+                               command=self.action_check)
+        menu.add_cascade(label="Build", menu=build_menu)
+
+        preset_menu = tk.Menu(menu, tearoff=False)
+        preset_menu.add_command(label="Apply selection", command=self.preset_apply)
+        preset_menu.add_command(label="Update preset",
+                                accelerator="Ctrl+Shift+S", command=self.preset_update)
+        preset_menu.add_command(label="Save as…", command=self.preset_save_as)
+        preset_menu.add_separator()
+        preset_menu.add_command(label="Rename…", command=self.preset_rename)
+        preset_menu.add_command(label="Delete", command=self.preset_delete)
+        preset_menu.add_separator()
+        preset_menu.add_command(label="Import…", command=self.preset_import)
+        preset_menu.add_command(label="Export…", command=self.preset_export)
+        preset_menu.add_command(label="Open folder", command=self.preset_open_folder)
+        preset_menu.add_separator()
+        preset_menu.add_command(label="Release all locks", command=self.unlock_all)
+        preset_menu.add_command(label="Prepare all style samples",
+                                command=self._maybe_prewarm)
+        menu.add_cascade(label="Presets", menu=preset_menu)
+
+        style_menu = tk.Menu(menu, tearoff=False)
+        style_menu.add_command(label="Pick style (gallery)…", accelerator="Ctrl+G",
+                               command=self.open_style_picker)
+        style_menu.add_command(label="Fonts… (search, installed, favourites)",
+                               accelerator="Ctrl+T", command=self.open_font_picker)
+        style_menu.add_command(label="Redraw style sample",
+                               command=lambda: self._refresh_swatch(
+                                   self.current_style_id(), force=True))
+        style_menu.add_command(label="Prepare all style samples",
+                               command=self._maybe_prewarm)
+        menu.add_cascade(label="Styles", menu=style_menu)
+
+        view_menu = tk.Menu(menu, tearoff=False)
+        self.var_live_menu = tk.BooleanVar(value=bool(self._live_shown))
+        view_menu.add_checkbutton(label="Live type pane (left)", variable=self.var_live_menu,
+                                  command=lambda: self.set_live_pane(self.var_live_menu.get()))
+        view_menu.add_separator()
+        for theme_id, label in theme.THEMES.items():
+            view_menu.add_radiobutton(label=label, value=theme_id, variable=self.var_theme,
+                                      command=lambda t=theme_id: self.set_theme(t))
+        menu.add_cascade(label="Theme", menu=view_menu)
+
+        help_menu = tk.Menu(menu, tearoff=False)
+        help_menu.add_command(label="Style overview", command=self.action_style_table)
+        help_menu.add_command(label="Copy diagnostics", command=self.action_copy_diagnostics)
+        help_menu.add_command(label="About mdprint", command=self._about)
+        menu.add_cascade(label="Help", menu=help_menu)
+        self.configure(menu=menu)
+
+        self.bind_all("<Control-b>", lambda _e: self.action_build())
+        self.bind_all("<Control-p>", lambda _e: self.refresh_plan())
+        self.bind_all("<Control-o>", lambda _e: self.action_open_pdf())
+        self.bind_all("<Control-s>", lambda _e: self.action_save_job())
+        self.bind_all("<Control-l>", lambda _e: self.action_load_job())
+        self.bind_all("<Control-r>", lambda _e: self.action_render_preview())
+        self.bind_all("<Control-a>", lambda _e: self.browse_input())
+        self.bind_all("<Control-Shift-S>", lambda _e: self.preset_update())
+        self.bind_all("<Control-g>", lambda _e: self.open_style_picker())
+        self.bind_all("<Control-t>", lambda _e: self.open_font_picker())
+        self.bind_all("<Control-z>", lambda _e: self.undo_settings())
+        self.bind_all("<Control-y>", lambda _e: self.redo_settings())
+        self.bind_all("<Control-Shift-Z>", lambda _e: self.redo_settings())
+        self.bind_all("<Control-k>", lambda _e: self.action_check())
+        self.bind_all("<Control-Shift-P>", lambda _e: self.action_print())
+        self.bind_all("<Control-Shift-p>", lambda _e: self.action_print())
+        self.bind_all("<Control-Shift-T>", lambda _e: self.action_show_sample())
+        self.bind_all("<Control-Shift-t>", lambda _e: self.action_show_sample())
+        self.bind_all("<F5>", lambda _e: self.action_render_preview())
+        # a minimised window skipped its auto-preview; catch up when it comes back
+        self.bind("<Map>", lambda _e: self._maybe_auto_preview())
+
+    def _build_layout(self) -> None:
+        # no outer padding, and every border a draggable sash: left column | right side
+        outer = ttk.PanedWindow(self, orient="horizontal")
+        outer.pack(fill="both", expand=True)
+        left = ttk.Frame(outer, width=340)
+        left.pack_propagate(False)                 # keeps the initial width, still draggable
+        right = ttk.Frame(outer)
+        outer.add(left, weight=1)
+        outer.add(right, weight=4)
+        self.outer_split = outer
+
+        self._build_left(left)
+        self._build_right(right)
+
+        self.log.write("mdprint ready — default: DIN A4, two columns.", "dim")
+        # A window probes the renderer on construction.  In test mode that probe is what makes
+        # a suite of Tk windows hang (a cold browser start per window, for a fact no widget
+        # test asserts), so the log says so instead of waiting for it.
+        info = {} if TEST_MODE else pipeline.doctor(with_cache=False)
+        if TEST_MODE:
+            self.log.write("Renderer: not probed (test mode)", "dim")
+        else:
+            self.log.write(f"Renderer: {info.get('browser') or 'Edge/Chrome missing!'}")
+        self.log.write(f"Styles: {info.get('styles')} · Python {info.get('python')}")
+        self.log.write(f"Presets: {presets.store_path()}", "dim")
+
+    def _build_left(self, left: ttk.Frame) -> None:
+        # three draggable panes: inputs+mode · presets · styles with swatch
+        panes = ttk.PanedWindow(left, orient="vertical")
+        panes.pack(fill="both", expand=True)
+
+        top_pane = ttk.Frame(panes)
+        top_pane.pack_propagate(False)
+        top_pane.configure(height=210)
+        preset_pane = ttk.Frame(panes)
+        preset_pane.pack_propagate(False)
+        preset_pane.configure(height=380)
+        style_pane = ttk.Frame(panes)
+        style_pane.pack_propagate(False)
+        style_pane.configure(height=560)
+        panes.add(top_pane, weight=1)
+        panes.add(preset_pane, weight=2)
+        panes.add(style_pane, weight=3)
+
+        # ---------------------------------------------------------- inputs
+        box = ttk.LabelFrame(top_pane, text="Input files", padding=4)
+        box.pack(fill="x")
+        self.list_inputs = tk.Listbox(box, height=4, selectmode="extended",
+                                      exportselection=False)
+        self.list_inputs.pack(fill="x", padx=4, pady=2)
+        row = ttk.Frame(box)
+        row.pack(fill="x")
+        ttk.Button(row, text="File…", command=self.browse_input).pack(side="left")
+        ttk.Button(row, text="Folder…", command=self.scan_folder).pack(side="left", padx=2)
+        ttk.Button(row, text="Remove", command=self.remove_inputs).pack(side="left")
+
+        # ---------------------------------------------------------- mode
+        box = ttk.LabelFrame(top_pane, text="Output mode", padding=4)
+        box.pack(fill="x", pady=(6, 0))
+        self.var_mode = tk.StringVar(value=self.job.mode)
+        combo = ttk.Combobox(box, textvariable=self.var_mode, state="readonly",
+                             values=list(MODES))
+        combo.pack(fill="x")
+        combo.bind("<<ComboboxSelected>>", lambda _e: self.on_mode_change())
+
+        # ---------------------------------------------------------- presets
+        # Two lists, because a preset is either a *print set-up* (paper, imposition,
+        # marks, files) or a *look* (columns, type, CSS) — picking one does not touch
+        # the other, so any set-up can be combined with any look.
+        self.preset_lists: dict[str, tk.Listbox] = {}
+        self.preset_names_by_kind: dict[str, list[str]] = {}
+        for kind, title in (("output", "Presets · print set-up"),
+                            ("format", "Presets · look")):
+            sub = ttk.LabelFrame(preset_pane, text=title, padding=4)
+            sub.pack(fill="both", expand=True, pady=(6, 0))
+            listing = tk.Listbox(sub, height=6, selectmode="browse", exportselection=False)
+            listing.pack(fill="both", expand=True, padx=4)
+            listing.bind("<<ListboxSelect>>", lambda _e, k=kind: self._on_preset_select(k))
+            listing.bind("<Double-Button-1>", lambda _e: self.preset_apply())
+            self.preset_lists[kind] = listing
+        self.list_presets = self.preset_lists["output"]     # the set-up list (compat)
+        self.label_preset = ttk.Label(preset_pane, text="", wraplength=248, justify="left",
+                                      style="Hint.TLabel")
+        self.label_preset.pack(fill="x", pady=(4, 2))
+        # wrap to whatever the column is: a fixed 330 px wrap in a 267 px column clipped the
+        # right end of every long line
+        self.label_preset.bind(
+            "<Configure>",
+            lambda e: e.widget.configure(wraplength=max(120, e.width - 8)))
+        box = ttk.Frame(preset_pane)
+        box.pack(fill="x")
+        row = ttk.Frame(box)
+        row.pack(fill="x")
+        ttk.Button(row, text="Apply", command=self.preset_apply).pack(side="left")
+        ttk.Button(row, text="Update", command=self.preset_update).pack(side="left", padx=2)
+        ttk.Button(row, text="Save as…", command=self.preset_save_as).pack(side="left")
+        row = ttk.Frame(box)
+        row.pack(fill="x", pady=(2, 0))
+        ttk.Button(row, text="Rename…", command=self.preset_rename).pack(side="left")
+        ttk.Button(row, text="Delete", command=self.preset_delete).pack(side="left", padx=2)
+        ttk.Button(row, text="Import…", command=self.preset_import).pack(side="left")
+        ttk.Button(row, text="Export…", command=self.preset_export).pack(side="left", padx=2)
+        row = ttk.Frame(box)
+        row.pack(fill="x", pady=(4, 0))
+        ttk.Button(row, text="Release all locks",
+                   command=self.unlock_all).pack(side="left")
+        self.var_locks = tk.StringVar(value="no values pinned")
+        ttk.Label(row, textvariable=self.var_locks, style="Hint.TLabel").pack(
+            side="left", padx=6)
+
+        # ------------------------------------------------- style gallery
+        # The style picker only — the look sections and CSS variables now live in
+        # the right-hand CSS sidebar (`_build_right`), so this pane is just the
+        # filter, the tree and the swatch.
+        box = ttk.LabelFrame(style_pane, text="Style", padding=4)
+        box.pack(fill="both", expand=True)
+        self.var_filter = tk.StringVar(value="")
+        entry = ttk.Entry(box, textvariable=self.var_filter)
+        entry.pack(fill="x")
+        entry.bind("<KeyRelease>", lambda _e: self._schedule_style_filter())
+        Tooltip(entry, "Filter styles by name, id, family or tag — “zine”, “swiss”, “serif”.\n"
+                       "The list below is what the document is set in; click a name to "
+                       "apply it, or double-click for the gallery.")
+        # One column that stretches: the name is what you choose by.  The id, the family and
+        # the base size sit in the note under the list — as two extra fixed columns they
+        # added up to 305 px in a 247 px tree, hid "pt" and clipped the long ids behind a
+        # scrollbar nobody finds.  Each row's *iid* is the style id, so a selection is a
+        # style, not a tuple of hidden cells.
+        self.tree_styles = ttk.Treeview(box, columns=(), show="tree", height=10,
+                                        selectmode="browse")
+        self.tree_styles.column("#0", width=190, stretch=True)
+        self.tree_styles.pack(fill="both", expand=True, pady=(4, 0))
+        self.tree_styles.bind("<<TreeviewSelect>>", lambda _e: self.on_style_select())
+        head = ttk.Frame(box)
+        head.pack(fill="x", pady=(4, 0))
+        ttk.Label(head, text="Style sample", style="Hint.TLabel").pack(side="left")
+        # off by default: a style sample is a browser render, and the preview of the
+        # page in view must not queue behind 16 of them
+        self.var_swatch_auto = tk.BooleanVar(value=False)
+        ttk.Checkbutton(head, text="automatic", variable=self.var_swatch_auto,
+                        command=lambda: self._maybe_refresh_swatch(
+                            self.current_style_id())).pack(side="left", padx=6)
+        self.var_swatch_prewarm = tk.BooleanVar(value=False)
+        ttk.Checkbutton(head, text="prepare all", variable=self.var_swatch_prewarm,
+                        command=self._maybe_prewarm).pack(side="left", padx=6)
+        ttk.Button(head, text="New", width=4,
+                   command=lambda: self._refresh_swatch(self.job.css.style_id,
+                                                        force=True)).pack(side="right")
+        ttk.Button(head, text="Pick style…", style="Accent.TButton",
+                   command=self.open_style_picker).pack(side="right", padx=4)
+        self.swatch = StyleSwatch(box)
+        self.swatch.pack(fill="both", expand=True, pady=(2, 0))
+        self.label_style = ttk.Label(box, text="", wraplength=248,
+                                     style="Hint.TLabel", justify="left")
+        self.label_style.pack(fill="x", pady=(4, 0))
+        self.label_style.bind(
+            "<Configure>",
+            lambda e: e.widget.configure(wraplength=max(120, e.width - 8)))
+
+    def _build_right(self, right: ttk.Frame) -> None:
+        # the action bar is packed first so Tk can never clip it
+        bar = ttk.Frame(right, padding=(0, 2, 0, 0))
+        bar.pack(side="bottom", fill="x")
+        ttk.Button(bar, text="Plan (Ctrl+P)", command=self.refresh_plan).pack(side="left")
+        ttk.Button(bar, text="Preview (Ctrl+R)",
+                   command=self.action_render_preview).pack(side="left", padx=4)
+        ttk.Button(bar, text="Type sample…", command=self.action_show_sample).pack(
+            side="left", padx=(0, 4))
+        ttk.Button(bar, text="Build (Ctrl+B)", style="Accent.TButton",
+                   command=self.action_build).pack(side="left", padx=4)
+        ttk.Button(bar, text="Open PDF", command=self.action_open_pdf).pack(side="left")
+        ttk.Button(bar, text="Print…", command=self.action_print).pack(side="left", padx=4)
+        ttk.Button(bar, text="Control sheet",
+                   command=self.action_check).pack(side="left", padx=4)
+        ttk.Button(bar, text="Proof sheet",
+                   command=self.action_proof).pack(side="left", padx=4)
+        ttk.Button(bar, text="Save job",
+                   command=self.action_save_job).pack(side="left", padx=4)
+        ttk.Button(bar, text="Load job", command=self.action_load_job).pack(side="left")
+        self.progress = ttk.Progressbar(bar, mode="determinate", length=130)
+        self.progress.pack(side="right")
+        self.var_status = tk.StringVar(value="ready")
+        ttk.Label(bar, textvariable=self.var_status, style="Status.TLabel").pack(
+            side="right", padx=8)
+
+        # ------------------------------------------------------ control sheet row
+        # `mdprint check` from the window: level, whether to open the report, and the
+        # verdict — the button lives in the action bar above this row
+        checkbar = ttk.Frame(right, padding=(0, 2, 0, 0))
+        checkbar.pack(side="bottom", fill="x")
+        ttk.Label(checkbar, text="Control sheet:", style="Hint.TLabel").pack(side="left")
+        self.var_check_level = tk.StringVar(value="as in the job")
+        self.cmb_check_level = ttk.Combobox(
+            checkbar, textvariable=self.var_check_level, state="readonly", width=27,
+            values=["as in the job"] + [LEVEL_TEXT[name] for name in overlay.OVERLAY_CHOICES])
+        self.cmb_check_level.pack(side="left", padx=(4, 0))
+        self.var_check_open = tk.BooleanVar(value=True)
+        ttk.Checkbutton(checkbar, text="Open report",
+                        variable=self.var_check_open).pack(side="left", padx=8)
+        ttk.Label(checkbar, text="guides, imposition check, one-sided report",
+                  style="Hint.TLabel").pack(side="left")
+
+        split = ttk.PanedWindow(right, orient="vertical")
+        split.pack(side="top", fill="both", expand=True)
+
+        # ---------------------------------------------------------- main row
+        # Three full-height panes: the preview sits wide in the middle, the CSS
+        # options and the output options are resizable sidebars to its right.
+        main = ttk.Frame(split)
+        main_split = ttk.PanedWindow(main, orient="horizontal")
+        main_split.pack(fill="both", expand=True)
+        self.main_split = main_split
+
+        # ---- left sidebar: a live 1:1 render of the logical page
+        # Its own pane, so the type you are setting stays in view while the CSS sidebar
+        # scrolls; the imposed sheet keeps the centre pane.  It rides the same debounce as
+        # the auto-preview but only renders while it is on screen and ticked — a second
+        # browser render per edit is worth watching (≈+0.35 s), not paying for blind.
+        settings = theme.load_settings()
+        self._live_shown = bool(settings.get("live_pane", False))
+
+        # ---- centre: page preview on top, geometry readout beneath it
+        centre = ttk.Frame(main_split)
+        centre_col = ttk.PanedWindow(centre, orient="vertical")
+        centre_col.pack(fill="both", expand=True)
+
+        prevbox = ttk.LabelFrame(centre_col, text="Page preview", padding=4)
+        head = ttk.Frame(prevbox)
+        head.pack(fill="x")
+        self.var_auto = tk.BooleanVar(value=True)
+        ttk.Checkbutton(head, text="Auto-update", variable=self.var_auto,
+                        command=self._auto_toggled).pack(side="left")
+        ttk.Label(head, text="Delay", style="Hint.TLabel").pack(side="left",
+                                                                     padx=(8, 2))
+        self.var_auto_delay = tk.IntVar(value=DEFAULT_AUTO_DELAY_MS)
+        ttk.Spinbox(head, from_=300, to=10000, increment=100, width=6,
+                    textvariable=self.var_auto_delay).pack(side="left")
+        ttk.Label(head, text="ms", style="Hint.TLabel").pack(side="left", padx=(2, 0))
+        self.preview = PdfPreview(prevbox, self.scratch,
+                                 on_pdf_guides=self._pdf_guides_changed)
+        self.preview.pack(fill="both", expand=True)
+
+        infobox = ttk.LabelFrame(centre_col, text="Geometry", padding=4)
+        self.text_info = tk.Text(infobox, height=10, width=34, wrap="none",
+                                 font=(theme.FONT_MONO, theme.FONT_SIZE), background=theme.TEXT_BG)
+        self.text_info.pack(fill="both", expand=True)
+        centre_col.add(prevbox, weight=5)
+        centre_col.add(infobox, weight=1)
+
+        # ---- right sidebar 1: the look settings, in tabs (full height)
+        # 15 stacked sections made a 3.8-metre scroll; grouped into a handful of tabs they
+        # are reachable, and a tab is a place you can find a group in.
+        css_box = ttk.Frame(main_split)
+        self.sidebar_box = css_box
+        book = ttk.Notebook(css_box)
+        book.pack(fill="both", expand=True)
+        self.notebook_format = book
+        self.sidebars: dict[str, ScrollFrame] = {}
+        #: tabs whose rows have not been built yet (see `_build_tab`)
+        self.pending_tabs: dict[str, tuple[str, ...]] = {}
+        # A *minimum* width request, not a size: the PanedWindow hands out space by weight
+        # (centre 5 : look 4 : output 3), so a fixed 320 px request from the older fixed-sidebar
+        # layout only made the panes fight over the initial split.
+        for tab_name, sections in F.SECTION_TABS:
+            scroll = ScrollFrame(book, width=PANE_MIN_W)
+            book.add(scroll, text=tab_name)
+            self.sidebars[tab_name] = scroll
+            self.pending_tabs[tab_name] = tuple(sections)
+        book.bind("<<NotebookTabChanged>>", lambda _e: self._build_visible_tab())
+        self._build_tab(F.SECTION_TABS[0][0])       # the tab you land on
+        # the CSS variables get a tab of their own rather than a seat below 118 rows
+        vars_scroll = ScrollFrame(book, width=PANE_MIN_W)
+        book.add(vars_scroll, text="Variables")
+        self.sidebars["Variables"] = vars_scroll
+        side = vars_scroll.inner
+        # tools/tests scroll a sidebar: the first format tab is the one the vars table used
+        # to sit under, so the name keeps pointing at a real pane
+        self.sidebar = self.sidebars[F.SECTION_TABS[0][0]]
+        head = ttk.Frame(side)
+        head.pack(fill="x", pady=(6, 0))
+        ttk.Label(head, text="CSS variables", style="Section.TLabel").pack(side="left")
+        self.var_varsort = tk.StringVar(value=self._saved_vars_sort())
+        ttk.Combobox(head, state="readonly", width=11, textvariable=self.var_varsort,
+                     values=("Name", "Source"),
+                     style="TCombobox").pack(side="right")
+        ttk.Button(head, text="Reload", width=7,
+                   command=lambda: self._refresh_vars(force=True)).pack(side="right")
+        self.tree_vars = ttk.Treeview(side, columns=("value", "source"), show="headings",
+                                      height=18, selectmode="browse")
+        self.tree_vars.heading("value", text="Value")
+        self.tree_vars.heading("source", text="From")
+        self.tree_vars.column("value", width=140, anchor="w")
+        self.tree_vars.column("source", width=64, anchor="w")
+        self.tree_vars.tag_configure("setting", foreground="#134e8e")
+        self.tree_vars.tag_configure("font-missing", foreground="#8a5a00")
+        self.tree_vars.tag_configure("style", foreground="#111111")
+        self.tree_vars.tag_configure("default", foreground="#6b6f78")   # was 3.1:1
+        self.tree_vars.pack(fill="x", padx=4, pady=(2, 0))
+        self.label_vars = ttk.Label(side, text="", wraplength=300, justify="left",
+                                    style="Hint.TLabel")
+        self.label_vars.pack(fill="x", pady=(4, 0))
+
+        # ---- right sidebar 2: output options (full height)
+        # The imposition plan (first output sheet only — pages 1 and 2) sits on
+        # top; the print set-up tabs fill the rest.
+        out_side = ttk.Frame(main_split)
+
+        # ---- live type, on top of the imposition plan (an output pane, not a fifth column)
+        # A 1:1 square of the logical page: the same sheet you will fold, at real size, so
+        # the type can be judged while the centre pane keeps showing the imposed sheet.
+        live_side = ttk.LabelFrame(out_side, text="Live type (1:1)", padding=2)
+        self.live_pane = live_side
+        live_head = ttk.Frame(live_side)
+        live_head.pack(fill="x")
+        # off by default: it is a second browser render per edit (~+0.35 s) and should be a
+        # decision.  Switch it on once (the tick, or View > Live type pane) and it stays on.
+        self.var_live = tk.BooleanVar(value=bool(settings.get("live_pane", False)))
+        ttk.Checkbutton(live_head, text="Live", variable=self.var_live,
+                        command=self.set_live_pane).pack(side="left")
+        Tooltip(live_head.winfo_children()[-1],
+                "render the logical page at 1:1 while you edit; unticking hides this pane "
+                "(a second browser render per edit, so it is switched separately)")
+        ttk.Button(live_head, text="Pop out", width=8,
+                   command=self.action_show_sample).pack(side="right")
+        self.var_spread = tk.BooleanVar(value=bool(settings.get("spread", False)))
+        spread_tick = ttk.Checkbutton(live_head, text="Spread", variable=self.var_spread,
+                                      command=self.set_spread)
+        spread_tick.pack(side="left", padx=(6, 0))
+        Tooltip(spread_tick,
+                "show the facing pair (2 | 3) instead of one page, with the inner margins at "
+                "the spine — the way the bound book reads")
+        self.live = PdfPreview(live_side, self.scratch, sample_mode=True,
+                               on_pdf_guides=self._pdf_guides_changed)
+        self.live.pack(fill="both", expand=True)
+        # 1:1 by default, measured at the pixel density of a 27" 4K screen: that is the
+        # "would this actually read at the size it prints?" view, which is what the pane is
+        # for.  The zoom combo can still go to Fit or a percentage.
+        self.live.set_zoom("Real (4K 27″)")
+        live_side.configure(height=250)
+        live_side.pack_propagate(False)
+
+        mapbox = ttk.LabelFrame(out_side, text="Imposition plan", padding=4)
+        self.mapbox = mapbox
+        mapbox.pack(fill="x", pady=(0, 4))
+        self.map = SheetMap(mapbox, height=120, max_sheets=1)
+        self.map.pack(fill="both", expand=True)
+
+        out_scroll = ScrollFrame(out_side, width=PANE_MIN_W)
+        out_scroll.pack(fill="both", expand=True)
+        notebook = out_scroll.inner
+        self.notebook = notebook
+        from ..tui.fields import SECTIONS_OUTPUT
+        # the print set-up only — every look setting is in the CSS sidebar
+        self.preset_strips: dict[str, PresetStrip] = {}
+        self._output_snapshot: dict[str, dict[str, str]] = {}
+        self._applying_preset = False
+        for tab in SECTIONS_OUTPUT:
+            frame = ttk.Frame(notebook)
+            frame.pack(fill="both", expand=True)
+            strip = PresetStrip(frame, on_pick=self.preset_apply)
+            strip.pack(fill="x", pady=(2, 4))
+            self.preset_strips[tab] = strip
+            form = FormGrid(frame, tab, self.job, on_change=self._output_changed,
+                            locks=self.locks, on_lock=self._on_lock_changed)
+            form.pack(fill="both", expand=True)
+            strip.form = form
+            self.forms[tab] = form
+        self._sync_preset_strips()
+        # a launched app shows the default job, which IS the default preset: seed
+        # the badge baseline so the first real edit against it reads as 'modified'
+        for tab, strip in self.preset_strips.items():
+            form = self.forms[tab]
+            self._output_snapshot[tab] = {k: str(v.get()) for k, v in form.vars.items()}
+
+        main_split.add(centre, weight=5)
+        main_split.add(css_box, weight=4)
+        main_split.add(out_side, weight=3)
+        if self._live_shown:
+            live_side.pack(fill="both", expand=False, before=mapbox)
+
+        # ---------------------------------------------------------- log
+        bottom = ttk.Frame(split)
+        bottom.pack_propagate(False)
+        bottom.configure(height=150)
+        logbox = ttk.LabelFrame(bottom, text="Log", padding=4)
+        logbox.pack(fill="both", expand=True)
+        self.log = LogPane(logbox, height=6)
+        self.log.pack(fill="both", expand=True)
+
+        split.add(main, weight=6)
+        split.add(bottom, weight=1)
+
+    def _build_visible_tab(self) -> None:
+        """Build the settings tab the user just opened (see `_build_tab`)."""
+        book = getattr(self, "notebook_format", None)
+        if book is None:
+            return
+        try:
+            self._build_tab(book.tab(book.select(), "text"))
+        except tk.TclError:
+            pass
+
+    def _build_tab(self, tab_name: str) -> None:
+        """Build one settings tab, the first time it is opened.
+
+        The sidebar is 118 rows of label + control; building every one of them at launch
+        cost a third of the start path, for tabs most sessions never open.  A form reads the
+        *current* job when it is built, so a lazily built tab is correct by construction —
+        and anything that walks every tab (the layout test, a theme change) still sees every
+        field, because opening it builds it.
+        """
+        sections = self.pending_tabs.pop(tab_name, None)
+        if not sections:
+            return
+        inner = self.sidebars[tab_name].inner
+        for section in sections:
+            head = ttk.Frame(inner)
+            head.pack(fill="x", pady=(2, 0))
+            ttk.Label(head, text=section, style="Section.TLabel").pack(side="left")
+            form = FormGrid(inner, section, self.job, on_change=self._schedule_plan,
+                            locks=self.locks, on_lock=self._on_lock_changed,
+                            on_font_pick=self.open_font_picker)
+            form.pack(fill="x")
+            self.forms[section] = form
+        if getattr(self, "_ready", False):
+            # a tab opened after launch: show the real values in force.  During construction
+            # the start path has its own refresh, and half the window does not exist yet.
+            self.refresh_plan()
+

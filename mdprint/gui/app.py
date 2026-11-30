@@ -34,7 +34,7 @@ import threading
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from .. import cache as cachelib
 from .. import check, cssbuild, geometry, impose, overlay, pipeline, presets, printout, render
@@ -42,66 +42,52 @@ from .. import spread as spreadlib
 from .. import swatch as swatchlib
 from ..planview import geometry_lines
 from ..session import Session
-from ..spec import MODES, Job
+from ..spec import Job
 from ..styles import get_style, load_styles
 from ..tui import fields as F
 from . import theme
+from .const import (
+    _PREWARMED,
+    AUTO_PREVIEW_CHARS,
+    COUNT_DELAY_MS,
+    COUNT_MAX_KB,
+    DEBOUNCE_MS,
+    DEFAULT_AUTO_DELAY_MS,
+    FILTER_DEBOUNCE_MS,
+    HOW_TEXT,
+    POLL_MS,
+    SAMPLE_CHARS,
+    SPREAD_CHARS,
+    TEST_MODE,
+)
+
+#: Timing, sizing and test-mode constants live in `const.py` so the mixins this module is now
+#: made of share one source of truth with it (they used to be duplicated the day the window was
+#: split).  Imported here too: the GUI's own methods and its tests refer to them by these names.
 from .fontpicker import FontPicker
-
-_PREWARMED: dict = {}
-
+from .layout import LayoutMixin
+from .presets_ui import PresetsMixin
+from .swatch_ctl import SwatchMixin
 from .widgets import (
-    LEVEL_TEXT,
     LEVEL_TOKEN,
-    FormGrid,
-    LogPane,
-    PdfPreview,
-    PresetStrip,
-    ScrollFrame,
-    SheetMap,
     StylePicker,
-    StyleSwatch,
-    Tooltip,
     TypeSampleWindow,
 )
 
-DEBOUNCE_MS = 150
-POLL_MS = 80
-#: auto-preview: the browser re-renders the full first sheet this long after the last edit.
-#: 500 ms is the point where the pane still feels live while a typist is between keystrokes.
-DEFAULT_AUTO_DELAY_MS = 500
-COUNT_DELAY_MS = 900            # wait for the settings to settle before counting pages
-COUNT_MAX_KB = 80               # GUI auto-count limit: above this keep the estimate
-SAMPLE_CHARS = 3000             # the 1:1 "type sample" preview typesets only this much
-#: how much of the document the auto-preview typesets.  More characters = a fuller first
-#: sheet; a 4 200-character slice often left it half empty, so the preview lied about how
-#: full the real page is.  The cost is in the browser's layout, not in us.
-AUTO_PREVIEW_CHARS = 9000
-#: the spread tick needs enough source to *reach* page 3.  Measured on this machine: the live
-#: sample (3000 chars) is always one page, 15 000 characters make two, 24 000 make three — so
-#: the spread asks for 24 000.  The preview truncates at the last blank line before the limit.
-SPREAD_CHARS = 24000
-FILTER_DEBOUNCE_MS = 220        # the style list rebuilds the whole tree — debounce it
-#: the code `pipeline.count_logical_pages` returns, in words (the codes stay stable:
-#: jobs, tests and the CLI compare them)
-HOW_TEXT = {"gezaehlt": "counted", "cache": "from the cache",
-            "zu_gross": "estimated (file too large)"}
-#: the width each sidebar *asks* for: a floor for a narrow window, not a size.  The panes
-#: take their share by weight (centre 5 : look 4 : output 3), so the old fixed 320/290 px
-#: requests only made the initial split fight the weights.
-PANE_MIN_W = 240
+# The timing, sizing and test-mode constants this window is tuned with live in `const.py`, so
+# that the mixins it is now made of (`layout.py`, `swatch_ctl.py`, `presets_ui.py`) share one
+# source of truth with it.  They used to be defined here *and* there for exactly one commit.
+# (TEST_MODE's docstring in `const.py` explains what a widget test skips, and why.)
 
 
 #: Set by `tests/__init__.py`.  A GUI test wants a window and nothing else: no warm-browser
 #: probe, no debounced plan, no page count, no style prewarm, no 1:1 type sample.  Those are
 #: exactly the things that made a suite of Tk windows in one process stall for two minutes in
 #: `GuiTestCase.setUp` — the harness waiting on work that was never about the code under test.
-TEST_MODE = bool(os.environ.get("MDPRINT_TEST_MODE"))
-if TEST_MODE:                     # a widget test must never start a browser
-    os.environ.setdefault("MDPRINT_WARM_BROWSER", "0")
+#: (TEST_MODE comes from `const.py` — see its docstring for what a widget test skips.)
 
 
-class MdprintGui(tk.Tk):
+class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
     """Main window."""
 
     def __init__(self, inputs: list[str] | None = None,
@@ -240,20 +226,6 @@ class MdprintGui(tk.Tk):
         saved = theme.load_settings()
         return "Source" if saved.get("vars_sort") == "Source" else "Name"
 
-    def _restore_sidebar_state(self) -> None:
-        """Bring back the style filter and the active print-set-up tab."""
-        saved = theme.load_settings()
-        try:
-            self.var_filter.set(saved.get("style_filter", ""))
-            self._load_styles(self.var_filter.get())
-        except Exception as exc:
-            self._startup_warnings.append(f"style filter not restored: {exc}")
-        tab = saved.get("pane_tab")
-        if tab is not None and getattr(self.notebook, "select", None) is not None:
-            try:
-                self.notebook.select(tab)
-            except (tk.TclError, AttributeError):
-                pass
 
     def destroy(self) -> None:
         """Cancel pending timers so Tk does not fire callbacks on a dead window."""
@@ -307,116 +279,6 @@ class MdprintGui(tk.Tk):
         self.var_theme.set(chosen)
         self.log.write(f"Theme: {theme.THEMES[chosen]}", "dim")
 
-    def _build_menu(self) -> None:
-        menu = tk.Menu(self)
-        file_menu = tk.Menu(menu, tearoff=False)
-        file_menu.add_command(label="Add Markdown…", accelerator="Ctrl+A",
-                              command=self.browse_input)
-        menu_open_recent = tk.Menu(file_menu, tearoff=False)
-        file_menu.add_cascade(label="Open recent", menu=menu_open_recent)
-        self._recent_menu = menu_open_recent
-        file_menu.add_command(label="Load job…", accelerator="Ctrl+L",
-                              command=self.action_load_job)
-        file_menu.add_command(label="Save job…", accelerator="Ctrl+S",
-                              command=self.action_save_job)
-        file_menu.add_separator()
-        file_menu.add_command(label="Write CSS file", command=self.action_show_css)
-        file_menu.add_separator()
-        file_menu.add_command(label="Prune cache…", command=self.action_cache_prune)
-        file_menu.add_command(label="Clear cache…", command=self.action_cache_clear)
-        file_menu.add_separator()
-        file_menu.add_command(label="Print…", accelerator="Ctrl+Shift+P",
-                              command=self.action_print)
-        file_menu.add_command(label="Warm renderer now", command=self.action_warm_now)
-        file_menu.add_separator()
-        file_menu.add_command(label="Exit", command=self.destroy)
-        menu.add_cascade(label="File", menu=file_menu)
-
-        build_menu = tk.Menu(menu, tearoff=False)
-        build_menu.add_command(label="Show plan", accelerator="Ctrl+P",
-                               command=self.refresh_plan)
-        build_menu.add_command(label="Build", accelerator="Ctrl+B",
-                               command=self.action_build)
-        build_menu.add_command(label="Refresh preview", accelerator="Ctrl+R",
-                               command=self.action_render_preview)
-        build_menu.add_command(label="Type sample 1:1 (live window)",
-                               accelerator="Ctrl+Shift+T",
-                               command=self.action_show_sample)
-        build_menu.add_command(label="Open PDF", accelerator="Ctrl+O",
-                               command=self.action_open_pdf)
-        build_menu.add_separator()
-        build_menu.add_command(label="Make control sheet…", accelerator="Ctrl+K",
-                               command=self.action_check)
-        menu.add_cascade(label="Build", menu=build_menu)
-
-        preset_menu = tk.Menu(menu, tearoff=False)
-        preset_menu.add_command(label="Apply selection", command=self.preset_apply)
-        preset_menu.add_command(label="Update preset",
-                                accelerator="Ctrl+Shift+S", command=self.preset_update)
-        preset_menu.add_command(label="Save as…", command=self.preset_save_as)
-        preset_menu.add_separator()
-        preset_menu.add_command(label="Rename…", command=self.preset_rename)
-        preset_menu.add_command(label="Delete", command=self.preset_delete)
-        preset_menu.add_separator()
-        preset_menu.add_command(label="Import…", command=self.preset_import)
-        preset_menu.add_command(label="Export…", command=self.preset_export)
-        preset_menu.add_command(label="Open folder", command=self.preset_open_folder)
-        preset_menu.add_separator()
-        preset_menu.add_command(label="Release all locks", command=self.unlock_all)
-        preset_menu.add_command(label="Prepare all style samples",
-                                command=self._maybe_prewarm)
-        menu.add_cascade(label="Presets", menu=preset_menu)
-
-        style_menu = tk.Menu(menu, tearoff=False)
-        style_menu.add_command(label="Pick style (gallery)…", accelerator="Ctrl+G",
-                               command=self.open_style_picker)
-        style_menu.add_command(label="Fonts… (search, installed, favourites)",
-                               accelerator="Ctrl+T", command=self.open_font_picker)
-        style_menu.add_command(label="Redraw style sample",
-                               command=lambda: self._refresh_swatch(
-                                   self.current_style_id(), force=True))
-        style_menu.add_command(label="Prepare all style samples",
-                               command=self._maybe_prewarm)
-        menu.add_cascade(label="Styles", menu=style_menu)
-
-        view_menu = tk.Menu(menu, tearoff=False)
-        self.var_live_menu = tk.BooleanVar(value=bool(self._live_shown))
-        view_menu.add_checkbutton(label="Live type pane (left)", variable=self.var_live_menu,
-                                  command=lambda: self.set_live_pane(self.var_live_menu.get()))
-        view_menu.add_separator()
-        for theme_id, label in theme.THEMES.items():
-            view_menu.add_radiobutton(label=label, value=theme_id, variable=self.var_theme,
-                                      command=lambda t=theme_id: self.set_theme(t))
-        menu.add_cascade(label="Theme", menu=view_menu)
-
-        help_menu = tk.Menu(menu, tearoff=False)
-        help_menu.add_command(label="Style overview", command=self.action_style_table)
-        help_menu.add_command(label="Copy diagnostics", command=self.action_copy_diagnostics)
-        help_menu.add_command(label="About mdprint", command=self._about)
-        menu.add_cascade(label="Help", menu=help_menu)
-        self.configure(menu=menu)
-
-        self.bind_all("<Control-b>", lambda _e: self.action_build())
-        self.bind_all("<Control-p>", lambda _e: self.refresh_plan())
-        self.bind_all("<Control-o>", lambda _e: self.action_open_pdf())
-        self.bind_all("<Control-s>", lambda _e: self.action_save_job())
-        self.bind_all("<Control-l>", lambda _e: self.action_load_job())
-        self.bind_all("<Control-r>", lambda _e: self.action_render_preview())
-        self.bind_all("<Control-a>", lambda _e: self.browse_input())
-        self.bind_all("<Control-Shift-S>", lambda _e: self.preset_update())
-        self.bind_all("<Control-g>", lambda _e: self.open_style_picker())
-        self.bind_all("<Control-t>", lambda _e: self.open_font_picker())
-        self.bind_all("<Control-z>", lambda _e: self.undo_settings())
-        self.bind_all("<Control-y>", lambda _e: self.redo_settings())
-        self.bind_all("<Control-Shift-Z>", lambda _e: self.redo_settings())
-        self.bind_all("<Control-k>", lambda _e: self.action_check())
-        self.bind_all("<Control-Shift-P>", lambda _e: self.action_print())
-        self.bind_all("<Control-Shift-p>", lambda _e: self.action_print())
-        self.bind_all("<Control-Shift-T>", lambda _e: self.action_show_sample())
-        self.bind_all("<Control-Shift-t>", lambda _e: self.action_show_sample())
-        self.bind_all("<F5>", lambda _e: self.action_render_preview())
-        # a minimised window skipped its auto-preview; catch up when it comes back
-        self.bind("<Map>", lambda _e: self._maybe_auto_preview())
 
     # ------------------------------------------------------------------ appearance
     def _tune_scaling(self) -> None:
@@ -448,439 +310,12 @@ class MdprintGui(tk.Tk):
                 continue
 
     # ------------------------------------------------------------------ layout
-    def _build_layout(self) -> None:
-        # no outer padding, and every border a draggable sash: left column | right side
-        outer = ttk.PanedWindow(self, orient="horizontal")
-        outer.pack(fill="both", expand=True)
-        left = ttk.Frame(outer, width=340)
-        left.pack_propagate(False)                 # keeps the initial width, still draggable
-        right = ttk.Frame(outer)
-        outer.add(left, weight=1)
-        outer.add(right, weight=4)
-        self.outer_split = outer
 
-        self._build_left(left)
-        self._build_right(right)
 
-        self.log.write("mdprint ready — default: DIN A4, two columns.", "dim")
-        # A window probes the renderer on construction.  In test mode that probe is what makes
-        # a suite of Tk windows hang (a cold browser start per window, for a fact no widget
-        # test asserts), so the log says so instead of waiting for it.
-        info = {} if TEST_MODE else pipeline.doctor(with_cache=False)
-        if TEST_MODE:
-            self.log.write("Renderer: not probed (test mode)", "dim")
-        else:
-            self.log.write(f"Renderer: {info.get('browser') or 'Edge/Chrome missing!'}")
-        self.log.write(f"Styles: {info.get('styles')} · Python {info.get('python')}")
-        self.log.write(f"Presets: {presets.store_path()}", "dim")
-
-    def _build_left(self, left: ttk.Frame) -> None:
-        # three draggable panes: inputs+mode · presets · styles with swatch
-        panes = ttk.PanedWindow(left, orient="vertical")
-        panes.pack(fill="both", expand=True)
-
-        top_pane = ttk.Frame(panes)
-        top_pane.pack_propagate(False)
-        top_pane.configure(height=210)
-        preset_pane = ttk.Frame(panes)
-        preset_pane.pack_propagate(False)
-        preset_pane.configure(height=380)
-        style_pane = ttk.Frame(panes)
-        style_pane.pack_propagate(False)
-        style_pane.configure(height=560)
-        panes.add(top_pane, weight=1)
-        panes.add(preset_pane, weight=2)
-        panes.add(style_pane, weight=3)
-
-        # ---------------------------------------------------------- inputs
-        box = ttk.LabelFrame(top_pane, text="Input files", padding=4)
-        box.pack(fill="x")
-        self.list_inputs = tk.Listbox(box, height=4, selectmode="extended",
-                                      exportselection=False)
-        self.list_inputs.pack(fill="x", padx=4, pady=2)
-        row = ttk.Frame(box)
-        row.pack(fill="x")
-        ttk.Button(row, text="File…", command=self.browse_input).pack(side="left")
-        ttk.Button(row, text="Folder…", command=self.scan_folder).pack(side="left", padx=2)
-        ttk.Button(row, text="Remove", command=self.remove_inputs).pack(side="left")
-
-        # ---------------------------------------------------------- mode
-        box = ttk.LabelFrame(top_pane, text="Output mode", padding=4)
-        box.pack(fill="x", pady=(6, 0))
-        self.var_mode = tk.StringVar(value=self.job.mode)
-        combo = ttk.Combobox(box, textvariable=self.var_mode, state="readonly",
-                             values=list(MODES))
-        combo.pack(fill="x")
-        combo.bind("<<ComboboxSelected>>", lambda _e: self.on_mode_change())
-
-        # ---------------------------------------------------------- presets
-        # Two lists, because a preset is either a *print set-up* (paper, imposition,
-        # marks, files) or a *look* (columns, type, CSS) — picking one does not touch
-        # the other, so any set-up can be combined with any look.
-        self.preset_lists: dict[str, tk.Listbox] = {}
-        self.preset_names_by_kind: dict[str, list[str]] = {}
-        for kind, title in (("output", "Presets · print set-up"),
-                            ("format", "Presets · look")):
-            sub = ttk.LabelFrame(preset_pane, text=title, padding=4)
-            sub.pack(fill="both", expand=True, pady=(6, 0))
-            listing = tk.Listbox(sub, height=6, selectmode="browse", exportselection=False)
-            listing.pack(fill="both", expand=True, padx=4)
-            listing.bind("<<ListboxSelect>>", lambda _e, k=kind: self._on_preset_select(k))
-            listing.bind("<Double-Button-1>", lambda _e: self.preset_apply())
-            self.preset_lists[kind] = listing
-        self.list_presets = self.preset_lists["output"]     # the set-up list (compat)
-        self.label_preset = ttk.Label(preset_pane, text="", wraplength=248, justify="left",
-                                      style="Hint.TLabel")
-        self.label_preset.pack(fill="x", pady=(4, 2))
-        # wrap to whatever the column is: a fixed 330 px wrap in a 267 px column clipped the
-        # right end of every long line
-        self.label_preset.bind(
-            "<Configure>",
-            lambda e: e.widget.configure(wraplength=max(120, e.width - 8)))
-        box = ttk.Frame(preset_pane)
-        box.pack(fill="x")
-        row = ttk.Frame(box)
-        row.pack(fill="x")
-        ttk.Button(row, text="Apply", command=self.preset_apply).pack(side="left")
-        ttk.Button(row, text="Update", command=self.preset_update).pack(side="left", padx=2)
-        ttk.Button(row, text="Save as…", command=self.preset_save_as).pack(side="left")
-        row = ttk.Frame(box)
-        row.pack(fill="x", pady=(2, 0))
-        ttk.Button(row, text="Rename…", command=self.preset_rename).pack(side="left")
-        ttk.Button(row, text="Delete", command=self.preset_delete).pack(side="left", padx=2)
-        ttk.Button(row, text="Import…", command=self.preset_import).pack(side="left")
-        ttk.Button(row, text="Export…", command=self.preset_export).pack(side="left", padx=2)
-        row = ttk.Frame(box)
-        row.pack(fill="x", pady=(4, 0))
-        ttk.Button(row, text="Release all locks",
-                   command=self.unlock_all).pack(side="left")
-        self.var_locks = tk.StringVar(value="no values pinned")
-        ttk.Label(row, textvariable=self.var_locks, style="Hint.TLabel").pack(
-            side="left", padx=6)
-
-        # ------------------------------------------------- style gallery
-        # The style picker only — the look sections and CSS variables now live in
-        # the right-hand CSS sidebar (`_build_right`), so this pane is just the
-        # filter, the tree and the swatch.
-        box = ttk.LabelFrame(style_pane, text="Style", padding=4)
-        box.pack(fill="both", expand=True)
-        self.var_filter = tk.StringVar(value="")
-        entry = ttk.Entry(box, textvariable=self.var_filter)
-        entry.pack(fill="x")
-        entry.bind("<KeyRelease>", lambda _e: self._schedule_style_filter())
-        Tooltip(entry, "Filter styles by name, id, family or tag — “zine”, “swiss”, “serif”.\n"
-                       "The list below is what the document is set in; click a name to "
-                       "apply it, or double-click for the gallery.")
-        # One column that stretches: the name is what you choose by.  The id, the family and
-        # the base size sit in the note under the list — as two extra fixed columns they
-        # added up to 305 px in a 247 px tree, hid "pt" and clipped the long ids behind a
-        # scrollbar nobody finds.  Each row's *iid* is the style id, so a selection is a
-        # style, not a tuple of hidden cells.
-        self.tree_styles = ttk.Treeview(box, columns=(), show="tree", height=10,
-                                        selectmode="browse")
-        self.tree_styles.column("#0", width=190, stretch=True)
-        self.tree_styles.pack(fill="both", expand=True, pady=(4, 0))
-        self.tree_styles.bind("<<TreeviewSelect>>", lambda _e: self.on_style_select())
-        head = ttk.Frame(box)
-        head.pack(fill="x", pady=(4, 0))
-        ttk.Label(head, text="Style sample", style="Hint.TLabel").pack(side="left")
-        # off by default: a style sample is a browser render, and the preview of the
-        # page in view must not queue behind 16 of them
-        self.var_swatch_auto = tk.BooleanVar(value=False)
-        ttk.Checkbutton(head, text="automatic", variable=self.var_swatch_auto,
-                        command=lambda: self._maybe_refresh_swatch(
-                            self.current_style_id())).pack(side="left", padx=6)
-        self.var_swatch_prewarm = tk.BooleanVar(value=False)
-        ttk.Checkbutton(head, text="prepare all", variable=self.var_swatch_prewarm,
-                        command=self._maybe_prewarm).pack(side="left", padx=6)
-        ttk.Button(head, text="New", width=4,
-                   command=lambda: self._refresh_swatch(self.job.css.style_id,
-                                                        force=True)).pack(side="right")
-        ttk.Button(head, text="Pick style…", style="Accent.TButton",
-                   command=self.open_style_picker).pack(side="right", padx=4)
-        self.swatch = StyleSwatch(box)
-        self.swatch.pack(fill="both", expand=True, pady=(2, 0))
-        self.label_style = ttk.Label(box, text="", wraplength=248,
-                                     style="Hint.TLabel", justify="left")
-        self.label_style.pack(fill="x", pady=(4, 0))
-        self.label_style.bind(
-            "<Configure>",
-            lambda e: e.widget.configure(wraplength=max(120, e.width - 8)))
-
-    def _build_right(self, right: ttk.Frame) -> None:
-        # the action bar is packed first so Tk can never clip it
-        bar = ttk.Frame(right, padding=(0, 2, 0, 0))
-        bar.pack(side="bottom", fill="x")
-        ttk.Button(bar, text="Plan (Ctrl+P)", command=self.refresh_plan).pack(side="left")
-        ttk.Button(bar, text="Preview (Ctrl+R)",
-                   command=self.action_render_preview).pack(side="left", padx=4)
-        ttk.Button(bar, text="Type sample…", command=self.action_show_sample).pack(
-            side="left", padx=(0, 4))
-        ttk.Button(bar, text="Build (Ctrl+B)", style="Accent.TButton",
-                   command=self.action_build).pack(side="left", padx=4)
-        ttk.Button(bar, text="Open PDF", command=self.action_open_pdf).pack(side="left")
-        ttk.Button(bar, text="Print…", command=self.action_print).pack(side="left", padx=4)
-        ttk.Button(bar, text="Control sheet",
-                   command=self.action_check).pack(side="left", padx=4)
-        ttk.Button(bar, text="Proof sheet",
-                   command=self.action_proof).pack(side="left", padx=4)
-        ttk.Button(bar, text="Save job",
-                   command=self.action_save_job).pack(side="left", padx=4)
-        ttk.Button(bar, text="Load job", command=self.action_load_job).pack(side="left")
-        self.progress = ttk.Progressbar(bar, mode="determinate", length=130)
-        self.progress.pack(side="right")
-        self.var_status = tk.StringVar(value="ready")
-        ttk.Label(bar, textvariable=self.var_status, style="Status.TLabel").pack(
-            side="right", padx=8)
-
-        # ------------------------------------------------------ control sheet row
-        # `mdprint check` from the window: level, whether to open the report, and the
-        # verdict — the button lives in the action bar above this row
-        checkbar = ttk.Frame(right, padding=(0, 2, 0, 0))
-        checkbar.pack(side="bottom", fill="x")
-        ttk.Label(checkbar, text="Control sheet:", style="Hint.TLabel").pack(side="left")
-        self.var_check_level = tk.StringVar(value="as in the job")
-        self.cmb_check_level = ttk.Combobox(
-            checkbar, textvariable=self.var_check_level, state="readonly", width=27,
-            values=["as in the job"] + [LEVEL_TEXT[name] for name in overlay.OVERLAY_CHOICES])
-        self.cmb_check_level.pack(side="left", padx=(4, 0))
-        self.var_check_open = tk.BooleanVar(value=True)
-        ttk.Checkbutton(checkbar, text="Open report",
-                        variable=self.var_check_open).pack(side="left", padx=8)
-        ttk.Label(checkbar, text="guides, imposition check, one-sided report",
-                  style="Hint.TLabel").pack(side="left")
-
-        split = ttk.PanedWindow(right, orient="vertical")
-        split.pack(side="top", fill="both", expand=True)
-
-        # ---------------------------------------------------------- main row
-        # Three full-height panes: the preview sits wide in the middle, the CSS
-        # options and the output options are resizable sidebars to its right.
-        main = ttk.Frame(split)
-        main_split = ttk.PanedWindow(main, orient="horizontal")
-        main_split.pack(fill="both", expand=True)
-        self.main_split = main_split
-
-        # ---- left sidebar: a live 1:1 render of the logical page
-        # Its own pane, so the type you are setting stays in view while the CSS sidebar
-        # scrolls; the imposed sheet keeps the centre pane.  It rides the same debounce as
-        # the auto-preview but only renders while it is on screen and ticked — a second
-        # browser render per edit is worth watching (≈+0.35 s), not paying for blind.
-        settings = theme.load_settings()
-        self._live_shown = bool(settings.get("live_pane", False))
-
-        # ---- centre: page preview on top, geometry readout beneath it
-        centre = ttk.Frame(main_split)
-        centre_col = ttk.PanedWindow(centre, orient="vertical")
-        centre_col.pack(fill="both", expand=True)
-
-        prevbox = ttk.LabelFrame(centre_col, text="Page preview", padding=4)
-        head = ttk.Frame(prevbox)
-        head.pack(fill="x")
-        self.var_auto = tk.BooleanVar(value=True)
-        ttk.Checkbutton(head, text="Auto-update", variable=self.var_auto,
-                        command=self._auto_toggled).pack(side="left")
-        ttk.Label(head, text="Delay", style="Hint.TLabel").pack(side="left",
-                                                                     padx=(8, 2))
-        self.var_auto_delay = tk.IntVar(value=DEFAULT_AUTO_DELAY_MS)
-        ttk.Spinbox(head, from_=300, to=10000, increment=100, width=6,
-                    textvariable=self.var_auto_delay).pack(side="left")
-        ttk.Label(head, text="ms", style="Hint.TLabel").pack(side="left", padx=(2, 0))
-        self.preview = PdfPreview(prevbox, self.scratch,
-                                 on_pdf_guides=self._pdf_guides_changed)
-        self.preview.pack(fill="both", expand=True)
-
-        infobox = ttk.LabelFrame(centre_col, text="Geometry", padding=4)
-        self.text_info = tk.Text(infobox, height=10, width=34, wrap="none",
-                                 font=(theme.FONT_MONO, theme.FONT_SIZE), background=theme.TEXT_BG)
-        self.text_info.pack(fill="both", expand=True)
-        centre_col.add(prevbox, weight=5)
-        centre_col.add(infobox, weight=1)
-
-        # ---- right sidebar 1: the look settings, in tabs (full height)
-        # 15 stacked sections made a 3.8-metre scroll; grouped into a handful of tabs they
-        # are reachable, and a tab is a place you can find a group in.
-        css_box = ttk.Frame(main_split)
-        self.sidebar_box = css_box
-        book = ttk.Notebook(css_box)
-        book.pack(fill="both", expand=True)
-        self.notebook_format = book
-        self.sidebars: dict[str, ScrollFrame] = {}
-        #: tabs whose rows have not been built yet (see `_build_tab`)
-        self.pending_tabs: dict[str, tuple[str, ...]] = {}
-        # A *minimum* width request, not a size: the PanedWindow hands out space by weight
-        # (centre 5 : look 4 : output 3), so a fixed 320 px request from the older fixed-sidebar
-        # layout only made the panes fight over the initial split.
-        for tab_name, sections in F.SECTION_TABS:
-            scroll = ScrollFrame(book, width=PANE_MIN_W)
-            book.add(scroll, text=tab_name)
-            self.sidebars[tab_name] = scroll
-            self.pending_tabs[tab_name] = tuple(sections)
-        book.bind("<<NotebookTabChanged>>", lambda _e: self._build_visible_tab())
-        self._build_tab(F.SECTION_TABS[0][0])       # the tab you land on
-        # the CSS variables get a tab of their own rather than a seat below 118 rows
-        vars_scroll = ScrollFrame(book, width=PANE_MIN_W)
-        book.add(vars_scroll, text="Variables")
-        self.sidebars["Variables"] = vars_scroll
-        side = vars_scroll.inner
-        # tools/tests scroll a sidebar: the first format tab is the one the vars table used
-        # to sit under, so the name keeps pointing at a real pane
-        self.sidebar = self.sidebars[F.SECTION_TABS[0][0]]
-        head = ttk.Frame(side)
-        head.pack(fill="x", pady=(6, 0))
-        ttk.Label(head, text="CSS variables", style="Section.TLabel").pack(side="left")
-        self.var_varsort = tk.StringVar(value=self._saved_vars_sort())
-        ttk.Combobox(head, state="readonly", width=11, textvariable=self.var_varsort,
-                     values=("Name", "Source"),
-                     style="TCombobox").pack(side="right")
-        ttk.Button(head, text="Reload", width=7,
-                   command=lambda: self._refresh_vars(force=True)).pack(side="right")
-        self.tree_vars = ttk.Treeview(side, columns=("value", "source"), show="headings",
-                                      height=18, selectmode="browse")
-        self.tree_vars.heading("value", text="Value")
-        self.tree_vars.heading("source", text="From")
-        self.tree_vars.column("value", width=140, anchor="w")
-        self.tree_vars.column("source", width=64, anchor="w")
-        self.tree_vars.tag_configure("setting", foreground="#134e8e")
-        self.tree_vars.tag_configure("font-missing", foreground="#8a5a00")
-        self.tree_vars.tag_configure("style", foreground="#111111")
-        self.tree_vars.tag_configure("default", foreground="#6b6f78")   # was 3.1:1
-        self.tree_vars.pack(fill="x", padx=4, pady=(2, 0))
-        self.label_vars = ttk.Label(side, text="", wraplength=300, justify="left",
-                                    style="Hint.TLabel")
-        self.label_vars.pack(fill="x", pady=(4, 0))
-
-        # ---- right sidebar 2: output options (full height)
-        # The imposition plan (first output sheet only — pages 1 and 2) sits on
-        # top; the print set-up tabs fill the rest.
-        out_side = ttk.Frame(main_split)
-
-        # ---- live type, on top of the imposition plan (an output pane, not a fifth column)
-        # A 1:1 square of the logical page: the same sheet you will fold, at real size, so
-        # the type can be judged while the centre pane keeps showing the imposed sheet.
-        live_side = ttk.LabelFrame(out_side, text="Live type (1:1)", padding=2)
-        self.live_pane = live_side
-        live_head = ttk.Frame(live_side)
-        live_head.pack(fill="x")
-        # off by default: it is a second browser render per edit (~+0.35 s) and should be a
-        # decision.  Switch it on once (the tick, or View > Live type pane) and it stays on.
-        self.var_live = tk.BooleanVar(value=bool(settings.get("live_pane", False)))
-        ttk.Checkbutton(live_head, text="Live", variable=self.var_live,
-                        command=self.set_live_pane).pack(side="left")
-        Tooltip(live_head.winfo_children()[-1],
-                "render the logical page at 1:1 while you edit; unticking hides this pane "
-                "(a second browser render per edit, so it is switched separately)")
-        ttk.Button(live_head, text="Pop out", width=8,
-                   command=self.action_show_sample).pack(side="right")
-        self.var_spread = tk.BooleanVar(value=bool(settings.get("spread", False)))
-        spread_tick = ttk.Checkbutton(live_head, text="Spread", variable=self.var_spread,
-                                      command=self.set_spread)
-        spread_tick.pack(side="left", padx=(6, 0))
-        Tooltip(spread_tick,
-                "show the facing pair (2 | 3) instead of one page, with the inner margins at "
-                "the spine — the way the bound book reads")
-        self.live = PdfPreview(live_side, self.scratch, sample_mode=True,
-                               on_pdf_guides=self._pdf_guides_changed)
-        self.live.pack(fill="both", expand=True)
-        # 1:1 by default, measured at the pixel density of a 27" 4K screen: that is the
-        # "would this actually read at the size it prints?" view, which is what the pane is
-        # for.  The zoom combo can still go to Fit or a percentage.
-        self.live.set_zoom("Real (4K 27″)")
-        live_side.configure(height=250)
-        live_side.pack_propagate(False)
-
-        mapbox = ttk.LabelFrame(out_side, text="Imposition plan", padding=4)
-        self.mapbox = mapbox
-        mapbox.pack(fill="x", pady=(0, 4))
-        self.map = SheetMap(mapbox, height=120, max_sheets=1)
-        self.map.pack(fill="both", expand=True)
-
-        out_scroll = ScrollFrame(out_side, width=PANE_MIN_W)
-        out_scroll.pack(fill="both", expand=True)
-        notebook = out_scroll.inner
-        self.notebook = notebook
-        from ..tui.fields import SECTIONS_OUTPUT
-        # the print set-up only — every look setting is in the CSS sidebar
-        self.preset_strips: dict[str, PresetStrip] = {}
-        self._output_snapshot: dict[str, dict[str, str]] = {}
-        self._applying_preset = False
-        for tab in SECTIONS_OUTPUT:
-            frame = ttk.Frame(notebook)
-            frame.pack(fill="both", expand=True)
-            strip = PresetStrip(frame, on_pick=self.preset_apply)
-            strip.pack(fill="x", pady=(2, 4))
-            self.preset_strips[tab] = strip
-            form = FormGrid(frame, tab, self.job, on_change=self._output_changed,
-                            locks=self.locks, on_lock=self._on_lock_changed)
-            form.pack(fill="both", expand=True)
-            strip.form = form
-            self.forms[tab] = form
-        self._sync_preset_strips()
-        # a launched app shows the default job, which IS the default preset: seed
-        # the badge baseline so the first real edit against it reads as 'modified'
-        for tab, strip in self.preset_strips.items():
-            form = self.forms[tab]
-            self._output_snapshot[tab] = {k: str(v.get()) for k, v in form.vars.items()}
-
-        main_split.add(centre, weight=5)
-        main_split.add(css_box, weight=4)
-        main_split.add(out_side, weight=3)
-        if self._live_shown:
-            live_side.pack(fill="both", expand=False, before=mapbox)
-
-        # ---------------------------------------------------------- log
-        bottom = ttk.Frame(split)
-        bottom.pack_propagate(False)
-        bottom.configure(height=150)
-        logbox = ttk.LabelFrame(bottom, text="Log", padding=4)
-        logbox.pack(fill="both", expand=True)
-        self.log = LogPane(logbox, height=6)
-        self.log.pack(fill="both", expand=True)
-
-        split.add(main, weight=6)
-        split.add(bottom, weight=1)
 
     # ------------------------------------------------------------------ presets
-    def _refresh_presets(self, select: str | None = None) -> None:
-        """Rebuild the preset list (built-ins and user presets, sorted by name)."""
-        presets.LAST_SKIPPED.clear()          # reported below, so a bad preset is not a mystery
-        store = presets.all_presets()
-        if presets.LAST_SKIPPED:
-            names = ", ".join(name for name, _why in presets.LAST_SKIPPED[:3])
-            more = "" if len(presets.LAST_SKIPPED) <= 3 else f" (+{len(presets.LAST_SKIPPED) - 3})"
-            self.log.write(f"Presets skipped, could not be read: {names}{more} — "
-                           f"{presets.LAST_SKIPPED[0][1]}", "warn")
-        self.preset_names = list(store)
-        self.list_presets.delete(0, "end")
-        for name in self.preset_names:
-            mark = "" if presets.is_builtin(name) else "  *"
-            self.list_presets.insert("end", f"{name}{mark}")
-        target = select or self._last_preset
-        if target in self.preset_names:
-            index = self.preset_names.index(target)
-            self.list_presets.selection_clear(0, "end")
-            self.list_presets.selection_set(index)
-            self.list_presets.see(index)
-            self._show_preset(target)
 
-    def _show_preset(self, name: str) -> None:
-        try:
-            preset = presets.get_preset(name)
-        except KeyError:
-            return
-        kind = ("built-in (read-only — changes are saved as your own preset "
-                "with the same name)" if presets.is_builtin(name)
-                else "your own preset")
-        self.label_preset.configure(
-            text=f"{name} — {kind}\n{presets.describe(name, preset)}\n"
-                 f"style {preset.css.style_id or 'catalogue default'}")
 
-    def _selected_preset(self) -> str | None:
-        selection = self.list_presets.curselection()
-        if not selection:
-            return None
-        index = selection[0]
-        return self.preset_names[index] if index < len(self.preset_names) else None
 
     def _output_changed(self, key: str) -> None:
         """An edit on a print-set-up tab: replan and settle the 'modified' badge.
@@ -900,145 +335,14 @@ class MdprintGui(tk.Tk):
             current = {k: str(v.get()) for k, v in form.vars.items() if k in snapshot}
             strip.mark(None, modified=current != snapshot)
 
-    def _sync_preset_strips(self, applied: str | None = None) -> None:
-        """List the print set-up presets on each tab; `applied` clears '· modified'."""
-        names = presets.all_presets()          # includes custom and built-ins
-        for strip in self.preset_strips.values():
-            strip.set_presets(names)
-            strip.mark(applied)
 
-    def preset_apply(self, name: str | None = None) -> None:
-        """Load *every* value of a preset into the form (inputs and folder stay)."""
-        name = name or self._selected_preset()
-        if not name:
-            return
-        try:
-            chosen = presets.get_preset(name)
-        except KeyError:
-            return
-        self._collect()
-        locked = self._locked_text()
-        self.job = self._bind_job(presets.apply_to_job(self.job, chosen))
-        self._last_preset = name
-        self.var_mode.set(self.job.mode)
-        self._load_styles(self.var_filter.get())      # style_dir/font_dir may differ
-        self.forms_refresh()
-        kept = self._apply_locks(locked)
-        # a tab picker (or the sidebar list) applied the preset: clear the badges
-        self._applying_preset = True
-        try:
-            for tab, strip in self.preset_strips.items():
-                form = self.forms[tab]
-                self._output_snapshot[tab] = {
-                    k: str(v.get()) for k, v in form.vars.items()}
-                strip.mark(name)
-        finally:
-            self._applying_preset = False
-        self._select_current_style()
-        self._maybe_refresh_swatch(self.current_style_id())
-        self._show_preset(name)
-        self.log.write(f"Preset loaded: {name} ({presets.describe(name, chosen)})")
-        if kept:
-            self.log.write(f"kept pinned: {', '.join(kept)}", "warn")
-        self._schedule_plan(immediate=True)
 
-    def preset_update(self, name: str | None = None) -> None:
-        """Write the current form values back into the selected preset."""
-        name = name or self._selected_preset()
-        if not name:
-            messagebox.showinfo("mdprint",
-                                "Pick a preset on the left first.")
-            return
-        self._collect()
-        if presets.is_builtin(name) and not messagebox.askyesno(
-                "mdprint",
-                f"„{name}” is a built-in preset.\n\nYour values are saved as your own "
-                f"preset with the same name and shadow the "
-                f"built-in preset. Continue?"):
-            return
-        path = presets.save_preset(name, self.job)
-        self._last_preset = name
-        self._refresh_presets(select=name)
-        self.log.write(f"Preset updated: {name} → {path}", "ok")
-        self.var_status.set(f"Preset saved: {name}")
 
-    def preset_save_as(self) -> None:
-        self._collect()
-        name = simpledialog.askstring(
-            "Save preset", "Preset name:",
-            initialvalue=f"{self.job.mode}-{self.job.sheet.paper.lower()}")
-        if not name or not name.strip():
-            return
-        path = presets.save_preset(name.strip(), self.job)
-        self._last_preset = name.strip()
-        self._refresh_presets(select=self._last_preset)
-        self.log.write(f"Preset saved: {self._last_preset} → {path}", "ok")
 
-    def preset_rename(self) -> None:
-        name = self._selected_preset()
-        if not name:
-            return
-        if presets.is_builtin(name) and name not in presets.user_presets():
-            messagebox.showinfo("mdprint", "Built-in presets cannot be renamed — "
-                                           "use “Save as…”.")
-            return
-        new = simpledialog.askstring("Rename", "New name:", initialvalue=name)
-        if not new or not new.strip() or new.strip() == name:
-            return
-        try:
-            presets.rename_preset(name, new.strip())
-        except Exception as exc:
-            messagebox.showerror("mdprint", str(exc))
-            return
-        self._refresh_presets(select=new.strip())
-        self.log.write(f"Preset renamed: {name} → {new.strip()}", "ok")
 
-    def preset_delete(self) -> None:
-        name = self._selected_preset()
-        if not name:
-            return
-        if not messagebox.askyesno("mdprint", f"Delete preset “{name}”?"):
-            return
-        if presets.delete_preset(name):
-            self.log.write(f"Preset deleted: {name}", "ok")
-        else:
-            self.log.write(f"„{name}” is a built-in preset and stays.", "warn")
-        self._refresh_presets()
 
-    def preset_import(self) -> None:
-        path = filedialog.askopenfilename(title="Import presets",
-                                          filetypes=[("JSON", "*.json")])
-        if not path:
-            return
-        try:
-            touched = presets.import_presets(path)
-        except Exception as exc:
-            messagebox.showerror("mdprint", f"Import failed: {exc}")
-            return
-        self._refresh_presets(select=touched[0] if touched else None)
-        self.log.write(f"{len(touched)} preset(s) imported: "
-                       f"{', '.join(touched) or '—'}", "ok")
 
-    def preset_export(self) -> None:
-        path = filedialog.asksaveasfilename(
-            title="Export presets", defaultextension=".json",
-            initialfile="mdprint-presets.json", filetypes=[("JSON", "*.json")])
-        if not path:
-            return
-        try:
-            out = presets.export_presets(path)
-        except Exception as exc:
-            messagebox.showerror("mdprint", f"Export failed: {exc}")
-            return
-        self.log.write(f"Presets exported: {out}", "ok")
 
-    def preset_open_folder(self) -> None:
-        path = presets.store_path().parent
-        path.mkdir(parents=True, exist_ok=True)
-        try:
-            render.open_with_default_app(path)
-        except Exception as exc:
-            self.log.write(f"Folder not opened: {exc}", "warn")
 
     # ------------------------------------------------------------------ styles
     def _schedule_style_filter(self) -> None:
@@ -1099,42 +403,7 @@ class MdprintGui(tk.Tk):
             return
         self.apply_style(selection[0], from_tree=True)
 
-    def _build_visible_tab(self) -> None:
-        """Build the settings tab the user just opened (see `_build_tab`)."""
-        book = getattr(self, "notebook_format", None)
-        if book is None:
-            return
-        try:
-            self._build_tab(book.tab(book.select(), "text"))
-        except tk.TclError:
-            pass
 
-    def _build_tab(self, tab_name: str) -> None:
-        """Build one settings tab, the first time it is opened.
-
-        The sidebar is 118 rows of label + control; building every one of them at launch
-        cost a third of the start path, for tabs most sessions never open.  A form reads the
-        *current* job when it is built, so a lazily built tab is correct by construction —
-        and anything that walks every tab (the layout test, a theme change) still sees every
-        field, because opening it builds it.
-        """
-        sections = self.pending_tabs.pop(tab_name, None)
-        if not sections:
-            return
-        inner = self.sidebars[tab_name].inner
-        for section in sections:
-            head = ttk.Frame(inner)
-            head.pack(fill="x", pady=(2, 0))
-            ttk.Label(head, text=section, style="Section.TLabel").pack(side="left")
-            form = FormGrid(inner, section, self.job, on_change=self._schedule_plan,
-                            locks=self.locks, on_lock=self._on_lock_changed,
-                            on_font_pick=self.open_font_picker)
-            form.pack(fill="x")
-            self.forms[section] = form
-        if getattr(self, "_ready", False):
-            # a tab opened after launch: show the real values in force.  During construction
-            # the start path has its own refresh, and half the window does not exist yet.
-            self.refresh_plan()
 
     # ------------------------------------------------------------------ inputs
     def browse_input(self) -> None:
@@ -1165,26 +434,7 @@ class MdprintGui(tk.Tk):
             self.log.write(f"added: {p.name}")
             self._schedule_plan(immediate=True)
 
-    def _note_recent(self, path: str) -> None:
-        """Remember up to 8 recently opened Markdown files (newest first)."""
-        try:
-            recent = theme.load_settings().get("recent", [])
-            recent = [r for r in recent if r != path and Path(r).is_file()][:7]
-            theme.save_settings({"recent": [path, *recent]})
-            self._rebuild_recent()
-        except Exception:
-            pass
 
-    def _rebuild_recent(self) -> None:
-        recent = [r for r in theme.load_settings().get("recent", []) if Path(r).is_file()]
-        menu = getattr(self, "_recent_menu", None)
-        if menu is None:
-            return
-        menu.delete(0, "end")
-        if not recent:
-            menu.add_command(label="(none yet)", state="disabled")
-        for path in recent:
-            menu.add_command(label=Path(path).name, command=lambda p=path: self.add_input(p))
 
     def remove_inputs(self) -> None:
         for index in sorted(self.list_inputs.curselection(), reverse=True):
@@ -1436,173 +686,15 @@ class MdprintGui(tk.Tk):
     def current_style_id(self) -> str:
         return self.job.css.style_id or (self.style.id if self.style else "")
 
-    def _swatch_note(self, style, job: Job) -> str:
-        columns = job.content.columns
-        return (f"{style.id} · {str(job.sheet.paper).upper()}"
-                f" · {presets.columns_text(columns)}")
 
-    def _show_cached_swatch(self) -> None:
-        """Startup: display an already rendered swatch, never start a render.
 
-        Rendering at startup made the window slow to open and fought with the first
-        plan; a sample is one browser run each, so the pane fills itself only on
-        request („Neu“, the gallery, „alle vorbereiten“, or „automatisch“).
-        """
-        style_id = self.current_style_id()
-        if not style_id:
-            return
-        cached = self.swatch_path_for(style_id)
-        if cached is not None:
-            try:
-                style = get_style(style_id, self.job.css.style_dir or None)
-                self.swatch.show(cached, self._swatch_note(style, self.job))
-                return
-            except Exception:
-                pass
-        self.swatch.set_status(f"Style sample “{style_id}” not drawn — “New” renders it.")
 
-    def swatch_path_for(self, style_id: str, *, tier: str = "exact") -> Path | None:
-        """Cached swatch PNG for a style at the current settings, or None."""
-        if not style_id:
-            return None
-        try:
-            style = get_style(style_id, self.job.css.style_dir or None)
-            job = presets.capture(self.job)
-            _, png = swatchlib.swatch_paths(job, style, self._swatch_dir, style_id,
-                                            tier=tier)
-        except Exception:
-            return None
-        return png if png.is_file() else None
 
-    def request_swatch(self, style_id: str, listener=None, *,
-                       tier: str = "exact") -> Path | None:
-        """The cached PNG, or queue a render and call `listener(id, png)` when done.
 
-        One worker renders one swatch at a time, so the pane, the style gallery and the
-        background pre-warm all share a single line instead of launching Edge in parallel.
-        ``tier`` picks the cache family: exact samples for the pane, cheaper catalogue
-        cards for the gallery.
-        """
-        cached = self.swatch_path_for(style_id, tier=tier)
-        if cached is not None:
-            if listener is not None:
-                listener(style_id, cached)
-            return cached
-        if listener is not None:
-            self._swatch_listeners.append((style_id, listener))
-        try:
-            job = presets.capture(self.job)
-            key = swatchlib.swatch_key(job, style_id, tier=tier)
-        except Exception as exc:
-            self.log.write(f"Style sample not possible: {exc}", "warn")
-            return None
-        if not any(style_id == sid and tier == t
-                   for sid, _key, _job, t in self._swatch_pending):
-            self._swatch_pending.append((style_id, key, job, tier))
-        self._start_swatch_worker()
-        return None
 
-    def _start_swatch_worker(self) -> None:
-        if self._swatch_thread is not None and self._swatch_thread.is_alive():
-            return
-        if not self._swatch_pending:
-            return
-        self._swatch_thread = threading.Thread(target=self._swatch_worker, daemon=True)
-        self._swatch_thread.start()
 
-    def _swatch_worker(self) -> None:
-        while self._swatch_pending:
-            style_id, key, job, tier = self._swatch_pending.pop(0)
-            started = time.perf_counter()
-            try:
-                style = get_style(style_id, job.css.style_dir or None)
-                png = swatchlib.swatch_png(job, style, self._swatch_dir,
-                                           style_id=style_id, tier=tier)
-                self._queue.put(("swatch_img", (style_id, key, str(png),
-                                                time.perf_counter() - started)))
-            except Exception as exc:
-                self._queue.put(("swatch_error", f"{style_id}: {exc}"))
-        self._swatch_thread = None
-        self._queue.put(("swatch_idle", None))
 
-    def _swatch_img(self, style_id: str, key: str, png: str, seconds: float) -> None:
-        want = self._swatch_want
-        if want is not None and want[0] == style_id:
-            try:
-                style = get_style(style_id, self.job.css.style_dir or None)
-                self.swatch.show(png, self._swatch_note(style, self.job))
-                self.var_status.set(f"Style sample in {seconds * 1000:.0f} ms")
-            except Exception as exc:
-                self.log.write(f"Style sample not displayable: {exc}", "warn")
-        elif want is not None and self._swatch_thread is None:
-            self._refresh_swatch(want[0])       # a newer request was waiting
-        self._notify_swatch_listeners(style_id, png)
-        if self._prewarm_batch > 0:
-            self._prewarm_batch -= 1
-            if self._prewarm_batch == 0:
-                self.log.write(f"Style samples ready ({len(self.style_list)} styles) — "
-                               f"compare styles visually now.", "ok")
 
-    def _notify_swatch_listeners(self, style_id: str, png) -> None:
-        keep: list = []
-        for sid, listener in self._swatch_listeners:
-            if sid != style_id:
-                keep.append((sid, listener))
-                continue
-            try:
-                listener(style_id, png)
-            except Exception as exc:
-                self.log.write(f"Style sample display failed: {exc}", "warn")
-        self._swatch_listeners = keep
-
-    def _maybe_refresh_swatch(self, style_id: str, force: bool = False) -> None:
-        """Follow-the-style path: show a cached sample, render only when opted in.
-
-        Every style sample is a separate browser render, so nothing renders by itself
-        unless „automatisch" is ticked (default off).  With it off the pane shows a
-        cached sample if there is one and otherwise a hint pointing at „Neu".
-        """
-        if not style_id:
-            return
-        if force or self.var_swatch_auto.get():
-            self._refresh_swatch(style_id, force=force)
-            return
-        try:
-            style = get_style(style_id, self.job.css.style_dir or None)
-            cached = self.swatch_path_for(style_id)
-        except Exception as exc:
-            self.swatch.set_status(f"Style sample not possible: {exc}")
-            return
-        if cached:
-            self.swatch.show(cached, self._swatch_note(style, presets.capture(self.job)))
-        else:
-            self.swatch.set_status(f"Style sample “{style_id}” off — “New” renders it.")
-
-    def _refresh_swatch(self, style_id: str, force: bool = False) -> None:
-        """Show the rendered style sample, rendering it off-thread if needed."""
-        if not style_id:
-            return
-        try:
-            style = get_style(style_id, self.job.css.style_dir or None)
-            job = presets.capture(self.job)
-            _, png = swatchlib.swatch_paths(job, style, self._swatch_dir, style_id)
-        except Exception as exc:
-            self.swatch.set_status(f"Style sample not possible: {exc}")
-            return
-        if self._swatch_thread is not None and not self._swatch_thread.is_alive():
-            self._swatch_thread = None
-        note = self._swatch_note(style, job)
-        if png.is_file() and not force:
-            self.swatch.show(png, note)
-            return
-        if force:
-            try:
-                png.unlink(missing_ok=True)
-            except OSError:
-                pass
-        self.swatch.set_status(f"Style sample “{style_id}” is being rendered …")
-        self._swatch_want = (style_id, swatchlib.swatch_key(job, style_id))
-        self.request_swatch(style_id)
 
     def open_font_picker(self, key: str | None = None) -> None:
         """Open the font browser (one per window); `key` says which field asked."""
@@ -2386,23 +1478,6 @@ class MdprintGui(tk.Tk):
             self._maybe_auto_preview()
 
     # ------------------------------------------------------------------ preview
-    def _recent_pdf(self) -> Path | None:
-        """Newest print PDF belonging to the current inputs (fallback: last build)."""
-        if self.last_results and Path(self.last_results[-1].print_pdf).is_file():
-            return Path(self.last_results[-1].print_pdf)
-        candidates: list[Path] = []
-        for src in self.job.inputs:
-            folder = Path(self.job.output_dir) if self.job.output_dir else Path(src).parent
-            if folder.is_dir():
-                # the reading copy (_Leseseiten.pdf, historically "Reading pages") is
-                # written *after* the imposed sheet, so without this it would win the
-                # mtime race and Ctrl+O/the preview would open the reading copy
-                candidates += [p for p in folder.glob(f"{Path(src).stem}*.pdf")
-                               if not p.stem.endswith("_Leseseiten")
-                               and not p.stem.endswith("Reading pages")]
-        if not candidates:
-            return None
-        return max(candidates, key=lambda p: p.stat().st_mtime)
 
     @staticmethod
     def _reader_sibling(print_pdf: Path | None) -> Path | None:
@@ -2597,43 +1672,7 @@ class MdprintGui(tk.Tk):
         self._prewarm_now(force=True)
         self.log.write("Warming the renderer… first build will be fast.", "ok")
 
-    def _prewarm_now(self, force: bool = False) -> None:
-        """Amortise the cold renderer start: print one blank page in the background.
 
-        The first real build/preview then rides the already-running warm browser
-        (≈0.6 s instead of 3.5–5 s).  Runs at most once per process, only once
-        the window has been idle long enough not to disturb the startup budget, is
-        skipped once a build has already warmed the browser, and is off in the test
-        harness (MDPRINT_PREWARM=0).
-        """
-        if _PREWARMED.get("done") or (self._busy or self.last_results):
-            return
-        if not force and time.time() - self._created < 1.5:
-            self._prewarm_timer = self.after(200, self._prewarm_now)   # re-arm: gate
-            return
-        env = os.environ.get("MDPRINT_PREWARM", "1").lower()
-        if env in ("0", "off", "false", "no", ""):
-            _PREWARMED["done"] = True
-            return
-        _PREWARMED["done"] = True
-        threading.Thread(target=self._prewarm_thread, daemon=True).start()
-
-    def _prewarm_thread(self) -> None:
-        # importing render is the point: it starts the shared warm browser, and the first
-        # real build then finds it already running (this used to `del render` and then call
-        # it, so the NameError was swallowed and nothing was ever pre-warmed)
-        from .. import render
-        try:
-            probe = Path(self.scratch) / "prewarm.html"
-            probe.write_text(
-                "<html><head><style>@page{size:105mm 148mm;margin:0}"
-                "body{font:1px sans-serif}</style></head><body>.</body></html>",
-                encoding="utf-8")
-            render.render_html_to_pdf(probe, probe.with_suffix(".pdf"))
-            probe.unlink(missing_ok=True)
-            probe.with_suffix(".pdf").unlink(missing_ok=True)
-        except Exception:
-            pass            # best effort: the cold path remains the fallback
 
 
     def _text_window(self, title: str, content: str) -> None:

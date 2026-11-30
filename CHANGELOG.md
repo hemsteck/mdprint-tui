@@ -2,6 +2,35 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.12.0
+
+Phase 2 finished: the window is split into mixins, and `gui/app.py` is 947 lines smaller.
+
+### Changed
+- **`gui/app.py` — 2,666 → 1,719 lines.** It keeps what the window *is* (state, menu, worker
+  queue, action handlers) and delegates three clusters to mixins, moved verbatim:
+  - `gui/layout.py` — the sidebar, the panes and the widgets they are built from;
+  - `gui/swatch_ctl.py` — style thumbnails, the prewarm pass and its listeners;
+  - `gui/presets_ui.py` — save/load/rename/delete/import/export and the recent-jobs list.
+
+  Method bodies were copied exactly, so the change is verifiable by behaviour rather than by
+  reading; the class's method clusters were measured first (`preset` ×8, `build` ×8, `swatch`
+  ×4), not guessed.
+- **`gui/const.py`** — the timing, sizing and test-mode constants that all three mixins need.
+  Splitting the window without this means the same value defined twice in one commit, which is
+  what happened for exactly one commit.
+- The shared per-day swatch cache (`_PREWARMED`) now lives with the cluster that owns it.
+
+### Tests
+- `out/_shots/split_smoke.py` — one method per cluster, called outside the unittest runner
+  (15 checks, 0.9 s): a widget built by `_build_left`, a tab rebuilt, the preset list refreshed,
+  a swatch requested, `set_live_pane` toggled both ways, and the re-exported constants compared
+  with `const.py`.
+- The GUI test modules still cannot run under the unittest runner in this environment — every
+  one of them stalls inside `app.update()` in `setUp`, which the suite watchdog now names
+  precisely instead of hanging. That is why the evidence for a move refactor is a behavioural
+  probe, not a green module.
+
 ## 1.11.0
 
 Font reporting that tells the truth, and a test suite that can no longer hang silently.
