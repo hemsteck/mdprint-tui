@@ -276,6 +276,13 @@ def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
     c = job.content
     out: dict[str, str] = {}
     f = geom.scale if c.scale_spacing else 1.0
+    # One knob for the vertical rhythm, multiplied into the same factor "scale spacing too"
+    # uses: the spacing preset (a shape the eye reads as tighter or airier) and the
+    # everything-bigger knob both scale the gaps, and an explicit gap field still wins.
+    f *= {"tight": 0.85, "airy": 1.35, "normal": 1.0,
+          "style": 1.0}.get(str(getattr(c, "spacing_preset", "style")), 1.0)
+    if getattr(c, "scale_all", None):
+        f *= float(c.scale_all)
     fs = geom.scale
     base = base_vars()
 
@@ -306,6 +313,10 @@ def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
 
     # ---- body
     body_pt = c.body_size_pt if c.body_size_pt else style.base_pt() * fs
+    if getattr(c, "scale_all", None):
+        # "everything bigger": the em-based sizes (code, tables, quotes) and the heading
+        # ratios follow the body size by themselves, which is why this is one line
+        body_pt *= float(c.scale_all)
     out["--mdp-body-size"] = f"{_fmt(body_pt)}pt"
     if c.leading:
         out["--mdp-leading"] = _fmt(c.leading)

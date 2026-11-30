@@ -2,6 +2,25 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.13.0
+
+Two knobs for the whole page, and the settings surface one notch smaller.
+
+### Added
+- **`spacing_preset`** (`style | tight | normal | airy`) — one knob for the entire vertical
+  rhythm: it multiplies the same factor the *scale spacing too* switch uses, so the style still
+  sets the shape of the page and an explicit gap field still wins over it. Measured through the
+  effective table: airy ×1.35, tight ×0.85, on every gap in the family (paragraph, block,
+  heading above/below, rule) and on nothing else.
+- **`scale_all`** — one knob for "make everything bigger", for reading at arm's length: type and
+  spacing together (×1.3 lifts the body from 7.5 pt to 9.75 pt and the gaps with it). The
+  em-based sizes (code, tables, quotes) and the heading ratios follow the body size by
+  themselves, which is why it is one line of code rather than eight.
+
+`tests/test_finishing.py::TypographyKnobTest` holds all of it: the family moves together, the
+type does not move with a spacing preset, both knobs compose, and a hand-set gap field beats
+them both.
+
 ## 1.12.0
 
 Phase 2 finished: the window is split into mixins, and `gui/app.py` is 947 lines smaller.

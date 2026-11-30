@@ -371,6 +371,63 @@ An unknown name.
         self.assertIn("var(--mdp-shade)", block)
 
 
+class TypographyKnobTest(unittest.TestCase):
+    """The two knobs that make a page easier to read, measured through the effective table."""
+
+    def setUp(self):
+        from mdprint import geometry, presets
+        from mdprint.styles import get_style
+        self.geometry, self.presets = geometry, presets
+        self.style = get_style(None)
+
+    def effective(self, **content):
+        from mdprint import cssbuild
+        job = self.presets.default_job()
+        for key, value in content.items():
+            setattr(job.content, key, value)
+        geom = self.geometry.resolve(job, self.style)
+        return cssbuild.effective_vars(job, self.style, geom)
+
+    def gap(self, table, name="--mdp-para-gap"):
+        return float(str(table[name]).removesuffix("mm"))
+
+    def test_a_spacing_preset_moves_the_whole_gap_family(self):
+        base = self.effective()
+        airy = self.effective(spacing_preset="airy")
+        tight = self.effective(spacing_preset="tight")
+        self.assertAlmostEqual(self.gap(airy) / self.gap(base), 1.35, places=2)
+        self.assertAlmostEqual(self.gap(tight) / self.gap(base), 0.85, places=2)
+        # …and it is the whole family, not one gap
+        for name in ("--mdp-block-gap", "--mdp-heading-gap-above", "--mdp-hr-gap"):
+            with self.subTest(var=name):
+                self.assertAlmostEqual(self.gap(airy, name) / self.gap(base, name), 1.35,
+                                       places=2)
+
+    def test_a_spacing_preset_leaves_the_type_alone(self):
+        base = self.effective()
+        self.assertEqual(self.effective(spacing_preset="airy")["--mdp-body-size"],
+                         base["--mdp-body-size"])
+
+    def test_everything_scales_type_and_spacing_together(self):
+        base = self.effective()
+        big = self.effective(scale_all=1.3)
+        self.assertAlmostEqual(float(str(big["--mdp-body-size"]).removesuffix("pt"))
+                               / float(str(base["--mdp-body-size"]).removesuffix("pt")),
+                               1.3, places=2)
+        self.assertAlmostEqual(self.gap(big) / self.gap(base), 1.3, places=2)
+
+    def test_an_explicit_gap_field_beats_both_knobs(self):
+        table = self.effective(spacing_preset="airy", para_gap_mm=1.0)
+        self.assertEqual(self.gap(table), 1.0)
+
+    def test_style_is_the_default_and_does_nothing(self):
+        base = self.effective()
+        self.assertEqual(self.effective(spacing_preset="style")["--mdp-para-gap"],
+                         base["--mdp-para-gap"])
+        self.assertEqual(self.effective(scale_all=None)["--mdp-body-size"],
+                         base["--mdp-body-size"])
+
+
 class PrintedFinishingTest(FinishingTestBase):
     """One real build: the options have to survive into the PDF."""
 

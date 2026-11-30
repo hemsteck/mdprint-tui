@@ -248,6 +248,13 @@ FIELDS: tuple[Field, ...] = (
          ("auto", "pretty", "balance"),
          "auto = the browser's greedy breaker; pretty = avoid a one-word last line "
          "(Chromium 117+); balance = even out headings"),
+    _fmt("content.spacing_preset", "Spacing", "Layout", "enum",
+         ("style", "tight", "normal", "airy"),
+         "one knob for the whole vertical rhythm: tight squeezes the gap family (0.85×), airy "
+         "opens it (1.35×) — the style still sets the shape, and an explicit gap field wins"),
+    _slider("content.scale_all", "Everything ×", "Layout", 0.8, 1.6, 0.05, 1.0,
+            "type and spacing together, for reading at arm's length: the em-based sizes "
+            "(code, tables, quotes) and the heading ratios follow the body size"),
     _fmt("content.keep_headings_with_next", "Keep a heading with its text", "Layout", "bool",
          (), "a heading never sits alone at the foot of a page"),
     _fmt("content.keep_figures_together", "Keep a figure with its caption", "Layout", "bool",

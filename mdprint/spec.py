@@ -56,6 +56,13 @@ class ContentSpec:
     #: extra *inner* margin for a bound document: applied with @page :left/:right so the
     #: spine side of every page gets the room and the type block keeps its width
     binding_mm: float = 0.0
+    #: one knob for the whole vertical rhythm: tight/normal/airy multiplies the same factor
+    #: the "scale spacing too" switch uses, so the style still sets the shape and an explicit
+    #: gap field still wins over both
+    spacing_preset: str = "style"       # style|tight|normal|airy
+    #: one knob for "make everything bigger": type and spacing together (a page for someone
+    #: who reads at arm's length), on top of whatever else the job does
+    scale_all: float | None = None
     #: Chromium 117+: "pretty" lets the breaker avoid a one-word last line, "balance" evens
     #: out headings; "auto" is the browser's own greedy breaker
     text_wrap: str = "auto"
