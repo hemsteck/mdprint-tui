@@ -2,6 +2,48 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.4.0
+
+### Changed
+- **The auto-preview is twice as quick to settle and typesets twice as much.** The delay
+  after the last edit is now **500 ms** (was 1 200) and it typesets the first **9 000**
+  characters (was 4 200), so the sheet looks as full as the printed page while the pane still
+  feels live: measured with the warm browser and a cold cache, 9 000 costs nothing against
+  4 200 (0.44 s vs 0.44 s minimum on the booklet path — the browser's fixed print cost
+  dominates; 20 000 would cost ~0.2 s more).
+- **`Sheet` is the preview's default source and its first entry**; *Reading pages* is only
+  offered once a build has written the reader copy, and the radio snaps back to *Sheet* if it
+  is not there. The pane's labels say *Sheet* rather than the file name only.
+
+### Added
+- **The 1:1 type sample is a window of its own** (`Type sample…`, *Build ▸ Type sample*,
+  Ctrl+Shift+T, Esc closes) and it is **live**: while it is open it re-renders whenever the
+  look or the document changes, with the same coalescing as the auto-preview, and it carries
+  the logical page geometry so the type-area guides work in it. As a pane source it used to
+  *replace* the sheet you were looking at and never refreshed; the pane now has two sources
+  and the sample has its own 3 000-character budget (it is one page of type).
+
+### Fixed
+- **The preview pane no longer holds the shown PDF open.** A kept-open handle locks the file
+  on Windows (WinError 32): a rebuild overwriting it or a user deleting it would fail. Rasters
+  and decoded images are cached instead, which is where the time actually goes.
+- **A vanished or unreadable preview file degrades instead of raising.** `load_pdf` and the
+  render path now report *preview unavailable: …* in the label — before, a deleted PDF raised
+  straight out of the pump.
+- Pending `after()` jobs (resize debounce, neighbour prefetch) are cancelled in
+  `PdfPreview.destroy()`, so they cannot fire on a widget that is going away.
+
+### Performance (preview pane)
+- **The last six decoded page images stay in memory** (keyed by raster path + mtime, so a
+  re-rendered page can never be served stale): zooming and paging back and forth no longer
+  re-reads and re-decodes the PNG through Tk on every paint.
+- **The neighbouring page is rastered in idle time**, so `▶` finds its image on disk.
+- ***Fit* snaps the raster dpi to a 12-dpi grid** (rounding down, so a Fit still fits):
+  dragging a sash reuses one raster instead of creating a new cache file per pixel of width.
+  *Width* is deliberately **not** snapped — it promises to fill the pane exactly.
+- The auto-preview is **skipped while the window is minimised** and catches up on restore
+  (`<Map>`), instead of rendering a sheet nobody can see.
+
 ## 1.3.0
 
 ### Added

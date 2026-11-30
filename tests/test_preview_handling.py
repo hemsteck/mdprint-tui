@@ -1,0 +1,269 @@
+"""Preview handling: the live budget, the detached type sample, and the raster caches.
+
+The auto-preview's delay and character budget are a product decision, not an implementation
+detail: they decide whether the pane feels live and whether the first sheet looks as full as
+the printed one.  The type sample is now its own window (and live), and the rasters have a
+decoded-image cache and a neighbour prefetch.
+"""
+from __future__ import annotations
+
+import queue
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import pymupdf as fitz
+
+from mdprint import pipeline, presets
+from mdprint.gui import app as gui_app
+from mdprint.gui import widgets
+from tests.test_gui import SAMPLE, GuiTestCase, fake_pdf
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def radio_texts(widget) -> list[str]:
+    """The labels of every radio button under `widget`, in creation order."""
+    found: list[str] = []
+    for child in widget.winfo_children():
+        if isinstance(child, widgets.ttk.Radiobutton):
+            found.append(str(child.cget("text")))
+        found += radio_texts(child)
+    return found
+
+
+class _WorkerStub:
+    """Just enough app for the worker bodies, which only touch the queue."""
+
+    def __init__(self):
+        self._queue = queue.Queue()
+        self.sent: list[tuple] = []
+        self._queue.put = self.sent.append       # capture instead of a real queue
+
+
+class PreviewBudgetTest(unittest.TestCase):
+    def test_the_auto_preview_delay_is_half_a_second(self):
+        self.assertEqual(gui_app.DEFAULT_AUTO_DELAY_MS, 500)
+
+    def test_the_auto_preview_typesets_a_fuller_sheet(self):
+        self.assertEqual(gui_app.AUTO_PREVIEW_CHARS, 9000)
+        self.assertGreater(gui_app.AUTO_PREVIEW_CHARS, 4200,
+                           "a 4 200-character slice left the first sheet half empty")
+
+    def test_the_auto_worker_passes_the_character_budget(self):
+        stub = _WorkerStub()
+        seen: dict = {}
+
+        def fake_render(job, source, **kwargs):
+            seen.update(kwargs)
+            return Path("preview.pdf")
+
+        with mock.patch.object(gui_app, "get_style", lambda *a, **k: object()), \
+                mock.patch.object(pipeline, "render_first_sheet", fake_render):
+            gui_app.MdprintGui._auto_preview_worker(stub, presets.default_job(), "a.md", "")
+        self.assertEqual(seen.get("char_limit"), gui_app.AUTO_PREVIEW_CHARS)
+        kind, payload = stub.sent[0]
+        self.assertEqual(kind, "auto")
+        self.assertEqual(payload[0], "preview.pdf")
+
+    def test_the_sample_keeps_its_own_smaller_budget(self):
+        """A 1:1 type sample is *one* page of type; 9 000 characters would not fit it."""
+        stub = _WorkerStub()
+        seen: dict = {}
+
+        def fake_page(job, source, **kwargs):
+            seen.update(kwargs)
+            return Path("sample.pdf")
+
+        with mock.patch.object(gui_app, "get_style", lambda *a, **k: object()), \
+                mock.patch.object(pipeline, "render_first_page", fake_page):
+            gui_app.MdprintGui._sample_worker(stub, presets.default_job(), "a.md", "")
+        self.assertEqual(seen.get("char_limit"), gui_app.SAMPLE_CHARS)
+        self.assertEqual(seen.get("pages"), 1)
+        kind, payload = stub.sent[0]
+        self.assertEqual(kind, "sample")
+        self.assertEqual(payload[0], "sample.pdf")
+        self.assertIsInstance(payload[1], float)      # the elapsed time travels with it
+
+
+class PreviewSourceTest(GuiTestCase):
+    def test_sheet_is_the_default_and_the_first_choice(self):
+        app = self.make_app()
+        self.assertEqual(app.preview.var_source.get(), "print")
+        labels = radio_texts(app.preview)
+        self.assertEqual(labels, ["Sheet", "Reading pages"],
+                         "Sheet must lead, and the type sample is no longer a source")
+
+    def test_a_missing_reading_copy_falls_back_to_the_sheet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self.make_app()
+            app.preview.set_sources(fake_pdf(tmp, pages=2), None)
+            app.preview.var_source.set("reader")
+            app.preview._source_changed()
+            self.assertEqual(app.preview.var_source.get(), "print")
+
+
+class RasterCacheTest(GuiTestCase):
+    def test_the_quantised_dpi_only_snaps_downwards(self):
+        app = self.make_app()
+        self.assertEqual(app.preview._quantise_dpi(121), 120)
+        self.assertEqual(app.preview._quantise_dpi(12), 12)
+        self.assertEqual(app.preview._quantise_dpi(5), 12)     # never zero
+        self.assertLessEqual(app.preview._quantise_dpi(133), 133)
+
+    def test_a_decoded_page_is_reused_and_the_cache_is_bounded(self):
+        app = self.make_app()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            doc = fitz.open()
+            page = doc.new_page(width=200, height=200)
+            page.insert_text((20, 40), "x")
+            png = tmp / "page.png"
+            page.get_pixmap(dpi=40).save(png)
+            doc.close()
+
+            first = app.preview._image_for(png)
+            self.assertIs(app.preview._image_for(png), first,
+                          "the same raster must not be decoded twice")
+            for index in range(app.preview.IMAGE_CACHE + 2):
+                other = tmp / f"page{index}.png"
+                other.write_bytes(png.read_bytes())
+                app.preview._image_for(other)
+            self.assertLessEqual(len(app.preview._images), app.preview.IMAGE_CACHE)
+
+    def test_the_neighbour_page_is_prefetched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self.make_app()
+            pdf = fake_pdf(tmp, pages=3)
+            app.preview.set_sources(pdf, None)
+            app.preview.var_all_pages.set(True)
+            app.preview._pages_scope_changed()
+            app.preview.index = 0
+            app.preview._prefetch_neighbour()
+            expected = app.scratch / f"preview_{pdf.stem}_1_{app.preview._last_dpi}.png"
+            self.assertTrue(expected.is_file(), "paging forward should find a raster ready")
+
+    def test_the_pane_does_not_hold_the_pdf_open(self):
+        """An open handle locks the file on Windows: rebuilds and deletes would fail."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self.make_app()
+            pdf = fake_pdf(tmp, pages=2)
+            app.preview.set_sources(pdf, None)
+            pdf.unlink()                     # WinError 32 if a handle were still held
+            self.assertFalse(pdf.exists())
+            app.preview._render_current()    # and a re-render degrades instead of raising
+            self.assertIn("preview", app.preview.label_info.cget("text"))
+
+
+class DetachedSampleTest(GuiTestCase):
+    def _drain(self, app, seconds: float = 4.0) -> None:
+        """Pump the app until the sample worker has delivered its result."""
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            app.update()
+            app._pump()
+            if not app._sample_running:
+                return
+            time.sleep(0.02)
+        self.fail("the sample worker never delivered")
+
+    def _open(self, app, tmp, pages: int = 1):
+        """Open the sample window with a real (fake) PDF standing in for the render.
+
+        The patch stays active for the whole test: several tests ask for another render, and
+        without it that would start a real browser run.
+        """
+        app.job.inputs = [str(SAMPLE)]
+        pdf = fake_pdf(tmp, pages=pages)
+        patcher = mock.patch.object(pipeline, "render_first_page", return_value=pdf)
+        render = patcher.start()
+        self.addCleanup(patcher.stop)
+        app.action_show_sample()
+        self._drain(app)
+        window = app.sample_window()
+        self.addCleanup(lambda: window.destroy() if window is not None
+                        and window.winfo_exists() else None)
+        return window, render
+
+    def test_the_window_is_its_own_preview_with_no_source_switch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self.make_app()
+            window, _render = self._open(app, tmp)
+        self.assertIsNotNone(window)
+        self.assertTrue(window.preview.sample_mode)
+        self.assertEqual(radio_texts(window.preview), [],
+                         "a type sample has exactly one source")
+        self.assertFalse(hasattr(window.preview, "var_pdf_guides"))
+        self.assertEqual(window.preview.var_zoom.get(), "100 %")
+        self.assertEqual(window.preview.page_count, 1, "the rendered sample is displayed")
+
+    def test_repeated_calls_reuse_the_same_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self.make_app()
+            first, render = self._open(app, tmp)
+            app.action_show_sample()
+            self._drain(app)
+            self.assertIs(app.sample_window(), first, "a second call must raise, not rebuild")
+            self.assertGreater(render.call_count, 1, "and it re-renders on request")
+
+    def test_it_re_renders_live_when_the_look_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self.make_app()
+            _window, render = self._open(app, tmp)
+            settled = render.call_count
+            app.job.content.body_size_pt = float(app.job.content.body_size_pt) + 1.0
+            app._maybe_sample_refresh(None)
+            self._drain(app)
+            self.assertGreater(render.call_count, settled,
+                               "a look change must reach the live sample")
+
+    def test_live_can_be_switched_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self.make_app()
+            window, render = self._open(app, tmp)
+            window.var_live.set(False)
+            settled = render.call_count
+            app.job.content.body_size_pt = float(app.job.content.body_size_pt) + 1.0
+            app._maybe_sample_refresh(None)
+            self._drain(app)
+            self.assertEqual(render.call_count, settled, "“live” off means no re-render")
+
+    def test_closing_the_window_forgets_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self.make_app()
+            window, _render = self._open(app, tmp)
+            app._close_sample_window()
+            self.assertIsNone(app.sample_window())
+            self.assertIsNone(app._sample_fp)
+            app._maybe_sample_refresh(None)          # must be harmless with no window
+
+    def test_the_shortcut_and_the_button_both_open_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self.make_app()
+            self.assertIn("<Control-Shift-Key-T>", app.bind_all(),
+                          "Ctrl+Shift+T must be bound to the type sample")
+            app.job.inputs = [str(SAMPLE)]
+            pdf = fake_pdf(tmp, pages=1)
+            button = self._button(app, "Type sample…")
+            self.assertIsNotNone(button, "the action bar needs a Type sample… button")
+            with mock.patch.object(pipeline, "render_first_page", return_value=pdf):
+                self.assertIsNone(app.sample_window())
+                button.invoke()
+                self._drain(app)
+            self.assertIsNotNone(app.sample_window(), "the button must open the window")
+
+    @staticmethod
+    def _button(widget, label: str):
+        for child in widget.winfo_children():
+            if isinstance(child, widgets.ttk.Button) and str(child.cget("text")) == label:
+                return child
+            found = DetachedSampleTest._button(child, label)
+            if found is not None:
+                return found
+        return None
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -93,11 +93,24 @@ tree grouped by family with filter, resizable sash panes, a rendered page previe
 frame) and a coloured log; the TUI stays available for terminals but gets the same presets.
 
 **Auto-update preview** (checkbox above the preview, off by default): after every value
-change the first page is re-typeset with the current CSS and drawn into the preview pane —
-debounced by the *Delay* spinbox (default 1200 ms), coalesced while a render is
-running, skipped while a build is in progress, and written to the scratch cache instead of
-the output folder.  The manual preview (Ctrl+R) still shows the *last built* PDF and can
-switch between reading pages and printed sheets.
+change the full first *sheet* is re-typeset with the current CSS and drawn into the preview
+pane — debounced by the *Delay* spinbox (default **500 ms**), coalesced while a render is
+running, skipped while a build is in progress or while the window is minimised (it catches
+up on restore), and written to the scratch cache instead of the output folder.  The first
+**9 000 characters** are typeset, which is what makes the sheet look as full as the printed
+one; measured with the warm browser, that is free against the old 4 200 (0.44 s vs 0.44 s
+minimum — the browser's fixed print cost dominates, 20 000 characters would cost ~0.2 s
+more).  The manual preview (Ctrl+R) still shows the *last built* PDF and can switch between
+reading pages and printed sheets.
+
+**The type sample is its own window** (`Type sample…` in the action bar, *Build ▸ Type
+sample*, **Ctrl+Shift+T**, Esc closes): the document's opening typeset with the current
+stylesheet at 100 %, so a 7.5 pt body is 7.5 pt on screen.  It used to be the preview pane's
+third source — selecting it *replaced* the sheet you were looking at and nothing re-rendered
+while you kept editing.  Now it sits beside the pane, **live**: while it is open (and the
+`live` box is ticked) it re-renders whenever the look or the document changes, including the
+type-area guides at the logical page's geometry.  Its own budget stays at 3 000 characters —
+a 1:1 sample is *one* page of type.
 
 **Zoom and pan**: the preview starts fitted (page inside a square frame, *Fit*), and the
 zoom box / `−` `+` / `1:1` buttons switch to fixed magnifications (50 % … 300 %; 100 % ≈ real
@@ -204,12 +217,21 @@ app, so the GUI looks the same on any Windows theme. The choice is remembered in
 simply opens as light.)
 
 The preview pane shows the **full print sheet** (the imposed page — exactly what goes
-on paper), auto-updated by default; switch to *Reading pages* on the preview bar for the
-reader copy, or to *Type sample 1:1* for the first **3000 characters** of the real document
-typeset with the current CSS at **100 %** (real size on screen — the fastest way to judge
-the type). To the right of the preview sit two
+on paper), which is also its **default source** and the first entry on its source bar;
+switch to *Reading pages* for the reader copy (only offered once a build has written it —
+otherwise the bar falls back to *Sheet*). The 1:1 **type sample** has moved out of the pane
+into its own live window (see above). To the right of the preview sit two
 full-height, resizable sidebars — **CSS options** (every look section plus the CSS variables) and
 **Output options**, whose top shows the **imposition plan** for the first output sheet (pages 1–2).
+
+**Why the pane is quick**: a raster is only computed when its file is missing or older than
+the PDF, and *Fit* snaps the raster dpi to a 12-dpi grid so dragging a sash reuses one
+raster instead of producing one per pixel of width (*Width* stays exact — it promises to
+fill the pane).  The last six decoded page images are kept in memory, so zooming or paging
+back and forth never re-reads a PNG from disk, and the neighbouring page is rastered in idle
+time so `▶` only has to blit.  The pane deliberately does **not** hold the PDF open: on
+Windows that locks the file, which would block a rebuild overwriting it or the user deleting
+it.
 
 ### Fonts: search, installed, favourites
 

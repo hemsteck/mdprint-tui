@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import tkinter as tk
+from collections import OrderedDict
 from pathlib import Path
 from tkinter import ttk
 
@@ -448,17 +449,27 @@ class PdfPreview(ttk.Frame):
     ZOOM_CHOICES = ("Fit", "Width", "50 %", "75 %", "100 %", "125 %", "150 %",
                     "200 %", "300 %", "Real (4K 27″)")
 
-    def __init__(self, master, scratch: Path, on_pdf_guides=None, on_sample=None, **kw):
+    #: raster dpi is quantised to this step: without it a resize drag produces a fresh raster
+    #: (and a fresh cache file) for every pixel of width, and nothing is ever reused
+    DPI_STEP = 12
+    #: decoded page images kept in memory — zooming and paging back and forth stays instant,
+    #: and Tk does not re-read the PNG from disk for a view it has already drawn
+    IMAGE_CACHE = 6
+
+    def __init__(self, master, scratch: Path, on_pdf_guides=None, on_sample=None,
+                 sample_mode: bool = False, **kw):
         super().__init__(master, **kw)
         self.scratch = scratch
         self.on_pdf_guides = on_pdf_guides
         self.on_sample = on_sample
+        # a type sample has exactly one source and no imposition, so it hides the source
+        # radio and the "into PDF" level — it is a detached window of its own
+        self.sample_mode = sample_mode
         self.pages: list[Path] = []
         self.index = 0
         self.pdf: Path | None = None
         self.print_pdf: Path | None = None
         self.reader_pdf: Path | None = None
-        self.sample_pdf: Path | None = None       # 1:1 type sample (first ~3000 chars)
         self.page_count = 0
         self.geom = None
         self.gap_mm = 0.0
@@ -470,6 +481,9 @@ class PdfPreview(ttk.Frame):
         self._resize_job = None
         self._drag_from = None
         self._view = (0.5, 0.5)                 # preserved across re-renders
+        self._images: "OrderedDict[str, tk.PhotoImage]" = OrderedDict()
+        self._last_dpi = 0
+        self._prefetch_job = None
 
         bar = ttk.Frame(self)
         bar.pack(fill="x")
@@ -491,13 +505,15 @@ class PdfPreview(ttk.Frame):
         ttk.Button(bar, text="Width",
                    command=lambda: self.set_zoom("Width")).pack(side="left", padx=(0, 8))
         self.var_source = tk.StringVar(value="print")
-        ttk.Radiobutton(bar, text="Type sample 1:1", value="sample",
-                        variable=self.var_source,
-                        command=self._source_changed).pack(side="right", padx=2)
-        ttk.Radiobutton(bar, text="Reading pages", value="reader", variable=self.var_source,
-                        command=self._source_changed).pack(side="right", padx=2)
-        ttk.Radiobutton(bar, text="Sheet", value="print", variable=self.var_source,
-                        command=self._source_changed).pack(side="right", padx=2)
+        # Sheet is the default and the first choice: it is what goes on paper, and it is the
+        # PDF a build always leaves behind.  Reading pages only exists after a build wrote it,
+        # and the 1:1 type sample lives in its own window now.  A sample pane has a single
+        # source, so it shows no switch at all.
+        if not self.sample_mode:
+            ttk.Radiobutton(bar, text="Sheet", value="print", variable=self.var_source,
+                            command=self._source_changed).pack(side="right", padx=(0, 2))
+            ttk.Radiobutton(bar, text="Reading pages", value="reader", variable=self.var_source,
+                            command=self._source_changed).pack(side="right", padx=2)
 
         bar2 = ttk.Frame(self)
         bar2.pack(fill="x")
@@ -513,16 +529,18 @@ class PdfPreview(ttk.Frame):
         ttk.Checkbutton(bar2, text="Guides (type area)",
                         variable=self.var_guides,
                         command=self._render_current).pack(side="left", padx=8)
-        ttk.Label(bar2, text="into PDF:", style="Hint.TLabel").pack(side="left", padx=(8, 2))
-        self.var_pdf_guides = tk.StringVar(value=LEVEL_TEXT["off"])
-        self.cmb_pdf_guides = ttk.Combobox(bar2, textvariable=self.var_pdf_guides,
-                                           state="readonly", width=27,
-                                           values=[LEVEL_TEXT[name] for name in overlay.OVERLAY_CHOICES])
-        self.cmb_pdf_guides.pack(side="left")
-        self.cmb_pdf_guides.bind("<<ComboboxSelected>>",
-                                 lambda _e: self._pdf_guides_toggled())
-        self.label_guides = ttk.Label(bar2, text="", style="Hint.TLabel")
-        self.label_guides.pack(side="left")
+        if not self.sample_mode:
+            ttk.Label(bar2, text="into PDF:", style="Hint.TLabel").pack(side="left", padx=(8, 2))
+            self.var_pdf_guides = tk.StringVar(value=LEVEL_TEXT["off"])
+            self.cmb_pdf_guides = ttk.Combobox(bar2, textvariable=self.var_pdf_guides,
+                                               state="readonly", width=27,
+                                               values=[LEVEL_TEXT[name]
+                                                       for name in overlay.OVERLAY_CHOICES])
+            self.cmb_pdf_guides.pack(side="left")
+            self.cmb_pdf_guides.bind("<<ComboboxSelected>>",
+                                     lambda _e: self._pdf_guides_toggled())
+            self.label_guides = ttk.Label(bar2, text="", style="Hint.TLabel")
+            self.label_guides.pack(side="left")
 
         self.canvas = tk.Canvas(self, background=theme.WELL_BG, highlightthickness=0,
                                 height=430, width=430)
@@ -559,10 +577,13 @@ class PdfPreview(ttk.Frame):
 
     def pdf_guides_level(self) -> str:
         """The level behind the shown label (the value the PDF will get)."""
-        return LEVEL_TOKEN.get(self.var_pdf_guides.get(), "off")
+        return LEVEL_TOKEN.get(self.var_pdf_guides.get(), "off") \
+            if getattr(self, "var_pdf_guides", None) is not None else "off"
 
     def set_pdf_guides(self, level) -> None:
         """Reflect the job's `sheet.guides_overlay` (the app owns the job)."""
+        if getattr(self, "var_pdf_guides", None) is None:
+            return                       # a type-sample pane has no "into PDF" level
         token = overlay.level(level)
         self.var_pdf_guides.set(LEVEL_TEXT.get(token, LEVEL_TEXT["off"]))
 
@@ -663,31 +684,12 @@ class PdfPreview(ttk.Frame):
         self.print_pdf = Path(print_pdf) if print_pdf else None
         self.reader_pdf = Path(reader_pdf) if reader_pdf and Path(reader_pdf).is_file() else None
         if self.reader_pdf is None and self.var_source.get() == "reader":
-            self.var_source.set("print")
+            self.var_source.set("print")          # Sheet is the default, and the fallback
         self._source_changed()
 
-    def set_sample(self, pdf: Path | str | None) -> None:
-        """Show the 1:1 type sample (first ~3000 chars typeset with the current CSS)."""
-        self.sample_pdf = Path(pdf) if pdf else None
-        self.var_source.set("sample")
-        if self.sample_pdf is not None:
-            self.var_zoom.set("100 %")           # a type sample is only useful at 1:1
-            self.load_pdf(self.sample_pdf)
-            self._render_current()
-
-    def clear_sample(self) -> None:
-        """Drop the rendered sample so the next request re-renders (settings changed)."""
-        self.sample_pdf = None
-
     def _source_changed(self) -> None:
-        if self.var_source.get() == "sample":
-            if self.sample_pdf is None:
-                self.label_info.configure(text="rendering the 1:1 type sample …")
-                if self.on_sample is not None:
-                    self.on_sample()
-                return
-            self.load_pdf(self.sample_pdf)
-            return
+        if self.var_source.get() == "reader" and self.reader_pdf is None:
+            self.var_source.set("print")          # nothing to show: Sheet is the default
         target = self.reader_pdf if self.var_source.get() == "reader" else self.print_pdf
         if target is None:
             target = self.print_pdf or self.reader_pdf
@@ -700,6 +702,38 @@ class PdfPreview(ttk.Frame):
     # ------------------------------------------------------------------ loading
     PAGE_VIEW, PAGE_ALL = 1, 200
 
+    def _open_document(self):
+        """A fresh handle on the shown PDF — closed again by the caller.
+
+        Deliberately *not* kept open between paints: on Windows an open handle **locks** the
+        file, so the pane would block a rebuild that overwrites it or the user deleting it
+        (WinError 32), and re-opening a one-sheet preview costs a couple of milliseconds
+        against the ~40 ms a raster takes.  The expensive parts — the raster and the decoded
+        image — are cached below instead.
+        """
+        import pymupdf as fitz
+        return fitz.open(str(self.pdf))
+
+    def drop_cache(self) -> None:
+        """Forget the decoded images (a different document is being shown)."""
+        self._images.clear()
+        self._photos = []
+
+    def destroy(self) -> None:
+        self.drop_cache()
+        # pending after() jobs must not fire on a widget that is going away: Tk reports them
+        # as `invalid command name "..._render_current" ("after" script)`
+        for name in ("_prefetch_job", "_resize_job"):
+            ident = getattr(self, name, None)
+            setattr(self, name, None)
+            if ident is None:
+                continue
+            try:
+                self.after_cancel(ident)
+            except Exception:
+                pass
+        super().destroy()
+
     def load_pdf(self, pdf: Path | str, max_pages: int | None = None) -> int:
         """Show `pdf`, holding only the page in view unless "all pages" is ticked."""
         pdf = Path(pdf)
@@ -709,13 +743,22 @@ class PdfPreview(ttk.Frame):
         self.pdf = pdf
         self._limit = limit
         if not same:
-            import pymupdf as fitz
-            doc = fitz.open(str(pdf))
-            self.doc_pages = doc.page_count          # the real length, for the label
-            self.page_count = min(doc.page_count, limit)
-            doc.close()
+            try:
+                doc = self._open_document()
+            except Exception as exc:             # a vanished file must not take the app down
+                self.page_count = 0
+                self.doc_pages = 0
+                self.canvas.delete("all")
+                self.label_info.configure(text=f"preview unavailable: {exc}")
+                return 0
+            try:
+                self.doc_pages = doc.page_count      # the real length, for the label
+            finally:
+                doc.close()
+            self.page_count = min(self.doc_pages, limit)
             self.index = 0
             self._view = (0.5, 0.5)
+            self.drop_cache()
         self._render_current()
         return self.page_count
 
@@ -763,12 +806,61 @@ class PdfPreview(ttk.Frame):
                 pass
         self._resize_job = self.after(180, self._render_current)
 
+    def _quantise_dpi(self, dpi: int) -> int:
+        """Snap a pane-derived dpi down to the DPI_STEP grid (used by *Fit*).
+
+        Without this, dragging a sash produces a new raster (and a new cache file) for every
+        pixel of width and no view is ever reused.  It rounds *down*, so a Fit still fits, and
+        it is deliberately not applied to Width — that mode promises to fill the pane exactly.
+        """
+        step = max(1, int(self.DPI_STEP))
+        return max(step, (max(1, int(dpi)) // step) * step)
+
     def _raster(self, doc, index: int, dpi: int) -> tuple[Path, int, int]:
         page = doc[index]
         out = self.scratch / f"preview_{self.pdf.stem}_{index}_{dpi}.png"
         if not out.exists() or out.stat().st_mtime < self.pdf.stat().st_mtime:
             page.get_pixmap(dpi=dpi).save(out)
         return out, int(page.rect.width / 72 * dpi + 0.5), int(page.rect.height / 72 * dpi + 0.5)
+
+    def _image_for(self, path: Path) -> tk.PhotoImage:
+        """A decoded page image, reused while the raster file is unchanged.
+
+        Tk re-reads and re-decodes the PNG for every paint; keeping the last few images makes
+        zooming and paging back and forth instant.  The key carries the file's mtime, so a
+        re-rendered page can never be served stale.
+        """
+        try:
+            key = f"{path}|{path.stat().st_mtime_ns}"
+        except OSError:
+            key = str(path)
+        cached = self._images.get(key)
+        if cached is not None:
+            self._images.move_to_end(key)
+            return cached
+        image = tk.PhotoImage(file=str(path))
+        self._images[key] = image
+        while len(self._images) > self.IMAGE_CACHE:
+            self._images.popitem(last=False)      # the oldest is never in the current paint
+        return image
+
+    def _prefetch_neighbour(self) -> None:
+        """Raster the next page in idle time so paging only has to blit it."""
+        self._prefetch_job = None
+        if not self.pdf or self.page_count < 2 or not self._last_dpi:
+            return
+        target = min(self.index + 1, self.page_count - 1)
+        if target == self.index:
+            return
+        doc = None
+        try:
+            doc = self._open_document()
+            self._raster(doc, target, self._last_dpi)
+        except Exception:
+            pass                                  # a prefetch must never surface as an error
+        finally:
+            if doc is not None:
+                doc.close()
 
     def _render_current(self) -> None:
         self._resize_job = None
@@ -777,27 +869,32 @@ class PdfPreview(ttk.Frame):
         if not self.pdf or not self.page_count:
             self.label_info.configure(text="no preview")
             return
-        import pymupdf as fitz
         width = max(80, self.canvas.winfo_width())
         height = max(80, self.canvas.winfo_height())
         mode = self.zoom_mode()
         factor = self.zoom_factor()
         indices = self.spread_indices()
-        doc = fitz.open(str(self.pdf))
+        try:
+            doc = self._open_document()
+        except Exception as exc:                 # a vanished or broken file must not throw
+            self.label_info.configure(text=f"preview unavailable: {exc}")
+            return
         try:
             page_w_pt = doc[indices[0]].rect.width
             page_h_pt = doc[indices[0]].rect.height
-            gap = 8                                   # px between two pages
-            if mode == "fit":                         # fit the block into a square
+            gap = 8                               # px between two pages
+            if mode == "fit":                     # fit the block into a square
                 side = max(80, min(width, height) - 10)
-                dpi = int(min(side / page_w_pt, side / page_h_pt) * 72 * 0.96)
-                dpi = max(40, min(400, dpi))
-            elif mode == "width":                     # fill the pane's width
+                # only *fit* snaps: a few dpi smaller is invisible inside the frame, and it
+                # makes a sash drag reuse one raster instead of one per pixel of width
+                dpi = max(40, min(400, self._quantise_dpi(
+                    int(min(side / page_w_pt, side / page_h_pt) * 72 * 0.96))))
+            elif mode == "width":                 # fill the pane's width — exact, no snapping
                 total_pt = page_w_pt * len(indices) + (gap / 96 * 72 if len(indices) > 1 else 0)
-                dpi = int(round((width - 12) / total_pt * 72))
-                dpi = max(24, min(400, dpi))
-            else:                                     # real size on screen
+                dpi = max(24, min(400, int(round((width - 12) / total_pt * 72))))
+            else:                                 # real size on screen — exact, no snapping
                 dpi = max(20, min(400, int(96 * factor)))
+            self._last_dpi = dpi
             rasters = [self._raster(doc, i, dpi) for i in indices]
             page_w, page_h = rasters[0][1], rasters[0][2]
         finally:
@@ -822,7 +919,7 @@ class PdfPreview(ttk.Frame):
                                              top + block_h + 5,
                                              outline="#6a6a6a", dash=(2, 3))
             for n, (path, w, h) in enumerate(rasters):
-                image = tk.PhotoImage(file=str(path))
+                image = self._image_for(path)
                 self._photos.append(image)
                 x = left + n * (page_w + gap)
                 self.canvas.create_image(x, top, image=image, anchor="nw")
@@ -832,7 +929,7 @@ class PdfPreview(ttk.Frame):
             self.canvas.configure(scrollregion=(0, 0, width, height))
         else:
             for n, (path, w, h) in enumerate(rasters):
-                image = tk.PhotoImage(file=str(path))
+                image = self._image_for(path)
                 self._photos.append(image)
                 x = n * (page_w + gap)
                 self.canvas.create_image(x, 0, image=image, anchor="nw")
@@ -842,6 +939,10 @@ class PdfPreview(ttk.Frame):
             self.canvas.configure(scrollregion=(0, 0, block_w, block_h))
             self.canvas.xview_moveto(max(0.0, min(1.0, self._view[0])))
             self.canvas.yview_moveto(max(0.0, min(1.0, self._view[1])))
+        if self.page_count > 1 and self._prefetch_job is None:
+            # warm the neighbour page's raster while nothing else is happening, so ◀ ▶
+            # only has to blit an image that is already on disk
+            self._prefetch_job = self.after_idle(self._prefetch_neighbour)
         zoom_text = {"fit": "Fit", "width": "Width"}.get(mode)
         if zoom_text is None:
             zoom_text = ("Real (4K 27″)" if (self.var_zoom.get() or "").strip().lower()
@@ -851,8 +952,7 @@ class PdfPreview(ttk.Frame):
         scope = ""
         if self.page_count == 1 and getattr(self, "doc_pages", 1) > 1:
             scope = f"  ·  of {self.doc_pages} – “all pages” to page through"
-        name = "type sample (first 3000 chars)" if self.var_source.get() == "sample" \
-            else Path(self.pdf).name[:24]
+        name = "type sample 1:1" if self.sample_mode else Path(self.pdf).name[:24]
         self.label_info.configure(text=f"{pages} / {self.page_count}"
                                        f"  ·  {zoom_text} ({dpi} dpi)"
                                        f"  ·  {name}{scope}")
@@ -927,6 +1027,63 @@ class PdfPreview(ttk.Frame):
         note = overlay.guide_note(geom, reader=reader, gap_mm=self.gap_mm)
         self.label_guides.configure(text=f"{note} · PDF: {overlay.level(self.pdf_guides_level())}"
                                          f"{'' if self.pdf_guides_level() != 'off' else ' (view only)'}")
+
+
+class TypeSampleWindow(tk.Toplevel):
+    """A detached, live 1:1 type sample.
+
+    The document's opening, typeset with the current stylesheet at 100 % — the "is my type
+    right" view.  It used to be one of the main pane's three sources, which meant selecting it
+    *replaced* the sheet you were looking at and nothing re-rendered while you kept editing.
+    As its own window it can sit beside the pane, and *live* means it asks for a fresh render
+    whenever the look or the document changes while it is open.
+    """
+
+    def __init__(self, master, scratch: Path, *, on_sample=None, **kw):
+        super().__init__(master, **kw)
+        self.title("mdprint — type sample 1:1")
+        self.geometry("470x720")
+        self.minsize(300, 340)
+        self.on_sample = on_sample              # ← the app renders; this window only asks
+        self.var_live = tk.BooleanVar(value=True)
+        head = ttk.Frame(self, padding=(6, 4))
+        head.pack(fill="x")
+        ttk.Checkbutton(head, text="live", variable=self.var_live).pack(side="left")
+        ttk.Button(head, text="Redraw", command=self.request).pack(side="left", padx=6)
+        self.var_state = tk.StringVar(value="waiting for a render …")
+        ttk.Label(head, textvariable=self.var_state, style="Hint.TLabel").pack(
+            side="left", padx=6)
+        self.preview = PdfPreview(self, scratch, sample_mode=True)
+        self.preview.pack(fill="both", expand=True)
+        self.preview.var_zoom.set("100 %")      # a type sample is only useful at 1:1
+        self.bind("<Escape>", lambda _e: self.destroy())
+
+    def live(self) -> bool:
+        """Should the app re-render the sample when the look changes?"""
+        try:
+            return bool(self.winfo_exists() and self.var_live.get())
+        except tk.TclError:
+            return False
+
+    def request(self) -> None:
+        """Ask the app for a sample; it answers from its cache when nothing changed."""
+        if self.on_sample is not None:
+            self.on_sample()
+
+    def show_pdf(self, pdf: Path | str, seconds: float | None = None) -> None:
+        """Display a rendered sample and say how long it took."""
+        self.preview.set_geometry(getattr(self, "geom", None))
+        self.preview.load_pdf(pdf)
+        self.preview.set_zoom("100 %")
+        self.var_state.set("rendered" + (f" in {seconds * 1000:.0f} ms" if seconds else ""))
+
+    def set_geometry(self, geom, gap_mm: float = 0.0) -> None:
+        """Carry the logical page geometry, so the type-area guides mean something here."""
+        self.geom = geom
+        self.preview.set_geometry(geom, gap_mm)
+
+    def mark_dirty(self) -> None:
+        self.var_state.set("settings changed — redrawing …")
 
 
 class StyleSwatch(ttk.Frame):

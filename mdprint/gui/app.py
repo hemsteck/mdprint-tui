@@ -59,14 +59,21 @@ from .widgets import (
     SheetMap,
     StylePicker,
     StyleSwatch,
+    TypeSampleWindow,
 )
 
 DEBOUNCE_MS = 150
 POLL_MS = 80
-DEFAULT_AUTO_DELAY_MS = 1200
+#: auto-preview: the browser re-renders the full first sheet this long after the last edit.
+#: 500 ms is the point where the pane still feels live while a typist is between keystrokes.
+DEFAULT_AUTO_DELAY_MS = 500
 COUNT_DELAY_MS = 900            # wait for the settings to settle before counting pages
 COUNT_MAX_KB = 80               # GUI auto-count limit: above this keep the estimate
 SAMPLE_CHARS = 3000             # the 1:1 "type sample" preview typesets only this much
+#: how much of the document the auto-preview typesets.  More characters = a fuller first
+#: sheet; a 4 200-character slice often left it half empty, so the preview lied about how
+#: full the real page is.  The cost is in the browser's layout, not in us.
+AUTO_PREVIEW_CHARS = 9000
 FILTER_DEBOUNCE_MS = 220        # the style list rebuilds the whole tree — debounce it
 #: the code `pipeline.count_logical_pages` returns, in words (the codes stay stable:
 #: jobs, tests and the CLI compare them)
@@ -144,7 +151,9 @@ class MdprintGui(tk.Tk):
         self._counted_value: int | None = None   # what the last count concluded
         self._filter_timer: str | None = None    # debounce for the style-list filter
         self._sample_running = False             # a 1:1 type sample is being rendered
+        self._sample_pending = False             # a change arrived while it was rendering
         self._sample_fp: tuple | None = None     # settings the shown sample was rendered for
+        self._sample_window = None               # detached, live type sample (Toplevel)
         # scratch for preview bitmaps, style samples and the warm browser profile
         self.scratch = cachelib.cache_dir()
         self.scratch.mkdir(parents=True, exist_ok=True)
@@ -298,6 +307,9 @@ class MdprintGui(tk.Tk):
                                command=self.action_build)
         build_menu.add_command(label="Refresh preview", accelerator="Ctrl+R",
                                command=self.action_render_preview)
+        build_menu.add_command(label="Type sample 1:1 (live window)",
+                               accelerator="Ctrl+Shift+T",
+                               command=self.action_show_sample)
         build_menu.add_command(label="Open PDF", accelerator="Ctrl+O",
                                command=self.action_open_pdf)
         build_menu.add_separator()
@@ -364,7 +376,11 @@ class MdprintGui(tk.Tk):
         self.bind_all("<Control-k>", lambda _e: self.action_check())
         self.bind_all("<Control-Shift-P>", lambda _e: self.action_print())
         self.bind_all("<Control-Shift-p>", lambda _e: self.action_print())
+        self.bind_all("<Control-Shift-T>", lambda _e: self.action_show_sample())
+        self.bind_all("<Control-Shift-t>", lambda _e: self.action_show_sample())
         self.bind_all("<F5>", lambda _e: self.action_render_preview())
+        # a minimised window skipped its auto-preview; catch up when it comes back
+        self.bind("<Map>", lambda _e: self._maybe_auto_preview())
 
     # ------------------------------------------------------------------ appearance
     def _tune_scaling(self) -> None:
@@ -545,6 +561,8 @@ class MdprintGui(tk.Tk):
         ttk.Button(bar, text="Plan (Ctrl+P)", command=self.refresh_plan).pack(side="left")
         ttk.Button(bar, text="Preview (Ctrl+R)",
                    command=self.action_render_preview).pack(side="left", padx=4)
+        ttk.Button(bar, text="Type sample…", command=self.action_show_sample).pack(
+            side="left", padx=(0, 4))
         ttk.Button(bar, text="Build (Ctrl+B)", style="Accent.TButton",
                    command=self.action_build).pack(side="left", padx=4)
         ttk.Button(bar, text="Open PDF", command=self.action_open_pdf).pack(side="left")
@@ -605,8 +623,7 @@ class MdprintGui(tk.Tk):
                     textvariable=self.var_auto_delay).pack(side="left")
         ttk.Label(head, text="ms", style="Hint.TLabel").pack(side="left", padx=(2, 0))
         self.preview = PdfPreview(prevbox, self.scratch,
-                                  on_pdf_guides=self._pdf_guides_changed,
-                                  on_sample=self._request_sample)
+                                 on_pdf_guides=self._pdf_guides_changed)
         self.preview.pack(fill="both", expand=True)
 
         infobox = ttk.LabelFrame(centre_col, text="Geometry", padding=4)
@@ -1726,6 +1743,10 @@ class MdprintGui(tk.Tk):
         """Queue a first-page render if auto-update is on and something changed."""
         if not self.var_auto.get() or self._busy or not self.job.inputs:
             return
+        if self.state() == "iconic":
+            # nobody is looking at the pane: skip the render, and re-check when the window
+            # comes back (the fingerprint is left unset, so the next call still wants one)
+            return
         try:
             geom = geom or geometry.resolve(self.job, self.style)
             fingerprint = self._fingerprint(self.job, geom)
@@ -1761,7 +1782,8 @@ class MdprintGui(tk.Tk):
             style = get_style(job.css.style_id or None, style_dir or None)
             # the auto preview shows the FULL PRINT SHEET (imposed), not a bare
             # logical page — what you see is what goes on paper
-            pdf = pipeline.render_first_sheet(job, source, style=style)
+            pdf = pipeline.render_first_sheet(job, source, style=style,
+                                              char_limit=AUTO_PREVIEW_CHARS)
             self._queue.put(("auto", (str(pdf), time.perf_counter() - started)))
         except Exception as exc:
             self._queue.put(("auto_error", str(exc)))
@@ -1787,46 +1809,100 @@ class MdprintGui(tk.Tk):
             self._maybe_auto_preview()
 
     # ------------------------------------------------------------------ type sample
+    def sample_window(self):
+        """The detached 1:1 type-sample window, or None while it is closed."""
+        window = self._sample_window
+        if window is None:
+            return None
+        try:
+            if not window.winfo_exists():
+                self._sample_window = None
+                return None
+        except Exception:
+            self._sample_window = None
+            return None
+        return window
+
+    def action_show_sample(self) -> None:
+        """Open (or raise) the detached type sample window; it keeps itself up to date."""
+        if not self.job.inputs:
+            self.log.write("Add a Markdown file to render a 1:1 type sample.", "warn")
+            return
+        window = self.sample_window()
+        if window is None:
+            window = TypeSampleWindow(self, self.scratch,
+                                      on_sample=self._request_sample)
+            window.protocol("WM_DELETE_WINDOW", self._close_sample_window)
+            self._sample_window = window
+            self.log.write("Type sample 1:1 open — live while you edit "
+                           "(Ctrl+Shift+T, Esc closes).")
+        try:
+            window.deiconify()
+            window.lift()
+            window.focus_set()
+        except Exception:
+            pass
+        self._sample_fp = None                  # a fresh window always wants a render
+        self._request_sample()
+
+    def _close_sample_window(self) -> None:
+        window = self.sample_window()
+        self._sample_window = None
+        self._sample_fp = None
+        if window is not None:
+            try:
+                window.destroy()
+            except Exception:
+                pass
+
     def _request_sample(self) -> None:
         """Render the first SAMPLE_CHARS characters with the current CSS, at 1:1.
 
-        This is the "does my type look right" preview: the real document's opening, its
-        real stylesheet, shown at 100 % so a 7.5 pt body is 7.5 pt on screen.  It uses
-        the same truncated-source path as the live preview (one browser run, cached).
+        The "does my type look right" view: the real document's opening, its real stylesheet,
+        at 100 % so a 7.5 pt body is 7.5 pt on screen.  Same truncated-source path as the live
+        preview — and cached, so re-asking after an unrelated edit costs nothing.
         """
+        window = self.sample_window()
+        if window is None or not window.live():
+            return
         if not self.job.inputs:
             self.log.write("Add a Markdown file to render a 1:1 type sample.", "warn")
             return
         if self._sample_running or self._busy:
+            self._sample_pending = True          # coalesce: one render, the latest settings
             return
         self._sample_running = True
-        self.var_status.set("Type sample…")
+        window.mark_dirty()
         job = presets.capture(self.job)          # snapshot for the worker thread
         source, style_dir = self.job.inputs[0], self.job.css.style_dir
         threading.Thread(target=self._sample_worker,
                          args=(job, source, style_dir), daemon=True).start()
 
     def _sample_worker(self, job: Job, source: str, style_dir: str) -> None:
+        started = time.perf_counter()
         try:
             style = get_style(job.css.style_id or None, style_dir or None)
             pdf = pipeline.render_first_page(job, source, style=style,
                                              char_limit=SAMPLE_CHARS, pages=1)
-            self._queue.put(("sample", str(pdf)))
+            self._queue.put(("sample", (str(pdf), time.perf_counter() - started)))
         except Exception as exc:
             self._queue.put(("sample_error", str(exc)))
 
     def _maybe_sample_refresh(self, geom) -> None:
-        """Re-render the 1:1 type sample when the look changed and it is on screen."""
-        if self.preview.var_source.get() != "sample":
+        """Ask the live sample window for a fresh render when the look changed."""
+        window = self.sample_window()
+        if window is None or not window.live():
+            self._sample_fp = None
             return
         try:
+            geom = geom or geometry.resolve(self.job, self.style)
+            window.set_geometry(geom, self.job.sheet.gap_mm or 0.0)
             fingerprint = self._fingerprint(self.job, geom)
         except Exception:
             return
         if fingerprint == self._sample_fp:
             return
         self._sample_fp = fingerprint
-        self.preview.clear_sample()
         self._request_sample()
 
     # ------------------------------------------------------------------ build
@@ -1961,14 +2037,21 @@ class MdprintGui(tk.Tk):
                     self.log.write(f"Style sample failed: {payload}", "err")
                 elif kind == "sample":
                     self._sample_running = False
-                    self.preview.set_sample(payload)
-                    self.var_status.set("Type sample ready (1:1)")
+                    window = self.sample_window()
+                    if window is not None:
+                        pdf, seconds = payload
+                        window.show_pdf(pdf, seconds)
+                        self.var_status.set(f"Type sample in {seconds * 1000:.0f} ms")
+                    if self._sample_pending:
+                        # settings kept changing while it rendered: one follow-up, latest wins
+                        self._sample_pending = False
+                        self._maybe_sample_refresh(None)
                 elif kind == "sample_error":
                     self._sample_running = False
                     self._sample_fp = None
-                    if self.preview.var_source.get() == "sample":
-                        self.preview.var_source.set("print")
-                        self.preview._source_changed()
+                    window = self.sample_window()
+                    if window is not None:
+                        window.var_state.set(f"failed: {payload}")
                     self.log.write(f"Type sample failed: {payload}", "warn")
                 elif kind == "cache_pruned":
                     self.log.write(payload, "dim")

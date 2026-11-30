@@ -306,6 +306,43 @@ a docs site generated from `fields.py` (the help strings are already written for
 | `mdprint watch` | `tests/test_watch.py` — `cmd_build` replaced by a counter: rebuild on change, survive a raising build, honour `--iterations` |
 | Python 3.10 syntax | `tests/test_packaging.py::Python310SyntaxTest` — `ast.parse(..., feature_version=(3, 10))` over every module (an f-string with a multi-line replacement field is 3.12+ only) |
 
+### Preview handling (v1.4) — what it costs and what is left
+
+The live preview is now 500 ms after the last edit (was 1 200) and typesets 9 000 characters
+(was 4 200).  Measured with the warm browser, cold cache per run, `README.md` (41 kB):
+
+| budget | a7-booklet-a4 | nup-4-handout |
+|:--|:--|:--|
+| 4 200 | 0.44 s min / 0.60 s median | 0.38 s min |
+| 9 000 | 0.44 s min / 0.45 s median | 0.45 s min |
+| 20 000 | 0.56 s min | 0.58 s min |
+
+So the character budget is nearly free up to 9 000 — the browser's fixed print cost dominates
+— which is why the pane can show a *full* sheet.  Perceived update latency after an edit fell
+from ~1.8 s (1 200 ms debounce + ~0.6 s render) to ~0.95 s.
+
+Implemented: decoded-image LRU (6), *Fit* dpi snapping to 12 dpi, neighbour prefetch, skip
+while minimised, no held file handle.  **Still open, in rough order of value:**
+
+1. **Fold the page count into the auto-preview.** `_maybe_count_pages` currently spends a
+   *second* browser render (`pipeline.count_logical_pages`) to learn the real page count for
+   the plan.  The auto-preview already typesets 9 000 characters and imposes the first sheet —
+   it can return the logical page count it produced, removing a whole render per document (and
+   the "estimated" state on the plan).
+2. **Key rasters by page content, not by PDF mtime.** A rebuild invalidates every raster even
+   for pages that did not change; a content stamp (`get_text()` hash + size) would let "all
+   pages" mode reuse them.  Worth ~40 ms per page on a big document.
+3. **Progressive painting**: paint at a low dpi immediately, repaint sharp when idle.  A
+   96-dpi raster is several times faster than 300 dpi, so edits would land visibly sooner.
+4. **Skip the PDF for the 1:1 sample**: it is a single logical page, so the browser's
+   `Page.captureScreenshot` (clipped to the page box) would avoid the PDF write/parse/raster
+   round-trip.  ~100 ms, but it forks the render path.
+5. **Render the sample and the sheet concurrently** (two CDP targets).  Halves wall-clock when
+   both panes are live, at the cost of doubling browser CPU — only worth it if the warm
+   browser serialises.
+6. **Cache the generated CSS per (style, geometry) instead of rebuilding it** on every
+   auto-preview.  `cssbuild.build_css` is cheap (<10 ms) but it runs on every keystroke burst.
+
 ---
 
 ## 6. Ten-item quick-win list (highest value, lowest risk)
