@@ -1,0 +1,50 @@
+/* 06-gazette-four ------------------------------------------------------------
+   Broadsheet gazette: serif body in four ruled columns on A4 portrait, huge
+   serif masthead, sans uppercase section heads, one red spot colour. */
+:root{
+  --mdp-body-font:"Linux Libertine","Georgia",serif;
+  --mdp-heading-font:"Inter","Trebuchet MS",sans-serif;
+  --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
+  --mdp-body-size:4.4pt; --mdp-body-weight:400; --mdp-leading:1.14;
+  --mdp-text-align:justify; --mdp-hyphens:auto;
+  --mdp-ink:#111111; --mdp-ink-2:#2b2b2b; --mdp-ink-3:#6a6a6a;
+  --mdp-accent:#a11212; --mdp-accent-2:#111111;
+  --mdp-rule:#3a3a3a; --mdp-shade:#f0f0f0; --mdp-shade-2:#e0e0e0;
+  --mdp-columns:4; --mdp-column-gap:3mm;
+  --mdp-column-rule-width:0.4pt; --mdp-column-rule-style:solid;
+  --mdp-column-rule-color:var(--mdp-rule);
+  --mdp-para-gap:0.3mm; --mdp-first-indent:1mm; --mdp-block-gap:0.5mm;
+  --mdp-heading-gap-above:0.7mm; --mdp-heading-gap-below:0.25mm;
+  --mdp-heading-leading:1.0; --mdp-heading-weight:800;
+  --mdp-heading-color:var(--mdp-ink); --mdp-heading-transform:none;
+  --mdp-h1-scale:3.2; --mdp-h2-scale:1.15; --mdp-h3-scale:1.02;
+  --mdp-h4-scale:1.0; --mdp-h5-scale:1.0; --mdp-h6-scale:1.0;
+  --mdp-h1-bg:transparent; --mdp-h1-fg:var(--mdp-ink);
+  --mdp-h1-pad:0.5mm 0 0.4mm; --mdp-h1-border-bottom:1pt solid var(--mdp-ink);
+  --mdp-h2-bg:transparent; --mdp-h2-pad:0; --mdp-h2-border-bottom:0.5pt solid var(--mdp-ink);
+  --mdp-h3-border-left:0; --mdp-h3-pad:0;
+  --mdp-list-indent:2.4mm; --mdp-list-step:1.6mm; --mdp-list-gap:0.08mm; --mdp-list-rule:0;
+  --mdp-marker-char:disc; --mdp-marker-size:0.7em;
+  --mdp-marker-color:var(--mdp-accent); --mdp-ol-marker:decimal;
+  --mdp-code-size:3.2pt; --mdp-code-leading:1.05; --mdp-inline-code-size:0.8em;
+  --mdp-code-bg:var(--mdp-shade); --mdp-code-ink:var(--mdp-ink);
+  --mdp-code-border-left:0.4pt solid var(--mdp-rule);
+  --mdp-code-pad:0.1mm 0.25mm; --mdp-inline-code-bg:var(--mdp-shade);
+  --mdp-code-wide-bg:var(--mdp-shade-2);
+  --mdp-table-size:0.8em; --mdp-cell-pad:0.12mm 0.2mm;
+  --mdp-cell-rule:0.2pt solid var(--mdp-rule); --mdp-head-bg:var(--mdp-shade-2);
+  --mdp-head-rule:0.3pt solid var(--mdp-ink); --mdp-head-rule-top:0.3pt solid var(--mdp-ink);
+  --mdp-table-rule-outer:0.3pt solid var(--mdp-ink); --mdp-row-stripe:transparent;
+  --mdp-quote-size:0.95em; --mdp-quote-bg:transparent; --mdp-quote-ink:var(--mdp-ink);
+  --mdp-quote-border:1pt solid var(--mdp-accent); --mdp-quote-pad:0.1mm 0.5mm;
+  --mdp-quote-indent:1mm;
+  --mdp-link-color:var(--mdp-accent); --mdp-link-decoration:underline; --mdp-link-thickness:0.3pt;
+  --mdp-hr-width:0.5pt; --mdp-hr-color:var(--mdp-ink); --mdp-hr-style:solid;
+  --mdp-figure-size:0.78em; --mdp-figure-color:var(--mdp-ink-2); --mdp-figure-style:normal;
+}
+main > h1:first-of-type{ text-align:center; column-span:all;
+  border-top:2.4pt double var(--mdp-ink); letter-spacing:0.3pt;
+  font-family:var(--mdp-body-font); }
+main h2{ text-transform:uppercase; letter-spacing:0.3pt; }
+main h3{ font-style:italic; }
+main blockquote{ font-style:italic; font-size:1.05em; }

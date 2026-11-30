@@ -1,0 +1,50 @@
+/* 05-journal-serif -----------------------------------------------------------
+   Academic journal: serif body 2-up and justified, small-caps section heads,
+   generous leading, booktabs tables, first-line paragraph indents. */
+:root{
+  --mdp-body-font:"Linux Libertine","Cambria",serif;
+  --mdp-heading-font:"Linux Libertine","Cambria",serif;
+  --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
+  --mdp-body-size:5.4pt; --mdp-body-weight:400; --mdp-leading:1.3;
+  --mdp-text-align:justify; --mdp-hyphens:auto;
+  --mdp-font-features:"oldstyle-nums, ligatures";
+  --mdp-ink:#191712; --mdp-ink-2:#4a443a; --mdp-ink-3:#857d6e;
+  --mdp-accent:#6b1f2a; --mdp-accent-2:#8a6a2f;
+  --mdp-rule:#c3bbaa; --mdp-shade:#f6f3ec; --mdp-shade-2:#ece7db;
+  --mdp-columns:2; --mdp-column-gap:4.5mm;
+  --mdp-column-rule-width:0.4pt; --mdp-column-rule-style:solid;
+  --mdp-column-rule-color:var(--mdp-rule);
+  --mdp-para-gap:0.12mm; --mdp-first-indent:1.4mm; --mdp-block-gap:0.8mm;
+  --mdp-heading-gap-above:1.1mm; --mdp-heading-gap-below:0.4mm;
+  --mdp-heading-leading:1.12; --mdp-heading-weight:600;
+  --mdp-heading-color:var(--mdp-ink); --mdp-heading-transform:none;
+  --mdp-h1-scale:1.7; --mdp-h2-scale:1.14; --mdp-h3-scale:1.03;
+  --mdp-h4-scale:1.0; --mdp-h5-scale:1.0; --mdp-h6-scale:1.0;
+  --mdp-h1-bg:transparent; --mdp-h1-fg:var(--mdp-ink);
+  --mdp-h1-pad:0 0 0.4mm; --mdp-h1-border-bottom:0.5pt solid var(--mdp-ink-2);
+  --mdp-h2-bg:transparent; --mdp-h2-pad:0; --mdp-h2-border-bottom:0.4pt solid var(--mdp-rule);
+  --mdp-h3-border-left:0; --mdp-h3-pad:0;
+  --mdp-list-indent:3mm; --mdp-list-step:2.2mm; --mdp-list-gap:0.25mm; --mdp-list-rule:0;
+  --mdp-marker-char:"\2013  "; --mdp-marker-size:0.9em;
+  --mdp-marker-color:var(--mdp-accent); --mdp-ol-marker:decimal;
+  --mdp-code-size:3.6pt; --mdp-code-leading:1.1; --mdp-inline-code-size:0.86em;
+  --mdp-code-bg:transparent; --mdp-code-ink:var(--mdp-ink);
+  --mdp-code-border-left:0.4pt solid var(--mdp-rule);
+  --mdp-code-pad:0.1mm 0.4mm; --mdp-inline-code-bg:var(--mdp-shade);
+  --mdp-code-wide-bg:var(--mdp-shade);
+  --mdp-table-size:0.84em; --mdp-cell-pad:0.2mm 0.4mm; --mdp-cell-rule:0;
+  --mdp-head-bg:transparent; --mdp-head-rule:0.4pt solid var(--mdp-ink);
+  --mdp-head-rule-top:0.6pt solid var(--mdp-ink); --mdp-head-weight:600;
+  --mdp-row-stripe:transparent; --mdp-table-rule-outer:0;
+  --mdp-quote-size:0.98em; --mdp-quote-bg:transparent; --mdp-quote-ink:var(--mdp-ink-2);
+  --mdp-quote-border:1.2pt solid var(--mdp-accent); --mdp-quote-pad:0.1mm 0.6mm;
+  --mdp-quote-indent:1.5mm;
+  --mdp-link-color:var(--mdp-accent); --mdp-link-decoration:underline; --mdp-link-thickness:0.3pt;
+  --mdp-hr-width:0.5pt; --mdp-hr-color:var(--mdp-rule); --mdp-hr-style:solid;
+  --mdp-figure-size:0.82em; --mdp-figure-color:var(--mdp-ink-2); --mdp-figure-style:italic;
+}
+main > h1:first-of-type{ text-align:center; }
+main h2{ font-variant:small-caps; letter-spacing:0.2pt; }
+main h3{ font-style:italic; font-weight:600; }
+main table{ border-bottom:0.6pt solid var(--mdp-ink); }
+main blockquote{ font-style:italic; }

@@ -1,0 +1,50 @@
+/* 09-swiss-minimal -----------------------------------------------------------
+   Swiss modernism: light grotesque sans, asymmetric two-column grid, flat
+   left-aligned heads, one red accent, hairline-only tables and spare rules. */
+:root{
+  --mdp-body-font:"Inter","Segoe UI",sans-serif;
+  --mdp-heading-font:"Inter","Segoe UI",sans-serif;
+  --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
+  --mdp-body-size:5pt; --mdp-body-weight:380; --mdp-leading:1.24;
+  --mdp-text-align:left; --mdp-hyphens:auto;
+  --mdp-ink:#0a0a0a; --mdp-ink-2:#3d3d3d; --mdp-ink-3:#9a9a9a;
+  --mdp-accent:#e60000; --mdp-accent-2:#0a0a0a;
+  --mdp-rule:#dcdcdc; --mdp-shade:#f4f4f4; --mdp-shade-2:#e9e9e9;
+  --mdp-columns:2; --mdp-column-gap:6mm;
+  --mdp-column-rule-width:0pt; --mdp-column-rule-style:solid;
+  --mdp-column-rule-color:var(--mdp-rule);
+  --mdp-para-gap:0.55mm; --mdp-first-indent:0mm; --mdp-block-gap:0.7mm;
+  --mdp-heading-gap-above:1.3mm; --mdp-heading-gap-below:0.4mm;
+  --mdp-heading-leading:1.05; --mdp-heading-weight:600;
+  --mdp-heading-color:var(--mdp-ink); --mdp-heading-transform:none;
+  --mdp-h1-scale:1.9; --mdp-h2-scale:1.08; --mdp-h3-scale:1.0;
+  --mdp-h4-scale:1.0; --mdp-h5-scale:1.0; --mdp-h6-scale:1.0;
+  --mdp-h1-bg:transparent; --mdp-h1-fg:var(--mdp-ink);
+  --mdp-h1-pad:0 0 0.5mm; --mdp-h1-border-bottom:0.6pt solid var(--mdp-ink);
+  --mdp-h2-bg:transparent; --mdp-h2-pad:0 0 0.25mm;
+  --mdp-h2-border-bottom:0.4pt solid var(--mdp-accent);
+  --mdp-h3-border-left:0; --mdp-h3-pad:0;
+  --mdp-list-indent:2.8mm; --mdp-list-step:2mm; --mdp-list-gap:0.16mm; --mdp-list-rule:0;
+  --mdp-marker-char:"\2013  "; --mdp-marker-size:0.9em;
+  --mdp-marker-color:var(--mdp-accent); --mdp-ol-marker:decimal;
+  --mdp-code-size:3.6pt; --mdp-code-leading:1.08; --mdp-inline-code-size:0.84em;
+  --mdp-code-bg:var(--mdp-shade); --mdp-code-ink:var(--mdp-ink);
+  --mdp-code-border-left:0; --mdp-code-pad:0.2mm 0.35mm;
+  --mdp-code-radius:0; --mdp-inline-code-bg:var(--mdp-shade);
+  --mdp-code-wide-bg:var(--mdp-shade-2);
+  --mdp-table-size:0.86em; --mdp-cell-pad:0.22mm 0.35mm;
+  --mdp-cell-rule:0.2pt solid var(--mdp-rule); --mdp-head-bg:transparent;
+  --mdp-head-rule:0.6pt solid var(--mdp-ink); --mdp-head-rule-top:0.6pt solid var(--mdp-ink);
+  --mdp-head-weight:600; --mdp-row-stripe:transparent; --mdp-table-rule-outer:0;
+  --mdp-quote-size:0.98em; --mdp-quote-bg:transparent; --mdp-quote-ink:var(--mdp-ink);
+  --mdp-quote-border:1pt solid var(--mdp-accent); --mdp-quote-pad:0.2mm 0.7mm;
+  --mdp-quote-indent:1.5mm;
+  --mdp-link-color:var(--mdp-ink); --mdp-link-decoration:underline; --mdp-link-thickness:0.25pt;
+  --mdp-hr-width:0.4pt; --mdp-hr-color:var(--mdp-ink); --mdp-hr-style:solid;
+  --mdp-figure-size:0.8em; --mdp-figure-color:var(--mdp-ink-2); --mdp-figure-style:normal;
+}
+main h1{ letter-spacing:-0.15pt; }
+main h2{ text-transform:uppercase; letter-spacing:0.35pt; }
+main h3{ font-weight:600; }
+main blockquote{ font-weight:450; }
+main table{ border-bottom:0.6pt solid var(--mdp-ink); }

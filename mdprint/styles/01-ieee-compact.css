@@ -1,0 +1,50 @@
+/* 01-ieee-compact ------------------------------------------------------------
+   IEEE conference look: roman serif body 2-up and justified, uppercase
+   numbered-style section heads, booktabs rules, dense 5pt measure. */
+:root{
+  --mdp-body-font:"Linux Libertine","Times New Roman",serif;
+  --mdp-heading-font:"Linux Libertine","Times New Roman",serif;
+  --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
+  --mdp-body-size:5pt; --mdp-body-weight:400; --mdp-leading:1.07;
+  --mdp-text-align:justify; --mdp-hyphens:auto;
+  --mdp-font-features:"lining-nums, ligatures";
+  --mdp-ink:#000000; --mdp-ink-2:#333333; --mdp-ink-3:#777777;
+  --mdp-accent:#000000; --mdp-accent-2:#333333;
+  --mdp-rule:#000000; --mdp-shade:#f0f0f0; --mdp-shade-2:#e2e2e2;
+  --mdp-columns:2; --mdp-column-gap:4mm;
+  --mdp-column-rule-width:0.4pt; --mdp-column-rule-style:solid;
+  --mdp-column-rule-color:var(--mdp-ink-2);
+  --mdp-para-gap:0.35mm; --mdp-first-indent:0mm; --mdp-block-gap:0.5mm;
+  --mdp-heading-gap-above:0.7mm; --mdp-heading-gap-below:0.3mm;
+  --mdp-heading-leading:1.05; --mdp-heading-weight:700;
+  --mdp-heading-color:var(--mdp-ink); --mdp-heading-transform:none;
+  --mdp-h1-scale:1.6; --mdp-h2-scale:1.12; --mdp-h3-scale:1.02;
+  --mdp-h4-scale:1.0; --mdp-h5-scale:1.0; --mdp-h6-scale:1.0;
+  --mdp-h1-bg:transparent; --mdp-h1-fg:var(--mdp-ink);
+  --mdp-h1-pad:0 0 0.25mm 0; --mdp-h1-border-bottom:0.6pt solid var(--mdp-ink);
+  --mdp-h2-bg:transparent; --mdp-h2-pad:0; --mdp-h2-border-bottom:0.4pt solid var(--mdp-ink-2);
+  --mdp-h3-border-left:0; --mdp-h3-pad:0;
+  --mdp-list-indent:2.6mm; --mdp-list-step:2mm; --mdp-list-gap:0.12mm; --mdp-list-rule:0;
+  --mdp-marker-char:square; --mdp-marker-size:0.7em;
+  --mdp-marker-color:var(--mdp-ink); --mdp-ol-marker:decimal;
+  --mdp-code-size:3.4pt; --mdp-code-leading:1.03; --mdp-inline-code-size:0.82em;
+  --mdp-code-bg:transparent; --mdp-code-ink:var(--mdp-ink);
+  --mdp-code-border-left:0.5pt solid var(--mdp-ink-3);
+  --mdp-code-pad:0.1mm 0.3mm; --mdp-inline-code-bg:transparent;
+  --mdp-code-wide-bg:var(--mdp-shade);
+  --mdp-table-size:0.8em; --mdp-cell-pad:0.15mm 0.35mm; --mdp-cell-rule:0;
+  --mdp-head-bg:transparent; --mdp-head-rule:0.5pt solid var(--mdp-ink);
+  --mdp-head-rule-top:0.5pt solid var(--mdp-ink); --mdp-head-weight:700;
+  --mdp-row-stripe:transparent; --mdp-table-rule-outer:0;
+  --mdp-quote-size:0.94em; --mdp-quote-bg:transparent; --mdp-quote-ink:var(--mdp-ink-2);
+  --mdp-quote-border:0.5pt solid var(--mdp-ink-2); --mdp-quote-pad:0.15mm 0.5mm;
+  --mdp-quote-indent:1.2mm;
+  --mdp-link-color:var(--mdp-ink); --mdp-link-decoration:underline; --mdp-link-thickness:0.3pt;
+  --mdp-hr-width:0.5pt; --mdp-hr-color:var(--mdp-ink); --mdp-hr-style:solid;
+  --mdp-figure-size:0.78em; --mdp-figure-color:var(--mdp-ink-2); --mdp-figure-style:normal;
+}
+main > h1:first-of-type{ text-align:center; }
+main h2{ text-transform:uppercase; letter-spacing:0.25pt; }
+main h3{ font-style:italic; }
+main table{ border-bottom:0.5pt solid var(--mdp-ink); }
+main blockquote p{ text-align:left; }

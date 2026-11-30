@@ -1,0 +1,51 @@
+/* 14-flashcard-large ---------------------------------------------------------
+   Cut-out flashcard: very large centred single-column type on a dashed cut
+   frame, roomy rhythm, one blue accent -- study cards for A7/A6. */
+:root{
+  --mdp-body-font:"Source Sans 3","Segoe UI",sans-serif;
+  --mdp-heading-font:"Source Sans 3","Segoe UI",sans-serif;
+  --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
+  --mdp-body-size:11pt; --mdp-body-weight:500; --mdp-leading:1.35;
+  --mdp-text-align:center; --mdp-hyphens:manual;
+  --mdp-ink:#12213a; --mdp-ink-2:#3d5573; --mdp-ink-3:#8296ae;
+  --mdp-accent:#2e6fb0; --mdp-accent-2:#7aa9d6;
+  --mdp-rule:#b9cfe6; --mdp-shade:#eaf2fb; --mdp-shade-2:#d6e6f7;
+  --mdp-columns:1; --mdp-column-gap:0mm;
+  --mdp-column-rule-width:0pt; --mdp-column-rule-style:solid;
+  --mdp-column-rule-color:var(--mdp-rule);
+  --mdp-para-gap:1.6mm; --mdp-first-indent:0mm; --mdp-block-gap:2mm;
+  --mdp-heading-gap-above:2.6mm; --mdp-heading-gap-below:1.2mm;
+  --mdp-heading-leading:1.12; --mdp-heading-weight:700;
+  --mdp-heading-color:var(--mdp-accent); --mdp-heading-transform:none;
+  --mdp-h1-scale:1.85; --mdp-h2-scale:1.35; --mdp-h3-scale:1.12;
+  --mdp-h4-scale:1.0; --mdp-h5-scale:1.0; --mdp-h6-scale:1.0;
+  --mdp-h1-bg:transparent; --mdp-h1-fg:var(--mdp-accent);
+  --mdp-h1-pad:0 0 1mm; --mdp-h1-border-bottom:2pt solid var(--mdp-accent);
+  --mdp-h2-bg:transparent; --mdp-h2-pad:0; --mdp-h2-border-bottom:0;
+  --mdp-h3-border-left:0; --mdp-h3-pad:0;
+  --mdp-list-indent:5mm; --mdp-list-step:4mm; --mdp-list-gap:1mm; --mdp-list-rule:0;
+  --mdp-marker-char:disc; --mdp-marker-size:1em;
+  --mdp-marker-color:var(--mdp-accent); --mdp-ol-marker:decimal;
+  --mdp-code-size:4.6pt; --mdp-code-leading:1.25; --mdp-inline-code-size:0.9em;
+  --mdp-code-bg:var(--mdp-shade); --mdp-code-ink:var(--mdp-ink);
+  --mdp-code-border:0.8pt solid var(--mdp-accent-2);
+  --mdp-code-border-left:0.8pt solid var(--mdp-accent-2);
+  --mdp-code-pad:1.5mm; --mdp-code-radius:1.5mm;
+  --mdp-inline-code-bg:var(--mdp-shade-2); --mdp-code-wide-bg:var(--mdp-shade-2);
+  --mdp-table-size:0.95em; --mdp-cell-pad:0.8mm 1mm; --mdp-cell-rule:0.4pt solid var(--mdp-rule);
+  --mdp-head-bg:var(--mdp-shade-2); --mdp-head-rule:0.8pt solid var(--mdp-accent);
+  --mdp-head-rule-top:0.8pt solid var(--mdp-accent);
+  --mdp-table-rule-outer:0.6pt solid var(--mdp-accent-2); --mdp-row-stripe:transparent;
+  --mdp-quote-size:1.05em; --mdp-quote-bg:var(--mdp-shade); --mdp-quote-ink:var(--mdp-ink-2);
+  --mdp-quote-border:1.4pt dashed var(--mdp-accent); --mdp-quote-pad:1.5mm 2mm;
+  --mdp-quote-indent:2mm;
+  --mdp-link-color:var(--mdp-accent-2); --mdp-link-decoration:none; --mdp-link-thickness:0.4pt;
+  --mdp-hr-width:1pt; --mdp-hr-color:var(--mdp-accent-2); --mdp-hr-style:dashed;
+  --mdp-hr-gap:2mm;
+  --mdp-figure-size:0.9em; --mdp-figure-color:var(--mdp-ink-2); --mdp-figure-style:italic;
+}
+main{ border:1pt dashed var(--mdp-accent-2); padding:2.5mm; border-radius:2mm; }
+main h1{ letter-spacing:0.2pt; }
+main a{ border-bottom:0.4pt solid var(--mdp-accent-2); }
+main blockquote{ font-style:italic; }
+main pre.mdp-code{ text-align:left; }

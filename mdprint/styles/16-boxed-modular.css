@@ -1,0 +1,56 @@
+/* 16-boxed-modular -----------------------------------------------------------
+   Boxed modules: every section a bordered card with a filled header strip,
+   framed page, boxed code and tables, prominent task checkboxes, form feel. */
+:root{
+  --mdp-body-font:"Inter","Corbel",sans-serif;
+  --mdp-heading-font:"Inter","Corbel",sans-serif;
+  --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
+  --mdp-body-size:5pt; --mdp-body-weight:420; --mdp-leading:1.26;
+  --mdp-text-align:left; --mdp-hyphens:auto;
+  --mdp-ink:#1b1b1b; --mdp-ink-2:#474747; --mdp-ink-3:#8c8c8c;
+  --mdp-accent:#2b6cb0; --mdp-accent-2:#7fa8d0;
+  --mdp-rule:#9db4c8; --mdp-shade:#eef3f9; --mdp-shade-2:#dbe7f3;
+  --mdp-columns:2; --mdp-column-gap:5mm;
+  --mdp-column-rule-width:0pt; --mdp-column-rule-style:solid;
+  --mdp-column-rule-color:var(--mdp-rule);
+  --mdp-para-gap:1mm; --mdp-first-indent:0mm; --mdp-block-gap:1.4mm;
+  --mdp-heading-gap-above:1.6mm; --mdp-heading-gap-below:0.7mm;
+  --mdp-heading-leading:1.1; --mdp-heading-weight:650;
+  --mdp-heading-color:var(--mdp-ink); --mdp-heading-transform:none;
+  --mdp-h1-scale:1.5; --mdp-h2-scale:1.1; --mdp-h3-scale:1.0;
+  --mdp-h4-scale:1.0; --mdp-h5-scale:1.0; --mdp-h6-scale:1.0;
+  --mdp-h1-bg:var(--mdp-accent); --mdp-h1-fg:#ffffff;
+  --mdp-h1-pad:0.7mm 0.9mm; --mdp-h1-border-bottom:0.6pt solid var(--mdp-accent);
+  --mdp-h2-bg:var(--mdp-shade); --mdp-h2-pad:0.5mm 0.8mm;
+  --mdp-h2-border-left:0; --mdp-h2-border-bottom:0.6pt solid var(--mdp-accent);
+  --mdp-h3-pad:0 0 0.3mm; --mdp-h3-border-left:0;
+  --mdp-list-indent:3.2mm; --mdp-list-step:2.2mm; --mdp-list-gap:0.5mm;
+  --mdp-list-rule:0.4pt dashed var(--mdp-accent-2);
+  --mdp-marker-char:square; --mdp-marker-size:0.72em;
+  --mdp-marker-color:var(--mdp-accent); --mdp-ol-marker:decimal;
+  --mdp-code-size:3.7pt; --mdp-code-leading:1.1; --mdp-inline-code-size:0.86em;
+  --mdp-code-bg:var(--mdp-shade); --mdp-code-ink:var(--mdp-ink);
+  --mdp-code-border:0.5pt solid var(--mdp-accent-2);
+  --mdp-code-border-left:0.5pt solid var(--mdp-accent-2);
+  --mdp-code-pad:0.5mm 0.7mm; --mdp-code-radius:1mm;
+  --mdp-inline-code-bg:var(--mdp-shade-2); --mdp-code-wide-bg:var(--mdp-shade-2);
+  --mdp-table-size:0.86em; --mdp-cell-pad:0.35mm 0.5mm;
+  --mdp-cell-rule:0.25pt solid var(--mdp-rule); --mdp-head-bg:var(--mdp-shade-2);
+  --mdp-head-rule:0.6pt solid var(--mdp-accent); --mdp-head-rule-top:0.6pt solid var(--mdp-accent);
+  --mdp-table-rule-outer:0.6pt solid var(--mdp-accent-2); --mdp-row-stripe:var(--mdp-shade);
+  --mdp-quote-size:0.96em; --mdp-quote-bg:var(--mdp-shade); --mdp-quote-ink:var(--mdp-ink-2);
+  --mdp-quote-border:0.6pt solid var(--mdp-accent-2); --mdp-quote-pad:0.5mm 0.8mm;
+  --mdp-quote-indent:1.4mm;
+  --mdp-link-color:var(--mdp-accent); --mdp-link-decoration:underline; --mdp-link-thickness:0.3pt;
+  --mdp-hr-width:0.5pt; --mdp-hr-color:var(--mdp-accent-2); --mdp-hr-style:dashed;
+  --mdp-figure-size:0.82em; --mdp-figure-color:var(--mdp-ink-2);
+}
+main{ border:0.8pt solid var(--mdp-accent-2); padding:2mm; border-radius:1.5mm; }
+main > h1:first-of-type{ border-radius:1mm; letter-spacing:0.2pt; }
+main h2{ border:0.6pt solid var(--mdp-accent); border-radius:1mm; letter-spacing:0.15pt; }
+main h3{ border-bottom:0.5pt solid var(--mdp-rule); }
+main p{ border-left:0.5mm solid var(--mdp-shade-2); padding-left:0.8mm; }
+main table{ border-radius:1mm; }
+main li.mdp-task{ border-bottom:0.3pt dotted var(--mdp-rule); padding-bottom:0.3mm; }
+main li.mdp-task .mdp-box{ width:2mm; height:2mm; border:0.5pt solid var(--mdp-accent);
+  border-radius:0.3mm; margin-right:0.6mm; }

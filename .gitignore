@@ -7,16 +7,20 @@ venv/
 
 # mdprint runtime artifacts (never commit generated output)
 out/
+out-booklet/
 .cache/
 mdprint-check/
 *.pdf
-*.css
 *.html
 *.job.json
 *_Montage.txt
 *_Leseseiten.pdf
 *_Kontrolle.txt
 *_Kontrolle.pdf
+# generated fixture side-files (plan-time CSS dumps) — but keep the style catalogue
+tests/fixtures/sample_nup_*.css
+tests/fixtures/sample_*.css
+!tests/fixtures/styles/*.css
 
 # secrets / credentials
 gh_token_local.txt

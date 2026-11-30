@@ -1,0 +1,54 @@
+/* 03-ledger-mono -------------------------------------------------------------
+   Accounting ledger: monospaced body on warm paper, boxed uppercase headings,
+   full green-bar table grid and dashed list markers. Single wide column. */
+:root{
+  --mdp-paper:#fcfaf1;
+  --mdp-body-font:"Go Mono","Cascadia Mono","Consolas",monospace;
+  --mdp-heading-font:"Go Mono","Cascadia Mono","Consolas",monospace;
+  --mdp-mono-font:"Go Mono","Cascadia Mono","Consolas",monospace;
+  --mdp-body-size:4.6pt; --mdp-body-weight:400; --mdp-leading:1.12;
+  --mdp-text-align:left; --mdp-hyphens:manual;
+  --mdp-font-features:"tabular-nums, lining-nums";
+  --mdp-ink:#1c2a17; --mdp-ink-2:#3f5038; --mdp-ink-3:#7f8f74;
+  --mdp-accent:#1b6e2e; --mdp-accent-2:#8a6d00;
+  --mdp-rule:#8fa886; --mdp-shade:#eef3e6; --mdp-shade-2:#dbe7cf;
+  --mdp-columns:1; --mdp-column-gap:0mm;
+  --mdp-column-rule-width:0pt; --mdp-column-rule-style:solid;
+  --mdp-column-rule-color:var(--mdp-rule);
+  --mdp-para-gap:0.3mm; --mdp-first-indent:0mm; --mdp-block-gap:0.5mm;
+  --mdp-heading-gap-above:0.8mm; --mdp-heading-gap-below:0.3mm;
+  --mdp-heading-leading:1.08; --mdp-heading-weight:700;
+  --mdp-heading-color:var(--mdp-ink); --mdp-heading-transform:uppercase;
+  --mdp-h1-scale:1.35; --mdp-h2-scale:1.1; --mdp-h3-scale:1.0;
+  --mdp-h4-scale:1.0; --mdp-h5-scale:1.0; --mdp-h6-scale:1.0;
+  --mdp-h1-bg:transparent; --mdp-h1-fg:var(--mdp-accent);
+  --mdp-h1-pad:0.3mm 0 0.3mm; --mdp-h1-border-bottom:1.2pt double var(--mdp-ink);
+  --mdp-h2-bg:transparent; --mdp-h2-pad:0 0 0.2mm;
+  --mdp-h2-border-bottom:0.7pt solid var(--mdp-accent);
+  --mdp-h3-border-left:0; --mdp-h3-pad:0;
+  --mdp-list-indent:3mm; --mdp-list-step:2mm; --mdp-list-gap:0.05mm; --mdp-list-rule:0;
+  --mdp-marker-char:"\2013  "; --mdp-marker-size:0.9em;
+  --mdp-marker-color:var(--mdp-accent); --mdp-ol-marker:decimal-leading-zero;
+  --mdp-code-size:3.4pt; --mdp-code-leading:1.05; --mdp-inline-code-size:0.92em;
+  --mdp-code-bg:var(--mdp-shade); --mdp-code-ink:var(--mdp-ink);
+  --mdp-code-border-left:0.5pt solid var(--mdp-accent);
+  --mdp-code-pad:0.15mm 0.3mm; --mdp-inline-code-bg:var(--mdp-shade-2);
+  --mdp-code-wide-bg:var(--mdp-shade-2);
+  --mdp-table-size:1em; --mdp-cell-pad:0.16mm 0.3mm;
+  --mdp-cell-rule:0.25pt solid var(--mdp-rule); --mdp-head-bg:var(--mdp-shade-2);
+  --mdp-head-rule:0.6pt solid var(--mdp-ink); --mdp-head-rule-top:0.6pt solid var(--mdp-ink);
+  --mdp-table-rule-outer:0.7pt solid var(--mdp-ink);
+  --mdp-row-stripe:var(--mdp-shade);
+  --mdp-quote-size:0.96em; --mdp-quote-bg:var(--mdp-shade); --mdp-quote-ink:var(--mdp-ink-2);
+  --mdp-quote-border:0.6pt solid var(--mdp-accent); --mdp-quote-pad:0.15mm 0.5mm;
+  --mdp-quote-indent:1mm;
+  --mdp-link-color:var(--mdp-accent); --mdp-link-decoration:underline; --mdp-link-thickness:0.3pt;
+  --mdp-hr-width:0.5pt; --mdp-hr-color:var(--mdp-rule); --mdp-hr-style:dashed;
+  --mdp-figure-size:0.82em; --mdp-figure-color:var(--mdp-ink-2);
+}
+main > h1:first-of-type{ text-align:center; border-top:1.2pt solid var(--mdp-ink);
+  letter-spacing:0.4pt; }
+main h2{ letter-spacing:0.3pt; }
+main th{ text-align:left; letter-spacing:0.15pt; }
+main h3{ color:var(--mdp-ink-2); }
+main table{ border-bottom:0.6pt solid var(--mdp-ink); }

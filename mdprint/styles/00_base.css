@@ -1,0 +1,419 @@
+/* ============================================================================
+   mdprint base stylesheet — every selectable style tunes the variables below.
+   ----------------------------------------------------------------------------
+   * No @page rule here: the generator injects an exact literal @page block
+     (CSS variables are not allowed in @page descriptors by Chromium).
+   * All tunable geometry/typography is a --mdp-* custom property so the TUI can
+     override it without editing this file.
+   * Selectable styles must only set variables in :root and add their own
+     decoration rules.  See CONTRACT.md.
+   ========================================================================= */
+:root {
+  /* ---- page (injected values; these are only fallbacks) ------------------- */
+  --mdp-page-w: 74.25mm;
+  --mdp-page-h: 105mm;
+  --mdp-margin-t: 2mm;
+  --mdp-margin-r: 2mm;
+  --mdp-margin-b: 2mm;
+  --mdp-margin-l: 2mm;
+
+  /* ---- ink & paper ------------------------------------------------------- */
+  --mdp-paper: #ffffff;
+  --mdp-ink: #161616;
+  --mdp-ink-2: #4a4a4a;          /* secondary text, captions, meta */
+  --mdp-ink-3: #767676;          /* hairlines, disabled */
+  --mdp-accent: #1f3a5f;         /* one accent per style */
+  --mdp-accent-2: #8c2f39;
+  --mdp-shade: #f1f1f1;          /* subtle background */
+  --mdp-shade-2: #e6e6e6;        /* stronger background (table heads) */
+  --mdp-rule: #9a9a9a;           /* generic rule colour */
+
+  /* ---- body -------------------------------------------------------------- */
+  --mdp-body-font: "Segoe UI", "Inter", "Roboto", "Arial", sans-serif;
+  --mdp-mono-font: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+  --mdp-body-size: 5pt;
+  --mdp-body-weight: 500;
+  --mdp-leading: 1.13;
+  --mdp-font-stretch: normal;
+  --mdp-text-align: left;        /* left | justify */
+  --mdp-hyphens: auto;           /* auto | manual | none */
+  --mdp-widows: 2;               /* min lines a paragraph must leave on a page */
+  --mdp-orphans: 2;              /* min lines a paragraph must keep on the page */
+  --mdp-small-caps: normal;
+  --mdp-letter-spacing: 0;
+  --mdp-font-features: normal;   /* e.g. "tabular-nums, lining-nums" */
+
+  /* ---- columns ----------------------------------------------------------- */
+  --mdp-columns: 2;
+  --mdp-column-gap: 1mm;
+  --mdp-column-fill: balance;    /* balance | auto */
+  --mdp-column-rule-width: 0pt;
+  --mdp-column-rule-color: var(--mdp-rule);
+  --mdp-column-rule-style: solid;
+
+  /* ---- vertical rhythm --------------------------------------------------- */
+  --mdp-para-gap: 0.22mm;        /* space between paragraphs */
+  --mdp-first-indent: 0mm;       /* first-line indent (0 → block paragraphs) */
+  --mdp-block-gap: 0.3mm;        /* gap around block elements (table, pre) */
+  --mdp-heading-gap-above: 0.34mm;
+  --mdp-heading-gap-below: 0.18mm;
+  --mdp-heading-leading: 1.07;
+  --mdp-heading-weight: 750;
+  --mdp-heading-font: inherit;
+  --mdp-heading-color: var(--mdp-ink);
+
+  /* heading scale ladder (multipliers on --mdp-body-size) */
+  --mdp-h1-scale: 1.29;
+  --mdp-h2-scale: 1.11;
+  --mdp-h3-scale: 1.04;
+  --mdp-h4-scale: 1.00;
+  --mdp-h5-scale: 1.00;
+  --mdp-h6-scale: 1.00;
+
+  /* heading decoration */
+  --mdp-h1-bg: transparent;
+  --mdp-h1-fg: var(--mdp-heading-color);
+  --mdp-h1-pad: 0 0 0.18mm 0;
+  --mdp-h1-border-bottom: 0.5pt solid var(--mdp-ink-2);
+  --mdp-h1-border-left: 0;
+  --mdp-h2-bg: #eaeaea;
+  --mdp-h2-fg: var(--mdp-heading-color);
+  --mdp-h2-pad: 0.10mm 0.2mm;
+  --mdp-h2-border-bottom: 0;
+  --mdp-h2-border-left: 0;
+  --mdp-h3-border-left: 0.4pt solid var(--mdp-ink-3);
+  --mdp-h3-pad: 0 0 0 0.25mm;
+  --mdp-h4-weight: inherit;
+  --mdp-heading-transform: none;  /* uppercase | none */
+
+  /* ---- lists ------------------------------------------------------------- */
+  --mdp-list-indent: 1.8mm;
+  --mdp-list-step: 1.45mm;
+  --mdp-list-gap: 0.07mm;
+  --mdp-marker-color: var(--mdp-ink-2);
+  --mdp-marker-size: 0.85em;
+  --mdp-marker-char: disc;        /* disc | square | "–" | "·" */
+  --mdp-ol-marker: decimal;
+  --mdp-list-rule: 0;             /* vertical guide inside lists */
+
+  /* ---- code -------------------------------------------------------------- */
+  --mdp-code-size: 3.5pt;
+  --mdp-code-leading: 1.06;
+  --mdp-inline-code-size: 0.84em;
+  --mdp-code-bg: #f7f7f7;
+  --mdp-code-ink: var(--mdp-ink);
+  --mdp-code-pad: 0.12mm 0.2mm 0.12mm 0.24mm;
+  --mdp-code-margin: 0.18mm 0 0.24mm;
+  --mdp-code-border-left: 0.48pt solid var(--mdp-ink-3);
+  --mdp-code-border: 0;
+  --mdp-code-radius: 0;
+  --mdp-inline-code-bg: #f1f1f1;
+  --mdp-inline-code-pad: 0.04mm 0.08mm;
+  --mdp-code-wide-bg: #f2f2f2;
+  --mdp-code-wide-border-left: 0.65pt solid var(--mdp-ink-2);
+
+  /* ---- tables ------------------------------------------------------------ */
+  --mdp-table-size: 0.88em;
+  --mdp-table-layout: fixed;      /* fixed | auto */
+  --mdp-cell-pad: 0.12mm 0.13mm;
+  --mdp-cell-rule: 0.2pt solid #cccccc;
+  --mdp-head-bg: #ededed;
+  --mdp-head-rule: 0.25pt solid var(--mdp-ink-3);
+  --mdp-head-weight: 750;
+  --mdp-head-rule-top: 0;
+  --mdp-row-stripe: transparent;
+  --mdp-table-rule-outer: 0;
+  --mdp-figure-size: 0.82em;
+  --mdp-figure-color: var(--mdp-ink-2);
+  --mdp-figure-style: italic;
+
+  /* ---- blockquotes & callouts -------------------------------------------- */
+  --mdp-quote-size: 1em;
+  --mdp-quote-indent: 0.6mm;
+  --mdp-quote-pad: 0.12mm 0.25mm 0.12mm 0.6mm;
+  --mdp-quote-bg: #f7f7f7;
+  --mdp-quote-border: 0.6pt solid var(--mdp-ink-2);
+  --mdp-quote-ink: var(--mdp-ink);
+
+  /* ---- links, rules, misc ------------------------------------------------ */
+  --mdp-link-color: var(--mdp-ink);
+  --mdp-link-decoration: underline;
+  --mdp-link-thickness: 0.2pt;
+  --mdp-hr-width: 0.22pt;
+  --mdp-hr-color: var(--mdp-rule);
+  --mdp-hr-style: solid;
+  --mdp-hr-gap: 0.3mm;
+  --mdp-img-radius: 0;
+  --mdp-img-border: 0;
+  --mdp-title-size: 1.5em;
+  --mdp-title-rule: 0.7pt solid var(--mdp-ink);
+  --mdp-measure: auto;            /* extra max-width for text (e.g. 38em) */
+  --mdp-img-scale: 1;             /* image max-width multiplier */
+  --mdp-margin-ratio: 0.028;      /* default page margin: ratio x short page edge */
+
+  /* drop caps (first paragraph after a heading) */
+  --mdp-dropcap-size: 2.6em;
+  --mdp-dropcap-leading: 0.82;
+  --mdp-dropcap-weight: 700;
+  --mdp-dropcap-color: var(--mdp-accent);
+  --mdp-dropcap-font: inherit;
+}
+
+/* Any element may opt out of the text columns (whole-page-width element). */
+main .mdp-span { column-span: all; break-inside: avoid; max-width: 100%; }
+
+/* A widened table may use only part of the text width: N columns plus the N-1 gaps.
+   `column-span: all` is the only way out of the column flow, so the graded width is
+   what makes a 2-of-4 span possible — text does not run beside the table. */
+main .mdp-span-2 { width: calc(2*var(--mdp-column-width) + var(--mdp-column-gap)); }
+main .mdp-span-3 { width: calc(3*var(--mdp-column-width) + 2*var(--mdp-column-gap)); }
+main .mdp-span-4 { width: calc(4*var(--mdp-column-width) + 3*var(--mdp-column-gap)); }
+main .mdp-span-5 { width: calc(5*var(--mdp-column-width) + 4*var(--mdp-column-gap)); }
+main .mdp-span-6 { width: calc(6*var(--mdp-column-width) + 5*var(--mdp-column-gap)); }
+main .mdp-span-7 { width: calc(7*var(--mdp-column-width) + 6*var(--mdp-column-gap)); }
+main .mdp-span-8 { width: calc(8*var(--mdp-column-width) + 7*var(--mdp-column-gap)); }
+
+/* ------------------------------------------------------------------ structure */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+html { background: var(--mdp-paper); }
+body {
+  font-family: var(--mdp-body-font);
+  font-size: var(--mdp-body-size);
+  font-weight: var(--mdp-body-weight);
+  line-height: var(--mdp-leading);
+  font-stretch: var(--mdp-font-stretch);
+  font-feature-settings: var(--mdp-font-features);
+  letter-spacing: var(--mdp-letter-spacing);
+  font-variant: var(--mdp-small-caps);
+  color: var(--mdp-ink);
+  background: var(--mdp-paper);
+  text-align: var(--mdp-text-align);
+  hyphens: var(--mdp-hyphens);
+  overflow-wrap: anywhere;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+main {
+  max-width: var(--mdp-measure);
+  columns: var(--mdp-columns);
+  column-gap: var(--mdp-column-gap);
+  column-fill: var(--mdp-column-fill);
+  column-rule: var(--mdp-column-rule-width) var(--mdp-column-rule-style) var(--mdp-column-rule-color);
+}
+main > * { margin-top: 0; }
+main > * + * { margin-top: 0; }
+
+/* ------------------------------------------------------------------ headings */
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--mdp-heading-font);
+  font-weight: var(--mdp-heading-weight);
+  color: var(--mdp-heading-color);
+  line-height: var(--mdp-heading-leading);
+  margin: var(--mdp-heading-gap-above) 0 var(--mdp-heading-gap-below);
+  break-after: avoid;
+  break-inside: avoid;
+  text-transform: var(--mdp-heading-transform);
+  overflow-wrap: anywhere;
+}
+h1 { font-size: calc(var(--mdp-body-size) * var(--mdp-h1-scale)); background: var(--mdp-h1-bg);
+     color: var(--mdp-h1-fg); padding: var(--mdp-h1-pad);
+     border-bottom: var(--mdp-h1-border-bottom); border-left: var(--mdp-h1-border-left); }
+h2 { font-size: calc(var(--mdp-body-size) * var(--mdp-h2-scale)); background: var(--mdp-h2-bg);
+     color: var(--mdp-h2-fg); padding: var(--mdp-h2-pad);
+     border-bottom: var(--mdp-h2-border-bottom); border-left: var(--mdp-h2-border-left); }
+h3 { font-size: calc(var(--mdp-body-size) * var(--mdp-h3-scale)); padding: var(--mdp-h3-pad);
+     border-left: var(--mdp-h3-border-left); }
+h4 { font-size: calc(var(--mdp-body-size) * var(--mdp-h4-scale)); font-weight: var(--mdp-h4-weight); }
+h5 { font-size: calc(var(--mdp-body-size) * var(--mdp-h5-scale)); }
+h6 { font-size: calc(var(--mdp-body-size) * var(--mdp-h6-scale)); color: var(--mdp-ink-2); }
+
+/* ------------------------------------------------------------------ text flow */
+p { margin: 0 0 var(--mdp-para-gap); orphans: var(--mdp-orphans, 2);
+    widows: var(--mdp-widows, 2); }
+p.mdp-dropcap::first-letter {
+  font-size: var(--mdp-dropcap-size, 2.6em); line-height: var(--mdp-dropcap-leading, 0.82);
+  font-weight: var(--mdp-dropcap-weight, 700); color: var(--mdp-dropcap-color, var(--mdp-accent));
+  font-family: var(--mdp-dropcap-font, inherit); float: left;
+  padding: 0 0.08em 0 0; }
+p + p, p + ul, p + ol, ul + p, ol + p { text-indent: var(--mdp-first-indent); }
+h1 + p, h2 + p, h3 + p, h4 + p, blockquote + p, pre + p, table + p { text-indent: 0; }
+a { color: var(--mdp-link-color); text-decoration: var(--mdp-link-decoration);
+    text-decoration-thickness: var(--mdp-link-thickness); text-underline-offset: 0.15em; }
+strong, b { font-weight: 750; }
+em, i { font-style: italic; }
+del { color: var(--mdp-ink-3); }
+mark { background: #ffe9a8; color: var(--mdp-ink); padding: 0 0.1mm; }
+sub, sup { font-size: 0.72em; line-height: 0; }
+small { font-size: 0.85em; color: var(--mdp-ink-2); }
+abbr { text-decoration: none; border-bottom: 0.3pt dotted var(--mdp-ink-3); }
+kbd { font-family: var(--mdp-mono-font); font-size: 0.85em; border: 0.3pt solid var(--mdp-rule);
+      border-radius: 0.4mm; padding: 0 0.15mm; background: var(--mdp-shade); }
+figure { margin: var(--mdp-block-gap) 0; break-inside: avoid; }
+figcaption { font-size: var(--mdp-figure-size); color: var(--mdp-figure-color);
+             font-style: var(--mdp-figure-style); margin-top: 0.1mm; }
+img { max-width: calc(100% * var(--mdp-img-scale, 1)); height: auto;
+      border: var(--mdp-img-border); border-radius: var(--mdp-img-radius); }
+hr { border: 0; border-top: var(--mdp-hr-width) var(--mdp-hr-style) var(--mdp-hr-color);
+     margin: var(--mdp-hr-gap) 0; }
+dl { margin: var(--mdp-block-gap) 0; }
+dt { font-weight: 700; }
+dd { margin: 0 0 var(--mdp-list-gap) var(--mdp-list-indent); }
+/* definition lists from `Term` / `: definition` lines (mdit-py-plugins deflist) */
+dl > dt + dd { margin-top: 0.05mm; }
+dl > dd + dt { margin-top: 0.14mm; }
+
+/* --------------------------------------------------------------- page breaks */
+/* a ```pagebreak fence (and the join between combined files) — the only sanctioned
+   way to force a new logical page.  The element must span all columns: inside the
+   text-column context Chromium demotes a `page` break to a column break, which is a
+   no-op in a one-column layout — the spanner puts it back into the page context. */
+.mdp-break { column-span: all; break-before: page; break-after: avoid; height: 0; }
+
+/* ---------------------------------------------------------------- footnotes */
+/* generated by markdown-it's footnote plugin: [^1] → <sup class="footnote-ref">,
+   the annotations themselves land as an endnote block at the end of the document */
+.footnote-ref { font-size: 0.72em; line-height: 0; vertical-align: super; }
+.footnote-ref a { text-decoration: none; color: var(--mdp-ink-2); }
+.footnotes-sep { margin: var(--mdp-block-gap) 0 0.3mm; height: 0; border: 0;
+                 border-top: var(--mdp-hr-width) var(--mdp-hr-style) var(--mdp-hr-color); }
+.footnotes { font-size: 0.88em; color: var(--mdp-ink-2);
+             break-inside: auto; }
+.footnotes-list { margin: 0; padding: 0 0 0 var(--mdp-list-indent);
+                  border-left: var(--mdp-list-rule); }
+.footnote-item { margin: 0 0 var(--mdp-list-gap); padding: 0; }
+.footnote-item p { margin: 0; }
+.footnote-item::marker { color: var(--mdp-marker-color); font-size: var(--mdp-marker-size); }
+.footnote-backref { text-decoration: none; color: var(--mdp-ink-3); }
+
+/* ------------------------------------------------------------------ lists */
+ul, ol { margin: 0.10mm 0 var(--mdp-para-gap); padding: 0 0 0 var(--mdp-list-indent);
+         border-left: var(--mdp-list-rule); }
+ul { list-style-type: var(--mdp-marker-char); }
+ol { list-style-type: var(--mdp-ol-marker); }
+li { margin: 0 0 var(--mdp-list-gap); padding: 0 0 0 0.1mm; }
+li p { margin: 0; }
+li > ul, li > ol { margin: 0.10mm 0 0.13mm; padding-left: var(--mdp-list-step); }
+li::marker { color: var(--mdp-marker-color); font-size: var(--mdp-marker-size); }
+ul.mdp-marker-dash { list-style-type: "–  "; }
+ul.mdp-marker-none { list-style-type: none; }
+li.mdp-task { list-style: none; }
+li.mdp-task::marker { content: ""; }
+.mdp-box { display: inline-block; width: 1.6mm; height: 1.6mm; border: 0.35pt solid var(--mdp-ink);
+           margin-right: 0.5mm; vertical-align: -0.1mm; }
+.mdp-box.mdp-done { background: var(--mdp-ink); }
+li.mdp-task.mdp-done-item > .mdp-box { background: var(--mdp-ink); }
+
+/* ------------------------------------------------------------------ code */
+code, pre, kbd, samp, tt { font-family: var(--mdp-mono-font); font-variant-ligatures: none; }
+:not(pre) > code {
+  font-size: var(--mdp-inline-code-size);
+  background: var(--mdp-inline-code-bg);
+  padding: var(--mdp-inline-code-pad);
+  overflow-wrap: anywhere;
+}
+pre.mdp-code, pre.pm-code {
+  font-family: var(--mdp-mono-font);
+  font-size: var(--mdp-code-size);
+  line-height: var(--mdp-code-leading);
+  color: var(--mdp-code-ink);
+  background: var(--mdp-code-bg);
+  margin: var(--mdp-code-margin);
+  padding: var(--mdp-code-pad);
+  border: var(--mdp-code-border);
+  border-left: var(--mdp-code-border-left);
+  border-radius: var(--mdp-code-radius);
+  break-inside: avoid;
+  tab-size: 4;
+  white-space: pre !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+  hyphens: none !important;
+}
+pre.mdp-code.mdp-wrap { white-space: pre-wrap !important; overflow-wrap: anywhere !important; }
+pre.mdp-code.mdp-long { break-inside: auto; }
+pre.mdp-code.mdp-wide { column-span: all; background: var(--mdp-code-wide-bg);
+                        border-left: var(--mdp-code-wide-border-left); }
+pre.mdp-code > code { font: inherit; white-space: inherit; padding: 0; background: transparent; }
+/* Fixed-width two-cell glyph keeps emoji/box-drawing columns aligned. */
+.mdp-wide-glyph { display: inline-block; width: 2ch; white-space: nowrap; vertical-align: baseline; }
+
+/* ------------------------------------------------------------------ tables */
+table { border-collapse: collapse; border-spacing: 0; width: 100%;
+        table-layout: var(--mdp-table-layout); font-size: var(--mdp-table-size);
+        margin: var(--mdp-table-spacing, var(--mdp-block-gap)) 0;
+        border: var(--mdp-table-rule-outer);
+        font-variant-numeric: tabular-nums; }
+/* text wraps around a floated table: the table takes a part of the column and
+   the paragraphs flow beside it — a positive --mdp-table-spacing gives the
+   gutter (margin is about the table, so it works here too) */
+table.mdp-table-wrap-left { float: left; width: 48%;
+                            margin: var(--mdp-table-spacing, var(--mdp-block-gap))
+                                    var(--mdp-table-spacing, var(--mdp-block-gap))
+                                    var(--mdp-table-spacing, var(--mdp-block-gap)) 0; }
+table.mdp-table-wrap-right { float: right; width: 48%;
+                             margin: var(--mdp-table-spacing, var(--mdp-block-gap))
+                                     0 var(--mdp-table-spacing, var(--mdp-block-gap))
+                                     var(--mdp-table-spacing, var(--mdp-block-gap)); }
+caption { caption-side: top; font-size: var(--mdp-figure-size); color: var(--mdp-figure-color);
+          text-align: left; font-style: var(--mdp-figure-style); padding-bottom: 0.1mm; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th, td { padding: var(--mdp-cell-pad); border-bottom: var(--mdp-cell-rule);
+         vertical-align: top; overflow-wrap: anywhere; word-break: break-word; }
+th { font-weight: var(--mdp-head-weight); background: var(--mdp-head-bg);
+     border-top: var(--mdp-head-rule-top); border-bottom: var(--mdp-head-rule); }
+tbody tr:nth-child(even) { background: var(--mdp-row-stripe); }
+td.mdp-num, th.mdp-num { text-align: right; font-variant-numeric: tabular-nums; }
+td.mdp-center, th.mdp-center { text-align: center; }
+
+/* ------------------------------------------------------------------ quotes */
+blockquote {
+  font-size: var(--mdp-quote-size);
+  color: var(--mdp-quote-ink);
+  margin: var(--mdp-block-gap) 0;
+  padding: var(--mdp-quote-pad);
+  background: var(--mdp-quote-bg);
+  border-left: var(--mdp-quote-border);
+  break-inside: avoid;
+}
+blockquote p { text-indent: 0; }
+blockquote p:last-child { margin-bottom: 0; }
+blockquote cite { display: block; font-size: 0.85em; color: var(--mdp-ink-2); text-align: right; }
+
+/* ------------------------------------------------------------------ furniture */
+.mdp-title-block { border-top: var(--mdp-title-rule); border-bottom: 0.25pt solid var(--mdp-rule);
+                   padding: 0.5mm 0 0.4mm; margin: 0 0 0.7mm; break-inside: avoid; break-after: avoid; }
+.mdp-title-block h1 { font-size: var(--mdp-title-size); margin: 0 0 0.15mm; padding: 0;
+                      border: 0; background: none; }
+.mdp-title-block .mdp-subtitle { font-size: 0.95em; color: var(--mdp-ink-2); margin: 0; }
+.mdp-title-block .mdp-meta { font-size: 0.78em; color: var(--mdp-ink-3); margin: 0.2mm 0 0;
+                             text-indent: 0; }
+.mdp-frontmatter { font-size: 0.83em; color: var(--mdp-ink-2); margin: 0.15mm 0;
+                   border-left: 0.3pt solid var(--mdp-rule); padding-left: 0.3mm;
+                   white-space: pre-wrap; }
+nav.mdp-toc { break-inside: avoid; font-size: 0.9em; margin: 0 0 var(--mdp-para-gap);
+              border-top: 0.4pt solid var(--mdp-rule); border-bottom: 0.4pt solid var(--mdp-rule);
+              padding: 0.25mm 0; }
+nav.mdp-toc ol { list-style: none; padding-left: 0; margin: 0; border: 0; }
+nav.mdp-toc li { margin: 0; }
+nav.mdp-toc .mdp-toc-l2 { padding-left: 1.6mm; }
+nav.mdp-toc .mdp-toc-l3 { padding-left: 3.2mm; }
+nav.mdp-toc a { text-decoration: none; color: var(--mdp-ink); }
+.mdp-footnote { font-size: 0.8em; color: var(--mdp-ink-2); border-top: 0.3pt solid var(--mdp-rule);
+                padding-top: 0.15mm; margin-top: 0.3mm; }
+
+/* Section numbering / decoration switches injected by the generator. */
+main.mdp-numbered { counter-reset: mdp-sec mdp-sub; }
+main.mdp-numbered h2 { counter-increment: mdp-sec; counter-reset: mdp-sub; }
+main.mdp-numbered h2::before { content: counter(mdp-sec) "  "; color: var(--mdp-accent); }
+main.mdp-numbered h3 { counter-increment: mdp-sub; }
+main.mdp-numbered h3::before { content: counter(mdp-sec) "." counter(mdp-sub) "  ";
+                               color: var(--mdp-accent); }
+main.mdp-plain-headings h1, main.mdp-plain-headings h2, main.mdp-plain-headings h3 {
+  background: none; border-left: 0; border-bottom: 0.3pt solid var(--mdp-rule); padding: 0; }
+main.mdp-no-decoration h1, main.mdp-no-decoration h2, main.mdp-no-decoration h3,
+main.mdp-no-decoration h4 { background: none !important; border: 0 !important; padding: 0 !important; }
+main.mdp-nobox h1, main.mdp-nobox h2, main.mdp-nobox h3, main.mdp-nobox blockquote,
+main.mdp-nobox pre.mdp-code, main.mdp-nobox table, main.mdp-nobox th, main.mdp-nobox td {
+  background: transparent !important; border: 0 !important; }

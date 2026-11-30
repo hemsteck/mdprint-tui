@@ -1,0 +1,38 @@
+/* Test style: airy serif, wide margins, single column by default. */
+:root {
+  --mdp-body-font: "Georgia", "Times New Roman", serif;
+  --mdp-body-size: 7pt;
+  --mdp-body-weight: 400;
+  --mdp-leading: 1.34;
+  --mdp-column-gap: 2mm;
+  --mdp-column-rule-width: 0.2pt;
+  --mdp-column-rule-color: #bbbbbb;
+  --mdp-margin-ratio: 0.07;
+  --mdp-para-gap: 0.8mm;
+  --mdp-block-gap: 1mm;
+  --mdp-heading-gap-above: 1.2mm;
+  --mdp-heading-gap-below: 0.5mm;
+  --mdp-list-indent: 3mm;
+  --mdp-list-step: 2.4mm;
+  --mdp-list-gap: 0.2mm;
+  --mdp-hr-gap: 0.8mm;
+  --mdp-h1-scale: 1.55;
+  --mdp-h2-scale: 1.22;
+  --mdp-h3-scale: 1.08;
+  --mdp-h1-bg: transparent;
+  --mdp-h1-border-bottom: 0.6pt solid #222222;
+  --mdp-h2-bg: transparent;
+  --mdp-h2-border-bottom: 0.3pt solid #999999;
+  --mdp-h3-border-left: 0;
+  --mdp-code-size: 5.2pt;
+  --mdp-code-bg: #f7f7f7;
+  --mdp-cell-pad: 0.5mm 0.6mm;
+  --mdp-quote-size: 0.96em;
+  --mdp-quote-pad: 0.5mm 0.8mm 0.5mm 1.6mm;
+  --mdp-quote-indent: 1.6mm;
+  --mdp-ink: #181614;
+  --mdp-accent: #7a2f2f;
+  --mdp-margin-ratio: 0.07;
+}
+h1 { letter-spacing: -0.01em; }
+blockquote p { font-style: italic; }

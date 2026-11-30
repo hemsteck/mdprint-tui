@@ -1,0 +1,68 @@
+/* 08-atlas-marginalia --------------------------------------------------------
+   Annotated atlas: a two-zone page -- a narrow tinted notes rail on the left,
+   a wide justified serif text column on the right, sans sub-heads. */
+:root{
+  --mdp-body-font:"Linux Libertine","Cambria",serif;
+  --mdp-heading-font:"Inter","Corbel",sans-serif;
+  --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
+  --mdp-body-size:5.2pt; --mdp-body-weight:400; --mdp-leading:1.24;
+  --mdp-text-align:justify; --mdp-hyphens:auto;
+  --mdp-ink:#1c1c1c; --mdp-ink-2:#4d4d4d; --mdp-ink-3:#8a8a8a;
+  --mdp-accent:#37576f; --mdp-accent-2:#7a5a3a;
+  --mdp-rule:#c2c8cd; --mdp-shade:#eef1f3; --mdp-shade-2:#dde4e9;
+  --mdp-columns:1; --mdp-column-gap:0mm;
+  --mdp-column-rule-width:0pt; --mdp-column-rule-style:solid;
+  --mdp-column-rule-color:var(--mdp-rule);
+  --mdp-para-gap:0.25mm; --mdp-first-indent:1.2mm; --mdp-block-gap:0.7mm;
+  --mdp-heading-gap-above:0.9mm; --mdp-heading-gap-below:0.35mm;
+  --mdp-heading-leading:1.1; --mdp-heading-weight:650;
+  --mdp-heading-color:var(--mdp-accent); --mdp-heading-transform:uppercase;
+  --mdp-h1-scale:1.55; --mdp-h2-scale:1.1; --mdp-h3-scale:1.02;
+  --mdp-h4-scale:1.0; --mdp-h5-scale:1.0; --mdp-h6-scale:1.0;
+  --mdp-h1-bg:transparent; --mdp-h1-fg:var(--mdp-accent);
+  --mdp-h1-pad:0.4mm 0 0.3mm; --mdp-h1-border-bottom:0.8pt solid var(--mdp-accent);
+  --mdp-h2-bg:transparent; --mdp-h2-pad:0 0 0.15mm;
+  --mdp-h2-border-bottom:0.5pt solid var(--mdp-rule);
+  --mdp-h3-border-left:0.5pt solid var(--mdp-accent-2); --mdp-h3-pad:0 0 0 0.5mm;
+  --mdp-list-indent:3mm; --mdp-list-step:2mm; --mdp-list-gap:0.14mm;
+  --mdp-list-rule:0.4pt solid var(--mdp-shade-2);
+  --mdp-marker-char:"\2013  "; --mdp-marker-size:0.9em;
+  --mdp-marker-color:var(--mdp-accent); --mdp-ol-marker:decimal;
+  --mdp-code-size:3.6pt; --mdp-code-leading:1.08; --mdp-inline-code-size:0.84em;
+  --mdp-code-bg:var(--mdp-shade); --mdp-code-ink:var(--mdp-ink);
+  --mdp-code-border-left:0.6pt solid var(--mdp-accent);
+  --mdp-code-pad:0.15mm 0.4mm; --mdp-inline-code-bg:var(--mdp-shade-2);
+  --mdp-code-wide-bg:var(--mdp-shade-2);
+  --mdp-table-size:0.84em; --mdp-cell-pad:0.16mm 0.35mm;
+  --mdp-cell-rule:0.2pt solid var(--mdp-rule); --mdp-head-bg:var(--mdp-shade);
+  --mdp-head-rule:0.4pt solid var(--mdp-accent); --mdp-head-rule-top:0.4pt solid var(--mdp-accent);
+  --mdp-table-rule-outer:0.5pt solid var(--mdp-rule); --mdp-row-stripe:transparent;
+  --mdp-quote-size:0.95em; --mdp-quote-bg:transparent; --mdp-quote-ink:var(--mdp-ink-2);
+  --mdp-quote-border:1pt solid var(--mdp-accent); --mdp-quote-pad:0.15mm 0.6mm;
+  --mdp-quote-indent:1.4mm;
+  --mdp-link-color:var(--mdp-accent); --mdp-link-decoration:underline; --mdp-link-thickness:0.3pt;
+  --mdp-hr-width:0.5pt; --mdp-hr-color:var(--mdp-rule); --mdp-hr-style:solid;
+  --mdp-figure-size:0.8em; --mdp-figure-color:var(--mdp-ink-2);
+  /* private: notes-rail geometry (narrow first column) */
+  --at-rail:22mm; --at-rail-bg:#e4e9ec; --at-rail-line:#c8d0d6; --at-rail-gap:3mm;
+}
+main{
+  display:grid;
+  grid-template-columns:var(--at-rail) 1fr;
+  column-gap:var(--at-rail-gap);
+  align-content:start;
+  padding-left:1.5mm;
+  background-image:
+    repeating-linear-gradient(180deg, transparent 0 6mm, var(--at-rail-line) 6mm 6.2mm),
+    linear-gradient(90deg, var(--at-rail-bg) 0 calc(var(--at-rail) - 0.5mm),
+                    var(--mdp-accent) calc(var(--at-rail) - 0.5mm) var(--at-rail),
+                    transparent var(--at-rail));
+  background-size:var(--at-rail) 100%, 100% 100%;
+  background-repeat:repeat-y, no-repeat;
+  background-position:1.5mm 0, 1.5mm 0;
+  border-left:1.2pt solid var(--mdp-accent);
+}
+main > *{ grid-column:2; }
+main > h1:first-of-type{ grid-column:2; }
+main h1, main h2{ letter-spacing:0.3pt; }
+main th{ text-align:left; }

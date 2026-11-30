@@ -1,0 +1,52 @@
+/* 12-tabular-report ----------------------------------------------------------
+   Data report: single wide column, boxed sans masthead, blue-ruled striped
+   table with right-aligned numeric cells, accent section bars, quiet prose. */
+:root{
+  --mdp-body-font:"Inter","Segoe UI",sans-serif;
+  --mdp-heading-font:"Inter","Segoe UI",sans-serif;
+  --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
+  --mdp-body-size:5pt; --mdp-body-weight:400; --mdp-leading:1.2;
+  --mdp-text-align:left; --mdp-hyphens:auto;
+  --mdp-font-features:"tabular-nums, lining-nums";
+  --mdp-ink:#1a1a1a; --mdp-ink-2:#454545; --mdp-ink-3:#8a8a8a;
+  --mdp-accent:#1f5f8b; --mdp-accent-2:#a11212;
+  --mdp-rule:#b9c6d2; --mdp-shade:#eef2f6; --mdp-shade-2:#d9e4ee;
+  --mdp-columns:1; --mdp-column-gap:0mm;
+  --mdp-column-rule-width:0pt; --mdp-column-rule-style:solid;
+  --mdp-column-rule-color:var(--mdp-rule);
+  --mdp-para-gap:0.5mm; --mdp-first-indent:0mm; --mdp-block-gap:0.8mm;
+  --mdp-heading-gap-above:1.1mm; --mdp-heading-gap-below:0.4mm;
+  --mdp-heading-leading:1.08; --mdp-heading-weight:700;
+  --mdp-heading-color:var(--mdp-ink); --mdp-heading-transform:none;
+  --mdp-h1-scale:1.7; --mdp-h2-scale:1.15; --mdp-h3-scale:1.0;
+  --mdp-h4-scale:1.0; --mdp-h5-scale:1.0; --mdp-h6-scale:1.0;
+  --mdp-h1-bg:transparent; --mdp-h1-fg:var(--mdp-ink);
+  --mdp-h1-pad:0.6mm 0; --mdp-h1-border-bottom:1.4pt solid var(--mdp-ink);
+  --mdp-h2-bg:transparent; --mdp-h2-pad:0 0 0.3mm 0.8mm;
+  --mdp-h2-border-left:1.4pt solid var(--mdp-accent); --mdp-h2-border-bottom:0.4pt solid var(--mdp-rule);
+  --mdp-h3-border-left:0; --mdp-h3-pad:0;
+  --mdp-list-indent:3mm; --mdp-list-step:2mm; --mdp-list-gap:0.12mm; --mdp-list-rule:0;
+  --mdp-marker-char:square; --mdp-marker-size:0.7em;
+  --mdp-marker-color:var(--mdp-accent); --mdp-ol-marker:decimal;
+  --mdp-code-size:3.6pt; --mdp-code-leading:1.08; --mdp-inline-code-size:0.84em;
+  --mdp-code-bg:var(--mdp-shade); --mdp-code-ink:var(--mdp-ink);
+  --mdp-code-border-left:0.6pt solid var(--mdp-accent);
+  --mdp-code-pad:0.2mm 0.4mm; --mdp-inline-code-bg:var(--mdp-shade-2);
+  --mdp-code-wide-bg:var(--mdp-shade-2);
+  --mdp-table-size:0.86em; --mdp-cell-pad:0.24mm 0.4mm;
+  --mdp-cell-rule:0.2pt solid var(--mdp-rule); --mdp-head-bg:var(--mdp-shade-2);
+  --mdp-head-rule:0.6pt solid var(--mdp-accent); --mdp-head-rule-top:0.6pt solid var(--mdp-accent);
+  --mdp-head-weight:750; --mdp-row-stripe:var(--mdp-shade);
+  --mdp-table-rule-outer:0.6pt solid var(--mdp-accent);
+  --mdp-quote-size:0.95em; --mdp-quote-bg:var(--mdp-shade); --mdp-quote-ink:var(--mdp-ink-2);
+  --mdp-quote-border:0.8pt solid var(--mdp-accent-2); --mdp-quote-pad:0.3mm 0.6mm;
+  --mdp-quote-indent:1.4mm;
+  --mdp-link-color:var(--mdp-accent); --mdp-link-decoration:underline; --mdp-link-thickness:0.3pt;
+  --mdp-hr-width:0.6pt; --mdp-hr-color:var(--mdp-rule); --mdp-hr-style:solid;
+  --mdp-figure-size:0.8em; --mdp-figure-color:var(--mdp-ink-2);
+}
+main > h1:first-of-type{ border-top:1.4pt solid var(--mdp-ink); text-align:left;
+  letter-spacing:0.2pt; }
+main h3{ text-transform:uppercase; letter-spacing:0.2pt; color:var(--mdp-ink-2); }
+main th{ text-align:left; }
+main td{ font-variant-numeric:tabular-nums; }

@@ -1,0 +1,39 @@
+/* Test style: no decoration, everything through the shared variables. */
+:root {
+  --mdp-body-font: "Segoe UI", sans-serif;
+  --mdp-body-size: 5pt;
+  --mdp-body-weight: 500;
+  --mdp-leading: 1.12;
+  --mdp-column-gap: 1mm;
+  --mdp-column-rule-width: 0pt;
+  --mdp-para-gap: 0.22mm;
+  --mdp-heading-gap-above: 0.34mm;
+  --mdp-heading-gap-below: 0.18mm;
+  --mdp-block-gap: 0.3mm;
+  --mdp-list-indent: 1.8mm;
+  --mdp-list-step: 1.45mm;
+  --mdp-list-gap: 0.07mm;
+  --mdp-hr-gap: 0.3mm;
+  --mdp-h1-scale: 1.28;
+  --mdp-h2-scale: 1.12;
+  --mdp-h3-scale: 1.04;
+  --mdp-h1-bg: transparent;
+  --mdp-h1-border-bottom: 0.5pt solid #444444;
+  --mdp-h2-bg: #eaeaea;
+  --mdp-h2-pad: 0.1mm 0.2mm;
+  --mdp-h3-border-left: 0.4pt solid #888888;
+  --mdp-code-size: 3.5pt;
+  --mdp-code-bg: #f5f5f5;
+  --mdp-code-pad: 0.12mm 0.2mm 0.12mm 0.24mm;
+  --mdp-code-margin: 0.18mm 0 0.24mm;
+  --mdp-cell-pad: 0.12mm 0.13mm;
+  --mdp-quote-pad: 0.12mm 0.25mm 0.12mm 0.6mm;
+  --mdp-quote-indent: 0.6mm;
+  --mdp-table-size: 0.88em;
+  --mdp-ink: #111111;
+  --mdp-ink-2: #444444;
+  --mdp-ink-3: #888888;
+  --mdp-accent: #224466;
+  --mdp-margin-ratio: 0.028;
+}
+h2 { letter-spacing: 0.01em; }

@@ -1,0 +1,49 @@
+/* 07-pocket-reader -----------------------------------------------------------
+   Pocket booklet: single column, large 7pt serif on a warm sheet with open
+   leading and a sepia accent -- built for A7/A6 reading, never dense. */
+:root{
+  --mdp-paper:#fffdf8;
+  --mdp-body-font:"Linux Libertine","Georgia",serif;
+  --mdp-heading-font:"Linux Libertine","Georgia",serif;
+  --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
+  --mdp-body-size:7.2pt; --mdp-body-weight:400; --mdp-leading:1.5;
+  --mdp-text-align:left; --mdp-hyphens:auto;
+  --mdp-font-features:"oldstyle-nums, ligatures";
+  --mdp-ink:#26231e; --mdp-ink-2:#5b554b; --mdp-ink-3:#948c7e;
+  --mdp-accent:#8a5a2b; --mdp-accent-2:#3f5d54;
+  --mdp-rule:#cfc7b8; --mdp-shade:#f6f1e7; --mdp-shade-2:#ece3d2;
+  --mdp-columns:1; --mdp-column-gap:0mm;
+  --mdp-column-rule-width:0pt; --mdp-column-rule-style:solid;
+  --mdp-column-rule-color:var(--mdp-rule);
+  --mdp-para-gap:1mm; --mdp-first-indent:0mm; --mdp-block-gap:1.4mm;
+  --mdp-heading-gap-above:2mm; --mdp-heading-gap-below:0.8mm;
+  --mdp-heading-leading:1.16; --mdp-heading-weight:600;
+  --mdp-heading-color:var(--mdp-ink); --mdp-heading-transform:none;
+  --mdp-h1-scale:1.5; --mdp-h2-scale:1.2; --mdp-h3-scale:1.05;
+  --mdp-h4-scale:1.0; --mdp-h5-scale:1.0; --mdp-h6-scale:1.0;
+  --mdp-h1-bg:transparent; --mdp-h1-fg:var(--mdp-accent);
+  --mdp-h1-pad:0 0 0.6mm; --mdp-h1-border-bottom:0.5pt solid var(--mdp-rule);
+  --mdp-h2-bg:transparent; --mdp-h2-pad:0; --mdp-h2-border-bottom:0.4pt solid var(--mdp-rule);
+  --mdp-h3-border-left:0; --mdp-h3-pad:0;
+  --mdp-list-indent:3.4mm; --mdp-list-step:2.4mm; --mdp-list-gap:0.6mm; --mdp-list-rule:0;
+  --mdp-marker-char:disc; --mdp-marker-size:0.95em;
+  --mdp-marker-color:var(--mdp-accent); --mdp-ol-marker:decimal;
+  --mdp-code-size:5pt; --mdp-code-leading:1.2; --mdp-inline-code-size:0.88em;
+  --mdp-code-bg:var(--mdp-shade); --mdp-code-ink:var(--mdp-ink);
+  --mdp-code-border-left:0.8pt solid var(--mdp-accent);
+  --mdp-code-pad:0.5mm 0.8mm; --mdp-code-radius:0.8mm;
+  --mdp-inline-code-bg:var(--mdp-shade-2); --mdp-code-wide-bg:var(--mdp-shade-2);
+  --mdp-table-size:0.9em; --mdp-cell-pad:0.5mm 0.7mm;
+  --mdp-cell-rule:0.3pt solid var(--mdp-rule); --mdp-head-bg:var(--mdp-shade-2);
+  --mdp-head-rule:0.6pt solid var(--mdp-accent); --mdp-head-rule-top:0.6pt solid var(--mdp-accent);
+  --mdp-table-rule-outer:0.5pt solid var(--mdp-rule); --mdp-row-stripe:transparent;
+  --mdp-quote-size:1em; --mdp-quote-bg:var(--mdp-shade); --mdp-quote-ink:var(--mdp-ink-2);
+  --mdp-quote-border:1pt solid var(--mdp-accent); --mdp-quote-pad:0.6mm 0.9mm;
+  --mdp-quote-indent:2mm;
+  --mdp-link-color:var(--mdp-accent-2); --mdp-link-decoration:underline; --mdp-link-thickness:0.35pt;
+  --mdp-hr-width:0.5pt; --mdp-hr-color:var(--mdp-rule); --mdp-hr-style:solid;
+  --mdp-figure-size:0.86em; --mdp-figure-color:var(--mdp-ink-2); --mdp-figure-style:italic;
+}
+main h3{ font-style:italic; font-weight:600; }
+main blockquote{ font-style:italic; }
+main th{ text-align:left; }
