@@ -2,6 +2,59 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.8.0
+
+Five finishing options from the layout/formatting round, each reaching the markup, the CSS
+and the printed page.
+
+### Added
+- **Footnote shape and numbering** (`footnote_marker`, `footnote_numbers`) — a reference can
+  read `[1]` (default) or a bare superscript `1`, and the notes can count `1 / a / i` in both
+  the text and the list at the end. `footnote_separator` turns the short rule above the notes
+  off. Per-*page* footnotes are still impossible in Chromium's print path — that is what the
+  WeasyPrint renderer is for.
+- **Table finishing** — `table_rules` states which lines a table draws
+  (`style | none | rows | cols | all`; `style` keeps the stylesheet's own decision, and the
+  engine emits nothing at all), `table_width_from_dashes` reads the **delimiter row's dash
+  counts** as the column proportions (`|:--:|------|` → 25 % / 75 %, the only width hint plain
+  Markdown offers), and a line reading `Table: …` directly above a table becomes its caption
+  (`table_caption`: above, below via `caption-side`, or off).
+- **Code finishing** — `code_line_numbers` numbers the lines, `code_highlight` marks lines in
+  every block (`3,5-7`), and a fence written ```python title="listing 1" gets a caption under
+  the block (`code_caption`). A fence's own `{3,5-7}` wins over the job-wide setting. Pygments
+  only emits line numbers in its *block* flavour, so the wrapper `div` is stripped and the
+  inner `pre` kept; the numbers inherit the code's colour.
+- **List finishing** — `list_numbers` (`arabic | alpha | roman`), `list_item_gap_mm` for the
+  space between two items of the same list, and `dl_style` for `Term/:` definition lists
+  (`style | inline | none`).
+- **Page-break keeps** (`keep_headings_with_next`, `keep_figures_together`,
+  `keep_quotes_together`, `keep_lists_together`) — the base stylesheet's `break-after: avoid`
+  on headings was a literal; it is now a setting, and figures, quotes and lists gained one.
+  Lists default to *off*: a long list has to be allowed to break or it leaves a page half empty.
+- **`--set KEY=VALUE`** — any of the ~120 settings from the command line, by the name the field
+  table uses, coerced by the field's own declared kind: an enum is checked against its choices,
+  numbers are parsed, an empty value clears a nullable numeric field ("let the stylesheet
+  decide"). An unknown name suggests the near miss (`--set content.table_rule=cols` →
+  *did you mean content.table_rules?*).
+- **`mdprint settings`** — lists every setting with its kind and choices, filtered by
+  `--tab`, `--kind` or `--grep`; `--keys` prints just the names, for scripting.
+- **Named blocks** (`named_blocks`) — a paragraph can say what job it does: `:::note … :::`
+  and the rest of a fixed vocabulary (`lead`, `aside`, `note`, `warning`, `tip`,
+  `smallprint`), or a `{.lead}` line before it. The vocabulary is closed on purpose: a class
+  is printed CSS, so an unknown name (`:::asides`) stays literal text where the author can see
+  it rather than rendering an invented class. Every colour comes from a variable, so the
+  blocks follow the selected style. Containers nest.
+
+### Fixed
+- The **test-run lock** now says who holds it (pid, how long) and breaks a lock whose process
+  is gone instead of waiting out the full 900 s; it also reads a lock file written by an older
+  version. A kept run that was killed used to leave the next run waiting with no explanation.
+- `--mdp-item-gap` reached the stylesheet as a **tuple**: `css_len()` *parses* `(1.5, 'pt')`, it
+  does not format one. Length fields must be written as `f"{value}mm"`, like every other
+  length in `cssbuild`.
+- Pygments' `linenos="inline"` is silently ignored under `nowrap=True`, so `code_line_numbers`
+  printed nothing at first — the option now switches to the block flavour and keeps the `pre`.
+
 ## 1.7.0
 
 ### Added

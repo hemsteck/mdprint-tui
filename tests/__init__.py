@@ -63,6 +63,59 @@ def _release() -> None:
     _lock_fd = None
 
 
+def _holder(fd: int | None = None) -> tuple[int, float] | None:
+    """(pid, seconds held) of the run that wrote the lock file, if it can be read.
+
+    The file is byte-locked by its owner, so a plain read can fail on Windows: when we have
+    our own descriptor on it, read *through* that instead (the lock does not block it).
+    """
+    text: list[str] = []
+    try:
+        if fd is not None:
+            os.lseek(fd, 0, os.SEEK_SET)
+            raw = os.read(fd, 64).decode("utf-8", "replace")
+            text = raw.split()
+        else:
+            text = _LOCK.read_text(encoding="utf-8", errors="replace").split()
+    except OSError:
+        return None
+    if not text:
+        return None
+    # two formats: the old "pid <n>", and "<pid> <start-epoch>"
+    if text[0] == "pid" and len(text) > 1 and text[1].isdigit():
+        return int(text[1]), 0.0
+    if not text[0].isdigit():
+        return None
+    seconds = 0.0
+    if len(text) > 1:
+        try:
+            seconds = max(0.0, time.time() - float(text[1]))
+        except ValueError:
+            seconds = 0.0
+    return int(text[0]), seconds
+
+
+def _alive(pid: int) -> bool:
+    """Is that process still running?  (A killed run leaves its lock file behind.)"""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import subprocess
+        try:
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                                 capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            return True                    # cannot tell: assume alive, never steal blindly
+        return str(pid) in out
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def _acquire() -> None:
     global _lock_fd
     if os.environ.get("MDPRINT_NO_TEST_LOCK"):
@@ -78,9 +131,27 @@ def _acquire() -> None:
                   "treat timing failures below as contention, not regressions")
             os.close(fd)
             return
-        print("mdprint tests: waiting for the other test run to finish …", flush=True)
+        holder = _holder(fd)
+        who = f" (pid {holder[0]}, running {holder[1] / 60:.0f} min)" if holder else ""
+        print(f"mdprint tests: waiting for the other test run to finish …{who}", flush=True)
         started = time.time()
+        checked = 0.0
         while not _try_lock(fd):
+            # A run that was killed leaves its lock file behind; the OS lock usually dies
+            # with it, but if the file is unheld and its pid is gone it is stale and must
+            # not cost the next run its whole wait.  Probing liveness spawns a process, so
+            # it happens at most every 10 s, not every second.
+            if time.time() - started - checked > 10:
+                checked = time.time() - started
+                holder = _holder(fd)
+                if holder and not _alive(holder[0]):
+                    print(f"mdprint tests: pid {holder[0]} is gone — breaking its stale lock")
+                    try:
+                        os.truncate(fd, 0)
+                    except OSError:
+                        pass
+                    if _try_lock(fd):
+                        break
             if time.time() - started > _WAIT_S:
                 print(f"mdprint tests: still locked after {_WAIT_S:.0f}s — continuing; "
                       "treat timing failures as contention, not regressions")
@@ -89,7 +160,7 @@ def _acquire() -> None:
             time.sleep(1.0)
     try:
         os.truncate(fd, 0)
-        os.write(fd, f"pid {os.getpid()}\n".encode())
+        os.write(fd, f"{os.getpid()} {int(time.time())}\n".encode())
     except OSError:
         pass
     _lock_fd = fd

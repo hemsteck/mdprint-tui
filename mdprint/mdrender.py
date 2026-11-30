@@ -53,7 +53,8 @@ def highlight_theme(style: Style, job: Job) -> str:
 
 
 def highlight_code(code: str, lang: str, theme: str = "auto",
-                   style: Style | None = None, job: Job | None = None) -> str | None:
+                   style: Style | None = None, job: Job | None = None,
+                   linenos: bool = False, hl_lines: list[int] | None = None) -> str | None:
     """Highlighted HTML for a code block, or None to keep it plain text.
 
     The colours are *inline* (`HtmlFormatter(nowrap=True)`), so a highlighted block needs no
@@ -84,8 +85,17 @@ def highlight_code(code: str, lang: str, theme: str = "auto",
         # `noclasses` is the point: the colour has to travel with the markup, or a style
         # fragment that knows nothing about Pygments (and `--no-base-css`) would print the
         # code black while the preview showed it coloured
-        return highlight(code, lexer,
-                         HtmlFormatter(nowrap=True, noclasses=True, style=theme))
+        formatter = HtmlFormatter(nowrap=True, noclasses=True, style=theme,
+                                  hl_lines=list(hl_lines or []))
+        if linenos:
+            # line numbers only exist in Pygments' block flavour (its `nowrap` path drops
+            # them silently), so keep the inner <pre> and throw the wrapper away
+            formatter = HtmlFormatter(nowrap=False, noclasses=True, style=theme,
+                                      linenos="inline", hl_lines=list(hl_lines or []))
+            markup = highlight(code, lexer, formatter)
+            markup = re.sub(r'^<div class="highlight"[^>]*>\s*<pre[^>]*>', "", markup)
+            return re.sub(r"</pre>\s*</div>\s*\Z", "", markup)
+        return highlight(code, lexer, formatter)
     except Exception:
         return None
 
@@ -191,6 +201,32 @@ def fit_code_size(longest_cells: int, narrow_pt: float, wide_pt: float, want_pt:
     return max(min_pt, min(want_pt, narrow)), False
 
 
+def _fence_extras(info: str) -> tuple[str, list[int], str]:
+    """`python {3,5-7} title="listing 1"` → ("python", [3, 5, 6, 7], "listing 1").
+
+    Three things in one info string, in the order other Markdown tools use them: the
+    language, a Pygments-style range of lines to mark, and a title for a caption.
+    """
+    lang = (info or "").strip().split()[0] if info.strip() else ""
+    lines: list[int] = []
+    match = re.search(r"\{([^}]*)\}", info or "")
+    if match:
+        for part in match.group(1).split(","):
+            part = part.strip()
+            if re.fullmatch(r"\d+", part):
+                lines.append(int(part))
+            elif re.fullmatch(r"\d+\s*-\s*\d+", part):
+                start, end = (int(n) for n in part.split("-"))
+                lines.extend(range(min(start, end), max(start, end) + 1))
+    title = ""
+    title_match = re.search(r'title\s*=\s*"([^"]*)"', info or "")
+    if not title_match:
+        title_match = re.search(r"title\s*=\s*(\S+)", info or "")
+    if title_match:
+        title = title_match.group(1).strip()
+    return lang, lines, title
+
+
 def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, base_pt: float):
     c = job.content
     ratio = c.code_font_ratio
@@ -211,7 +247,9 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
             lines.pop()
         longest = max((code_cells(line) for line in lines), default=1)
         stats.code_blocks += 1
-        lang = (token.info or "").strip().split()[0] if token.info else ""
+        lang, mark_lines, title = _fence_extras(info)
+        if not mark_lines and c.code_highlight:
+            mark_lines = _fence_extras("x {" + str(c.code_highlight) + "}")[1]
         classes = ["mdp-code"]
         style_attr = ""
         if c.code_wrap:
@@ -232,12 +270,21 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
         attr = f' data-lang="{_html.escape(lang)}"' if lang else ""
         inner = _html.escape(code)
         if c.highlight:
-            marked = highlight_code(code, lang, c.highlight_theme, style, job)
+            marked = highlight_code(code, lang, c.highlight_theme, style, job,
+                                    linenos=bool(c.code_line_numbers),
+                                    hl_lines=mark_lines)
             if marked is not None:                    # already escaped by Pygments
                 inner = marked
                 classes.append("mdp-hl")
-        return (f'<pre class="{" ".join(classes)}"{attr}{style_attr}><code>'
-                f"{inner}</code></pre>\n")
+        if c.code_line_numbers:
+            classes.append("mdp-numbered-code")
+        block = (f'<pre class="{" ".join(classes)}"{attr}{style_attr}><code>'
+                 f"{inner}</code></pre>\n")
+        if title and c.code_caption:
+            # a title in the fence (`title="listing 1"`) becomes a caption under the block
+            return ('<figure class="mdp-code-figure">' + block
+                    + f"<figcaption>{_html.escape(title)}</figcaption></figure>\n")
+        return block
 
     return render
 
@@ -254,14 +301,112 @@ def _tasks(markup: str, stats: RenderStats) -> str:
     return re.sub(r"<li>\[([ xX])\]\s*", repl, markup)
 
 
-def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats) -> str:
+_CAPTION_LINE = re.compile(r"^\s*(Table|Figure)\s*:\s*(\S.*)$")
+
+#: The block styles a document may name.  A fixed vocabulary, not free-form classes: a
+#: rendered class is printed CSS, so letting the source invent one would let it invent
+#: styling, and an unknown name stays literal text where the author can see it.
+NAMED_BLOCKS = ("lead", "aside", "note", "warning", "tip", "smallprint")
+
+
+def _named_block_renderer(_self, tokens, idx, _options, _env):
+    """`:::name … :::` → `<div class="mdp-block mdp-name">…</div>`."""
+    token = tokens[idx]
+    name = f"mdp-{token.info.strip()}"
+    if token.nesting == 1:
+        return f'<div class="mdp-block {name}">\n'
+    if token.nesting == -1:
+        return "</div>\n"
+    return ""
+
+
+def _named_classes(markup: str) -> str:
+    """`{.lead}` lands as `class="lead"` — give it the house prefix, and only for names we define."""
+    pattern = r'class="(' + "|".join(NAMED_BLOCKS) + r')"'
+    return re.sub(pattern, r'class="mdp-\1"', markup)
+
+
+def _use_named_blocks(parser) -> None:
+    """Register the container syntax and the `{.class}` block attributes."""
+    from mdit_py_plugins.attrs import attrs_block_plugin
+    from mdit_py_plugins.container import container_plugin
+
+    for name in NAMED_BLOCKS:
+        # no `validate`: the plugin then matches the *registered* name exactly, so an
+        # unknown `:::asides` stays literal text instead of rendering an invented class
+        container_plugin(parser, name, render=_named_block_renderer)
+    attrs_block_plugin(parser)
+
+
+def _split_row(line: str) -> list[str]:
+    """The cells of a table row, without the outer bars."""
+    text = line.strip()
+    if text.startswith("|"):
+        text = text[1:]
+    if text.endswith("|"):
+        text = text[:-1]
+    return [cell.strip() for cell in text.split("|")]
+
+
+def _is_delimiter_row(line: str) -> bool:
+    """`|---|:--:|` — the row that declares a table and its alignment."""
+    body = line.strip()
+    if "|" not in body or not re.fullmatch(r"[\s|:\-+]+", body):
+        return False
+    return bool(re.search(r"-{2,}", body))
+
+
+def _table_meta(source: str) -> tuple[list[list[int]], dict[int, str]]:
+    """Per-table column hints and captions, read from the source's own rows.
+
+    A delimiter row's dash counts are the only width hint plain Markdown offers
+    (`|:--:|------|`), and a `Table: …` line directly above a table is the caption
+    convention pandoc uses.  Both are read here, in table order, so the table renderer
+    (which works on the *markup* and no longer sees the source) does not have to guess.
+    """
+    lines = source.splitlines()
+    widths: list[list[int]] = []
+    captions: dict[int, str] = {}
+    for index, line in enumerate(lines[:-1]):
+        if "|" not in line or not _is_delimiter_row(lines[index + 1]):
+            continue
+        counts = [len(match) for match in re.findall(r"-+", lines[index + 1])]
+        widths.append(counts or [1])
+        if index:
+            match = _CAPTION_LINE.match(lines[index - 1])
+            if match:
+                captions[len(widths) - 1] = f"{match.group(1)}: {match.group(2).strip()}"
+    return widths, captions
+
+
+def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
+            widths: list[list[int]] | None = None,
+            captions: dict[int, str] | None = None) -> str:
     c = job.content
+    seen = {"n": 0}
 
     def table_repl(m):
         block = m.group(0)
         head = re.search(r"<tr>(.*?)</tr>", block, re.S)
         ncols = len(re.findall(r"<th[\s>]", head.group(1))) if head else 0
         stats.tables += 1
+        index = seen["n"]
+        seen["n"] += 1
+        colgroup = ""
+        counts = (widths or [])[index] if widths and index < len(widths) else []
+        if counts and c.table_width_from_dashes:
+            # the dashes of the delimiter row as a proportion of the type width: a
+            # discoverable hint, and the only one plain Markdown gives you
+            total = sum(counts) or 1
+            colgroup = "<colgroup>" + "".join(
+                f'<col style="width:{value / total * 100:.3f}%">' for value in counts
+            ) + "</colgroup>"
+        caption = ""
+        text = (captions or {}).get(index)
+        if text and str(c.table_caption) != "off":
+            below = str(c.table_caption) == "below"
+            klass = "mdp-table-caption mdp-caption-below" if below else "mdp-table-caption"
+            caption = f'<caption class="{klass}">{_html.escape(text)}</caption>'
         classes = ""
         # Grade the widening by the table's own width: in a 4-column layout a 2-column
         # table spans 2 columns, a 3-column table spans 3, and anything as wide or wider
@@ -280,7 +425,7 @@ def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats) -> str:
             classes = f' class="mdp-span{grade} mdp-table-wide"'
             stats.wide_tables += 1
             stats.span_widths.append(span)
-        return f"<table{classes}>" + block[len("<table>"):]
+        return f"<table{classes}>{colgroup}{caption}" + block[len("<table>"):]
 
     markup = re.sub(r"<table>.*?</table>", table_repl, markup, flags=re.S)
 
@@ -299,19 +444,59 @@ def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats) -> str:
     return re.sub(r"<td([^>]*)>(.*?)</td>", cell_repl, markup, flags=re.S)
 
 
-def _clean_footnote_labels(markup: str) -> str:
-    """Show `[1]` for every reference to note 1.
+def _clean_footnote_labels(markup: str, job: Job | None = None) -> str:
+    """Show `[1]` for every reference to note 1 — or `1`, or `i`, as the job asks.
 
     The plugin puts the anchor id (`fnref1:1`) into the visible label as well, so a
     second reference to the same note reads `[1:1]` — the suffix is only needed in the
     anchor.  The distinct anchors stay, which keeps one back-arrow per reference.
+
+    `footnote_marker` picks the shape (bracketed or a bare superscript) and
+    `footnote_numbers` the numbering (arabic, alpha, roman); the *list* at the end of the
+    document gets the same numbering through `--mdp-footnote-numbers`.
     """
+    c = job.content if job is not None else None
+    marker = str(getattr(c, "footnote_marker", "bracket") or "bracket")
+    scheme = str(getattr(c, "footnote_numbers", "arabic") or "arabic")
+
     def repl(match: re.Match) -> str:
-        number = re.sub(r"\D", "", match.group("href")) or "?"
-        return f"{match.group('pre')}[{number}]"
+        number = re.sub(r"\D", "", match.group("href")) or "1"
+        try:
+            index = int(number)
+        except ValueError:
+            index = 1
+        if scheme == "alpha":
+            number = _alpha(index)
+        elif scheme == "roman":
+            number = _roman(index).lower()
+        label = number if marker == "super" else f"[{number}]"
+        return f"{match.group('pre')}{label}"
 
     return re.sub(r'(?P<pre><sup class="footnote-ref"><a href="#(?P<href>fn[^"]+)"[^>]*>)'
                   r"\[[^\]]*\]", repl, markup)
+
+
+def _alpha(number: int) -> str:
+    """1 → a, 26 → z, 27 → aa (the spreadsheet convention)."""
+    letters = ""
+    while number > 0:
+        number, rest = divmod(number - 1, 26)
+        letters = chr(ord("a") + rest) + letters
+    return letters or "a"
+
+
+def _roman(number: int) -> str:
+    """1 → I, 4 → IV, 1990 → MCMXC."""
+    if number <= 0 or number > 3999:
+        return str(number)
+    table = ((1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
+             (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"))
+    out = []
+    for value, glyph in table:
+        while number >= value:
+            out.append(glyph)
+            number -= value
+    return "".join(out)
 
 
 def _figures(markup: str, job: Job) -> str:
@@ -464,17 +649,22 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     if c.footnotes:
         parser.use(footnote_plugin)
     parser.use(deflist_plugin)
+    if getattr(c, "named_blocks", True):
+        _use_named_blocks(parser)
     renderer = _code_renderer(geom, job, style, stats, code_base_pt)
     parser.add_render_rule("fence", renderer)
     parser.add_render_rule("code_block", renderer)
     markup = parser.render(body)
+    if getattr(c, "named_blocks", True):
+        markup = _named_classes(markup)
 
     markup = _tasks(markup, stats)
-    markup = _tables(markup, job, geom, stats)
+    table_widths, table_captions = _table_meta(body)
+    markup = _tables(markup, job, geom, stats, widths=table_widths, captions=table_captions)
     markup = _figures(markup, job)
     markup = _drop_caps(markup, job)
     if c.footnotes:
-        markup = _clean_footnote_labels(markup)
+        markup = _clean_footnote_labels(markup, job)
     markup, outline, toc = _heading_ids_and_toc(markup, job, toc_pages, toc)
     stats.headings = len(outline)
     stats.footnotes = len(re.findall(r'class="footnote-item"', markup))

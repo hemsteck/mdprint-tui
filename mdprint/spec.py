@@ -59,6 +59,11 @@ class ContentSpec:
     #: Chromium 117+: "pretty" lets the breaker avoid a one-word last line, "balance" evens
     #: out headings; "auto" is the browser's own greedy breaker
     text_wrap: str = "auto"
+    # ---- keeps: what may not be split across a page (CSS `break-inside` / `break-after`)
+    keep_headings_with_next: bool = True     # a heading never sits alone at the foot of a page
+    keep_figures_together: bool = True       # a figure and its caption stay on one page
+    keep_quotes_together: bool = True        # a pull quote is not sliced by a page break
+    keep_lists_together: bool = False        # a long list must be allowed to break
     bleed_mm: float = 0.0
 
     # Relative content scaling (multipliers on the style's own values).
@@ -109,6 +114,10 @@ class ContentSpec:
     toc_page_numbers: bool = False      # page numbers in the TOC (needs extra renders)
     toc_title: str = ""                 # heading printed above the TOC (e.g. "Contents")
     footnotes: bool = True               # [^1] footnotes + Term/: definition lists
+    named_blocks: bool = True            # :::note … ::: containers and {.lead} paragraphs
+    footnote_marker: str = "bracket"     # bracket|[1] | super — the shape of the reference
+    footnote_numbers: str = "arabic"     # arabic|alpha|roman — the numbering of the notes
+    footnote_separator: bool = True      # the rule between text and footnotes
     title_block: bool = True
     boxes: bool = True                  # style keeps its fenced boxes/shading
     variables: dict[str, str] = field(default_factory=dict)  # raw CSS var overrides
@@ -137,12 +146,18 @@ class ContentSpec:
     # ---- lists -------------------------------------------------------------
     list_marker: str = "style"          # style|disc|square|dash|dot|none
     marker_color: str = ""              # --mdp-marker-color
+    list_numbers: str = "arabic"        # arabic|alpha|roman — an ordered list's numbering
+    list_item_gap_mm: float | None = None  # space between two items of the same list
+    dl_style: str = "style"             # style|inline|none — Term/: definition lists
 
     # ---- code --------------------------------------------------------------
     code_bg: str = ""                   # --mdp-code-bg
     code_border: str = "style"          # style|none|left|full
     highlight: bool = True              # syntax colour in fenced code blocks (needs pygments)
     highlight_theme: str = "auto"       # auto | a Pygments style name (inline colours)
+    code_line_numbers: bool = False     # number the lines of a code block
+    code_highlight: str = ""            # e.g. "3,5-7" — those lines get the highlighter's mark
+    code_caption: bool = True           # a fence's title="…" becomes a caption under the block
     code_pad_mm: float | None = None    # --mdp-code-pad, all sides
     code_pad: str = ""                  # --mdp-code-pad, "T,R,B,L" in mm (wins)
 
@@ -152,6 +167,9 @@ class ContentSpec:
     head_bg: str = ""                   # --mdp-head-bg
     table_layout: str = "style"         # style|fixed|auto
     keep_tables_together: bool = False  # no table is split across a page
+    table_rules: str = "style"          # style|none|rows|cols|all — which rules are drawn
+    table_width_from_dashes: bool = False  # the delimiter row's dashes hint the column widths
+    table_caption: str = "above"        # above|below|off — where a "Table:" caption sits
 
     # ---- boxes around blocks (quotes, figures, rules) ----------------------
     quote_pad_mm: float | None = None   # --mdp-quote-pad, all sides

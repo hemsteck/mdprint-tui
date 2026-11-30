@@ -66,6 +66,11 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
                         "on a new page)")
 
     p.add_argument("--columns", type=int, default=0, help="text columns (0 = style default)")
+    p.add_argument("--set", dest="sets", action="append", default=None,
+                   metavar="KEY=VALUE",
+                   help="set any setting by the name the field table uses, e.g. "
+                        "--set content.table_rules=cols or --set content.code_line_numbers=1 "
+                        "(mdprint settings lists them all); applied after the named flags")
     p.add_argument("--column-gap", type=float, default=None, help="column gap in mm")
     p.add_argument("--column-rule", choices=("style", "none", "hairline", "solid", "dashed"),
                    default="style")
@@ -314,12 +319,64 @@ def job_from_args(args) -> Job:
                   extra_css=args.css, extra_css_file=args.css_file,
                   disable_style_css=args.no_style_css,
                   disable_base_css=args.no_base_css)
-    return Job(inputs=[str(x) for x in args.inputs], mode=args.mode or "pages",
+    job = Job(inputs=[str(x) for x in args.inputs], mode=args.mode or "pages",
                style_id=args.style,
                content=content, sheet=sheet, css=css, output_dir=args.out,
                name_suffix=args.suffix, open_after=args.open_after,
                combine=bool(getattr(args, "combine", False)),
                keep_html=args.keep_html, renderer=args.renderer)
+    apply_sets(job, getattr(args, "sets", None))
+    return job
+
+
+def set_value(field, raw: str, item: str):
+    """One `--set` value, coerced by the field's own declared kind.
+
+    The field table is the single source of truth for what a setting accepts, so the CLI
+    cannot drift away from the GUI: an enum is checked against its choices, a number is
+    parsed as a number, and an empty value clears a nullable numeric field (which is how
+    "let the stylesheet decide" is spelled).
+    """
+    kind = str(field.kind)
+    text = raw.strip()
+    if kind == "bool":
+        return text.lower() not in ("0", "false", "no", "off", "")
+    if text == "" and kind in ("int", "float", "slider"):
+        return None
+    if kind == "int":
+        try:
+            return int(float(text))
+        except ValueError:
+            raise SystemExit(f"--set {item}: a whole number was expected, got '{raw}'") from None
+    if kind in ("float", "slider"):
+        try:
+            return float(text)
+        except ValueError:
+            raise SystemExit(f"--set {item}: a number was expected, got '{raw}'") from None
+    if kind == "enum" and field.choices and text not in field.choices:
+        raise SystemExit(f"--set {item}: '{raw}' is not one of {' | '.join(field.choices)}")
+    return raw
+
+
+def apply_sets(job, pairs) -> None:
+    """Apply `--set KEY=VALUE` pairs to the job, by dotted path into the field table."""
+    from .tui import fields as F
+    for item in pairs or []:
+        if "=" not in str(item):
+            raise SystemExit(f"--set {item}: expected KEY=VALUE, e.g. content.columns=2")
+        key, raw = str(item).split("=", 1)
+        key = key.strip()
+        field = F.FIELDS_BY_KEY.get(key)
+        if field is None:
+            near = [name for name in F.FIELDS_BY_KEY if key.lower() in name.lower()][:4]
+            hint = f" — did you mean {', '.join(near)}?" if near else \
+                " (mdprint settings lists every setting)"
+            raise SystemExit(f"--set {item}: no such setting{hint}")
+        owner, _, leaf = key.rpartition(".")
+        target = job
+        for part in owner.split("."):
+            target = getattr(target, part)
+        setattr(target, leaf, set_value(field, raw, item))
 
 
 def _write_proof_sheets(job, results, style, *, quiet: bool = False) -> list[Path]:
@@ -345,6 +402,38 @@ def _write_proof_sheets(job, results, style, *, quiet: bool = False) -> list[Pat
             if not quiet:
                 print(f"  proof sheet failed: {exc}")
     return written
+
+
+def cmd_settings(args) -> int:
+    """Print the field table: every setting, with the name `--set` takes."""
+    from .tui import fields as F
+    needle = str(getattr(args, "grep", "") or "").lower()
+    tab = str(getattr(args, "tab", "") or "").lower()
+    kind = str(getattr(args, "kind", "") or "").lower()
+    fields = [f for f in F.FIELDS
+              if (not tab or f.tab.lower() == tab)
+              and (not kind or f.kind.lower() == kind)
+              and (not needle or needle in f"{f.key} {f.label}".lower())]
+    if getattr(args, "keys", False):
+        for field in fields:
+            print(field.key)
+        return 0
+    if not fields:
+        print("no setting matches")
+        return 1
+    width = max(len(f.key) for f in fields)
+    tab_width = max(len(f.tab) for f in fields)
+    current = None
+    for field in fields:
+        if field.tab != current:
+            current = field.tab
+            print(f"\n# {current}")
+        choices = f"  [{' | '.join(field.choices)}]" if field.choices else ""
+        print(f"  {field.key:<{width}}  {field.kind:<{tab_width}}  {field.label}{choices}")
+    first = fields[0]
+    example = first.choices[0] if first.choices else "1"
+    print(f"\n{len(fields)} settings — mdprint --set KEY=VALUE, e.g. --set {first.key}={example}")
+    return 0
 
 
 def cmd_build(args) -> int:
@@ -858,6 +947,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_locks.add_argument("--unlock", action="append", default=None, metavar="FIELD")
     p_locks.add_argument("--clear", action="store_true", help="clear all locks")
     p_locks.set_defaults(func=cmd_locks)
+
+    p_set = sub.add_parser("settings", help="list every setting (the names --set accepts)")
+    p_set.add_argument("--tab", default="", help="only this settings tab, e.g. Tables")
+    p_set.add_argument("--grep", default="", help="only settings whose key or label matches")
+    p_set.add_argument("--kind", default="", help="only this kind, e.g. enum or bool")
+    p_set.add_argument("--keys", action="store_true", help="print the keys only")
+    p_set.set_defaults(func=cmd_settings)
 
     p_sw = sub.add_parser("swatch", help="render style samples (like in the GUI)")
     p_sw.add_argument("--style", default="", help="only this style (ID or name)")

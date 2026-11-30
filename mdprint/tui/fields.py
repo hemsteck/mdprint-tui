@@ -248,6 +248,15 @@ FIELDS: tuple[Field, ...] = (
          ("auto", "pretty", "balance"),
          "auto = the browser's greedy breaker; pretty = avoid a one-word last line "
          "(Chromium 117+); balance = even out headings"),
+    _fmt("content.keep_headings_with_next", "Keep a heading with its text", "Layout", "bool",
+         (), "a heading never sits alone at the foot of a page"),
+    _fmt("content.keep_figures_together", "Keep a figure with its caption", "Layout", "bool",
+         (), "an image and its caption stay on the same page"),
+    _fmt("content.keep_quotes_together", "Keep quotes whole", "Layout", "bool", (),
+         "a pull quote is not sliced by a page break"),
+    _fmt("content.keep_lists_together", "Keep lists whole", "Layout", "bool", (),
+         "off by default: a long list has to be allowed to break, or it leaves a page "
+         "half empty"),
     _fmt("content.measure", "Text measure", "Layout", "text", (),
          "extra max-width for the text block, e.g. 38em — empty = as wide as the columns "
          "allow"),
@@ -342,6 +351,15 @@ FIELDS: tuple[Field, ...] = (
          "bullet character — style = what the style defines"),
     _color("content.marker_color", "Marker colour", "Lists",
            "empty = the style's value"),
+    _fmt("content.list_numbers", "Numbering", "Lists", "enum",
+         ("arabic", "alpha", "roman"),
+         "what a numbered list counts with — 1. / a. / i.; nested levels still alternate"),
+    _slider("content.list_item_gap_mm", "Item gap (mm)", "Lists", 0, 4, 0.1, 0.0,
+            "extra space between two items of the same list — 0 = the style's own gap"),
+    _fmt("content.dl_style", "Definition lists", "Lists", "enum",
+         ("style", "inline", "none"),
+         "the Term/: syntax — style = term and definition on separate lines · inline = "
+         "term, then the definition beside it · none = plain paragraphs"),
 
     # ------------------------------------------------------ format · Code
     _slider("content.code_scale", "Code scale ×", "Code", 0.4, 1.6, 0.05, 1.0,
@@ -358,6 +376,12 @@ FIELDS: tuple[Field, ...] = (
     _fmt("content.highlight_theme", "Colour palette", "Code", "enum", HIGHLIGHT_CHOICES,
          "auto follows the style: a light palette on a light code background, a dark one on "
          "a dark background"),
+    _fmt("content.code_line_numbers", "Line numbers", "Code", "bool", (),
+         "number the lines of every code block (needs the syntax highlighter)"),
+    _fmt("content.code_highlight", "Mark lines", "Code", "text", (),
+         "lines to mark in every block, e.g. 3,5-7 — a fence's own {3,5-7} wins over this"),
+    _fmt("content.code_caption", "Captions from the fence", "Code", "bool", (),
+         "a fence written ```python title=\"listing 1\" gets that as a caption underneath"),
     _slider("content.code_min_pt", "Code minimum (pt)", "Code", 1, 6, 0.1, 1.6,
             "shrinking never goes below this size"),
     _slider("content.code_font_ratio", "Character width (em)", "Code", 0.4, 0.8, 0.01, 0.60,
@@ -397,6 +421,17 @@ FIELDS: tuple[Field, ...] = (
          "no table is split across pages — a table taller than a page still breaks"),
     _fmt("content.table_spacing", "Table spacing", "Tables", "text", (),
          "extra margin AROUND tables, e.g. \"1.5mm\" — empty = the style's block gap"),
+    _fmt("content.table_rules", "Rules", "Tables", "enum",
+         ("style", "none", "rows", "cols", "all"),
+         "which lines the table draws: style = the stylesheet decides · rows = horizontal "
+         "only · cols = vertical only · all = a full grid · none = no rules at all"),
+    _fmt("content.table_width_from_dashes", "Widths from the delimiter row", "Tables", "bool",
+         (), "the dashes of |:--:|------| hint the column proportions — the only width hint "
+             "plain Markdown offers"),
+    _fmt("content.table_caption", "Caption from \"Table:\"", "Tables", "enum",
+         ("above", "below", "off"),
+         "a line reading \"Table: …\" directly above a table becomes its caption, with the "
+         "same styling as a figure caption"),
     _fmt("content.table_wrap", "Wrap text around tables", "Tables", "enum",
          ("off", "left", "right"),
          "off = the table fills the column · left/right = the table floats there and the "
@@ -461,6 +496,17 @@ FIELDS: tuple[Field, ...] = (
          "are only known once the document has been typeset"),
     _fmt("content.footnotes", "Footnotes", "Document", "bool", (),
          "on: [^1] becomes a real endnote; off keeps the literal marker"),
+    _fmt("content.named_blocks", "Named blocks", "Document", "bool", (),
+         "a paragraph can say what job it does: :::note … ::: (lead, aside, note, warning, "
+         "tip, smallprint) or a {.lead} line before it; an unknown name stays plain text"),
+    _fmt("content.footnote_marker", "Footnote marker", "Document", "enum",
+         ("bracket", "super"),
+         "how a reference in the text looks: [1] in brackets, or a bare superscript 1"),
+    _fmt("content.footnote_numbers", "Footnote numbering", "Document", "enum",
+         ("arabic", "alpha", "roman"),
+         "what the notes count with — 1 / a / i, in the text and in the list"),
+    _fmt("content.footnote_separator", "Footnote rule", "Document", "bool", (),
+         "the short line between the text and the notes at the end"),
     _fmt("content.doc_lang", "Language", "Document", "text", (),
          "BCP-47 tag for hyphenation and accessibility (e.g. en, de, fr) — empty = "
          "the front matter's lang:, else en"),

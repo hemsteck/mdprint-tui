@@ -218,7 +218,7 @@ h1, h2, h3, h4, h5, h6 {
   color: var(--mdp-heading-color);
   line-height: var(--mdp-heading-leading);
   margin: var(--mdp-heading-gap-above) 0 var(--mdp-heading-gap-below);
-  break-after: avoid;
+  break-after: var(--mdp-keep-heading, avoid);
   break-inside: avoid;
   text-transform: var(--mdp-heading-transform);
   overflow-wrap: anywhere;
@@ -256,7 +256,7 @@ small { font-size: 0.85em; color: var(--mdp-ink-2); }
 abbr { text-decoration: none; border-bottom: 0.3pt dotted var(--mdp-ink-3); }
 kbd { font-family: var(--mdp-mono-font); font-size: 0.85em; border: 0.3pt solid var(--mdp-rule);
       border-radius: 0.4mm; padding: 0 0.15mm; background: var(--mdp-shade); }
-figure { margin: var(--mdp-block-gap) 0; break-inside: avoid; }
+figure { margin: var(--mdp-block-gap) 0; break-inside: var(--mdp-keep-figure, avoid); }
 figcaption { font-size: var(--mdp-figure-size); color: var(--mdp-figure-color);
              font-style: var(--mdp-figure-style); margin-top: 0.1mm; }
 img { max-width: calc(100% * var(--mdp-img-scale, 1)); height: auto;
@@ -294,7 +294,9 @@ dl > dd + dt { margin-top: 0.14mm; }
 .footnote-backref { text-decoration: none; color: var(--mdp-ink-3); }
 
 /* ------------------------------------------------------------------ lists */
-ul, ol { margin: 0.10mm 0 var(--mdp-para-gap); padding: 0 0 0 var(--mdp-list-indent);
+ul, ol { break-inside: var(--mdp-keep-list, auto);
+    margin: 0.10mm 0 var(--mdp-para-gap); padding: 0 0 0 var(--mdp-list-indent);
+    list-style-type: var(--mdp-list-numbers, decimal);
          font-size: var(--mdp-list-size, 1em);
          border-inline-start: var(--mdp-list-rule); }
 ul { list-style-type: var(--mdp-marker-char); }
@@ -387,6 +389,7 @@ blockquote {
   border-inline-start: var(--mdp-quote-border);
   break-inside: avoid;
 }
+blockquote { break-inside: var(--mdp-keep-quote, avoid); }
 blockquote p { text-indent: 0; }
 blockquote p:last-child { margin-bottom: 0; }
 blockquote cite { display: block; font-size: 0.85em; color: var(--mdp-ink-2); text-align: right; }
@@ -433,3 +436,35 @@ main.mdp-no-decoration h4 { background: none !important; border: 0 !important; p
 main.mdp-nobox h1, main.mdp-nobox h2, main.mdp-nobox h3, main.mdp-nobox blockquote,
 main.mdp-nobox pre.mdp-code, main.mdp-nobox table, main.mdp-nobox th, main.mdp-nobox td {
   background: transparent !important; border: 0 !important; }
+
+/* --- finishing: declared last so a *setting* wins over the engine's default ---------- */
+/* table rules: rows / columns / both / neither (the style decides when unset) */
+td, th { border-block-start: var(--mdp-table-rule-h, none);
+         border-inline-start: var(--mdp-table-rule-v, none); }
+li + li { margin-top: var(--mdp-item-gap, 0); }
+dl { display: var(--mdp-dl-display, block); }
+section.footnotes ol, ol.footnotes-list { list-style-type: var(--mdp-footnote-numbers, decimal); }
+.footnotes-sep { display: var(--mdp-footnote-sep, block); }
+figure.mdp-code-figure { margin: var(--mdp-block-gap) 0; }
+figure.mdp-code-figure figcaption, caption.mdp-table-caption {
+  font-size: var(--mdp-figure-size, 0.9em); color: var(--mdp-figure-color, inherit);
+  text-align: left; margin: 0 0 0.4mm; }
+figure.mdp-code-figure figcaption { margin: 0.4mm 0 0; }
+caption.mdp-caption-below { caption-side: bottom; }
+.mdp-numbered-code { text-indent: 0; }
+
+/* --- named blocks: what a document may say about a paragraph's job ------------------- */
+/* Every colour comes from a variable, so these follow the selected style. */
+p.mdp-lead, .mdp-block.mdp-lead { font-size: 1.12em; line-height: 1.35; color: var(--mdp-ink);
+  margin: var(--mdp-para-gap) 0 calc(var(--mdp-para-gap) * 1.6); }
+.mdp-block { break-inside: avoid; margin: var(--mdp-block-gap) 0; }
+.mdp-block.mdp-aside { font-size: 0.94em; color: var(--mdp-ink-2); padding-inline-start: 3mm;
+  border-inline-start: var(--mdp-quote-border); }
+.mdp-block.mdp-note, .mdp-block.mdp-warning, .mdp-block.mdp-tip {
+  font-size: 0.94em; padding: 0.6mm 0.9mm; background: var(--mdp-shade);
+  border-inline-start: 1.2pt solid var(--mdp-accent); }
+.mdp-block.mdp-warning { background: var(--mdp-shade-2); color: var(--mdp-ink); }
+.mdp-block.mdp-tip { border-inline-start-style: dashed; background: transparent; }
+.mdp-block > :first-child { margin-top: 0; }
+.mdp-block > :last-child { margin-bottom: 0; }
+p.mdp-smallprint, .mdp-block.mdp-smallprint { font-size: 0.82em; color: var(--mdp-ink-3); }

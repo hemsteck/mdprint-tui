@@ -349,6 +349,32 @@ def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
     if c.table_spacing:
         out["--mdp-table-spacing"] = str(c.table_spacing)
 
+    # ---- finishing: rules, numbering, keeps, footnotes, list/definition styling ----------
+    rule = "var(--mdp-table-line, currentColor)"
+    # `style` keeps whatever the stylesheet decides; anything else states it outright
+    rules = {"none": ("0", "0"), "rows": (f"1px solid {rule}", "0"),
+             "cols": ("0", f"1px solid {rule}"),
+             "all": (f"1px solid {rule}", f"1px solid {rule}")}
+    if str(c.table_rules) in rules:
+        horizontal, vertical = rules[str(c.table_rules)]
+        out["--mdp-table-rule-h"] = horizontal
+        out["--mdp-table-rule-v"] = vertical
+    number_style = {"arabic": "decimal", "alpha": "lower-alpha", "roman": "lower-roman"}
+    out["--mdp-list-numbers"] = number_style.get(str(c.list_numbers), "decimal")
+    if c.list_item_gap_mm:
+        # a length field is written as value+unit by hand: `css_len()` parses "(1.5, 'pt')",
+        # it does not format one (the tuple reached the stylesheet as a tuple, once)
+        out["--mdp-item-gap"] = f"{_fmt(float(c.list_item_gap_mm))}mm"
+    if str(c.dl_style) in ("inline", "none"):
+        out["--mdp-dl-display"] = str(c.dl_style)
+    # keeps: `avoid` is what a printed page wants; the switch is there to turn it off
+    out["--mdp-keep-heading"] = "avoid" if c.keep_headings_with_next else "auto"
+    out["--mdp-keep-figure"] = "avoid" if c.keep_figures_together else "auto"
+    out["--mdp-keep-quote"] = "avoid" if c.keep_quotes_together else "auto"
+    out["--mdp-keep-list"] = "avoid" if c.keep_lists_together else "auto"
+    out["--mdp-footnote-numbers"] = number_style.get(str(c.footnote_numbers), "decimal")
+    out["--mdp-footnote-sep"] = "block" if c.footnote_separator else "none"
+
     # ---- relative content scaling (heading ladder, code, tables, lists, quotes)
     for name in ("--mdp-h1-scale", "--mdp-h2-scale", "--mdp-h3-scale", "--mdp-h4-scale",
                  "--mdp-h5-scale", "--mdp-h6-scale"):

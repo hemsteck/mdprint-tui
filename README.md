@@ -303,6 +303,23 @@ python -m mdprint swatch --style swiss --out out/style-samples
 
 ## Options (all also available as CLI flags and as GUI/TUI fields)
 
+**Any of them by name, from the command line** — `mdprint settings` lists every setting with
+its kind and its choices (filter with `--tab`, `--kind`, `--grep`; `--keys` prints just the
+names, for scripting), and `--set KEY=VALUE` sets one, coerced by the field's own declared
+kind, so the CLI cannot drift away from the GUI:
+
+```bash
+mdprint settings --grep table          # what can I set about tables?
+mdprint build doc.md --set content.table_rules=cols \
+                     --set content.code_line_numbers=1 \
+                     --set content.footnote_numbers=roman
+```
+
+An enum is checked against its choices, a number is parsed as a number, and an empty value
+clears a nullable numeric field (how "let the stylesheet decide" is spelled). A typo is
+answered with the near miss, not a stack trace: `--set content.table_rule=cols` →
+*no such setting — did you mean content.table_rules?*
+
 **Sheet / imposition** — paper (A4/A3/A5/A6/A7/Letter/Legal/Tabloid…), orientation,
 pages per sheet, explicit rows/cols grid, duplex, flip edge (short/long), gap, gutter,
 paper thickness (`--paper-thickness`, gives the spine estimate), booklet creep
