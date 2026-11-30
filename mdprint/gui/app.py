@@ -41,6 +41,7 @@ from .. import check, cssbuild, geometry, impose, overlay, pipeline, presets, pr
 from .. import spread as spreadlib
 from .. import swatch as swatchlib
 from ..planview import geometry_lines
+from ..session import Session
 from ..spec import MODES, Job
 from ..styles import get_style, load_styles
 from ..tui import fields as F
@@ -91,6 +92,15 @@ HOW_TEXT = {"gezaehlt": "counted", "cache": "from the cache",
 PANE_MIN_W = 240
 
 
+#: Set by `tests/__init__.py`.  A GUI test wants a window and nothing else: no warm-browser
+#: probe, no debounced plan, no page count, no style prewarm, no 1:1 type sample.  Those are
+#: exactly the things that made a suite of Tk windows in one process stall for two minutes in
+#: `GuiTestCase.setUp` — the harness waiting on work that was never about the code under test.
+TEST_MODE = bool(os.environ.get("MDPRINT_TEST_MODE"))
+if TEST_MODE:                     # a widget test must never start a browser
+    os.environ.setdefault("MDPRINT_WARM_BROWSER", "0")
+
+
 class MdprintGui(tk.Tk):
     """Main window."""
 
@@ -131,7 +141,9 @@ class MdprintGui(tk.Tk):
             except tk.TclError:
                 pass
         self.job: Job = presets.default_job()      # DIN A4, two columns
-        self.job.__dict__["_preview_pages"] = 8
+        #: derived state lives here, not on the job: a page count the window guessed
+        #: or counted is a property of this sitting, and a preset must never carry it
+        self.session: Session = Session()
         self._created = time.time()
         if style_dir:
             self.job.css.style_dir = style_dir
@@ -159,8 +171,6 @@ class MdprintGui(tk.Tk):
         self._swatch_listeners: list[tuple[str, object]] = []
         self._prewarm_batch = 0
         self._prewarm_key: str | None = None
-        self._pages_fp: tuple | None = None      # what the last page count was based on
-        self._pages_source: str = "estimated"    # how `_preview_pages` was obtained
         self._counting = False
         self._count_timer: str | None = None
         self._counted_value: int | None = None   # what the last count concluded
@@ -222,7 +232,7 @@ class MdprintGui(tk.Tk):
         re-arms every 200 ms until the age gate (the startup budget the timing
         tests assert) has passed.  A manual *Warm now* action bypasses the gate.
         """
-        if self._prewarm_timer is not None:
+        if TEST_MODE or self._prewarm_timer is not None:
             return
         self._prewarm_timer = self.after(200, self._prewarm_now)
 
@@ -453,8 +463,14 @@ class MdprintGui(tk.Tk):
         self._build_right(right)
 
         self.log.write("mdprint ready — default: DIN A4, two columns.", "dim")
-        info = pipeline.doctor(with_cache=False)
-        self.log.write(f"Renderer: {info.get('browser') or 'Edge/Chrome missing!'}")
+        # A window probes the renderer on construction.  In test mode that probe is what makes
+        # a suite of Tk windows hang (a cold browser start per window, for a fact no widget
+        # test asserts), so the log says so instead of waiting for it.
+        info = {} if TEST_MODE else pipeline.doctor(with_cache=False)
+        if TEST_MODE:
+            self.log.write("Renderer: not probed (test mode)", "dim")
+        else:
+            self.log.write(f"Renderer: {info.get('browser') or 'Edge/Chrome missing!'}")
         self.log.write(f"Styles: {info.get('styles')} · Python {info.get('python')}")
         self.log.write(f"Presets: {presets.store_path()}", "dim")
 
@@ -1319,7 +1335,7 @@ class MdprintGui(tk.Tk):
         the sheet map could disagree with a build.  A count is a full render, so it waits
         for the debounce to settle, runs in a worker, and only for a changed fingerprint.
         """
-        if self._closing or not self.job.inputs:
+        if TEST_MODE or self._closing or not self.job.inputs:
             return
         if self._count_timer is not None:
             try:
@@ -1332,14 +1348,14 @@ class MdprintGui(tk.Tk):
         self._count_timer = None
         if (self._closing or self._counting or self._busy or not self.job.inputs):
             return
-        current = self.job.__dict__.get("_preview_pages")
+        current = self.session.preview_pages
         if self._counted_value is not None and current != self._counted_value:
-            self._pages_source = "typed by hand"        # the user typed a page count by hand
+            self.session.pages_source = "typed by hand"        # the user typed a page count by hand
             return
         fingerprint = self._pages_fingerprint()
-        if fingerprint == self._pages_fp:
+        if fingerprint == self.session.pages_fingerprint:
             return
-        self._pages_fp = fingerprint
+        self.session.pages_fingerprint = fingerprint
         job = presets.capture(self.job)
         source, style_dir = self.job.inputs[0], self.job.css.style_dir
         self._counting = True
@@ -1360,17 +1376,17 @@ class MdprintGui(tk.Tk):
     def _pages_counted(self, pages: int, how: str, fingerprint: tuple) -> None:
         self._counting = False
         if how == "zu_gross":
-            self._pages_source = f"estimated – over {COUNT_MAX_KB} kB"
+            self.session.pages_source = f"estimated – over {COUNT_MAX_KB} kB"
             self.log.write(f"Page count: file over {COUNT_MAX_KB} kB – the plan stays "
                            f"estimated (“Build” knows the real number).", "dim")
             return
         if not pages or fingerprint != self._pages_fingerprint():
             return                               # settings moved on; a new count follows
-        self.job.__dict__["_preview_pages"] = pages
+        self.session.preview_pages = pages
         self._counted_value = pages
-        self._pages_source = ("counted" if how == "gezaehlt"
+        self.session.pages_source = ("counted" if how == "gezaehlt"
                               else "counted from cache")
-        # the field `sheet.pages_per_sheet_preview` writes `_preview_pages` back on every
+        # the field `sheet.pages_per_sheet_preview` writes the session's page count back, so
         # _collect(), so the widget has to show the counted value too — otherwise the next
         # plan would overwrite the count with the widget's old default
         self.forms_refresh()
@@ -1725,6 +1741,8 @@ class MdprintGui(tk.Tk):
     def _schedule_plan(self, key: str = "", immediate: bool = False) -> None:
         """Debounce the expensive path so typing never waits for the preview.
         A non-empty key means an option edit — snapshot the pre-edit state first."""
+        if TEST_MODE:
+            return
         if key:
             self._capture_state()
         if self._closing:
@@ -1754,9 +1772,9 @@ class MdprintGui(tk.Tk):
             if not self.job.css.style_id:
                 self.job.css.style_id = self.style.id
             geom = geometry.resolve(self.job, self.style)
-            pages = int(self.job.__dict__.get("_preview_pages", 8) or 8)
+            pages = int(self.session.preview_pages or 8)
             if self._counted_value is not None and pages != self._counted_value:
-                self._pages_source = "typed by hand"   # typed by hand, not counted
+                self.session.pages_source = "typed by hand"   # typed by hand, not counted
             plan = impose.build_plan(pages, geom, self.job)
             self.preview.set_geometry(geom, gap_mm=self.job.sheet.gap_mm or 0.0,
                                       rotations=impose.slot_rotations(plan, self.job),
@@ -1767,7 +1785,7 @@ class MdprintGui(tk.Tk):
             self.text_info.delete("1.0", "end")
             self.text_info.insert("1.0", "\n".join(geometry_lines(geom, self.style))
                                   + f"\n\n{len(self.job.inputs)} input(s) · "
-                                    f"Plan with {pages} pages ({self._pages_source})")
+                                    f"Plan with {pages} pages ({self.session.pages_source})")
             self.map.set_plan(plan)
             self.var_status.set(f"Plan in {(time.perf_counter() - started) * 1000:.1f} ms")
             for note in plan.notes:
@@ -1930,6 +1948,12 @@ class MdprintGui(tk.Tk):
 
     def _auto_preview_worker(self, job: Job, source: str, style_dir: str,
                              live: bool = False, spread: bool = False) -> None:
+        if TEST_MODE:
+            # A widget test must not wait on a browser render: it is what made a suite of Tk
+            # windows in one process hang past 240 s.  The pane's own tests assert widget
+            # state (mapped, above the plan, 1:1 zoom), which needs no rendered page.
+            self._queue.put(("auto_skip", "test mode"))
+            return
         started = time.perf_counter()
         try:
             style = get_style(job.css.style_id or None, style_dir or None)
@@ -2092,6 +2116,8 @@ class MdprintGui(tk.Tk):
         at 100 % so a 7.5 pt body is 7.5 pt on screen.  Same truncated-source path as the live
         preview — and cached, so re-asking after an unrelated edit costs nothing.
         """
+        if TEST_MODE:
+            return
         window = self.sample_window()
         if window is None or not window.live():
             return
@@ -2194,7 +2220,7 @@ class MdprintGui(tk.Tk):
         try:
             path = proof_mod.build_proof_sheet(
                 self.job, self.style, geom, out_pdf=out, print_pdf=built,
-                logical_pages=int(self.job.__dict__.get("_preview_pages", 0) or 0))
+                logical_pages=int(self.session.preview_pages or 0))
         except Exception as exc:
             self.log.write(f"Proof sheet failed: {exc}", "err")
             return
@@ -2288,6 +2314,9 @@ class MdprintGui(tk.Tk):
                     self._check_done(*payload)
                 elif kind == "auto":
                     self._auto_preview_done(*payload)
+                elif kind == "auto_skip":        # test mode: a window without a browser render
+                    self._auto_running = False
+                    self.live.label_info.configure(text="test mode · not rendered")
                 elif kind == "auto_error":
                     self._auto_running = False
                     self.log.write(f"Auto-preview failed: {payload}", "err")
@@ -2344,9 +2373,9 @@ class MdprintGui(tk.Tk):
         if results:
             last = results[-1]
             # the build just proved the real length: use it (and skip the count render)
-            self.job.__dict__["_preview_pages"] = max(1, last.logical_pages)
-            self._pages_source = "from the build"
-            self._pages_fp = self._pages_fingerprint()
+            self.session.preview_pages = max(1, last.logical_pages)
+            self.session.pages_source = "from the build"
+            self.session.pages_fingerprint = self._pages_fingerprint()
             self.log.write(f"created: {', '.join(Path(r.print_pdf).name for r in results)}",
                            "ok")
             self.action_render_preview(auto=True)
@@ -2475,7 +2504,6 @@ class MdprintGui(tk.Tk):
             self.log.write(f"Job could not be loaded: {exc}", "err")
             return
         self._bind_job(loaded)
-        self.job.__dict__.setdefault("_preview_pages", 8)
         self.var_mode.set(self.job.mode)
         self.list_inputs.delete(0, "end")
         for item in self.job.inputs:

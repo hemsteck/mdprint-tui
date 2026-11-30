@@ -2,6 +2,45 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.10.0
+
+Phase 2 finished — the `Session` — plus the field surface made honest and the test harness
+taught to fail instead of hanging.
+
+### Added
+- **`Session`** (`mdprint/session.py`) — the state that belongs to a *sitting* rather than a
+  job: the preview page count, where that count came from, and the fingerprint it was based on.
+  The GUI used to keep those in `job.__dict__["_preview_pages"]`, i.e. inside the object presets
+  serialise, which is how `_collect()` once wrote derived values back into a preset. The field
+  table now takes an optional session, and `presets.apply_to_job` no longer copies the counter
+  from one job to the next.
+- **Test mode** (`MDPRINT_TEST_MODE`, set by `tests/__init__.py`) — a widget test builds a
+  window and nothing else: no browser probe on construction, no debounced plan, no page count,
+  no style prewarm, no 1:1 sample, no preview render. Measured: a window constructs, updates and
+  destroys in **1.4 s** (it used to sit past 240 s).
+- **A GUI test watchdog** (`MDPRINT_GUI_TEST_TIMEOUT`, default 120 s) — a hung test now prints
+  its own name and exits, because an unbounded stall is indistinguishable from a slow machine
+  and had already hidden three dead runs in this project.
+- The test-run lock's default wait drops from 900 s to **180 s**.
+
+### Fixed
+- **`--set` on a virtual row raised `AttributeError`** (`content.scale_mode`,
+  `content.margins_explicit`, `content.margin_mm`, `sheet.pages_per_sheet_preview`): the CLI
+  wrote attributes directly instead of going through `fields.set_value`, the conversion the GUI
+  and the TUI already shared. One conversion path now.
+- **`--set` on a bare top-level key raised `AttributeError`** (`output_dir`, `name_suffix`,
+  `combine`, `keep_html`, `renderer`, `open_after`) — the dotted-path walk assumed a prefix.
+- **The uniform margin slider went dead** once the four-value row had made the margins
+  asymmetric ("only write it if it is already uniform" made the control silently inert).
+- `--set` ignored a slider's `integral` flag, so `content.columns=3` became `3.0`.
+- Whole millimetres now stay ints in a preset (`[9, 10, 11, 12]`, not `9.0`).
+
+### Tests
+- `tests/test_fields.py` — every field key is a real spec attribute or a *declared* virtual key,
+  and all **146** keys survive a read/write round-trip through `--set`. That property is what
+  found the six bare-key bugs; the earlier hand-written audit had checked the other direction
+  only.
+
 ## 1.9.0
 
 GitHub- and Obsidian-flavoured Markdown, printed. Three layers, each where it is safe: a

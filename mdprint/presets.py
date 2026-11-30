@@ -202,9 +202,6 @@ def apply_to_job(job: Job, preset: Job, kind: str | None = None) -> Job:
     for k, v in keep.items():
         setattr(new, k, v)
     new.inputs = list(keep["inputs"] or [])
-    # preserve any preview counter the front end keeps on the instance
-    if "_preview_pages" in job.__dict__:
-        new.__dict__["_preview_pages"] = job.__dict__["_preview_pages"]
     # NOTE: the preset kind is deliberately *not* copied onto the job — it describes a
     # stored preset, and a working job that remembered it would mislabel the next save
     return new

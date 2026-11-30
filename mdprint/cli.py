@@ -360,16 +360,25 @@ def set_value(field, raw: str, item: str):
             raise SystemExit(f"--set {item}: a whole number was expected, got '{raw}'") from None
     if kind in ("float", "slider"):
         try:
-            return float(text)
+            value = float(text)
         except ValueError:
             raise SystemExit(f"--set {item}: a number was expected, got '{raw}'") from None
+        # a slider can declare that it writes an integer (`columns`, `tab_size`, …); the
+        # slider widget honours it, so the command line has to as well or the two disagree
+        return int(value) if getattr(field, "integral", False) else value
     if kind == "enum" and field.choices and text not in field.choices:
         raise SystemExit(f"--set {item}: '{raw}' is not one of {' | '.join(field.choices)}")
     return raw
 
 
-def apply_sets(job, pairs) -> None:
-    """Apply `--set KEY=VALUE` pairs to the job, by dotted path into the field table."""
+def apply_sets(job, pairs, session=None) -> None:
+    """Apply `--set KEY=VALUE` pairs to the job, by dotted path into the field table.
+
+    The write goes through `fields.set_value`, the same conversion the GUI and the TUI use, so
+    a *virtual* row (a key that is a view over two spec fields, like `content.scale_mode`)
+    works from the command line too — writing the attribute directly raised AttributeError
+    instead, which is exactly what a second conversion implementation buys you.
+    """
     from .tui import fields as F
     for item in pairs or []:
         if "=" not in str(item):
@@ -382,11 +391,18 @@ def apply_sets(job, pairs) -> None:
             hint = f" — did you mean {', '.join(near)}?" if near else \
                 " (mdprint settings lists every setting)"
             raise SystemExit(f"--set {item}: no such setting{hint}")
+        checked = set_value(field, raw.strip(), item)
+        if key in F.VIRTUAL_KEYS:
+            F.set_value(job, key, checked, session)
+            continue
         owner, _, leaf = key.rpartition(".")
+        if not owner:                 # a top-level key: `output_dir`, `renderer`, `combine`
+            setattr(job, leaf, checked)
+            continue
         target = job
         for part in owner.split("."):
             target = getattr(target, part)
-        setattr(target, leaf, set_value(field, raw, item))
+        setattr(target, leaf, checked)
 
 
 def _write_proof_sheets(job, results, style, *, quiet: bool = False) -> list[Path]:

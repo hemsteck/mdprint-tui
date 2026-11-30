@@ -39,6 +39,7 @@ from textual.widgets import (
 
 from .. import cssbuild, geometry, impose, pipeline, presets
 from ..planview import geometry_lines, plan_markup
+from ..session import Session
 from ..spec import Job
 from ..styles import get_style, load_styles
 from . import fields as F
@@ -101,7 +102,9 @@ class MdprintApp(App):
     def __init__(self, inputs: list[str] | None = None, job_path: str | None = None):
         super().__init__()
         self.job: Job = presets.default_job()     # DIN A4, one page per sheet
-        self.job.__dict__["_preview_pages"] = 8
+        #: derived state (the page count and where it came from) is the sitting's, not
+        #: the job's — a preset must never serialise a value the TUI guessed
+        self.session: Session = Session()
         self.style = None
         self.style_list = []
         self.plan = None
@@ -173,15 +176,15 @@ class MdprintApp(App):
     def _widget_for(self, field: F.Field):
         wid = _wid(field.key)
         if field.kind == "bool":
-            return Switch(value=bool(F.get_value(self.job, field.key) or False), id=wid)
+            return Switch(value=bool(F.get_value(self.job, field.key, self.session) or False), id=wid)
         if field.kind == "enum":
-            value = F.get_value(self.job, field.key)
+            value = F.get_value(self.job, field.key, self.session)
             options = [(str(c), c) for c in field.choices]
             return Select(options, value=value, id=wid, allow_blank=False)
         if field.kind == "multiline":
-            return TextArea(str(F.get_value(self.job, field.key) or ""), id=wid,
+            return TextArea(str(F.get_value(self.job, field.key, self.session) or ""), id=wid,
                             classes="css-text")
-        value = F.get_value(self.job, field.key)
+        value = F.get_value(self.job, field.key, self.session)
         return Input(value="" if value is None else str(value), id=wid)
 
     # ------------------------------------------------------------------- setup
@@ -254,7 +257,7 @@ class MdprintApp(App):
                 widget = self.query_one("#" + _wid(field.key))
             except Exception:
                 continue
-            value = F.get_value(self.job, field.key)
+            value = F.get_value(self.job, field.key, self.session)
             self._set_widget(widget, field, value)
         mode = self.query_one("#mode", Select)
         mode.value = self.job.mode
@@ -291,7 +294,7 @@ class MdprintApp(App):
                 raw = widget.value
                 if raw is Select.BLANK:
                     continue
-            F.set_value(self.job, field.key, raw)
+            F.set_value(self.job, field.key, raw, self.session)
         try:
             self.job.mode = str(self.query_one("#mode", Select).value)
         except Exception:
@@ -327,7 +330,7 @@ class MdprintApp(App):
             if not self.job.css.style_id:
                 self.job.css.style_id = self.style.id
             geom = geometry.resolve(self.job, self.style)
-            pages = int(self.job.__dict__.get("_preview_pages", 16) or 16)
+            pages = int(self.session.preview_pages or 16)
             plan = impose.build_plan(pages, geom, self.job)
             self.plan = plan
             self.preview_text = "\n".join(geometry_lines(geom, self.style))
@@ -420,7 +423,7 @@ class MdprintApp(App):
         self.query_one("#btn-build", Button).disabled = False
         if results:
             last = results[-1]
-            self.job.__dict__["_preview_pages"] = max(16, last.padded_pages)
+            self.session.preview_pages = max(16, last.padded_pages)
             self._load_into_form()
             self._refresh_plan()
             self.preview_text = (self.preview_text

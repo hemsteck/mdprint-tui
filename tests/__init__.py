@@ -13,6 +13,10 @@ os.environ.setdefault("MDPRINT_GUI_SETTINGS", os.path.join(_SCRATCH, "gui.json")
 os.environ.setdefault("MDPRINT_FONTS", os.path.join(_SCRATCH, "fonts.json"))
 os.environ.pop("MDPRINT_THEME", None)
 os.environ.setdefault("MDPRINT_PREWARM", "0")
+# A widget test wants a window and nothing else — no debounced plan, no page count, no
+# prewarm, no browser probe.  Without this a suite of Tk windows in one process stalls in
+# `setUp` on work that was never about the code under test (see gui/app.py::TEST_MODE).
+os.environ.setdefault("MDPRINT_TEST_MODE", "1")
 
 # --------------------------------------------------------------------------- run lock
 # Two test processes at once fight over the same machine: the GUI tests drive a real
@@ -23,7 +27,7 @@ os.environ.setdefault("MDPRINT_PREWARM", "0")
 # `MDPRINT_NO_TEST_LOCK=1` skips it, `MDPRINT_TEST_LOCK_WAIT=<seconds>` changes the wait
 # (default 900; 0 warns and continues instead of waiting).
 _LOCK = Path(__file__).resolve().parents[1] / "out" / "_gate" / "tests.lock"
-_WAIT_S = float(os.environ.get("MDPRINT_TEST_LOCK_WAIT", "900") or 0)
+_WAIT_S = float(os.environ.get("MDPRINT_TEST_LOCK_WAIT", "180") or 0)
 _lock_fd: int | None = None
 
 

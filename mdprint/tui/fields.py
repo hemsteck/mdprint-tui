@@ -586,7 +586,21 @@ def group_of(key: str) -> str:
     return field.group if field else "output"
 
 
-def get_value(job, key: str):
+#: Keys that are a *view* over more than one spec field or over the sitting: there is no such
+#: attribute to write, so every writer — the GUI, the TUI and `--set` — must go through
+#: `set_value`/`get_value` for these.  (`content.scale_mode` is `auto_scale` +
+#: `scale_override`; the two margin rows are one list; the preview page count is the session's,
+#: and the CLI bypassing this list is how `--set content.scale_mode=auto` came to raise
+#: AttributeError.)
+VIRTUAL_KEYS = (
+    "content.margin_mm",
+    "content.margins_explicit",
+    "content.scale_mode",
+    "sheet.pages_per_sheet_preview",
+)
+
+
+def get_value(job, key: str, session=None):
     """Read a dotted job attribute, normalising the composite UI-only fields."""
     if key == "content.margin_mm":
         m = job.content.margins_mm
@@ -599,16 +613,22 @@ def get_value(job, key: str):
             return "manual"
         return "auto" if job.content.auto_scale else "none"
     if key == "sheet.pages_per_sheet_preview":
-        return getattr(job, "_preview_pages", 8)
+        if session is not None:
+            return session.preview_pages
+        return getattr(job, "_preview_pages", 8)     # a one-shot run has no sitting
     obj, attr = _container(job, key)
     return getattr(obj, attr)
 
 
-def set_value(job, key: str, raw) -> None:
+def set_value(job, key: str, raw, session=None) -> None:
     """Write a dotted job attribute, parsing the way the field type demands."""
     f = FIELDS_BY_KEY.get(key)
     if key == "sheet.pages_per_sheet_preview":
-        job.__dict__["_preview_pages"] = int(raw or 8)
+        pages = int(raw or 8)
+        if session is not None:
+            session.note_pages(pages, "typed by hand")
+        else:
+            job.__dict__["_preview_pages"] = pages
         return
     if key == "content.scale_mode":
         if raw in ("manual", "manuell"):
@@ -623,11 +643,11 @@ def set_value(job, key: str, raw) -> None:
             job.content.scale_override = None
         return
     if key == "content.margin_mm":
+        # a uniform margin is what the user asked for by moving *this* row: it sets all four,
+        # even when the four are currently unequal.  (Guarding on "only if already uniform"
+        # made the slider silently dead as soon as the four-value row had been used once.)
         val = _as_float(raw)
-        if val is None:
-            job.content.margins_mm = None
-        elif not job.content.margins_mm or len(set(job.content.margins_mm)) == 1:
-            job.content.margins_mm = [val] * 4
+        job.content.margins_mm = None if val is None else [_tidy(val)] * 4
         return
     if key == "content.margins_explicit":
         text = str(raw or "").strip()
@@ -639,7 +659,7 @@ def set_value(job, key: str, raw) -> None:
         parts = [p for p in text.replace(";", ",").split(",") if p.strip()]
         vals = [_as_float(p) for p in parts]
         if all(v is not None for v in vals) and len(vals) in (1, 4):
-            job.content.margins_mm = [float(v) for v in vals] * (4 if len(vals) == 1 else 1)
+            job.content.margins_mm = [_tidy(v) for v in vals] * (4 if len(vals) == 1 else 1)
         return
     obj, attr = _container(job, key)
     kind = f.kind if f else "text"
@@ -714,3 +734,8 @@ def _as_float(raw):
     if raw is None or str(raw).strip() == "":
         return None
     return float(str(raw).replace(",", "."))
+
+
+def _tidy(value: float):
+    """A whole number stays an int: `[9, 10, 11, 12]` reads better in a preset than `.0`."""
+    return int(value) if float(value).is_integer() else float(value)
