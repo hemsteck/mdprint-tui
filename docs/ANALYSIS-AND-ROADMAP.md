@@ -1,5 +1,36 @@
 # mdprint — code & product analysis, improvement backlog and roadmap
 
+> **Status at v1.11.0** (this document was written at v1.3.0; everything below is kept as the
+> original analysis, with a running status. Where a claim turned out to be *wrong*, it is
+> recorded as wrong rather than quietly deleted — see **Corrections**.)
+>
+> **Done since v1.3.0:** the whole of Phases 0, 1 and Phase 2's `Session` half; creep and
+> signatures; SVG sheet maps; `watch`; the proof sheet and the verso/recto spread; SVG export;
+> RTL; WeasyPrint as a verified second renderer; Pygments syntax colour; the settings rework
+> (6 tabs, 146 settings, `--set` and `mdprint settings`); GitHub- and Obsidian-flavoured
+> Markdown; and the finishing options (footnote shape/numbering, table rules and widths, code
+> line numbers, list numbering, page-break keeps, named blocks).
+>
+> **Currently open:** the `gui/app.py` split (2,638 LOC, still one class) · true 90° page
+> rotation outside `nup` · imposition PNG export · a separate cover stock · `mdprint serve` ·
+> figure/table numbering and cross-references · running heads · page labels · real bleed with
+> marks outside the trim · work-and-turn · labels/cards mode · tiling · the remaining fold
+> templates · baseline grid · sidenotes · per-page footnotes via WeasyPrint · micro-justification
+> · colour management — and `docs/architecture.md`, which does not exist yet.
+>
+> **Current size:** 16.0 kLOC in `mdprint/` (~6.9 kLOC of that in `gui/`), 146 settings,
+> 142 CLI flags, 19 subcommands, 17 styles, 40 test modules.
+
+### Corrections (claims this document — and the work it described — got wrong)
+
+| Claim | Reality (measured) |
+|:--|:--|
+| "15 of 16 catalogue styles list a first face that is not installed, so most first builds silently render in the fallback" (item 17 below) | A CSS stack is *for* falling through: 15/16 lead with a download, **0/16 lack an installed face**. Nothing renders in a generic family. The real bug was underneath: **`mdprint check`'s font warning had never fired**, because it read `override_vars` (what the *job* states) instead of the effective table (what the *style* declares). Fixed in 1.11.0 by `cssbuild.effective_vars`, with the warning reserved for "nothing in this stack is installed" and a build-time note for the substitution. |
+| "Four options are exposed in the UI/CLI/presets but consumed nowhere" (B6), and a later audit of mine claiming "14 fields no code reads" | **0 of 146 settings are unread.** The real defect was in the writers: `--set` raised `AttributeError` on every *virtual* field key (`content.scale_mode`, the margin pair, the preview page count) and on every bare top-level key (`output_dir`, `renderer`, …), because it wrote attributes directly instead of using the conversion the GUI and TUI share. Fixed in 1.10.0, guarded by `tests/test_fields.py`. |
+| "The last complete suite run" (quoted in status reports) | There has been no complete suite run in a single process for a long time: two GUI modules stall inside a Tk `update()` in `setUp` — the same operation sequence completes in **1.44 s** outside the unittest runner. The suite now names the hung test and dumps every thread's stack (`MDPRINT_TEST_TIMEOUT`), so the next attempt to fix it starts from evidence instead of a guess. |
+
+### Architecture (verified, not as-documented)
+
 Scope of this inspection: the whole repository at `C:\Users\Administrator\Documents\mdprint-tui`
 (commit `c71751a`, working tree clean). Read: all 29 modules under `mdprint/` (`~12,020` LOC),
 `tests/` (24 modules, 421 test functions), `tools/`, `README.md`, `docs/folding.md`,
@@ -235,8 +266,8 @@ Ordered by leverage. Each is small enough to land independently.
 
 ## 4. Extended roadmap
 
-**Status at v1.3.0** — Phase 0 ✅, Phase 1 ✅, Phase 2 ✅ except the `gui/app.py` split and the
-`Session`/`Job` split (still open); Phase 3: items 2–6 ✅, items 1 and 7 open.
+**Status at v1.11.0** — Phase 0 ✅, Phase 1 ✅, Phase 2 ✅ except the `gui/app.py` split (still
+open, above); Phase 3: items 2–6 ✅, items 1 and 7 open.
 
 ### Phase 0 — Correctness & hygiene (sprint, ~1–2 days) ✅
 B1 (stable keys), B2 (requirements), B5 (reader-vs-print selection), B6 (wire or drop the four
@@ -249,11 +280,20 @@ verifiable; B1 and B2 are the two that a user would actually notice today.
 completeness). Outcome: `pipx install .` works, and B1/B2 cannot regress. The lint gate now covers
 `tests/` too and caught a real 3.10-syntax regression the moment it was extended.
 
-### Phase 2 — Architecture (1–2 weeks) — mostly done
+### Phase 2 — Architecture — `Session` ✅, `gui/app.py` split ❌
 Extract `mdprint/units.py`, `mdprint/keys.py` (stable digests in one place) ✅, reproducible output ✅;
-**open**: split `gui/app.py` (~2,250 LOC of `MdprintGui`) and introduce the `Session`/`Job` split so
-the GUI never again writes derived values onto the presets' currency object. Net effect: the two front
-ends and the CLI keep sharing one option table but stop sharing mutable instance state.
+**the `Session` ✅ (v1.10.0)**: `mdprint/session.py` holds the preview page count and where it came
+from, the field table takes an optional session, and `presets.apply_to_job` no longer copies the
+counter from one job to the next — the GUI used to keep it in `job.__dict__`, i.e. inside the
+thing presets serialise.  **Also done:** test mode (`MDPRINT_TEST_MODE`: a widget test builds a
+window and nothing else — measured 1.4 s, where it used to sit past 240 s) and a per-test
+watchdog with a thread stack dump.
+**Still open:** split `gui/app.py` (now 2,638 LOC — it grew while waiting). The seams proposed
+here — `layout.py`, `presets_ui.py`, `preview_ctl.py`, `swatch_ctl.py`, `build_ctl.py`,
+`theme_ctl.py` — are still the right ones; the class's method clusters are `preset` ×8,
+`build` ×8, `swatch` ×4, `sample` ×2, `count` ×2. A mixin-per-cluster move is the low-risk
+version, and it would also spread the 58 silent `except` blocks across modules that can be
+judged individually.
 
 ### Phase 3 — Features the engine is one step from (ongoing, prioritised)
 1. **True 90° page rotation** — `Geometry.rotate_page` exists but is consumed only by the `nup`
