@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import tkinter as tk
-from . import theme
-from tkinter import ttk
 from pathlib import Path
+from tkinter import ttk
 
-from .. import impose, overlay, presets
+from .. import impose, overlay
 from ..spec import MODE_PRESETS
 from ..tui import fields as F
+from . import theme
 
 #: labels for the overlay levels; the token is what the job/PDF carries
 LEVEL_TEXT = {

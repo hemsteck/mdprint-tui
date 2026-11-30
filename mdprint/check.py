@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from . import geometry, impose, overlay, pipeline
+from . import geometry, impose, overlay, pdfops, pipeline
 from .paper import PT_PER_MM
 from .spec import Job
 from .styles import Style, get_style
@@ -372,8 +372,10 @@ def report_pdf(path: str | Path, report: CheckReport, *, sheets: int = 2) -> Pat
                              f"(preview not possible: {exc})", fontsize=7)
     doc.set_metadata({"title": f"mdprint control sheet {Path(report.source).stem}",
                       "subject": report.verdict})
+    pdfops.stamp_dates(doc)
     doc.save(str(out), garbage=4, deflate=True)
     doc.close()
+    pdfops.normalise_ids(out)
     return out
 
 

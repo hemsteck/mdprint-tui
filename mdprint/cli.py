@@ -519,7 +519,8 @@ def cmd_locks(args) -> int:
 
 def cmd_swatch(args) -> int:
     """Render style swatches to disk (the GUI does this in the background)."""
-    from . import presets as store, swatch
+    from . import presets as store
+    from . import swatch
     job = store.get_preset(args.preset) if args.preset else store.default_job()
     if args.paper:
         job.sheet.paper = args.paper

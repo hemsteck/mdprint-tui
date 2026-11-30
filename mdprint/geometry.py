@@ -7,11 +7,12 @@ cols x rows arrangement of logical pages on one face of that sheet.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass, field
 
-from .paper import Paper, paper as get_paper
+from .paper import Paper
+from .paper import paper as get_paper
 from .styles import Style
+from .units import length_var_mm
 
 A_ASPECT = 1.0 / math.sqrt(2.0)          # portrait ISO page aspect (w/h)
 
@@ -21,14 +22,12 @@ def _clamp(v, lo, hi):
 
 
 def _length_var(value: str | None, default: float) -> float:
-    """Read a simple length from a style variable ('1mm', '0.5pt', '2')."""
-    if not value:
-        return default
-    m = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|in|pt)?\s*$", value)
-    if not m:
-        return default
-    v, unit = float(m.group(1)), (m.group(2) or "mm").lower()
-    return {"mm": v, "cm": v * 10, "in": v * 25.4, "pt": v * 25.4 / 72.0}[unit]
+    """Read a simple length from a style variable ('1mm', '0.5pt', '2').
+
+    One implementation for the whole program lives in ``mdprint.units``; this keeps the
+    private name the module (and its tests) have always used.
+    """
+    return length_var_mm(value, default)
 
 
 @dataclass

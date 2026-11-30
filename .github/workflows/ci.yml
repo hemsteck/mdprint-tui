@@ -33,7 +33,8 @@ jobs:
             tests.test_geometry tests.test_impose tests.test_folds \
             tests.test_presets tests.test_cache tests.test_cache_keys \
             tests.test_packaging tests.test_lang tests.test_cover \
-            tests.test_printout tests.test_table_spans tests.test_overlay \
+            tests.test_printout tests.test_units tests.test_reproducible \
+            tests.test_table_spans tests.test_overlay \
             tests.test_outline tests.test_auto_rotate tests.test_combine \
             tests.test_css_render tests.test_cli -v
 

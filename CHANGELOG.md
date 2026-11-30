@@ -2,6 +2,30 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.2.0
+
+### Fixed
+- **The idle pre-warm never ran.** `_prewarm_thread` did `del render` and then called
+  `render.render_html_to_pdf(...)`; the `NameError` was swallowed by the best-effort
+  `except Exception: pass`, so "the first build is fast" was a no-op. Caught by the new
+  ruff gate (`F821`). Verified: one warm render, `warmbrowser.stats()['starts'] == 1`.
+- Removed a dead local and two ambiguous one-letter names (`l`) that the lint gate flags.
+
+### Changed
+- **One unit table** (`mdprint/units.py`, pinned by `tests/test_units.py`): the three
+  near-identical length parsers (`paper.parse_mm`, `geometry._length_var`,
+  `cssbuild.parse_len`) delegate to it. The disagreements that mattered — a bare number is
+  millimetres in a style variable but points in CSS — are preserved and now stated once.
+  `paper` re-exports `PT_PER_MM`/`parse_mm`, so existing imports keep working.
+- `ruff check mdprint` runs clean; import order normalised, ~20 unused imports removed.
+
+### Added
+- **Reproducible output** (`MDPRINT_REPRODUCIBLE=1` or `SOURCE_DATE_EPOCH`): two builds of
+  the same input become byte-identical. Timestamps are fixed and every trailer `/ID` is
+  rewritten in place to a content-derived value (same length, so no xref offset shifts).
+  Verified end to end — print and reading PDFs identical across runs, still valid with
+  intact bookmarks and page text.
+
 ## 1.1.0
 
 ### Fixed

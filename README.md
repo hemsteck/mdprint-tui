@@ -455,6 +455,23 @@ command line (`-print-settings "1x,100%,paper=A4"` with `-print-to-default` / `-
 otherwise the system print verb is used and the log states exactly what it could not guarantee.
 In the window it is the action bar's **Print…** button, *File ▸ Print…* or **Ctrl+Shift+P**.
 
+## Reproducible output
+
+Two builds of the same input are byte-identical with `MDPRINT_REPRODUCIBLE=1` (or the
+standard `SOURCE_DATE_EPOCH`):
+
+```
+MDPRINT_REPRODUCIBLE=1 python -m mdprint build note.md --out out/a
+MDPRINT_REPRODUCIBLE=1 python -m mdprint build note.md --out out/b   # identical hashes
+```
+
+MuPDF otherwise writes the current time into `creationDate`/`modDate` and derives the
+trailer `/ID` from the time — measured, those are the *only* differences between two
+identical builds (118 bytes in the two `/ID` entries). With the switch on, the timestamps
+are fixed and every trailer `/ID` is rewritten in place to a content-derived value (same
+length, so no xref offset can shift). Useful for hashing output in CI or diffing a
+regression.
+
 ## Printing
 
 * 100 % / actual size, **no** "booklet" option in the printer driver (the PDF is
@@ -484,6 +501,7 @@ mdprint/
   check.py      `mdprint check`: imposition proof, measurements, one-page report
   printout.py   send the finished PDF to a printer at 100 % on a fixed paper
   keys.py       stable cache keys (blake2b; `hash()` is per-process)
+  units.py      the one length parser (mm/pt semantics, shared by spec/geometry/CSS)
   styles.py     style catalogue, :root parsing, fallback style
   cssbuild.py   CSS composition (base → style → overrides → user CSS)
   mdrender.py   Markdown → HTML: frontmatter, TOC, code fitting, tables, tasks

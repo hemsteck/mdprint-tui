@@ -1,11 +1,98 @@
 """PDF post-processing: size normalisation, stamps, guides and marks."""
 from __future__ import annotations
 
+import hashlib
+import os
+import re
+import time
 from pathlib import Path
 
 import pymupdf as fitz
 
 from .paper import PT_PER_MM
+
+#: the fixed stamp used when reproducibility is requested without a SOURCE_DATE_EPOCH
+REPRO_DATE = "D:20000101000000Z"
+#: trailer file-identifier pairs, as MuPDF writes them
+_ID_RE = re.compile(rb"/ID\s*\[\s*<([0-9A-Fa-f]*)>\s*<([0-9A-Fa-f]*)>\s*\]")
+
+
+def reproducible() -> bool:
+    """Is this build asked to be byte-identical for equal input?
+
+    ``MDPRINT_REPRODUCIBLE=1`` (or the standard ``SOURCE_DATE_EPOCH``) makes the PDF
+    timestamps constant — MuPDF otherwise writes the current time into ``creationDate``
+    and ``modDate``, which is the *only* thing that differs between two identical builds
+    (measured), so hashing or diffing output needs this switch.
+    """
+    if os.environ.get("SOURCE_DATE_EPOCH", "").strip().isdigit():
+        return True
+    return os.environ.get("MDPRINT_REPRODUCIBLE", "").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+def fixed_dates() -> dict[str, str]:
+    """``{creationDate, modDate}`` for a reproducible build, else an empty dict."""
+    if not reproducible():
+        return {}
+    epoch = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
+    stamp = (time.strftime("D:%Y%m%d%H%M%S", time.gmtime(int(epoch))) + "Z"
+             if epoch.isdigit() else REPRO_DATE)
+    return {"creationDate": stamp, "modDate": stamp}
+
+
+def stamp_dates(doc: fitz.Document) -> None:
+    """Apply the reproducible timestamps to an open document (no-op when off)."""
+    dates = fixed_dates()
+    if not dates or doc is None:
+        return
+    current = {k: v for k, v in (doc.metadata or {}).items() if v}
+    current.update(dates)
+    try:
+        doc.set_metadata(current)
+    except Exception:                       # a save must never fail for a timestamp
+        pass
+
+
+def normalise_ids(path: str | Path) -> bool:
+    """Rewrite a saved PDF's trailer /ID pair to a content-derived constant.
+
+    MuPDF derives the /ID from the time, and it is the *last* thing that differs between
+    two otherwise identical builds (measured: 118 differing bytes, all inside the two
+    trailer ``/ID`` entries).  The replacement is written **in place and at the same
+    length**, so every xref offset stays valid and the file cannot be corrupted — the
+    only thing that changes is which hex string the trailer names.
+
+    No-op unless the build is reproducible.  Returns True when it rewrote something.
+    """
+    if not reproducible():
+        return False
+    path = Path(path)
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return False
+    matches = list(_ID_RE.finditer(data))
+    if not matches:
+        return False
+    out = bytearray(data)
+    # the basis must not contain any /ID — otherwise the digest depends on the very value
+    # it is meant to replace (which is random per run) and two builds still differ
+    basis = _ID_RE.sub(b"/ID[<> <>]", data)
+    changed = False
+    for index, match in enumerate(matches):
+        first, second = match.group(1), match.group(2)
+        digest = hashlib.blake2b(basis + b"|%d" % index,
+                                 digest_size=16).hexdigest().upper()
+        pattern = digest * 3                      # long enough for either width
+        new_first, new_second = pattern[:len(first)], pattern[:len(second)]
+        if new_first.encode() != first or new_second.encode() != second:
+            changed = True
+        out[match.start(1):match.end(1)] = new_first.encode()
+        out[match.start(2):match.end(2)] = new_second.encode()
+    if changed:
+        path.write_bytes(bytes(out))
+    return changed
 
 GRAY = (0.45, 0.45, 0.45)
 LIGHT = (0.78, 0.78, 0.78)
@@ -62,6 +149,7 @@ def normalize_to(src: str | Path, out: str | Path, w_mm: float, h_mm: float,
         dst = target.new_page(width=width, height=height)
         dst.show_pdf_page(dst.rect, source, page.number, keep_proportion=False)
     n = target.page_count
+    stamp_dates(target)
     target.save(str(out), garbage=4, deflate=True)
     target.close()
     source.close()
@@ -75,20 +163,20 @@ def _number_geometry(geom, spec, index: int, total: int) -> tuple[str, tuple[flo
     size = max(2.0, min(4.2, body_pt * 0.5))
     label = str(index + spec.page_offset)
     page_w, page_h = geom.page_w_mm * PT_PER_MM, geom.page_h_mm * PT_PER_MM
-    t, r, b, l = (x * PT_PER_MM for x in geom.margins)
+    top, right, bottom, left = (x * PT_PER_MM for x in geom.margins)
     place = spec.page_numbers
     tw = fitz.get_text_length(label, fontname="helv", fontsize=size)
     if place == "footer-outer":
         outer_right = index % 2 == 0
-        x = page_w - r * 0.5 - tw if outer_right else l * 0.5
-        y = page_h - max(0.8 * PT_PER_MM, b * 0.4)
+        x = page_w - right * 0.5 - tw if outer_right else left * 0.5
+        y = page_h - max(0.8 * PT_PER_MM, bottom * 0.4)
     elif place == "header-outer":
         outer_right = index % 2 == 0
-        x = page_w - r * 0.5 - tw if outer_right else l * 0.5
-        y = max(1.2 * PT_PER_MM, t * 0.6) + size * 0.6
+        x = page_w - right * 0.5 - tw if outer_right else left * 0.5
+        y = max(1.2 * PT_PER_MM, top * 0.6) + size * 0.6
     else:  # footer-center
         x = (page_w - tw) / 2
-        y = page_h - max(0.8 * PT_PER_MM, b * 0.4)
+        y = page_h - max(0.8 * PT_PER_MM, bottom * 0.4)
     return label, (x, y), size
 
 
@@ -103,6 +191,7 @@ def stamp_page_numbers(src: str | Path, out: str | Path, geom, spec) -> int:
                              color=GRAY, overlay=True)
     doc.set_metadata({"title": Path(out).stem,
                       "subject": f"mdprint {geom.mode}: {total} logical pages"})
+    stamp_dates(doc)
     doc.save(str(out), garbage=4, deflate=True)
     doc.close()
     return total
@@ -219,6 +308,7 @@ def apply_outline(path: str | Path, entries: list, *, page_map=None,
             current = {k: v for k, v in doc.metadata.items() if v}
             current.update({k: v for k, v in metadata.items() if v})
             doc.set_metadata(current)
+        stamp_dates(doc)
         doc.saveIncr()
     finally:
         doc.close()
@@ -242,6 +332,7 @@ def add_blank_first(src: str | Path, out: str | Path, geom=None) -> int:
             w, h = 595.0, 842.0
         doc.new_page(0, width=w, height=h)
         n = doc.page_count
+        stamp_dates(doc)
         doc.save(str(out), garbage=4, deflate=True)
     finally:
         doc.close()
@@ -259,6 +350,7 @@ def add_watermark(src: str | Path, out: str | Path, text: str, geom=None) -> Non
         morph = (fitz.Point(w / 2, h / 2), fitz.Matrix(45))
         page.insert_text(point, text, fontsize=size, fontname="hebo",
                          color=(0.86, 0.86, 0.86), morph=morph, overlay=True)
+    stamp_dates(doc)
     doc.save(str(out), garbage=4, deflate=True)
     doc.close()
 

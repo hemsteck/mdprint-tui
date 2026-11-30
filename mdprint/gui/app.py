@@ -36,20 +36,30 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from .. import (cache as cachelib, check, cssbuild, geometry, impose, overlay, pipeline,
-                presets, printout, render)
+from .. import cache as cachelib
+from .. import check, cssbuild, geometry, impose, overlay, pipeline, presets, printout, render
 from .. import swatch as swatchlib
+from ..planview import geometry_lines
 from ..spec import MODES, Job
 from ..styles import get_style, load_styles
 from ..tui import fields as F
-from ..planview import geometry_lines
 from . import theme
 from .fontpicker import FontPicker
+
 _PREWARMED: dict = {}
 
-from .widgets import (LEVEL_TEXT, LEVEL_TOKEN, FormGrid, LogPane, PdfPreview,
-                              PresetStrip, ScrollFrame,
-                      SheetMap, StylePicker, StyleSwatch)
+from .widgets import (
+    LEVEL_TEXT,
+    LEVEL_TOKEN,
+    FormGrid,
+    LogPane,
+    PdfPreview,
+    PresetStrip,
+    ScrollFrame,
+    SheetMap,
+    StylePicker,
+    StyleSwatch,
+)
 
 DEBOUNCE_MS = 150
 POLL_MS = 80
@@ -1206,7 +1216,7 @@ class MdprintGui(tk.Tk):
             return                               # settings moved on; a new count follows
         self.job.__dict__["_preview_pages"] = pages
         self._counted_value = pages
-        self._pages_source = (f"counted" if how == "gezaehlt"
+        self._pages_source = ("counted" if how == "gezaehlt"
                               else "counted from cache")
         # the field `sheet.pages_per_sheet_preview` writes `_preview_pages` back on every
         # _collect(), so the widget has to show the counted value too — otherwise the next
@@ -1642,12 +1652,15 @@ class MdprintGui(tk.Tk):
         # font rows whose first choice is not installed are flagged, so a style that
         # would silently fall back (Inter here → Segoe UI) shows the real face
         from .. import fonts as fontlib
-        font_missing: list[str] = []
         for name, value, source in rows:
             counts[source] = counts.get(source, 0) + 1
             tags = source
-            if name in ("--mdp-body-font", "--mdp-heading-font", "--mdp-mono-font")                     and fontlib.missing_installed(value, label=name.removeprefix("--mdp-")
-                                                  .removesuffix("-font").replace("-", " ")):
+            missing = (name in ("--mdp-body-font", "--mdp-heading-font", "--mdp-mono-font")
+                       and fontlib.missing_installed(
+                           value,
+                           label=name.removeprefix("--mdp-").removesuffix("-font")
+                           .replace("-", " ")))
+            if missing:
                 tags = (source, "font-missing")
             self.tree_vars.insert("", "end", text=name, values=(value, source),
                                   tags=(tags,))
@@ -2171,9 +2184,8 @@ class MdprintGui(tk.Tk):
 
     def action_copy_diagnostics(self) -> None:
         """Copy a support bundle (versions, paths, doctor, recent log) to the clipboard."""
-        from .. import __version__
+        from .. import __version__, presets, render
         from .. import fonts as fontlib
-        from .. import presets, render
         lines: list[str] = [
             f"mdprint {__version__}",
             f"OS: {os.name} · Python {sys.version.split()[0]}",
@@ -2227,8 +2239,10 @@ class MdprintGui(tk.Tk):
         threading.Thread(target=self._prewarm_thread, daemon=True).start()
 
     def _prewarm_thread(self) -> None:
+        # importing render is the point: it starts the shared warm browser, and the first
+        # real build then finds it already running (this used to `del render` and then call
+        # it, so the NameError was swallowed and nothing was ever pre-warmed)
         from .. import render
-        del render          # the thread only needs to trigger the warm-browser start
         try:
             probe = Path(self.scratch) / "prewarm.html"
             probe.write_text(

@@ -342,6 +342,7 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
                       "subject": f"mdprint {plan.mode}: {plan.sheet_count} sheets, "
                                  f"{plan.padded} logical pages, duplex={geom.duplex} "
                                  f"flip={flip}, {geom.cols}x{geom.rows} per face"})
+    pdfops.stamp_dates(out)
     out.save(str(out_pdf), garbage=4, deflate=True)
     out.close()
     src.close()

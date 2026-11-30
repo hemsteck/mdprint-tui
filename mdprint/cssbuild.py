@@ -16,6 +16,7 @@ from pathlib import Path
 from .geometry import Geometry
 from .spec import Job
 from .styles import Style, base_css_text, base_vars, strip_at_page
+from .units import css_len, css_relative
 
 FONT_EXT = (".ttf", ".otf", ".woff2", ".woff")
 
@@ -32,29 +33,12 @@ SCALED_PAD_VARS = (
     "--mdp-quote-pad",
 )
 
-_LEN = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|in|pt|em|rem|ch)?\s*$")
-_REL = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*(em|rem|ch|%)?\s*$")
-_TO_PT = {"mm": 72 / 25.4, "cm": 72 / 2.54, "in": 72.0, "pt": 1.0, "": 1.0}
-
-
-def parse_len(value: str | None) -> tuple[float, str] | None:
-    """Return (number, unit) for a simple absolute length, else None."""
-    if not value:
-        return None
-    m = _LEN.match(str(value))
-    if not m or m.group(2) in ("em", "rem", "ch"):
-        return None
-    return float(m.group(1)), (m.group(2) or "pt")
-
-
-def parse_relative(value: str | None) -> tuple[float, str] | None:
-    """Return (number, unit) for a relative value ('0.88em', '1.2', '84%')."""
-    if not value:
-        return None
-    m = _REL.match(str(value))
-    if not m:
-        return None
-    return float(m.group(1)), (m.group(2) or "")
+#: Length parsing lives in ``mdprint.units`` — one unit table for the whole program, so a
+#: style variable and a CSS override cannot disagree about what "3" means.  The old names
+#: stay as aliases because ``cssbuild.parse_len``/``parse_relative`` are used throughout
+#: this module and may be imported by callers.
+parse_len = css_len
+parse_relative = css_relative
 
 
 def _fmt(n: float) -> str:
@@ -117,9 +101,9 @@ def _face_rules(font_dir: str | Path | None) -> str:
 
 # ------------------------------------------------------------------------ @page
 def at_page_rule(geom: Geometry) -> str:
-    t, r, b, l = geom.margins
+    top, right, bottom, left = geom.margins
     return (f"@page {{ size: {_fmt(geom.page_w_mm)}mm {_fmt(geom.page_h_mm)}mm; "
-            f"margin: {_fmt(t)}mm {_fmt(r)}mm {_fmt(b)}mm {_fmt(l)}mm; }}")
+            f"margin: {_fmt(top)}mm {_fmt(right)}mm {_fmt(bottom)}mm {_fmt(left)}mm; }}")
 
 
 ENGINE_BEHAVIOUR = """

@@ -11,7 +11,7 @@ import dataclasses
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from .paper import paper as get_paper
 
@@ -257,7 +257,7 @@ class Job:
             warn.append(f"mode '{migrated}' no longer exists – loaded as '{self.mode}' "
                         f"(the PocketMod is the zine fold: one sheet, one cut, 8 pages)."
                         f"{extra}")
-        from . import overlay as _overlay        # local import: spec stays cheap to load
+        from . import overlay as _overlay  # local import: spec stays cheap to load
         selected = _overlay.parts(self.sheet.guides_overlay)
         if selected:
             warn.append(f"type-area guides are printed into the PDF "

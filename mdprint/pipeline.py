@@ -1,7 +1,6 @@
 """End-to-end build: Markdown → HTML → PDF → (imposition) → files on disk."""
 from __future__ import annotations
 
-import json
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -9,7 +8,6 @@ from pathlib import Path
 
 from . import cssbuild, geometry, impose, mdrender, overlay, pdfops, render
 from .keys import stable_digest
-from .paper import PT_PER_MM
 from .spec import Job
 from .styles import Style, get_style
 
@@ -195,6 +193,12 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             reader_pdf = None
 
         instructions = impose.assembly_instructions(plan, job)
+
+    # reproducible builds: the trailer /ID is time-derived, so it must be normalised after
+    # the *last* write to each PDF (apply_outline appends an incremental update)
+    pdfops.normalise_ids(print_pdf)
+    if reader_pdf:
+        pdfops.normalise_ids(reader_pdf)
 
     files: dict[str, str] = {}
     if emit_extras:

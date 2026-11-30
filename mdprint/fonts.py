@@ -295,7 +295,7 @@ def missing_installed(stack: str, *, label: str) -> str | None:
         return None
     fallback = next((n.strip().strip("\"'") for n in stack.split(",")[1:]
                      if n.strip()), "") or "the generic family"
-    return (f"'%s' is not installed — the %s will render in '%s' instead"
+    return ("'%s' is not installed — the %s will render in '%s' instead"
             % (name, label, fallback))
 
 

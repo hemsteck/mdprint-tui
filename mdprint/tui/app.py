@@ -10,7 +10,6 @@ Keys:  F5 build · F6 plan · F7 open · Ctrl+S save job · Ctrl+O load job · C
 """
 from __future__ import annotations
 
-import json
 import traceback
 from pathlib import Path
 
@@ -18,15 +17,28 @@ from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import (Button, DataTable, Footer, Header, Input, Label, ListItem,
-                             ListView, RichLog, Select, Static, Switch, TabbedContent,
-                             TabPane, TextArea)
+from textual.widgets import (
+    Button,
+    DataTable,
+    Footer,
+    Header,
+    Input,
+    Label,
+    ListItem,
+    ListView,
+    RichLog,
+    Select,
+    Static,
+    Switch,
+    TabbedContent,
+    TabPane,
+    TextArea,
+)
 
 from .. import cssbuild, geometry, impose, pipeline, presets
-from ..paper import PAPERS
+from ..planview import geometry_lines, plan_markup
 from ..spec import Job
 from ..styles import get_style, load_styles
-from ..planview import geometry_lines, plan_markup
 from . import fields as F
 
 TUI_CSS = """

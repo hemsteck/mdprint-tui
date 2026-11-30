@@ -1,11 +1,9 @@
 """Paper formats and unit helpers. All lengths are millimetres unless stated."""
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
-PT_PER_MM = 72.0 / 25.4
-MM_PER_IN = 25.4
+from .units import MM_PER_IN, PT_PER_MM, parse_mm  # noqa: F401  (re-exported for callers)
 
 
 @dataclass(frozen=True)
@@ -71,31 +69,17 @@ def pt_to_mm(pt: float) -> float:
     return float(pt) / PT_PER_MM
 
 
-_LEN_RE = re.compile(r"^\s*(-?\d+(?:[.,]\d+)?)\s*(mm|cm|in|pt|px|pc)?\s*$", re.I)
-_TO_MM = {"mm": 1.0, "cm": 10.0, "in": MM_PER_IN, "pt": 25.4 / 72.0,
-          "pc": 25.4 / 6.0, "px": 25.4 / 96.0, "": 1.0}
-
-
-def parse_mm(text, default: float | None = None) -> float:
-    """Parse '5', '5mm', '0.2in', '4pt' → millimetres."""
-    if text is None or text == "":
-        if default is None:
-            raise ValueError("missing length")
-        return float(default)
-    if isinstance(text, (int, float)):
-        return float(text)
-    m = _LEN_RE.match(str(text))
-    if not m:
-        raise ValueError(f"Cannot read length {text!r} (try 5mm, 0.2in, 4pt)")
-    return float(m.group(1).replace(",", ".")) * _TO_MM[(m.group(2) or "").lower()]
+#: ``parse_mm`` lives in ``mdprint.units`` (one unit table for the whole program) and is
+#: re-exported above so existing ``from .paper import parse_mm`` callers keep working.
 
 
 def grid_fit(page_w_mm: float, page_h_mm: float, sheet_w_mm: float, sheet_h_mm: float,
              gap_mm: float = 0.0, allow_rotate: bool = False) -> tuple[int, int, bool]:
-    """Largest cols x rows grid of page_w x page_h inside the sheet (mm).
+    """Deprecated: the grid search lives in :func:`mdprint.geometry.split_grid`.
 
-    Returns (cols, rows, rotated).  ``allow_rotate`` also tries the page rotated
-    by 90 degrees and reports whether that orientation fits better.
+    Kept as a thin wrapper because a caller outside the package may still import it;
+    it is not used by mdprint itself (``geometry._fit_grid``/``split_grid`` owns the
+    grid choice and scores candidate cells against the ISO aspect).
     """
     def fit(pw, ph):
         cols = int((sheet_w_mm + gap_mm) // (pw + gap_mm))

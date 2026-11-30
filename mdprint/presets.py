@@ -23,8 +23,13 @@ import json
 import os
 from pathlib import Path
 
-from .spec import (MODE_PRESETS, PRESET_ALIASES, PRESET_KIND, PRESET_KINDS,
-                   ContentSpec, CssSpec, Job, SheetSpec)
+from .spec import (
+    MODE_PRESETS,
+    PRESET_ALIASES,
+    PRESET_KIND,
+    PRESET_KINDS,
+    Job,
+)
 
 STORE_VERSION = 2
 # Fields a preset may carry at all.

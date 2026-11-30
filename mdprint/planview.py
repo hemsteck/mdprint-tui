@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .geometry import Geometry
-from .impose import Plan, face_text
+from .impose import Plan
 
 BOX_H, BOX_V, BOX_X = "─", "│", "┼"
 
