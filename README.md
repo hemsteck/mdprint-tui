@@ -64,27 +64,37 @@ multi-sheet booklets (the first printed sheet is the outermost).
 GUI layout (every border is a draggable sash):
 
 ```
-┌ Inputs ────────────────┬ Live type (1:1) ─┬ Page preview (full sheet) ┬ CSS options ───────┬ Output options ─────┐
-│ Output mode            │  Live ▢  Pop out │  ◀ Page 1/1 ▶  Sheet/ (s) │  Style · Layout     │  Imposition plan (1) │
-│ Presets · print set-up │  the logical     │  Reading pages  Zoom:     │  Body text ·        │  Sheet · Output      │
-│ Presets · look         │  page at 1:1,    │  Fit / Width / Real / %   │  Headings · …       │                      │
-│ Style gallery          │  live while you  │  all pages ▢  Guides ▢    │  Colour · Scaling   │                      │
-│                        │  edit (optional) ├───────────────────────────┴─────────────────────┴──────────────────────┤
-│                        │                  │ Log                          Plan · Preview · Build · Type sample…        │
-└────────────────────────┴──────────────────┴────────────────────────────────────────────────────────────────────────┘
+┌ Inputs ────────────────┬ Page preview (full sheet) ──────┬ Look (tabs) ───────────────┬ Output ─────────────┐
+│ Output mode            │  ◀ Page 1/1 ▶  Sheet/ (s)       │  Type │ Page │ Blocks │   │ Live type (1:1)     │
+│ Presets · print set-up │  Reading pages  Zoom:           │  Style │ Document │ Vars  │  the logical page   │
+│ Presets · look         │  Fit / Width / Real / %         │  ───────────────────────   │  at 1:1, live while │
+│ Style gallery          │  all pages ▢  Guides ▢          │  Body text · Headings ·    │  you edit (optional)│
+│ Style list (one column)├─────────────────────────────────┤  Paragraphs · Layout ·     ├─────────────────────┤
+│ the style in force,    │ Geometry                        │  Scaling · Lists · Code ·  │ Imposition plan (1) │
+│ id · base pt · usage   │                                 │  Tables · Quotes · Colour  │ Sheet · Output      │
+│                        │                                 │                            │                     │
+└────────────────────────┴─────────────────────────────────┴────────────────────────────┴─────────────────────┘
+Log                                                     Plan · Preview · Build · Type sample…
 ```
 
-The left pane (*Theme ▸ Live type pane (left)*, or the tick in its own header) renders the
-**logical page at 1:1** while the centre pane keeps the imposed sheet, so the type you are
-tuning stays in view while the sidebar scrolls. It rides the auto-preview's debounce and only
-renders while it is visible and ticked — a second browser render per edit (≈+0.35 s), which is
-why it is a switch of its own; *Pop out* hands the same view to the detached window, whose
-*Redraw* is instant.
+The right-hand **Look** column is a notebook: *Type* (Body text, Headings, Paragraphs), *Page*
+(Layout, Scaling), *Blocks* (Lists, Code, Tables, Quotes & figures), *Style* (Style, Colour),
+*Document* (Document, CSS) and *Variables* (the `--mdp-*` table). **A tab builds when it is
+opened** — the sidebar is 118 rows of widgets, and building them all at launch cost a third of
+the start path for tabs most sessions never open.
+
+**Live type (1:1)** sits at the top of the output column, above the imposition plan: the
+**logical page at real size** (default zoom *Real (4K 27″)* — the pixel density of a 27" 4K
+screen), so the type you are tuning can be judged at the size it will print while the centre
+pane keeps showing the imposed sheet. Toggle it with the tick in its header or
+*View ▸ Live type pane*; it rides the auto-preview's debounce and only renders while it is
+visible — a second browser render per edit (≈+0.35 s), which is why it is a switch of its own;
+*Pop out* hands the same view to the detached window, whose *Redraw* is instant.
 
 The window is split along exactly one line: **everything that shapes the look** (style,
-columns, type, text area, scaling, document, CSS plus the CSS variables) lives in the
-scrolling format sidebar on the left, and **the print set-up** (mode, paper, imposition,
-marks, output files) is in the two tabs and the pickers above it.
+columns, type, text area, scaling, document, CSS plus the CSS variables) lives in the tabbed
+Look notebook, and **the print set-up** (mode, paper, imposition, marks, output files) is in
+the output column beside the plan.
 
 The CSS-variables table at the foot of the sidebar lists every `--mdp-*` variable that can
 apply, its effective value and **where the value comes from**: `setting` (the job/geometry

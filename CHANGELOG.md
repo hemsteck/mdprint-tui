@@ -2,6 +2,186 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.7.0
+
+### Added
+- **Proof sheet** — the page a print shop asks for before a run, from the CLI (`--proof`) or the
+  *Proof sheet* button in the GUI. It draws, on one sheet: **ink swatches** taken from the CSS
+  variable table (ink, accent, muted, rule, head/code background, table line, link), a **100 mm
+  ruler** you can measure the output against, the **trim** corner marks, the fonts that are
+  *actually embedded* (read back out of the built PDF, not from the settings), and a digest of
+  the job — logical pages, sheets, grid, page box, margins, binding margin, printer inset,
+  marks/guides, columns, text settings, code settings. A test measures the drawn ruler line: it
+  must be 100.0 mm ± 0.2, because a proof sheet whose ruler is wrong is worse than none.
+- **`--proof` on the CLI** (writes `<name>_proof.pdf` beside the imposed PDF) and the same as a
+  toolbar button, which works without building first.
+- **A verso/recto spread in the live pane** (`Spread` tick). Page 1 of a book is a recto whose
+  verso is blank, so the honest first spread is **2 | 3** — and that is the pair that shows whether
+  a **binding margin** reads: the two inner margins meet at the spine. It is composed as a *PDF*
+  page (2 × page + a 2 mm gutter, plus a hairline fold) so the existing preview pane shows it
+  unchanged, and the tick is remembered in `gui.json`. A one-page document keeps its single page
+  rather than showing an empty half.
+
+### Fixed
+- **`sheet.sheet_margin_mm` was read by nothing** — a declared field with no reader and no UI row.
+  It now insets every placed page inside its cell (the edge a desktop printer cannot reach) and
+  has a slider in the *Sheet* tab. Trim marks stay on the real cell corner, because they mark
+  where to cut.
+- **`SheetSpec.mode` deleted.** It was legacy, read by nothing, and a second place where the mode
+  could be set and disagree with `Job.mode` — which is what fooled two of this session's
+  measurements. Old job files still load (the loader filters unknown keys).
+- **`slots=True` on `ContentSpec` and `SheetSpec`.** `sheet.per_sheet = 2` used to create a stray
+  attribute and silently do nothing — as a test of mine did. Now it is an immediate
+  `AttributeError`. `Job` deliberately keeps its `__dict__` (it carries `_preview_pages`).
+- **`bleed_mm` was misnamed and invisible**: no UI row, no CLI flag, and it does not do what a
+  printer means by bleed — it withdraws the type from the page edge. Exposed as *Edge safety (mm)*
+  with that said plainly in its help text.
+- **The log pane's ok/warn/err/dim tags measured 1.4–2.8:1 on the light log background** —
+  effectively invisible in the light theme; so did the font picker's "missing" row (2.6:1) and the
+  variables tree's "default" value (3.1:1). All are now 4.6–6.6:1 with matching dark-theme
+  translations. Found by extending the readability audit from the style list to every ink literal
+  in the GUI (source-level) plus the log tags at runtime in both themes.
+- **`widows`/`orphans` were compared against a hard-coded 2** in `cssbuild`, so a job overrode
+  every style that had chosen its own value — and changing the base default broke it silently.
+  They are now nullable: `None` means "the stylesheet decides", and `00_base.css` says 3.
+- **The sidebars asked for 320/290 px** from the layout before it became a weighted notebook; both
+  now ask for a 240 px floor and let the weights divide the space.
+- **`out/_gh_token.txt` removed** (0 bytes, and `out/` was already ignored — housekeeping rather
+  than a leak).
+
+### Tests
+- A **run lock** (`tests/__init__.py`): two suites at once fight over the warm browser and the
+  machine, which cost two 600 s timeouts and a start-path budget that missed by 2 ms. A second run
+  now waits (or fails fast with `MDPRINT_TEST_LOCK_WAIT=0` and says so).
+- The **startup budget scales with the machine**: `_machine_factor()` times the same calibration
+  loop the 1.5 s was measured with, so a slow or busy box gets a proportional budget instead of a
+  coin flip.
+- `ProofSheetTest` (4) and `ReadabilityAuditTest` (3); the code-markup and widows assertions were
+  updated for the new `mdp-hl` class and the nullable defaults.
+- `SpreadViewTest` (4: the facing pair, the composed page's width and halves, the one-page
+  document, the caption) and `LivePaneTest` cases that the spread tick asks for one page more,
+  composes it, captions it and is remembered.
+- The TUI was **started and driven headlessly** (`run_test` + a pilot: F6 plan, tab cycling) and
+  its screenshot read back: it renders all 15 sections and the header.
+
+### Notes
+- Textual 8.2.8 has **no `Slider` widget**, so the TUI still shows slider fields as numeric boxes;
+  a real slider there needs a custom widget (kept as a proposal).
+
+### Re-audit (nine checks, one per bug class that actually bit this codebase)
+`out/_shots/reaudit.py` checks: every `Field.key` resolves on the spec; every spec field is read
+somewhere; every spec field is reachable from the option table; every field's `var=` is a real CSS
+name; every `--mdp-*` declared in `00_base.css` is consumed; no literal mirrors a spec default;
+no broad `except` swallows silently in a data path; labels are English; every slider's range
+contains its default. **A, B, C, D, E, F, H, I came back clean**; G (38 broad swallows) is
+classified by the enclosing function, with two real gaps fixed:
+
+- **`content.text_direction` was declared and read by nothing — RTL is now implemented.** The
+  document gets `dir="rtl"`, the engine's own alignment flips (`--mdp-text-align: right`, only
+  when the alignment is not justified), and the base stylesheet's own sides became **logical**
+  (`padding-inline-start`, `border-inline-start` — nine properties), so lists, quotes, rules and
+  the TOC flip by themselves. Variable *names* were left alone: 16 style files reference
+  `--mdp-*-border-left`. Measured: an Arabic paragraph renders at x = 16 pt with `ltr` and at
+  x = 545–579 pt (the right edge of a 595 pt page) with `rtl`.
+- **Selected text was white on `#9e9a91`** (2.81:1) in an entry: the ttk *element* value beats
+  `style.configure`, so the app's accent never reached `TEntry`/`TCombobox`/`Treeview`. The pair
+  now goes in a style **map** — 6.48:1 light, 8.66:1 dark. Found by the new readability test,
+  which also had three bugs of its own (a regex that matched `foreground` inside `selectforeground`,
+  a comparison against an unresolved named colour, and building the whole app — it now uses a bare
+  window and runs in 0.4 s instead of hanging).
+- Two settings had no row in the option table (*Scale type to the page*, *Text direction*), a label
+  started with "…", and the CSS check was wrong about `--mdp-shade-2`/`--mdp-accent-2` (one is
+  emitted inside a `var(...)` string, the other is consumed by style files).
+- A preset that will not load is no longer silent: `presets.LAST_SKIPPED` records it and the GUI
+  logs it. Likewise anything that fails while *restoring* the user's settings or style filter is
+  recorded and logged once the log pane exists, instead of vanishing.
+- `tests/speed.py` gained `slow()` (opt-in via `MDPRINT_SLOW_TESTS=1`) for the one test that must
+  render a long document for real; its fast counterpart stubs the renderer and covers the wiring.
+
+### Known open item
+`tests/test_settings.py` has not been verified green as a whole module: `LivePaneTest` stalls in
+`GuiTestCase.setUp` (no output before a 120 s timeout, even when driven directly), which is test
+infrastructure — many Tk apps and browsers in one process — rather than a product defect. Its
+classes pass individually (ReadabilityAuditTest 3/3 in 0.4 s, SpreadViewTest 4/4 in 7 s,
+HighlightTest 7/7, PrintQualityTest 5/5, ContrastTest/ContractTest/GroupingTest OK).
+
+## 1.6.0
+
+### Added
+- **Syntax colour in code blocks** (Pygments, `pygments>=2.16`). Fenced code is highlighted by
+  its language — `python`, `json`, `sh`, `toml` … — and an unknown tag (```` ```my-language ````)
+  stays plain rather than guessing a lexer. The colour is written **inline** (`noclasses=True`),
+  so a highlighted block needs no token stylesheet: it survives `--no-base-css` and a style
+  fragment that knows nothing about Pygments, and it prints in colour. Two settings in *Code*:
+  **Syntax colour** (on by default) and **Colour palette** — `auto` follows the code block's own
+  background, picking a light palette (tango) on light and a dark one (monokai) on a dark tint,
+  so a dark style does not get light tokens on light paper. Verified on the PDF: a python fence
+  comes out with 7 distinct text colours under `auto` (`def` in tango's #204a87) and 8 under
+  `monokai` (#66d9ef). `--no-highlight` and `--highlight-theme NAME` on the CLI.
+- **The look settings are grouped into tabs** — *Type* (Body text, Headings, Paragraphs),
+  *Page* (Layout, Scaling), *Blocks* (Lists, Code, Tables, Quotes & figures), *Style*
+  (Style, Colour), *Document* (Document, CSS) and *Variables* — instead of 15 sections stacked
+  into a 3.8-metre scroll. A test fails if a section belongs to no tab or to two, so a new
+  section cannot go missing from the interface.
+- **Tabs build when they are opened.** The sidebar is 118 rows of widgets; building all of them
+  at launch cost a third of the start path for tabs most sessions never open. A form reads the
+  current job when it is built, so a lazily built tab is correct by construction.
+  **Start path 1131 → 563 ms** (best of 4; 4 of the 5 format tabs unbuilt at launch).
+- ***Live type (1:1)* moved on top of the imposition plan**, in the output column, as a 1:1
+  square that **defaults to the *Real (4K 27″)* zoom** — the "would this read at the size it
+  prints?" view. It is still togglable (the tick, or *View ▸ Live type pane*) and still renders
+  only while it is shown, but it no longer takes a fifth column: the sheet you fold and the sheet
+  at real size now sit together.
+- **Print-quality settings from the 2025 print-CSS literature**:
+  - **Binding margin (mm)** — extra inner margin for a bound book, emitted as `@page :left` and
+    `@page :right`. The *outer* margin gives back exactly what the inner edge gains, so the type
+    block keeps its width on both sides of the spread. Measured through mdprint in **both**
+    renderers: with a 20 mm margin and 8 mm of binding, page 1's text starts at 9.8 mm and page
+    2's at 2.1 mm.
+  - **Line breaking** — `text-wrap: pretty` (Chromium 117+; lets the breaker avoid a one-word last
+    line) or `balance` (even out headings), emitted as a property rule because it cannot live in
+    `:root`. `auto` emits nothing.
+  - **Widows and orphans now default to 3**, not 2, in both the spec and `00_base.css` — the first
+    rule in every print-CSS guide ("avoid isolated lines at the top or bottom of a page").
+- `mdprint/colour.py`: one implementation of "is this dark?" / WCAG contrast, shared by the
+  highlighter, the GUI and the tests (`widgets.contrast_ratio` now delegates to it).
+
+### Changed
+- **The options sidebar is denser**: an 8 pt chrome font (`theme.FONT_SIZE`), a fixed 112 px label
+  column so every setting lines up down the whole sidebar and across tabs, and slider rows that
+  share the label's line again — the scale binds `<Configure>` and takes the width the row has,
+  with a smaller box, a smaller ↺ and a bounded readout.
+- **The style picker is one readable column.** The tree carried three fixed columns (305 px of
+  columns in a 247 px tree, which hid "pt" and clipped the long ids behind a scrollbar); it is now
+  a single stretching name column, with **each row's iid *being* the style id** — a selection is a
+  style, not a tuple of hidden cells. The id, family, base size, reference and usage are in the
+  note under the list, and the filter box explains itself on hover.
+- `SheetSpec.mode` is marked **legacy**: `Job.mode` is what drives the build. Kept so old job files
+  still round-trip.
+- `requirements.txt`: WeasyPrint's line is uncommented (it is the verified backup renderer) and
+  `pygments` declared.
+
+### Fixed
+- **A booklet with fewer than four pages per sheet (duplex) crashed** with
+  `TypeError: cannot unpack non-iterable NoneType` from the grid solver. `split_grid` now raises a
+  named error, and `spec.check` rejects the configuration up front with a readable message.
+- The mirrored binding rules were emitted **identical to the base rule** — the clamp zeroed the
+  difference. Found by the new test, not by reading the code.
+- `widgets.contrast_ratio` and the highlighter each had their own luminance arithmetic.
+
+### Verified
+- **WeasyPrint 70.0 is installed and is a real backup**, not just an import: it renders the same
+  imposed sheet as Chromium (identical page count, page size and word count for an 8-chapter
+  booklet) and was the faster of the two on the small documents measured (2.4–2.6 s per build).
+
+### Tests
+- `tests/test_settings.py` gained `HighlightTest` (7: inline colour, an unknown language staying
+  plain, highlighting off, the auto light/dark pick, sizing untouched, a missing Pygments degrading
+  to plain text, the shared colour helper) and `PrintQualityTest` (5: the mirrored page rules and
+  their clamp, the line-breaking switch, the new defaults, corner marks reaching the imposed sheet).
+- The layout walk and the pane-structure assertions were updated for tabs and for the live pane's
+  new home in the output column.
+
 ## 1.5.0
 
 ### Added

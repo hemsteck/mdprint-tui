@@ -9,18 +9,44 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from tkinter import Tk as _Tk  # noqa: N812  (a bare window for the log-pane test)
+from tkinter import ttk
 from unittest import mock
 
-from mdprint import cssbuild, geometry, mdrender, presets
+import pymupdf as fitz
+
+from mdprint import (
+    __version__ as MDPRINT_VERSION,
+)
+from mdprint import (
+    colour,
+    cssbuild,
+    geometry,
+    mdrender,
+    pipeline,
+    presets,
+    proof,
+    spec,
+)
+from mdprint import spread as spreadlib
+from mdprint.colour import contrast_ratio
 from mdprint.gui import app as gui_app
 from mdprint.gui import theme, widgets
 from mdprint.gui.widgets import FormGrid
+from mdprint.paper import PT_PER_MM
 from mdprint.styles import get_style
 from mdprint.tui import fields as F
+from tests.speed import slow
 from tests.test_gui import SAMPLE, GuiTestCase
+
+
+def _mm(value: float) -> str:
+    """How `cssbuild._fmt` writes a length (the tests read it back out of the CSS)."""
+    return f"{round(float(value), 3):g}"
 
 
 def _job():
@@ -487,12 +513,16 @@ class LivePaneTest(GuiTestCase):
             self.addCleanup(self._restore_gui_settings, old)
             app = self.make_app()
             self.assertFalse(app._live_active(), "it starts switched off")
-            self.assertNotIn(str(app.live_pane), app.main_split.panes())
+            self.assertFalse(app.live_pane.winfo_manager(), "hidden means unmapped")
             app.set_live_pane(True)
             self.assertTrue(app.live.sample_mode, "it is a type render, not the sheet")
-            panes = app.main_split.panes()
-            self.assertIn(str(app.live_pane), panes)
-            self.assertEqual(str(app.live_pane), panes[0], "the live pane is leftmost")
+            self.assertTrue(app.live_pane.winfo_ismapped())
+            # it sits at the top of the output column, directly above the imposition plan
+            self.assertIs(app.live_pane.master, app.mapbox.master)
+            self.assertLess(app.live_pane.winfo_y(), app.mapbox.winfo_y(),
+                            "live type goes above the imposition plan")
+            self.assertEqual(app.live.var_zoom.get(), "Real (4K 27″)",
+                             "1:1 at a 27 inch 4K pixel density by default")
             self.assertTrue(app._live_active())
 
     @staticmethod
@@ -502,11 +532,103 @@ class LivePaneTest(GuiTestCase):
         else:
             os.environ["MDPRINT_GUI_SETTINGS"] = old
 
+    def test_the_spread_tick_makes_the_pane_show_the_facing_pair(self):
+        """The worker asks for one page more and composes it: no widget change needed."""
+        import pymupdf as fitz
+
+        out = Path(tempfile.mkdtemp(prefix="mdp-spreadpane-"))
+        self.addCleanup(shutil.rmtree, out, True)
+        doc = fitz.open()
+        for number in range(1, 4):
+            page = doc.new_page(width=595.28, height=841.89)
+            page.insert_text((60, 120), f"page {number}", fontsize=18)
+        logical = out / "logical.pdf"
+        doc.save(str(logical))
+        doc.close()
+
+        app = self.make_app()
+        app.set_live_pane(True)
+        app.var_spread.set(True)
+        asked = {}
+
+        def fake_render(job, source, *, style=None, char_limit=0, pages=1):
+            asked["pages"] = pages
+            return Path(logical)
+
+        with mock.patch.object(gui_app.pipeline, "render_first_page", fake_render):
+            app._auto_preview_worker(app.job, str(SAMPLE), "", live=True, spread=True)
+        self.assertEqual(asked["pages"], 3, "a spread needs the facing page: one more")
+        kind, payload = app._queue.get_nowait()
+        self.assertEqual(kind, "auto_sample")
+        pdf, _seconds, note = payload
+        self.assertIn("2 | 3", note, "the pane says which pair it is")
+        composed = fitz.open(pdf)
+        self.assertAlmostEqual(composed[0].rect.width, 595.28 * 2 + 2 * PT_PER_MM, delta=1.5)
+        self.assertIn("page 2", composed[0].get_text())
+        self.assertIn("page 3", composed[0].get_text())
+        composed.close()
+
+    @slow()
+    def test_the_spread_really_composes_with_the_real_renderer(self):
+        """The unit test above asks; this one checks the renderer answers.
+
+        A short preview source has no page 3 at all (the 1848-character sample fixture is
+        always one page), so the spread falls back to a single page — the fake renderer hid
+        exactly that.  This renders a document long enough to have a spread.
+        """
+        import pymupdf as fitz
+
+        app = self.make_app()
+        app.set_live_pane(True)
+        app.var_spread.set(True)
+        out = Path(tempfile.mkdtemp(prefix="mdp-spreadreal-"))
+        self.addCleanup(shutil.rmtree, out, True)
+        long_md = out / "long.md"
+        # realistic paragraphing: the preview truncates at the last blank line before the
+        # limit, so a document written as one gigantic paragraph previews as its first
+        # section only — which is why this one has blank lines throughout
+        long_md.write_text("# One\n\n" + "\n\n".join(
+            f"Paragraph {n}: body text for the spread, a line of it." for n in range(1, 400))
+            + "\n", encoding="utf-8")
+        job = presets.capture(app.job)
+        job.inputs = [str(long_md)]
+        job.output_dir = str(out)
+        style = get_style(job.css.style_id or None)
+        logical = gui_app.pipeline.render_first_page(
+            job, str(long_md), style=style,
+            char_limit=gui_app.SPREAD_CHARS, pages=3)
+        doc = fitz.open(logical)
+        self.assertGreaterEqual(doc.page_count, 3,
+                                "the preview source cannot reach page 3 — the spread would "
+                                "silently fall back to one page")
+        doc.close()
+        made = spreadlib.build_spread_pdf(logical, out / "s.pdf", first=2)
+        self.assertIsNotNone(made, "no spread was composed from a 3-page render")
+        composed = fitz.open(made)
+        width, height = composed[0].rect.width, composed[0].rect.height
+        self.assertGreater(width, height, "a spread is landscape")
+        self.assertGreater(len(composed[0].get_text().strip()), 40,
+                           "the composed spread is blank")
+        composed.close()
+
+    def test_the_spread_tick_is_remembered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.environ.get("MDPRINT_GUI_SETTINGS")
+            os.environ["MDPRINT_GUI_SETTINGS"] = str(Path(tmp) / "gui.json")
+            self.addCleanup(self._restore_gui_settings, old)
+            app = self.make_app()
+            self.assertFalse(app.var_spread.get(), "spread starts off")
+            app.set_spread()
+            self.assertFalse(theme.load_settings().get("spread"))
+            app.var_spread.set(True)
+            app.set_spread()
+            self.assertTrue(theme.load_settings().get("spread"))
+
     def test_hiding_the_pane_stops_rendering_it(self):
         app = self.make_app()
         app.set_live_pane(True)
         app.set_live_pane(False)
-        self.assertNotIn(str(app.live_pane), app.main_split.panes())
+        self.assertFalse(app.live_pane.winfo_manager())
         self.assertFalse(app._live_active())
         app._live_pdf("/does/not/exist.pdf", 0.1)      # must be a no-op, not a crash
         app.set_live_pane(True)
@@ -592,6 +714,404 @@ class ContractTest(unittest.TestCase):
         self.assertFalse([f.key for f in F.FIELDS if "gutter" in f.key])
 
 
+class HighlightTest(unittest.TestCase):
+    """Syntax colour for fenced code: inline styles, no token stylesheet needed."""
+
+    SOURCE = ("# T\n\n```python\n"
+              "def f(x):\n"
+              "    return x + 1   # comment\n"
+              "```\n\n"
+              "```my-language\nplain text here\n```\n\n"
+              "```\nno language at all\n```\n")
+
+    def _markup(self, **values):
+        job = _job()
+        for key, value in values.items():
+            setattr(job.content, key, value)
+        style = get_style(job.css.style_id or None)
+        geom = geometry.resolve(job, style)
+        markup, _raw, _stats = mdrender.build_html(self.SOURCE, geom, style, job, 9.0)
+        return markup
+
+    def test_a_known_language_gets_coloured_inline(self):
+        markup = self._markup()
+        self.assertIn('class="mdp-code', markup)
+        self.assertIn("mdp-hl", markup)
+        self.assertIn("style=", markup, "the token colours must travel with the markup")
+        stripped = re.sub(r"<[^>]+>", "", markup)
+        self.assertIn("def f(x):", stripped)
+        self.assertIn("# comment", stripped)
+        self.assertIn("plain text here", stripped)
+
+    def test_an_unknown_language_stays_plain(self):
+        markup = self._markup()
+        self.assertIn("plain text here", markup)
+        plain_tail = markup.split("plain text here")[0].rsplit("mdp-code", 1)[-1]
+        self.assertNotIn("mdp-hl", plain_tail.split("plain text here")[0])
+
+    def test_highlighting_can_be_turned_off(self):
+        markup = self._markup(highlight=False)
+        self.assertNotIn("mdp-hl", markup)
+        self.assertIn("def f(x):", markup)
+
+    def test_the_sizing_still_applies(self):
+        """Highlighting must not touch the auto-fit columns: the class list stays the same."""
+        source = "# T\n\n```python\n" + "x = 1  # " + "L" * 200 + "\n```\n"
+        job = _job()
+        style = get_style(job.css.style_id or None)
+        geom = geometry.resolve(job, style)
+        markup, _raw, stats = mdrender.build_html(source, geom, style, job, 9.0)
+        self.assertEqual(stats["shrunk_code_blocks"], 1)
+        self.assertIn("font-size:", markup)
+        self.assertIn("mdp-hl", markup)
+
+    def test_auto_picks_a_dark_palette_for_a_dark_code_block(self):
+        light = get_style("09-swiss-minimal")
+        job = _job()
+        self.assertEqual(mdrender.highlight_theme(light, job), "tango")
+        job.content.code_bg = "#101418"
+        self.assertEqual(mdrender.highlight_theme(light, job), "monokai")
+        job.content.highlight_theme = "bw"          # an explicit choice always wins
+        self.assertEqual(mdrender.highlight_theme(light, job), "bw")
+
+    def test_a_missing_pygments_degrades_to_plain_text(self):
+        with mock.patch.object(mdrender, "pygments_available", return_value=False):
+            self.assertIsNone(mdrender.highlight_code("x = 1", "python"))
+            markup = self._markup()
+            self.assertIn("def f(x):", markup)
+            self.assertNotIn("mdp-hl", markup)
+
+    def test_the_colour_helper_is_shared(self):
+        """One answer to "is this dark?" — the GUI, the highlighter and the tests use it."""
+        self.assertTrue(colour.is_dark("#101418"))
+        self.assertFalse(colour.is_dark("#f7f7f7"))
+        self.assertGreater(colour.contrast_ratio("#3a3f47", "#dcdce0"), 4.5)
+        self.assertEqual(colour.to_rgb("#abc"), (0xaa, 0xbb, 0xcc))
+        self.assertIsNone(colour.to_rgb("var(--mdp-ink)"))
+
+
+class PrintQualityTest(unittest.TestCase):
+    """The 2025 print-CSS essentials: binding, line breaking, line counts, marks."""
+
+    def setUp(self):
+        self.job = _job()
+        self.style = get_style(self.job.css.style_id or None)
+
+    def test_binding_emits_mirrored_page_rules(self):
+        """@page :left/:right with the inner edge gaining what the outer edge gives up."""
+        geom = geometry.resolve(self.job, self.style)
+        plain = cssbuild.at_page_rule(geom)
+        self.assertNotIn(":left", plain, "no binding, no page pseudo-classes")
+        self.job.content.binding_mm = 10.0
+        geom = geometry.resolve(self.job, self.style)
+        self.assertEqual(geom.binding_mm, 10.0)
+        css = cssbuild.at_page_rule(geom)
+        self.assertIn("@page :left", css)
+        self.assertIn("@page :right", css)
+        top, right, bottom, left = geom.margins
+        # a left-hand page has the spine on its right: that margin grows, the outer shrinks.
+        # 10 mm of binding in a 5.88 mm margin is clamped to what leaves the outer edge 2 mm.
+        give = min(10.0, left - 2.0)
+        self.assertIn(f"{_mm(right + give)}mm", css)
+        self.assertIn(f"{_mm(left - give)}mm", css)
+        self.assertNotEqual(css.split("@page :left")[1].split("}")[1],
+                            css.split("@page :right")[1].split("}")[1],
+                            "the two page rules must mirror, not repeat the base rule")
+        # the type block keeps its width: inner + outer is the same on both pages
+        self.assertAlmostEqual((right + give) + (left - give), right + left, places=3)
+
+    def test_binding_never_eats_the_whole_margin(self):
+        self.job.content.margin_mm = 4.0
+        self.job.content.margins_mm = None
+        self.job.content.binding_mm = 40.0
+        css = cssbuild.at_page_rule(geometry.resolve(self.job, self.style))
+        self.assertIn("@page :left", css)
+        mirrored = [line for line in css.splitlines() if line.startswith("@page :")]
+        self.assertEqual(len(mirrored), 2)
+        for line in mirrored:
+            values = line.split("margin:")[1].replace("}", "").replace(";", "").split()
+            self.assertEqual(len(values), 4, line)
+            for value in values:
+                self.assertGreater(float(value.removesuffix("mm")), 0.0, line)
+
+    def test_line_breaking_switch_is_a_property_not_a_variable(self):
+        """`text-wrap` cannot live in :root, so it is emitted as its own rule."""
+        self.assertEqual(cssbuild.behaviour_rules(self.job), "", "auto emits nothing")
+        self.job.content.text_wrap = "pretty"
+        rule = cssbuild.behaviour_rules(self.job)
+        self.assertIn("text-wrap: pretty", rule)
+        self.assertIn("p, li, dd", rule, "running prose, not headings")
+        self.job.content.text_wrap = "balance"
+        self.assertIn("text-wrap: balance", cssbuild.behaviour_rules(self.job))
+        self.assertIn("h1, h2, h3", cssbuild.behaviour_rules(self.job))
+
+    def test_the_new_defaults_are_the_printed_ones(self):
+        """Three lines at a page break, not two: the first rule in every print-CSS guide."""
+        job = spec.Job() if hasattr(spec, "Job") else None
+        self.assertEqual(job.content.widows if job else presets.default_job().content.widows, 3)
+        self.assertEqual(presets.default_job().content.orphans, 3)
+        base = (Path(__file__).resolve().parents[1] / "mdprint" / "styles"
+                / "00_base.css").read_text(encoding="utf-8")
+        self.assertIn("--mdp-widows: 3", base)
+        self.assertIn("--mdp-orphans: 3", base)
+
+    def test_the_print_shop_marks_reach_the_sheet(self):
+        """`marks` is read by the imposition: corner marks add drawings to the sheet."""
+        import pymupdf as fitz
+
+        out = Path(tempfile.mkdtemp(prefix="mdp-marks-"))
+        self.addCleanup(shutil.rmtree, out, True)
+        src = out / "m.md"
+        src.write_text("# T\n\n" + "Text for the sheet. " * 200 + "\n", encoding="utf-8")
+        counts = {}
+        for marks in ("none", "corners"):
+            job = presets.default_job()
+            job.inputs = [str(src)]
+            job.output_dir = str(out)
+            job.output_name = f"marks-{marks}"
+            job.mode = "booklet"                 # the Job drives the mode; SheetSpec.mode is legacy
+            job.sheet.paper = "a4"
+            job.sheet.pages_per_sheet = 4        # a leaf spans two cells, so even columns
+            job.sheet.marks = marks
+            result = pipeline.build_job(job)[0]
+            doc = fitz.open(result.print_pdf)
+            # count the *segments*, not the paths: marks and guides can merge into one path
+            counts[marks] = sum(len(d["items"]) for d in doc[0].get_drawings())
+            doc.close()
+        self.assertGreater(counts["corners"], counts["none"],
+                           "corner marks draw nothing on the imposed sheet")
+
+
+class ProofSheetTest(unittest.TestCase):
+    """The print-shop proof sheet: inks, a real 100 mm ruler, trim marks and the digest."""
+
+    def _build(self):
+        out = Path(tempfile.mkdtemp(prefix="mdp-proof-"))
+        self.addCleanup(shutil.rmtree, out, True)
+        src = out / "p.md"
+        src.write_text("# Proof\n\n" + "Body text. " * 200 + "\n", encoding="utf-8")
+        job = presets.default_job()
+        job.inputs = [str(src)]
+        job.output_dir = str(out)
+        result = pipeline.build_job(job)[0]
+        style = get_style(job.css.style_id or None)
+        geom = geometry.resolve(job, style)
+        path = proof.build_proof_sheet(job, style, geom, out_pdf=out / "proof.pdf",
+                                       logical_pages=3, sheets=2,
+                                       print_pdf=result.print_pdf)
+        return path, job, style
+
+    def test_the_sheet_is_one_page_with_the_answer_the_printer_needs(self):
+        import pymupdf as fitz
+
+        path, job, style = self._build()
+        self.assertTrue(path.is_file())
+        doc = fitz.open(path)
+        self.assertEqual(doc.page_count, 1)
+        page = doc[0]
+        self.assertAlmostEqual(page.rect.width, 595.28, delta=1.0)     # A4 portrait
+        text = page.get_text()
+        for expected in ("proof sheet", "Scale check", "Inks", "Settings",
+                         style.id, "Corner marks", f"mdprint {MDPRINT_VERSION}"):
+            self.assertIn(expected, text, f"the proof sheet does not say {expected!r}")
+        self.assertIn("100 mm", text)
+        self.assertIn("justified" if job.content.justify else "ragged", text)
+        doc.close()
+
+    def test_the_ruler_really_measures_100_mm(self):
+        """A proof sheet whose ruler is wrong is worse than none: measure the drawn line."""
+        import pymupdf as fitz
+
+        path, _job, _style = self._build()
+        doc = fitz.open(path)
+        page = doc[0]
+        horizontal = []
+        for drawing in page.get_drawings():
+            for item in drawing["items"]:
+                if item[0] != "l":
+                    continue
+                start, end = item[1], item[2]
+                if abs(start.y - end.y) < 0.2:                  # horizontal line
+                    horizontal.append(abs(end.x - start.x) / 72 * 25.4)
+        doc.close()
+        self.assertTrue(horizontal, "the proof sheet has no ruler")
+        self.assertAlmostEqual(max(horizontal), 100.0, delta=0.2,
+                               msg=f"the longest line is {max(horizontal):.2f} mm, not 100 mm")
+
+    def test_the_inks_are_printed_as_swatches(self):
+        import pymupdf as fitz
+
+        path, _job, _style = self._build()
+        doc = fitz.open(path)
+        filled = [d for d in doc[0].get_drawings() if d.get("fill") is not None]
+        doc.close()
+        self.assertGreaterEqual(len(filled), 4, "fewer than four ink swatches were drawn")
+
+    def test_the_font_list_comes_from_the_built_pdf(self):
+        """Not what was asked for — what is really embedded."""
+        path, _job, _style = self._build()
+        import pymupdf as fitz
+
+        text = fitz.open(path)[0].get_text()
+        self.assertNotIn("(no built PDF given)", text)
+        self.assertIn("Fonts in the built PDF", text)
+
+
+class SpreadViewTest(unittest.TestCase):
+    """The verso/recto spread (proposal: a bound book's facing pages at 1:1)."""
+
+    def _pdf(self, pages: int) -> Path:
+        out = Path(tempfile.mkdtemp(prefix="mdp-spread-"))
+        self.addCleanup(shutil.rmtree, out, True)
+        doc = fitz.open()
+        for number in range(1, pages + 1):
+            page = doc.new_page(width=595.28, height=841.89)
+            page.insert_text((60, 120), f"page {number} of {pages}", fontsize=18)
+            page.insert_text((60, 160), "SIDE" + str(number), fontsize=9)
+        src = out / "doc.pdf"
+        doc.save(str(src))
+        doc.close()
+        return src
+
+    def test_the_pair_is_the_facing_one(self):
+        """A book's first spread is 2|3: page 1 is a recto, its verso is blank."""
+        self.assertEqual(spreadlib.spread_pages(8), (2, 3))
+        self.assertEqual(spreadlib.spread_pages(8, cover=False), (1, 2))
+        self.assertIsNone(spreadlib.spread_pages(1), "a one-page document has no spread")
+        self.assertIsNone(spreadlib.spread_pages(3, first=3))
+
+    def test_the_spread_is_one_page_twice_as_wide(self):
+        src = self._pdf(4)
+        out = self._pdf(4).with_name("spread.pdf")
+        made = spreadlib.build_spread_pdf(src, out, gap_mm=2.0)
+        self.assertIsNotNone(made)
+        doc = fitz.open(made)
+        self.assertEqual(doc.page_count, 1)
+        page = doc[0]
+        # 2 x 595.28 + 2 mm, tall as one page: a landscape spread of two portrait pages
+        self.assertAlmostEqual(page.rect.width, 595.28 * 2 + 2 * PT_PER_MM, delta=1.0)
+        self.assertAlmostEqual(page.rect.height, 841.89, delta=1.0)
+        text = page.get_text()
+        self.assertIn("page 2 of 4", text, "the left half is not page 2")
+        self.assertIn("page 3 of 4", text, "the right half is not page 3")
+        self.assertNotIn("page 1 of 4", text, "page 1 is not part of the first spread")
+        doc.close()
+
+    def test_one_page_documents_keep_their_single_page(self):
+        src = self._pdf(1)
+        self.assertIsNone(spreadlib.build_spread_pdf(src, src.with_name("s.pdf")))
+
+    def test_the_note_says_what_to_look_at(self):
+        self.assertIn("spread 2 | 3", spreadlib.spread_note(2, 3, binding_mm=8.0))
+        self.assertIn("8.0 mm", spreadlib.spread_note(2, 3, binding_mm=8.0))
+        self.assertIn("face the spine", spreadlib.spread_note(2, 3))
+
+
+class ReadabilityAuditTest(GuiTestCase):
+    """Ink must be readable on the paper it lands on, in both themes.
+
+    Source-level for the light half, because the unreadable inks were literals on canvas and
+    ttk paths that no widget query reaches: the style catalogue sat at 1.0–1.4:1 and the log
+    pane's ok/warn/err/dim tags at 1.4–2.8:1.  Runtime for the dark half, because that is
+    where the light→dark translation (`theme.TO_DARK`) either works or does not.
+    """
+
+    OPTIONS = ("fill", "foreground", "insertbackground")
+    MINIMUM = 4.0
+    #: inks that are *meant* to be faint, with the reason (the audit fails on anything else)
+    ALLOWED = {"#cfcfcf": "the pin mark — the user asked for it to be almost invisible"}
+    GUI_DIR = Path(__file__).resolve().parents[1] / "mdprint" / "gui"
+
+    @classmethod
+    def _dark_theme_lines(cls):
+        """The line ranges of theme.py's dark-theme functions (AST, not guesswork)."""
+        import ast
+
+        tree = ast.parse((cls.GUI_DIR / "theme.py").read_text(encoding="utf-8"))
+        lines = set()
+        for node in ast.walk(tree):
+            if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and "dark" in node.name):
+                lines.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
+        return lines
+
+    def test_no_light_ink_is_unreadable_on_paper(self):
+        """Every ink literal outside the dark-theme block clears MINIMUM on white or the log."""
+        paper = {"TEXT_BG": theme.TEXT_BG, "LOG_BG": theme.LOG_BG}
+        dark_lines = self._dark_theme_lines()
+        pattern = re.compile(
+            r'(?<![\w-])(fill|foreground|insertbackground)\s*=\s*"(#[0-9a-fA-F]{6})"')
+        offenders, checked = [], 0
+        for path in sorted(self.GUI_DIR.glob("*.py")):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if path.name == "theme.py" and number in dark_lines:
+                    continue                      # a dark ink; checked against dark paper below
+                for option, literal in pattern.findall(line):
+                    if option == "selectforeground":
+                        continue                  # white on the accent, asserted separately
+                    checked += 1
+                    ink = literal.lower()
+                    if ink in self.ALLOWED:
+                        continue
+                    ratio = min(contrast_ratio(ink, bg) for bg in paper.values())
+                    if ratio < self.MINIMUM:
+                        offenders.append(f"{path.name}:{number} {ink} = {ratio:.2f}:1 "
+                                         f"— {line.strip()[:52]}")
+        self.assertEqual(offenders, [],
+                         "ink below %.1f:1 on paper:\n  " % self.MINIMUM + "\n  ".join(offenders))
+        self.assertGreaterEqual(checked, 8, "the scan found almost no inks — has it broken?")
+
+    def test_the_selection_ink_is_white_on_the_accent(self):
+        """`selectforeground="…"` is not ink on paper: it has to hold on the accent fill.
+
+        The style may name a *system* colour ("SystemWindow"), so resolve it — comparing
+        white against the literal string says nothing, which is what the first version did.
+        A bare window, not the app: the accent is a style value, and building the app for it
+        made this test hang.
+        """
+        root = _Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        theme.apply(root, theme.LIGHT)         # without the theme the accent is the system's
+        accent = str(ttk.Style(root).lookup("TEntry", "selectbackground") or "")
+        if not colour.to_rgb(accent):
+            try:                               # resolve a named colour to real RGB
+                rgb = root.winfo_rgb(accent)
+                accent = "#%02x%02x%02x" % tuple(c // 257 for c in rgb[:3])
+            except Exception:
+                self.skipTest(f"the accent colour {accent!r} cannot be resolved")
+        self.assertGreaterEqual(contrast_ratio("#ffffff", accent), 4.5,
+                                f"selected text on {accent}")
+
+    def test_the_log_stays_readable_in_both_themes(self):
+        """The log's own tags: light ink on light paper, translated ink on dark paper.
+
+        A bare window with a LogPane, not a whole app: building the app to test four tag
+        colours made this test take minutes (the theme walk reaches the style gallery), and
+        the tags are what is under test.
+        """
+        root = _Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        log = widgets.LogPane(root)
+        log.pack()
+        self.addCleanup(log.destroy)
+        root.update_idletasks()
+        tags = [name for name in log.text.tag_names() if name != "sel"]
+        self.assertGreaterEqual(len(tags), 3, "the log lost its tags")
+        for mode in (theme.LIGHT, theme.DARK):
+            theme.apply(root, mode)
+            root.update_idletasks()
+            paper = str(log.text.cget("background"))
+            for name in tags:
+                ink = str(log.text.tag_cget(name, "foreground"))
+                with self.subTest(theme=mode, tag=name):
+                    self.assertGreaterEqual(
+                        contrast_ratio(ink, paper), 4.0,
+                        f"{mode}: the log's '{name}' tag is {ink} on {paper}")
+        theme.apply(root, theme.LIGHT)             # leave the scratch store as found
+
+
 class ContrastTest(unittest.TestCase):
     """"Style presets are not readable" was a measurement: 1.0–1.4:1 on the light canvas."""
 
@@ -622,16 +1142,42 @@ class ContrastTest(unittest.TestCase):
 
 
 class StyleListTest(GuiTestCase):
-    """The style list in the left column: columns must fit, or be reachable."""
+    """The style list in the left column: a name you can read and click, nothing hidden."""
 
-    def test_the_style_tree_fits_or_can_be_scrolled_sideways(self):
-        """305 px of columns in a 247 px tree hid the "pt" column with no way to reach it."""
+    def test_the_style_list_is_one_stretching_name_column(self):
+        """305 px of columns in a 247 px tree hid "pt" and clipped the ids behind a scroll.
+
+        The list is what the document is set in, so the name is the only thing worth a
+        column; the id, the family and the base size moved into the note under the list,
+        where they can be read instead of clipped.
+        """
         app = self.make_app()
-        self.assertTrue(str(app.tree_styles.cget("xscrollcommand")),
-                        "the style list needs a horizontal scrollbar")
-        total = sum(int(app.tree_styles.column(column, "width"))
-                    for column in ("#0", "id", "pt"))
-        self.assertLessEqual(total, 250, f"{total} px of columns in a ~250 px tree")
+        columns = app.tree_styles.cget("columns")
+        self.assertEqual(tuple(columns) if not isinstance(columns, str)
+                         else tuple(columns.split()), (),
+                         "the style list has hidden columns again")
+        self.assertTrue(int(app.tree_styles.column("#0", "stretch")),
+                        "the name column should use the width the pane has")
+        self.assertLessEqual(int(app.tree_styles.column("#0", "width")), 210)
+
+    def test_every_style_row_is_a_style_id(self):
+        """A row *is* a style: its iid is the id, so a selection cannot go stale."""
+        app = self.make_app()
+        self.assertGreaterEqual(len(app._style_ids), 10)
+        rows = [row for parent in app.tree_styles.get_children("")
+                for row in app.tree_styles.get_children(parent)]
+        self.assertEqual(set(rows), set(app._style_ids))
+        current = app.job.css.style_id
+        self.assertEqual(app.tree_styles.selection(), (current,),
+                         "the style in force starts selected")
+        app.on_style_select()
+        self.assertEqual(app.job.css.style_id, current)
+
+    def test_the_family_grouping_survives(self):
+        app = self.make_app()
+        families = app.tree_styles.get_children("")
+        self.assertGreaterEqual(len(families), 2, "styles are grouped by family")
+        self.assertTrue(all(app.tree_styles.item(family, "open") for family in families))
 
     def test_the_left_descriptions_wrap_to_their_column(self):
         app = self.make_app()
@@ -665,32 +1211,73 @@ class SliderWidgetTest(GuiTestCase):
         if side.winfo_width() < 280:
             self.skipTest(f"no room for a sidebar on this screen ({side.winfo_width()} px)")
         left, right = side.winfo_rootx(), side.winfo_rootx() + side.winfo_width()
-        seen = 0
-        for section, form in app.forms.items():
-            # only the Format blocks live in this sidebar; the Sheet/Output tabs have a
-            # pane of their own, so a pane-bound check must not use this one's edges
-            pane = (left, right) if section in F.SECTIONS_FORMAT else None
-            for key, scale in form.scales.items():
-                with self.subTest(key=key, section=section):
-                    reset = form.resets[key]
-                    self.assertTrue(scale.winfo_ismapped(), f"{key}: no slider on screen")
-                    self.assertTrue(reset.winfo_ismapped(), f"{key}: the ↺ button is clipped")
-                    self.assertGreater(reset.winfo_width(), 10,
-                                       f"{key}: a {reset.winfo_width()} px ↺ button")
-                    self.assertGreaterEqual(scale.winfo_width(), 120,
-                                            f"{key}: a {scale.winfo_width()} px slider")
-                    if pane is not None:
-                        self.assertGreaterEqual(scale.winfo_rootx(), pane[0], key)
-                        self.assertLessEqual(reset.winfo_rootx() + reset.winfo_width(),
-                                             pane[1], f"{key}: the ↺ button runs past the pane")
-                seen += 1
-            for key, swatch in form.swatches.items():
-                with self.subTest(key=key, section=section):
-                    self.assertTrue(swatch.winfo_ismapped(), f"{key}: no swatch on screen")
-                    if pane is not None:
-                        self.assertLessEqual(swatch.winfo_rootx() + swatch.winfo_width(),
-                                             pane[1], f"{key}: the swatch runs past the pane")
+        seen, checked = 0, set()
+        # the look settings live in tabs, and a form in a tab that is not selected is not
+        # mapped at all: the walk has to select each tab before it can measure it
+        for tab_name, sections in F.SECTION_TABS:
+            app.notebook_format.select(app.sidebars[tab_name])
+            app.update()
+            for section in sections:
+                checked.add(section)
+                form = app.forms[section]
+                # only the Format blocks live in this sidebar; the Sheet/Output tabs have a
+                # pane of their own, so a pane-bound check must not use this one's edges
+                pane = (left, right) if section in F.SECTIONS_FORMAT else None
+                for key, scale in form.scales.items():
+                    with self.subTest(key=key, section=section):
+                        reset = form.resets[key]
+                        self.assertTrue(scale.winfo_ismapped(), f"{key}: no slider on screen")
+                        self.assertTrue(reset.winfo_ismapped(),
+                                        f"{key}: the ↺ button is clipped")
+                        self.assertGreater(reset.winfo_width(), 10,
+                                           f"{key}: a {reset.winfo_width()} px ↺ button")
+                        self.assertGreaterEqual(scale.winfo_width(), 120,
+                                                f"{key}: a {scale.winfo_width()} px slider")
+                        if pane is not None:
+                            self.assertGreaterEqual(scale.winfo_rootx(), pane[0], key)
+                            self.assertLessEqual(reset.winfo_rootx() + reset.winfo_width(),
+                                                 pane[1],
+                                                 f"{key}: the ↺ button runs past the pane")
+                    seen += 1
+                for key, swatch in form.swatches.items():
+                    with self.subTest(key=key, section=section):
+                        self.assertTrue(swatch.winfo_ismapped(), f"{key}: no swatch on screen")
+                        if pane is not None:
+                            self.assertLessEqual(swatch.winfo_rootx() + swatch.winfo_width(),
+                                                 pane[1],
+                                                 f"{key}: the swatch runs past the pane")
+        self.assertEqual(checked, set(F.SECTIONS_FORMAT),
+                         "every format section has to live in exactly one tab")
         self.assertGreater(seen, 25, "the sliders should be on every element block")
+
+    def test_every_section_is_in_exactly_one_tab(self):
+        """A section in no tab is a section nobody can reach; in two, a duplicate."""
+        flat = [section for _tab, sections in F.SECTION_TABS for section in sections]
+        self.assertEqual(sorted(flat), sorted(F.SECTIONS_FORMAT))
+        self.assertEqual(len(flat), len(set(flat)), "a section appears in two tabs")
+
+    def test_a_tab_built_later_still_writes_to_the_job(self):
+        """The risk of building tabs on demand: a late form must not edit a stale copy."""
+        app = self.make_app()
+        self.assertIn("Blocks", app.pending_tabs, "the Blocks tab starts unbuilt")
+        self.assertNotIn("Code", app.forms)
+        app.notebook_format.select(app.sidebars["Blocks"])     # the user opens it
+        app.update()
+        self.assertIn("Code", app.forms)
+        self.assertNotIn("Blocks", app.pending_tabs)
+        form = app.forms["Code"]
+        before = app.job.content.tab_size
+        form.vars["content.tab_size"].set(str((before or 4) + 2))   # edit in the new tab
+        form.read()
+        self.assertEqual(app.job.content.tab_size, (before or 4) + 2)
+        self.assertIn("mdp-code-size", form.effective) or None
+        # and it shows the values in force, not empty boxes
+        self.assertTrue(any(form.labels), "the new tab has rows")
+        # switching tabs does not rebuild (or duplicate) anything
+        app.notebook_format.select(app.sidebars["Type"])
+        app.notebook_format.select(app.sidebars["Blocks"])
+        app.update()
+        self.assertEqual(sum(1 for s in app.forms if s == "Code"), 1)
 
     def test_a_slider_and_its_box_agree(self):
         app = self.make_app()

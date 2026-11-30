@@ -121,7 +121,8 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         markup, _body, stats = mdrender.build_html(source, geom, style, job, code_pt,
                                                    toc_pages=toc_pages, toc=toc)
         text = mdrender.html_document(markup, css, base_url=md.resolve().parent.as_uri() + "/",
-                                      lang=stats.get("lang") or "en")
+                                      lang=stats.get("lang") or "en",
+                                      direction=job.content.text_direction)
         return text, stats
 
     html_text, stats = typeset()
@@ -364,7 +365,8 @@ def _typeset_html(job: Job, md: Path, style: Style,
     markup, _body, _stats = mdrender.build_html(source, geom, style, job, code_pt)
     css = cssbuild.build_css(job, style, geom)
     html = mdrender.html_document(markup, css, base_url=md.resolve().parent.as_uri() + "/",
-                                  lang=_stats.get("lang") or "en")
+                                  lang=_stats.get("lang") or "en",
+                                  direction=job.content.text_direction)
     return html, geom
 
 

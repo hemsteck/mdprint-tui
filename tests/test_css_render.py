@@ -261,7 +261,8 @@ class TestMarkdownRender(unittest.TestCase):
     def test_long_code_is_shrunk_or_wide(self):
         markup, stats, geom, _ = self.render()
         self.assertGreaterEqual(stats["wide_code_blocks"], 1)
-        self.assertIn('class="mdp-code mdp-wide"', markup)
+        # the class list grows (mdp-hl when the block is syntax-coloured): match the prefix
+        self.assertIn('class="mdp-code mdp-wide', markup)
 
     def test_very_long_code_shrinks_with_explicit_size(self):
         source = "# T\n\n```text\n" + "X" * 220 + "\n```\n"

@@ -3,6 +3,9 @@ markdown-it-py>=3.0,<5
 mdit-py-plugins>=0.4,<1
 PyMuPDF>=1.24,<2
 textual>=1.0
+pygments>=2.16
 
-# Optional: only used when neither Microsoft Edge nor Chrome/Chromium is present.
-# weasyprint>=62
+# A verified backup renderer: identical imposition to Chromium, a little faster on small
+# documents, and a full paged-media implementation (the whole @page model, :left/:right
+# included).  `pip install weasyprint`, or the [weasyprint] extra.
+weasyprint>=62

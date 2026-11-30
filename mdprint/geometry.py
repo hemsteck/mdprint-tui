@@ -41,6 +41,9 @@ class Geometry:
     cols: int = 1
     rows: int = 1
     margins: tuple[float, float, float, float] = (2.0, 2.0, 2.0, 2.0)
+    #: extra inner margin for a bound document (mirrored by @page :left/:right); `margins`
+    #: stays the type block's margin, so no layout maths has to know about binding
+    binding_mm: float = 0.0
     content_columns: int = 1
     column_gap_mm: float = 1.0
     column_rule: str = "style"
@@ -148,6 +151,14 @@ def split_grid(pages_per_face: int, sheet_w: float, sheet_h: float,
             score += 0.001
         if best is None or score < best[0]:
             best = (score, cols, rows, ar > 1.0)
+    if best is None:
+        # every column count was rejected (e.g. a booklet holding a single leaf per sheet,
+        # where one leaf spans two cells).  Say so here: the caller cannot fix a None.
+        raise ValueError(
+            f"no grid for {pages_per_face} page(s) per printed side"
+            + (" with an even column count — a booklet needs at least two leaves, "
+               "i.e. four pages per sheet (duplex) or two (single-sided)"
+               if even_cols else ""))
     _, cols, rows, rotated = best
     return cols, rows, rotated
 
@@ -313,6 +324,8 @@ def resolve(job, style: Style) -> Geometry:
         pages_per_sheet=pages_per_sheet, duplex=duplex, rotate_page=rotate_page,
         scale=scale, margin_ratio=ratio, notes=notes, sheet_paper=sheet.paper.upper(),
         page_paper_name="",
+        # the @page :left/:right rules need it; the type width stays what `margins` says
+        binding_mm=float(getattr(content, "binding_mm", 0.0) or 0.0),
     )
     geom.page_paper_name = geom.nearest_paper_name()
     return geom

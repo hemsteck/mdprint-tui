@@ -100,6 +100,11 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-hyphenate", dest="hyphenate", action="store_false", default=True)
     p.add_argument("--no-code-autofit", dest="code_autofit", action="store_false", default=True)
     p.add_argument("--code-wrap", action="store_true", help="wrap code instead of shrinking it")
+    p.add_argument("--no-highlight", dest="highlight", action="store_false", default=True,
+                   help="print fenced code as plain text (no syntax colour)")
+    p.add_argument("--highlight-theme", default="auto", metavar="NAME",
+                   help="Pygments palette for code (default: auto — follows the code "
+                        "background; try tango, friendly, bw, github-dark, monokai)")
     p.add_argument("--tab-size", type=int, default=4)
     p.add_argument("--heading-decoration", choices=("style", "plain", "none"), default="style")
     p.add_argument("--toc", action="store_true", help="table of contents (h1-h3)")
@@ -139,6 +144,9 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--suffix", default="", help="name suffix")
     p.add_argument("--open", dest="open_after", action="store_true", default=False)
     p.add_argument("--keep-html", action="store_true")
+    p.add_argument("--proof", action="store_true",
+                   help="also write a proof sheet (inks, a 100 mm ruler, trim marks and the "
+                        "settings digest) next to the imposed PDF")
     p.add_argument("--job", default="", help="load job JSON (overrides options)")
     p.add_argument("--preset", default="",
                    help="preset as a starting point (see: mdprint presets); "
@@ -270,6 +278,7 @@ def job_from_args(args) -> Job:
         heading_gap_mm=args.heading_gap, list_indent_mm=args.list_indent,
         first_line_indent_mm=args.first_indent, justify=args.justify,
         hyphenate=args.hyphenate, code_autofit=args.code_autofit, code_wrap=args.code_wrap,
+        highlight=args.highlight, highlight_theme=args.highlight_theme,
         tab_size=args.tab_size, auto_scale=not args.no_auto_scale,
         scale_exponent=args.scale_exponent, scale_override=args.scale,
         heading_decoration=args.heading_decoration,
@@ -313,6 +322,31 @@ def job_from_args(args) -> Job:
                keep_html=args.keep_html, renderer=args.renderer)
 
 
+def _write_proof_sheets(job, results, style, *, quiet: bool = False) -> list[Path]:
+    """Write a proof sheet per built document (the sheet a print shop asks for)."""
+    from . import proof as proof_mod
+
+    written: list[Path] = []
+    for result in results:
+        if not result.print_pdf:
+            continue
+        try:
+            geom = resolve_geometry(job, style)
+            out = Path(result.print_pdf).with_name(
+                Path(result.print_pdf).stem + "_proof.pdf")
+            path = proof_mod.build_proof_sheet(
+                job, style, geom, out_pdf=out, print_pdf=result.print_pdf,
+                logical_pages=int(getattr(result, "logical_pages", 0) or 0),
+                sheets=int(getattr(result, "sheets", 0) or 0))
+            written.append(path)
+            if not quiet:
+                print(f"  proof sheet: {path.name}")
+        except Exception as exc:                      # never fail a build over the proof
+            if not quiet:
+                print(f"  proof sheet failed: {exc}")
+    return written
+
+
 def cmd_build(args) -> int:
     job = job_from_args(args)
     if not job.inputs:
@@ -333,6 +367,8 @@ def cmd_build(args) -> int:
             print(f"\n{Path(r.source).name}: {r.summary()}")
             for w in r.warnings:
                 print(f"  ! {w}")
+    if getattr(args, "proof", False):
+        _write_proof_sheets(job, results, style, quiet=args.quiet)
     if args.json:
         print(json.dumps([r.as_dict() for r in results], indent=2, ensure_ascii=False))
     return 1 if errors else 0
@@ -407,6 +443,8 @@ def cmd_print(args) -> int:
     style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
     results = pipeline.build_job(job, progress=progress, style=style)
     errors = [r for r in results if not r.print_pdf]
+    if getattr(args, "proof", False):
+        _write_proof_sheets(job, results, style, quiet=args.quiet)
     for r in results:
         if not r.print_pdf:
             continue

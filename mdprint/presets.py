@@ -48,6 +48,11 @@ KIND_KEY = "kind"
 KIND_ATTR = "_preset_kind"
 
 
+#: presets a load had to skip, with the reason — a silently dropped preset looks to the user
+#: like a preset that vanished, so `_read_store` records it and the front ends report it.
+LAST_SKIPPED: list[tuple[str, str]] = []
+
+
 def store_path() -> Path:
     """Location of the user preset file."""
     env = os.environ.get("MDPRINT_PRESETS")
@@ -220,7 +225,8 @@ def _read_store() -> dict[str, Job]:
         if isinstance(data, dict):
             try:
                 job = Job.from_dict(data)
-            except Exception:
+            except Exception as exc:            # a corrupt blob must not kill the store …
+                LAST_SKIPPED.append((str(name), str(exc)))
                 continue
             job.__dict__[KIND_ATTR] = kind_of(data, name)
             out[name] = job
@@ -342,7 +348,8 @@ def import_presets(path: str | Path, *, overwrite: bool = True) -> list[str]:
             continue
         try:
             job = Job.from_dict(blob)
-        except Exception:
+        except Exception as exc:                # … but it must not vanish without a word
+            LAST_SKIPPED.append((str(name), str(exc)))
             continue
         job.__dict__[KIND_ATTR] = kind_of(blob, name)
         presets[name] = job

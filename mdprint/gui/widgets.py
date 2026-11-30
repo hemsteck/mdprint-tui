@@ -33,17 +33,13 @@ def canvas_ink(widget, dim: bool = False) -> str:
 
 
 def contrast_ratio(fg: str, bg: str) -> float:
-    """WCAG contrast between two #rrggbb colours (used by the readability test)."""
+    """WCAG contrast between two #rrggbb colours (used by the readability test).
 
-    def lum(colour: str) -> float:
-        colour = colour.lstrip("#")
-        parts = [int(colour[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-        channels = [p / 12.92 if p <= 0.03928 else ((p + 0.055) / 1.055) ** 2.4
-                    for p in parts]
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
-
-    bright, dark = sorted((lum(fg), lum(bg)), reverse=True)
-    return (bright + 0.05) / (dark + 0.05)
+    The arithmetic lives in `mdprint.colour`, where the highlighter and the styles can use
+    the same answer; this is the GUI's name for it.
+    """
+    from ..colour import contrast_ratio as ratio
+    return ratio(fg, bg)
 
 #: labels for the overlay levels; the token is what the job/PDF carries
 LEVEL_TEXT = {
@@ -201,7 +197,7 @@ class Tooltip:
         window.attributes("-topmost", True)
         label = tk.Label(window, text=text, justify="left", wraplength=self.wraplength,
                          background="#ffffe0", foreground="#1a1a1a",
-                         relief="solid", borderwidth=1, font=(theme.FONT_UI, 8),
+                         relief="solid", borderwidth=1, font=(theme.FONT_UI, theme.FONT_SIZE),
                          padx=5, pady=3)
         label.pack()
         # keep it on screen: a tooltip that opens off the right edge is not a tooltip
@@ -224,6 +220,10 @@ class FormGrid(ttk.Frame):
     ``fields.get_value``/``set_value`` helpers the TUI uses, so both front ends
     expose exactly the same option surface.
     """
+
+    #: px a slider row spends on the box, the reset button and the readout — the scale gets
+    #: the rest of the row, because a ttk.Scale cannot be told to fill, only a length
+    SLIDER_CHROME = 118
 
     #: text fields that get an "Aa…" button opening the font browser
     FONT_KEYS = ("content.body_font", "content.mono_font")
@@ -261,32 +261,30 @@ class FormGrid(ttk.Frame):
         self.lock_rows: dict[str, int] = {}
         self.effective: dict[str, str] = {}
         self._syncing = False
+        #: the label column is the same width in every tab of the sidebar, so a setting sits
+        #: in the same place whichever group it belongs to
+        self.columnconfigure(0, minsize=112)
         self.columnconfigure(1, weight=1)
         # the pin column keeps its width even while no mark exists, so a mark appearing on
         # hover cannot shift the row's controls
-        self.columnconfigure(3, minsize=16)
+        self.columnconfigure(3, minsize=14)
         row = 0
         for field in F.fields_of_tab(tab):
-            # One line per field: the label, then the control, then the pin mark in the
-            # right corner.  A slider or a colour gets a second line for its controls —
-            # beside the 22-character label column a slider was 99 px wide and its reset
-            # button was not even mapped.  The help text is a hover tooltip: as a
-            # permanent grey line it doubled the height of a 112-field sidebar.
-            wide = field.kind in ("slider", "color")
-            label = ttk.Label(self, text=field.label, width=0 if wide else 22, anchor="w")
-            label.grid(row=row, column=0, columnspan=4 if wide else 1,
-                       sticky="w", padx=(4, 3), pady=(1, 0))
+            # One line per field: label, control, pin.  A slider or a colour puts its controls
+            # beside the label like everything else — the label column is a fixed width, so
+            # every scale, box and readout lines up down the whole sidebar.  The help text is
+            # a hover tooltip: as a permanent grey line it doubled the height of a 112-field
+            # sidebar, and the sidebar is the densest thing in the window.
+            label = ttk.Label(self, text=field.label, anchor="w")
+            label.grid(row=row, column=0, sticky="w", padx=(4, 4), pady=(1, 0))
             self.labels[field.key] = label
             self.hints[field.key] = field.help or ""
             widget = self._make(field)
-            if wide:
-                widget.grid(row=row + 1, column=0, columnspan=4, sticky="ew",
-                            padx=(6, 6), pady=(0, 1))
-            else:
-                widget.grid(row=row, column=1, columnspan=2, sticky="ew", pady=(1, 0))
+            widget.grid(row=row, column=1, columnspan=2, sticky="ew", pady=(1, 0),
+                        padx=(0, 4))
             self._make_lock(field.key, row)
             self._add_tooltips(field.key, label, widget)
-            row += 2 if wide else 1
+            row += 1
         self.locks = {key for key in self.locks if key in self.lock_vars}
         if self.locks:                 # nothing pinned? skip 112 configure calls
             for key in self.labels:
@@ -316,7 +314,7 @@ class FormGrid(ttk.Frame):
         if row is None:
             return None
         locked = key in self.locks
-        mark = tk.Label(self, text="▪", font=(theme.FONT_UI, 9), cursor="hand2",
+        mark = tk.Label(self, text="▪", font=(theme.FONT_UI, theme.FONT_SIZE), cursor="hand2",
                         foreground=self.PIN_ON if locked else self.PIN_OFF)
         mark.grid(row=row, column=3, sticky="e", padx=(4, 5))
         mark.bind("<Button-1>", lambda _e, k=key: self._toggle_lock(k))
@@ -360,7 +358,7 @@ class FormGrid(ttk.Frame):
         if label is None:
             return
         locked = key in self.locks
-        label.configure(font=(theme.FONT_UI, 9, "bold") if locked else (theme.FONT_UI, 9),
+        label.configure(font=(theme.FONT_UI, theme.FONT_SIZE, "bold") if locked else (theme.FONT_UI, theme.FONT_SIZE),
                         foreground="#8a5a00" if locked else "")
         mark = self.pin_mark(key) if build else self.lock_marks.get(key)
         if mark is not None:
@@ -448,18 +446,23 @@ class FormGrid(ttk.Frame):
             var = tk.StringVar(value="" if value is None else str(value))
             scale_var = tk.DoubleVar(value=self._rest_value(field, value))
             scale = ttk.Scale(holder, from_=field.lo, to=field.hi, variable=scale_var,
-                              orient="horizontal")
+                              orient="horizontal", length=80)
             scale.pack(side="left", fill="x", expand=True)
-            ttk.Entry(holder, textvariable=var, width=7).pack(side="left", padx=(3, 0))
-            reset = ttk.Button(holder, text="↺", width=3, style="Lock.TButton",
+            ttk.Entry(holder, textvariable=var, width=5).pack(side="left", padx=(3, 0))
+            reset = ttk.Button(holder, text="↺", width=2, style="Lock.TButton",
                                command=lambda k=key: self.clear_key(k))
             reset.pack(side="left", padx=(2, 0))
             # the value in force, visible without hovering: the box is empty by design.
             # A fixed 8 characters, and only the first number of a multi-value box —
             # "0.3364mm 0.5886mm" as a natural-width label made the row request more than
             # the pane has, which squeezed the slider down to its 100 px minimum.
-            readout = ttk.Label(holder, text="", style="Hint.TLabel", width=8, anchor="e")
+            readout = ttk.Label(holder, text="", style="Hint.TLabel", width=6, anchor="e")
             readout.pack(side="left", padx=(4, 0))
+            # a ttk.Scale keeps whatever length it was born with: bind it to the space the
+            # row actually has, or it stays 80 px wide in a 700 px sidebar
+            holder.bind("<Configure>",
+                        lambda e, s=scale: s.configure(
+                            length=max(60, e.width - self.SLIDER_CHROME)))
             self.values[key] = readout
             scale.configure(command=lambda raw, k=key: self._scale_moved(k, raw))
 
@@ -479,10 +482,10 @@ class FormGrid(ttk.Frame):
             var = tk.StringVar(value="" if value is None else str(value))
             ttk.Entry(holder, textvariable=var, width=12).pack(
                 side="left", fill="x", expand=True)
-            swatch = tk.Label(holder, width=3, relief="solid", borderwidth=1,
+            swatch = tk.Label(holder, width=2, relief="solid", borderwidth=1,
                               background=self.swatch_colour(str(var.get())))
             swatch.pack(side="left", padx=(3, 0))
-            ttk.Button(holder, text="…", width=3,
+            ttk.Button(holder, text="…", width=2,
                        command=lambda k=key, v=var: self.pick_colour(k, v)).pack(
                 side="left", padx=(2, 0))
             ttk.Button(holder, text="✕", width=2, style="Lock.TButton",
@@ -811,7 +814,7 @@ class SheetMap(tk.Canvas):
             self.create_text(8, y, anchor="nw", fill=colours["label"],
                              text=f"Sheet {sheet.index + 1}   "
                                   f"{geom.cols}x{geom.rows} per printed page",
-                             font=(theme.FONT_UI, 9, "bold"))
+                             font=(theme.FONT_UI, theme.FONT_SIZE, "bold"))
             y += 16
             for fi, face in enumerate(faces):
                 self.create_rectangle(x, y, x + box_w, y + box_h,
@@ -852,13 +855,13 @@ class SheetMap(tk.Canvas):
                                          fill=colours["cut"], width=2)
                 self.create_text(x + 4, y + box_h + 9, anchor="w",
                                  text=names[fi] if fi < len(names) else f"Page {fi + 1}",
-                                 fill=colours["label"], font=(theme.FONT_UI, 8))
+                                 fill=colours["label"], font=(theme.FONT_UI, theme.FONT_SIZE))
                 x += per_face
             y += box_h + 30
         if len(plan.sheets) > len(shown):
             self.create_text(8, y, anchor="nw", fill=colours["label"],
                              text=f"… {len(plan.sheets) - len(shown)} more sheets",
-                             font=(theme.FONT_UI, 9))
+                             font=(theme.FONT_UI, theme.FONT_SIZE))
 
 
 class PdfPreview(ttk.Frame):
@@ -1545,7 +1548,7 @@ class StyleSwatch(ttk.Frame):
         if self._path is None or not Path(self._path).is_file():
             self.canvas.create_text(8, 8, anchor="nw", fill=canvas_ink(self.canvas),
                                     text=self._note or "no style sample", width=width - 16,
-                                    font=(theme.FONT_UI, 9))
+                                    font=(theme.FONT_UI, theme.FONT_SIZE))
             return
         image = tk.PhotoImage(file=str(self._path))
         self._photo = image
@@ -1559,7 +1562,7 @@ class StyleSwatch(ttk.Frame):
         if self._note:
             self.canvas.create_text(width / 2, height - 6, anchor="s",
                                     fill=canvas_ink(self.canvas, dim=True),
-                                    text=self._note[:64], font=(theme.FONT_UI, 8))
+                                    text=self._note[:64], font=(theme.FONT_UI, theme.FONT_SIZE))
 
 
 class StyleGrid(ttk.Frame):
@@ -1599,7 +1602,7 @@ class StyleGrid(ttk.Frame):
                                background=theme.WELL_BG, highlightthickness=0)
             canvas.pack(padx=6, pady=(6, 2))
             title = ttk.Label(card, text=f"{style.name}  ({style.family})",
-                              font=(theme.FONT_UI, 9, "bold"), wraplength=self.CELL_W - 18)
+                              font=(theme.FONT_UI, theme.FONT_SIZE, "bold"), wraplength=self.CELL_W - 18)
             title.pack(fill="x", padx=6)
             meta = ttk.Label(card, text=f"{style.id} · {style.base_pt():.2f} pt · "
                                         f"Density {style.density}/5 · {style.usage}",
@@ -1672,7 +1675,7 @@ class StyleGrid(ttk.Frame):
             canvas.create_text(8, 8, anchor="nw", fill=canvas_ink(canvas),
                                width=self.IMG_W - 16,
                                text=f"{style_id}\n{cell.get('pending') or 'rendering …'}",
-                               font=(theme.FONT_UI, 9))
+                               font=(theme.FONT_UI, theme.FONT_SIZE))
             cell["shown"] = False
             return
         canvas.create_image(self.IMG_W / 2, self.IMG_H / 2, image=photo)
@@ -1681,7 +1684,7 @@ class StyleGrid(ttk.Frame):
             # printed over the rendered page, which is paper: light in both themes
             canvas.create_text(self.IMG_W / 2, self.IMG_H - 8, anchor="s",
                                fill=CARD_NOTE_INK, text=cell["note"][:40],
-                               font=(theme.FONT_UI, 8))
+                               font=(theme.FONT_UI, theme.FONT_SIZE))
 
     def redraw(self) -> None:
         """Repaint every card (called by `theme.apply`)."""
@@ -1837,15 +1840,15 @@ class LogPane(ttk.Frame):
         super().__init__(master, **kw)
         self.text = tk.Text(self, height=height, wrap="word", state="disabled",
                             background=theme.LOG_BG, foreground=theme.LOG_FG,
-                            insertbackground=theme.LOG_FG, font=(theme.FONT_MONO, 9))
+                            insertbackground=theme.LOG_FG, font=(theme.FONT_MONO, theme.FONT_SIZE))
         sb = ttk.Scrollbar(self, orient="vertical", command=self.text.yview)
         self.text.configure(yscrollcommand=sb.set)
         self.text.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.text.tag_configure("err", foreground="#ff7b72")
-        self.text.tag_configure("warn", foreground="#e3b341")
-        self.text.tag_configure("ok", foreground="#7ee787")
-        self.text.tag_configure("dim", foreground="#8b949e")
+        self.text.tag_configure("err", foreground="#a4271c")   # 6.6:1 on the light log
+        self.text.tag_configure("warn", foreground="#8a5a00")  # 5.4:1
+        self.text.tag_configure("ok", foreground="#1a7f37")    # 4.6:1
+        self.text.tag_configure("dim", foreground="#5a5f6a")   # 5.8:1
 
     def write(self, message: str, level: str = "") -> None:
         self.text.configure(state="normal")

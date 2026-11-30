@@ -54,3 +54,16 @@ def needs_idle():
         return fn
 
     return decorator
+
+
+def slow():
+    """Opt-in for a test that is right but expensive (it renders a long document for real).
+
+    Run them with MDPRINT_SLOW_TESTS=1.  The point is to keep them *runnable* rather than to
+    delete them: a stub renderer proves the wiring, but only a real one proves the wiring
+    produces a spread — and the fast counterpart of this pair asserts exactly the stubbed
+    half, so the suite still catches a regression in the common case.
+    """
+    if os.environ.get("MDPRINT_SLOW_TESTS"):
+        return lambda fn: fn
+    return unittest.skip("slow: set MDPRINT_SLOW_TESTS=1 to run (renders a long document)")

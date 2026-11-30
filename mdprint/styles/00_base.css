@@ -37,8 +37,8 @@
   --mdp-font-stretch: normal;
   --mdp-text-align: left;        /* left | justify */
   --mdp-hyphens: auto;           /* auto | manual | none */
-  --mdp-widows: 2;               /* min lines a paragraph must leave on a page */
-  --mdp-orphans: 2;              /* min lines a paragraph must keep on the page */
+  --mdp-widows: 3;               /* min lines a paragraph must leave on a page */
+  --mdp-orphans: 3;              /* min lines a paragraph must keep on the page */
   --mdp-small-caps: normal;
   --mdp-letter-spacing: 0;
   --mdp-font-features: normal;   /* e.g. "tabular-nums, lining-nums" */
@@ -225,12 +225,12 @@ h1, h2, h3, h4, h5, h6 {
 }
 h1 { font-size: calc(var(--mdp-body-size) * var(--mdp-h1-scale)); background: var(--mdp-h1-bg);
      color: var(--mdp-h1-fg); padding: var(--mdp-h1-pad);
-     border-bottom: var(--mdp-h1-border-bottom); border-left: var(--mdp-h1-border-left); }
+     border-bottom: var(--mdp-h1-border-bottom); border-inline-start: var(--mdp-h1-border-left); }
 h2 { font-size: calc(var(--mdp-body-size) * var(--mdp-h2-scale)); background: var(--mdp-h2-bg);
      color: var(--mdp-h2-fg); padding: var(--mdp-h2-pad);
-     border-bottom: var(--mdp-h2-border-bottom); border-left: var(--mdp-h2-border-left); }
+     border-bottom: var(--mdp-h2-border-bottom); border-inline-start: var(--mdp-h2-border-left); }
 h3 { font-size: calc(var(--mdp-body-size) * var(--mdp-h3-scale)); padding: var(--mdp-h3-pad);
-     border-left: var(--mdp-h3-border-left); }
+     border-inline-start: var(--mdp-h3-border-left); }
 h4 { font-size: calc(var(--mdp-body-size) * var(--mdp-h4-scale)); font-weight: var(--mdp-h4-weight); }
 h5 { font-size: calc(var(--mdp-body-size) * var(--mdp-h5-scale)); }
 h6 { font-size: calc(var(--mdp-body-size) * var(--mdp-h6-scale)); color: var(--mdp-ink-2); }
@@ -287,7 +287,7 @@ dl > dd + dt { margin-top: 0.14mm; }
 .footnotes { font-size: 0.88em; color: var(--mdp-ink-2);
              break-inside: auto; }
 .footnotes-list { margin: 0; padding: 0 0 0 var(--mdp-list-indent);
-                  border-left: var(--mdp-list-rule); }
+                  border-inline-start: var(--mdp-list-rule); }
 .footnote-item { margin: 0 0 var(--mdp-list-gap); padding: 0; }
 .footnote-item p { margin: 0; }
 .footnote-item::marker { color: var(--mdp-marker-color); font-size: var(--mdp-marker-size); }
@@ -296,12 +296,13 @@ dl > dd + dt { margin-top: 0.14mm; }
 /* ------------------------------------------------------------------ lists */
 ul, ol { margin: 0.10mm 0 var(--mdp-para-gap); padding: 0 0 0 var(--mdp-list-indent);
          font-size: var(--mdp-list-size, 1em);
-         border-left: var(--mdp-list-rule); }
+         border-inline-start: var(--mdp-list-rule); }
 ul { list-style-type: var(--mdp-marker-char); }
 ol { list-style-type: var(--mdp-ol-marker); }
 li { margin: 0 0 var(--mdp-list-gap); padding: 0 0 0 0.1mm; }
 li p { margin: 0; }
-li > ul, li > ol { margin: 0.10mm 0 0.13mm; padding-left: var(--mdp-list-step); }
+/* logical sides: with dir="rtl" the browser flips these by itself */
+li > ul, li > ol { margin: 0.10mm 0 0.13mm; padding-inline-start: var(--mdp-list-step); }
 li::marker { color: var(--mdp-marker-color); font-size: var(--mdp-marker-size); }
 ul.mdp-marker-dash { list-style-type: "–  "; }
 ul.mdp-marker-none { list-style-type: none; }
@@ -329,7 +330,7 @@ pre.mdp-code, pre.pm-code {
   margin: var(--mdp-code-margin);
   padding: var(--mdp-code-pad);
   border: var(--mdp-code-border);
-  border-left: var(--mdp-code-border-left);
+  border-inline-start: var(--mdp-code-border-left);
   border-radius: var(--mdp-code-radius);
   break-inside: avoid;
   tab-size: var(--mdp-tab-size, 4);
@@ -341,7 +342,7 @@ pre.mdp-code, pre.pm-code {
 pre.mdp-code.mdp-wrap { white-space: pre-wrap !important; overflow-wrap: anywhere !important; }
 pre.mdp-code.mdp-long { break-inside: auto; }
 pre.mdp-code.mdp-wide { column-span: all; background: var(--mdp-code-wide-bg);
-                        border-left: var(--mdp-code-wide-border-left); }
+                        border-inline-start: var(--mdp-code-wide-border-left); }
 pre.mdp-code > code { font: inherit; white-space: inherit; padding: 0; background: transparent; }
 /* Fixed-width two-cell glyph keeps emoji/box-drawing columns aligned. */
 .mdp-wide-glyph { display: inline-block; width: 2ch; white-space: nowrap; vertical-align: baseline; }
@@ -383,7 +384,7 @@ blockquote {
   margin: var(--mdp-block-gap) 0;
   padding: var(--mdp-quote-pad);
   background: var(--mdp-quote-bg);
-  border-left: var(--mdp-quote-border);
+  border-inline-start: var(--mdp-quote-border);
   break-inside: avoid;
 }
 blockquote p { text-indent: 0; }
@@ -399,18 +400,18 @@ blockquote cite { display: block; font-size: 0.85em; color: var(--mdp-ink-2); te
 .mdp-title-block .mdp-meta { font-size: 0.78em; color: var(--mdp-ink-3); margin: 0.2mm 0 0;
                              text-indent: 0; }
 .mdp-frontmatter { font-size: 0.83em; color: var(--mdp-ink-2); margin: 0.15mm 0;
-                   border-left: 0.3pt solid var(--mdp-rule); padding-left: 0.3mm;
+                   border-inline-start: 0.3pt solid var(--mdp-rule); padding-inline-start: 0.3mm;
                    white-space: pre-wrap; }
 nav.mdp-toc { break-inside: avoid; font-size: 0.9em; margin: 0 0 var(--mdp-para-gap);
               border-top: 0.4pt solid var(--mdp-rule); border-bottom: 0.4pt solid var(--mdp-rule);
               padding: 0.25mm 0; }
-nav.mdp-toc ol { list-style: none; padding-left: 0; margin: 0; border: 0; }
+nav.mdp-toc ol { list-style: none; padding-inline-start: 0; margin: 0; border: 0; }
 nav.mdp-toc li { margin: 0; display: flex; justify-content: space-between;
                  align-items: baseline; gap: 1em; }
 /* The page column of a TOC with page numbers: tabular figures keep the digits aligned. */
 nav.mdp-toc .mdp-toc-page { font-variant-numeric: tabular-nums; color: var(--mdp-ink-2); }
-nav.mdp-toc .mdp-toc-l2 { padding-left: 1.6mm; }
-nav.mdp-toc .mdp-toc-l3 { padding-left: 3.2mm; }
+nav.mdp-toc .mdp-toc-l2 { padding-inline-start: 1.6mm; }
+nav.mdp-toc .mdp-toc-l3 { padding-inline-start: 3.2mm; }
 nav.mdp-toc a { text-decoration: none; color: var(--mdp-ink); }
 /* The generated label above the TOC: a heading for the reader, never a document heading. */
 nav.mdp-toc .mdp-toc-title { font-size: 1.05em; margin: 0 0 0.15mm; padding: 0;
@@ -426,7 +427,7 @@ main.mdp-numbered h3 { counter-increment: mdp-sub; }
 main.mdp-numbered h3::before { content: counter(mdp-sec) "." counter(mdp-sub) "  ";
                                color: var(--mdp-accent); }
 main.mdp-plain-headings h1, main.mdp-plain-headings h2, main.mdp-plain-headings h3 {
-  background: none; border-left: 0; border-bottom: 0.3pt solid var(--mdp-rule); padding: 0; }
+  background: none; border-inline-start: 0; border-bottom: 0.3pt solid var(--mdp-rule); padding: 0; }
 main.mdp-no-decoration h1, main.mdp-no-decoration h2, main.mdp-no-decoration h3,
 main.mdp-no-decoration h4 { background: none !important; border: 0 !important; padding: 0 !important; }
 main.mdp-nobox h1, main.mdp-nobox h2, main.mdp-nobox h3, main.mdp-nobox blockquote,

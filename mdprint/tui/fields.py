@@ -34,6 +34,18 @@ SECTIONS_FORMAT = ("Style", "Layout", "Body text", "Headings", "Paragraphs", "Li
                    "Code", "Tables", "Quotes & figures", "Colour", "Scaling",
                    "Document", "CSS")
 SECTIONS = SECTIONS_OUTPUT + SECTIONS_FORMAT
+
+#: GUI only: the format sections grouped into notebook tabs.  A 320 px sidebar cannot show
+#: 15 tab labels, and one long scroll hides everything below the fold; these are the same
+#: five groups the TUI's section list suggests, one tab each.  A test fails if a section
+#: belongs to no tab or to two, so a new section cannot go missing from the interface.
+SECTION_TABS = (
+    ("Type", ("Body text", "Headings", "Paragraphs")),
+    ("Page", ("Layout", "Scaling")),
+    ("Blocks", ("Lists", "Code", "Tables", "Quotes & figures")),
+    ("Style", ("Style", "Colour")),
+    ("Document", ("Document", "CSS")),
+)
 #: every section in one tuple — the TUI still renders one tab per section
 TABS = SECTIONS
 
@@ -74,6 +86,7 @@ TRANSFORM_CHOICES = ("style", "none", "uppercase", "small-caps")
 MARKER_CHOICES = ("style", "disc", "square", "dash", "dot", "none")
 BORDER_CHOICES = ("style", "none", "left", "full")
 TABLE_LAYOUT_CHOICES = ("style", "fixed", "auto")
+HIGHLIGHT_CHOICES = ("auto", "tango", "friendly", "bw", "github-dark", "monokai", "native")
 
 #: Numeric spec fields that may **not** hold None: clearing such a box would write None and
 #: the next plan would fail on `int(None)`.  An empty box falls back to the value here — the
@@ -94,8 +107,6 @@ NON_NULLABLE = {
     "content.tab_size": 4,
     "content.scale_exponent": 0.25,
     "content.span_min_table_cols": 2,
-    "content.widows": 2,
-    "content.orphans": 2,
     "sheet.gap_mm": 0.0,
     "sheet.paper_thickness_mm": 0.0,
     "sheet.creep_mm": 0.0,
@@ -175,6 +186,9 @@ FIELDS: tuple[Field, ...] = (
            "number printed on the first page"),
     _sheet("sheet.pad_to_even", "Pad to even pages", "bool", (),
            "keeps front and back together when printing duplex"),
+    _sheet_slider("sheet.sheet_margin_mm", "Printer inset (mm)", 0, 20, 0.5, 0.0,
+                  "keep the placed page this far inside every cell: the edge a desktop "
+                  "printer cannot reach. Trim marks stay on the real cell corner"),
     _sheet("sheet.reader_pdf", "Also write a reading copy", "bool", (),
            "logical pages in reading order, as NAME_Leseseiten.pdf"),
     _sheet("sheet.cover_page", "Blank cover page", "bool", (),
@@ -223,9 +237,24 @@ FIELDS: tuple[Field, ...] = (
             "the same margin on all four sides", var="--mdp-margin-t"),
     _fmt("content.margins_explicit", "Margins T,R,B,L (mm)", "Layout", "text", (),
          "e.g. 12,8,12,8 — overrides the single margin"),
+    _slider("content.bleed_mm", "Edge safety (mm)", "Layout", 0, 10, 0.5, 0.0,
+            "keeps the type this far from the page edge, withdrawn from the margin. NOT the "
+            "printer's bleed: it does not grow the page or add anything outside the trim"),
+    _slider("content.binding_mm", "Binding margin (mm)", "Layout", 0, 20, 0.5, 0.0,
+            "extra room on the spine side of every page, as @page :left/:right, for a bound "
+            "book; the outer margin gives up the same amount so the text keeps its width. "
+            "Needs at least two pages to be visible — the effect alternates verso/recto"),
+    _fmt("content.text_wrap", "Line breaking", "Layout", "enum",
+         ("auto", "pretty", "balance"),
+         "auto = the browser's greedy breaker; pretty = avoid a one-word last line "
+         "(Chromium 117+); balance = even out headings"),
     _fmt("content.measure", "Text measure", "Layout", "text", (),
          "extra max-width for the text block, e.g. 38em — empty = as wide as the columns "
          "allow"),
+    _fmt("content.text_direction", "Text direction", "Body text", "enum", ("ltr", "rtl"),
+         "right-to-left (Arabic, Hebrew): the document gets dir=\"rtl\", the engine's own "
+         "alignment flips and the base stylesheet's lists, quotes and TOC use logical sides, "
+         "so they follow.  A style that sets physical left/right stays physical"),
 
     # ------------------------------------------------- format · Body text
     _slider("content.body_size_pt", "Body size (pt)", "Body text", 3, 16, 0.25, 5.0,
@@ -285,16 +314,19 @@ FIELDS: tuple[Field, ...] = (
     _slider("content.first_line_indent_mm", "First-line indent (mm)", "Paragraphs",
             0, 8, 0.25, 0.0,
             "0 = block paragraphs separated by spacing instead"),
-    _slider("content.widows", "Widows (min lines left)", "Paragraphs", 1, 5, 1, 2,
-            "fewest lines a paragraph may leave behind on a page — 1 allows a paragraph "
-            "to end with a single orphaned line, 2+ keeps them paired",
+    _slider("content.widows", "Widows (min lines left)", "Paragraphs", 1, 5, 1, 3,
+            "fewest lines a paragraph may leave behind on a page — the base says 3, a "
+            "style may say 2; empty = the style decides",
             var="--mdp-widows", integral=True),
-    _slider("content.orphans", "Orphans (min lines kept)", "Paragraphs", 1, 5, 1, 2,
+    _slider("content.orphans", "Orphans (min lines kept)", "Paragraphs", 1, 5, 1, 3,
             "fewest lines a paragraph may carry onto a fresh page", var="--mdp-orphans",
             integral=True),
     _slider("content.block_gap_mm", "Block spacing (mm)", "Paragraphs", 0, 6, 0.02, 0.3,
             "space above and below a block (table, code, quote, figure) — empty = the "
             "style's value", var="--mdp-block-gap"),
+    _fmt("content.auto_scale", "Scale type to the page", "Scaling", "bool", (),
+         "on (the default) the type grows and shrinks with the logical page size, so an A7 "
+         "handout is not set in A4 type; off keeps the point sizes exactly as chosen"),
     _fmt("content.drop_caps", "Drop caps", "Paragraphs", "bool", (),
          "the paragraph after a heading opens with a large decorated initial"),
 
@@ -320,6 +352,12 @@ FIELDS: tuple[Field, ...] = (
          "keeps overlong code inside the column instead of clipping it"),
     _fmt("content.code_wrap", "Wrap code", "Code", "bool", (),
          "alternative to shrinking: long lines are wrapped"),
+    _fmt("content.highlight", "Syntax colour", "Code", "bool", (),
+         "fenced code is coloured by its language (python, json, sh …) — an unknown tag "
+         "stays plain, and a missing Pygments simply prints black text"),
+    _fmt("content.highlight_theme", "Colour palette", "Code", "enum", HIGHLIGHT_CHOICES,
+         "auto follows the style: a light palette on a light code background, a dark one on "
+         "a dark background"),
     _slider("content.code_min_pt", "Code minimum (pt)", "Code", 1, 6, 0.1, 1.6,
             "shrinking never goes below this size"),
     _slider("content.code_font_ratio", "Character width (em)", "Code", 0.4, 0.8, 0.01, 0.60,
@@ -368,7 +406,7 @@ FIELDS: tuple[Field, ...] = (
          "a table is widened to as many text columns as it is wide — in a 4-column layout "
          "a 2-column table spans 2, a 3-column one 3, a 4-column one all 4 (it breaks out "
          "of the column flow, so text does not run beside it)"),
-    _slider("content.span_min_table_cols", "…from at least this many columns", "Tables",
+    _slider("content.span_min_table_cols", "Span tables from (columns)", "Tables",
             1, 8, 1, 2,
             "floor: a table needs at least this many table columns before it is widened "
             "(1-column tables always stay inside their column)", integral=True),

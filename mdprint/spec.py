@@ -37,7 +37,7 @@ def _i(value, default=None):
     return int(float(value))
 
 
-@dataclass
+@dataclass(slots=True)
 class ContentSpec:
     """Typography and column behaviour of the *logical* page."""
 
@@ -53,6 +53,12 @@ class ContentSpec:
     mono_font: str | None = None
 
     margins_mm: list[float] | None = None   # [top,right,bottom,left]; None → style
+    #: extra *inner* margin for a bound document: applied with @page :left/:right so the
+    #: spine side of every page gets the room and the type block keeps its width
+    binding_mm: float = 0.0
+    #: Chromium 117+: "pretty" lets the breaker avoid a one-word last line, "balance" evens
+    #: out headings; "auto" is the browser's own greedy breaker
+    text_wrap: str = "auto"
     bleed_mm: float = 0.0
 
     # Relative content scaling (multipliers on the style's own values).
@@ -92,8 +98,8 @@ class ContentSpec:
     section_numbering: bool = False
     drop_caps: bool = False             # initial caps on the paragraph after a heading
     figure_captions: bool = True        # ![alt](url) becomes a captioned figure
-    widows: int = 2                     # min lines a paragraph must leave on a page
-    orphans: int = 2                    # min lines a paragraph must keep on the page
+    widows: int | None = None           # None → the stylesheet (00_base says 3)
+    orphans: int | None = None          # min lines a paragraph must keep on the page
     small_caps: bool = False
     letter_spacing: str = ""            # e.g. "0.02em" or "0.6pt"
     table_banding: str = "off"          # off|shade|accent — zebra rows
@@ -135,6 +141,8 @@ class ContentSpec:
     # ---- code --------------------------------------------------------------
     code_bg: str = ""                   # --mdp-code-bg
     code_border: str = "style"          # style|none|left|full
+    highlight: bool = True              # syntax colour in fenced code blocks (needs pygments)
+    highlight_theme: str = "auto"       # auto | a Pygments style name (inline colours)
     code_pad_mm: float | None = None    # --mdp-code-pad, all sides
     code_pad: str = ""                  # --mdp-code-pad, "T,R,B,L" in mm (wins)
 
@@ -154,9 +162,16 @@ class ContentSpec:
     chapter_breaks: bool = False        # every h1 starts a new page
 
 
-@dataclass
+@dataclass(slots=True)
 class SheetSpec:
-    """Physical paper and imposition."""
+    """One printed sheet: paper, the grid, marks and the output files.
+
+    `slots=True` here and on `ContentSpec` (not on `Job`, which deliberately carries
+    transient front-end state such as `_preview_pages`): a misspelled field name used to
+    create a stray attribute and the setting silently did nothing — `sheet.per_sheet = 2`
+    wrote a value that no code ever read.  With slots that is an immediate AttributeError.
+    The mode is **not** here: `Job.mode` decides it and drives the build.
+    """
 
     paper: str = "A4"
     orientation: str = "auto"
@@ -291,6 +306,16 @@ class Job:
             raise ValueError("body size must be between 2 and 24 pt")
         if self.sheet.pages_per_sheet is not None and self.sheet.pages_per_sheet < 1:
             raise ValueError("pages_per_sheet must be >= 1")
+        if self.mode == "booklet" and self.sheet.pages_per_sheet is not None:
+            # a leaf spans two page cells, so the grid needs an even column count and at
+            # least two leaves.  Caught here with a readable message: the layout solver
+            # cannot produce a grid for one page per side and used to fail with a TypeError.
+            least = 2 if self.sheet.duplex == "off" else 4
+            if self.sheet.pages_per_sheet < least:
+                raise ValueError(
+                    f"a booklet needs at least {least} pages per sheet "
+                    f"(pages_per_sheet={self.sheet.pages_per_sheet}); with duplex "
+                    f"{self.sheet.duplex!r} that is {least // 2} leaf/leaves per printed side")
         if self.sheet.pages_per_sheet and self.sheet.pages_per_sheet > 32:
             warn.append("pages per sheet > 32: text will be very small")
         if c.headings_scale <= 0 or c.code_scale <= 0 or c.table_scale <= 0:

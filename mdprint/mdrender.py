@@ -10,6 +10,7 @@ from markdown_it import MarkdownIt
 from mdit_py_plugins.deflist import deflist_plugin
 from mdit_py_plugins.footnote import footnote_plugin
 
+from .colour import is_dark
 from .geometry import Geometry
 from .paper import PT_PER_MM
 from .spec import Job
@@ -19,6 +20,74 @@ from .styles import Style
 #: container and Chromium demotes a plain `break-before: page` inside it to a column break.
 #: Used by the ```pagebreak fence, by file combining and by `content.chapter_breaks`.
 _BREAK = '<div class="mdp-break"></div>'
+
+#: Pygments styles offered in the UI; `auto` picks between the two below from the code
+#: block's own background, so a dark code block on a dark style does not get light tokens.
+HIGHLIGHT_CHOICES = ("auto", "tango", "friendly", "bw", "github-dark", "monokai", "native")
+_LIGHT_HIGHLIGHT, _DARK_HIGHLIGHT = "tango", "monokai"
+#: lexers are cached per fence language (a document uses three or four)
+_LEXERS: dict[str, object] = {}
+#: is Pygments importable?  Checked once — it is an optional dependency
+_PYGMENTS: bool | None = None
+
+
+def pygments_available() -> bool:
+    """Is syntax highlighting possible at all?  (Nothing here is allowed to hard-fail.)"""
+    global _PYGMENTS
+    if _PYGMENTS is None:
+        try:
+            import pygments  # noqa: F401
+            _PYGMENTS = True
+        except Exception:
+            _PYGMENTS = False
+    return _PYGMENTS
+
+
+def highlight_theme(style: Style, job: Job) -> str:
+    """The Pygments style to use: the setting, or a light/dark pair picked from the code bg."""
+    want = str(getattr(job.content, "highlight_theme", "auto") or "auto")
+    if want != "auto":
+        return want
+    background = (job.content.code_bg or style.var("--mdp-code-bg") or "#f7f7f7")
+    return _DARK_HIGHLIGHT if is_dark(background) else _LIGHT_HIGHLIGHT
+
+
+def highlight_code(code: str, lang: str, theme: str = "auto",
+                   style: Style | None = None, job: Job | None = None) -> str | None:
+    """Highlighted HTML for a code block, or None to keep it plain text.
+
+    The colours are *inline* (`HtmlFormatter(nowrap=True)`), so a highlighted block needs no
+    token stylesheet: it works with `--no-base-css`, with a style fragment that knows nothing
+    about Pygments, and inside the print PDF.  Unknown languages and a missing Pygments fall
+    back to plain text rather than guessing a lexer.
+    """
+    if not lang or not pygments_available():
+        return None
+    try:
+        from pygments import highlight
+        from pygments.formatters import HtmlFormatter
+        from pygments.lexers import get_lexer_by_name
+        from pygments.util import ClassNotFound
+
+        if lang not in _LEXERS:
+            try:
+                _LEXERS[lang] = get_lexer_by_name(lang, stripnl=False, ensurenl=False)
+            except ClassNotFound:
+                # an unknown fence tag ("```my-language") stays plain: guessing a lexer
+                # would colour ordinary text as if it were code
+                _LEXERS[lang] = None
+        lexer = _LEXERS[lang]
+        if lexer is None:
+            return None
+        if theme == "auto" and style is not None and job is not None:
+            theme = highlight_theme(style, job)
+        # `noclasses` is the point: the colour has to travel with the markup, or a style
+        # fragment that knows nothing about Pygments (and `--no-base-css`) would print the
+        # code black while the preview showed it coloured
+        return highlight(code, lexer,
+                         HtmlFormatter(nowrap=True, noclasses=True, style=theme))
+    except Exception:
+        return None
 
 _NUMERIC = re.compile(r"^[-+\u2212]?\s?\d[\d\s.,]*(?:\s?(?:%|mm|cm|pt|\u20ac|\$|kg|g|h|min|s|ms|dB|kHz))?$")
 _SLUG = re.compile(r"[^a-z0-9]+")
@@ -161,8 +230,14 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
         if len(lines) > 46:
             classes.append("mdp-long")
         attr = f' data-lang="{_html.escape(lang)}"' if lang else ""
+        inner = _html.escape(code)
+        if c.highlight:
+            marked = highlight_code(code, lang, c.highlight_theme, style, job)
+            if marked is not None:                    # already escaped by Pygments
+                inner = marked
+                classes.append("mdp-hl")
         return (f'<pre class="{" ".join(classes)}"{attr}{style_attr}><code>'
-                f"{_html.escape(code)}</code></pre>\n")
+                f"{inner}</code></pre>\n")
 
     return render
 
@@ -425,9 +500,12 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
 
 
 def html_document(markup: str, css: str, base_url: str | None = None,
-                  lang: str = "en") -> str:
+                  lang: str = "en", direction: str = "ltr") -> str:
     base = f"<base href='{_html.escape(base_url, quote=True)}'>" if base_url else ""
-    return ("<!doctype html><html lang='" + lang + "'>"
-            "<head><meta charset='utf-8'>"
+    # `dir` is only written when it is not the default, so an LTR document's HTML is
+    # byte-identical to what it was before RTL existed (reproducible output, stable caches)
+    rtl = str(direction or "ltr").lower().startswith("r")
+    return ("<!doctype html><html lang='" + lang + ("' dir='rtl'>" if rtl else "'>")
+            + "<head><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width, initial-scale=1'>"
             f"{base}<style>{css}</style></head><body>{markup}</body></html>")

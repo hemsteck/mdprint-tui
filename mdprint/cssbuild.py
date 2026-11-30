@@ -147,9 +147,47 @@ def _face_rules(font_dir: str | Path | None) -> str:
 
 # ------------------------------------------------------------------------ @page
 def at_page_rule(geom: Geometry) -> str:
+    """The page box, with mirrored margins when the job binds.
+
+    A bound book needs a wider *inner* margin, and CSS says it with the `:left`/`:right`
+    page pseudo-classes (a left-hand page has the spine on its right).  The outer margin
+    gives up exactly what the inner edge gains, so the type block keeps its width on both
+    sides of the spread instead of the text getting narrower on alternates.
+    """
     top, right, bottom, left = geom.margins
-    return (f"@page {{ size: {_fmt(geom.page_w_mm)}mm {_fmt(geom.page_h_mm)}mm; "
+    rule = (f"@page {{ size: {_fmt(geom.page_w_mm)}mm {_fmt(geom.page_h_mm)}mm; "
             f"margin: {_fmt(top)}mm {_fmt(right)}mm {_fmt(bottom)}mm {_fmt(left)}mm; }}")
+    binding = float(getattr(geom, "binding_mm", 0.0) or 0.0)
+    if binding <= 0:
+        return rule
+    # the inner edge gains, the outer edge gives it back — but never more than leaves the
+    # outer margin 2 mm of paper, or a big binding would push the type off the page
+    give_back = min(binding, max(0.0, min(left, right) - 2.0))
+    if give_back <= 0:
+        return rule
+    return (rule
+            + f"\n/* binding: {_fmt(give_back)}mm of extra inner margin */\n"
+              f"@page :left  {{ margin: {_fmt(top)}mm {_fmt(right + give_back)}mm "
+              f"{_fmt(bottom)}mm {_fmt(left - give_back)}mm; }}\n"
+              f"@page :right {{ margin: {_fmt(top)}mm {_fmt(right - give_back)}mm "
+              f"{_fmt(bottom)}mm {_fmt(left + give_back)}mm; }}")
+
+
+def behaviour_rules(job: Job) -> str:
+    """Small switches that are a property, not a custom property (they cannot live in :root).
+
+    `text-wrap: pretty` is Chromium 117+ (and ignored elsewhere): it lets the breaker avoid
+    a one-word last line, which is the 2025 answer to "no stranded lines" that plain
+    widows/orphans cannot express.
+    """
+    wrap = str(getattr(job.content, "text_wrap", "auto") or "auto")
+    if wrap in ("", "auto"):
+        return ""
+    if wrap == "balance":
+        target = "h1, h2, h3, h4, h5, h6, figcaption, li > p:first-child"
+    else:                                    # pretty: running prose
+        target = "p, li, dd, blockquote p, figcaption"
+    return f"\n/* text-wrap: {wrap} */\n{target} {{ text-wrap: {wrap}; }}"
 
 
 ENGINE_BEHAVIOUR = """
@@ -278,6 +316,14 @@ def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
     if c.mono_font:
         out["--mdp-mono-font"] = c.mono_font
     out["--mdp-text-align"] = "justify" if c.justify else "left"
+    if str(getattr(c, "text_direction", "ltr") or "ltr").lower().startswith("r"):
+        # RTL: `text-align: left` would still push the text to the physical left, so the
+        # engine's own default flips with the writing direction (only the default does — an
+        # explicit choice is an explicit choice).  The base stylesheet uses logical sides
+        # (padding-inline-start, border-inline-start), so lists, quotes, TOC and rules flip
+        # by themselves once dir="rtl" is on the document.
+        if not c.justify:
+            out["--mdp-text-align"] = "right"
     out["--mdp-hyphens"] = "auto" if c.hyphenate else "none"
     out["--mdp-tab-size"] = str(int(c.tab_size))
     out["--mdp-img-scale"] = _fmt(c.image_scale)
@@ -285,9 +331,12 @@ def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
     # ---- typography refinements (item: top styling features) — emitted only when
     # they differ from the base 00_base.css defaults, so the variable table keeps
     # showing unchanged values as "the base default"
-    if int(c.widows) != 2:
+    if c.widows is not None:
+        # None = "the stylesheet decides": the base says 3, a style may say 2.  Comparing
+        # against a hard-coded 2 here meant a job silently overrode every style that chose
+        # its own value — and changing the base default broke it without a word.
         out["--mdp-widows"] = str(int(c.widows))
-    if int(c.orphans) != 2:
+    if c.orphans is not None:
         out["--mdp-orphans"] = str(int(c.orphans))
     if c.small_caps:
         out["--mdp-small-caps"] = "small-caps"
@@ -456,7 +505,7 @@ def build_css(job: Job, style: Style, geom: Geometry, *,
         parts.append(f"/* --- style: {style.id} {style.name} --- */\n"
                      + strip_at_page(style.text))
 
-    engine = [at_page_rule(geom), ENGINE_BEHAVIOUR.strip()]
+    engine = [at_page_rule(geom), behaviour_rules(job), ENGINE_BEHAVIOUR.strip()]
     overrides = _vars_block(override_vars(job, style, geom))
     if overrides:
         engine.append("/* --- job overrides (spec) --- */\n" + overrides)

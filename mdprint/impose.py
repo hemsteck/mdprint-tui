@@ -369,6 +369,16 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
                     if number - 1 >= src.page_count:
                         continue
                     rect = _cell_rect(geom, face_index, row, col, job)
+                    printer = float(getattr(job.sheet, "sheet_margin_mm", 0.0) or 0.0)
+                    if printer > 0:
+                        # the printer cannot reach the sheet edge (most desktop printers clip
+                        # 3–5 mm): keep the *placed page* — and so the type — inside that
+                        # inset.  The trim/corner marks stay on the true cell corner, because
+                        # they mark where to cut, not where the ink is.
+                        inset = min(printer * PT_PER_MM,
+                                    max(0.0, min(rect.width, rect.height) / 2 - 1.0))
+                        rect = fitz.Rect(rect.x0 + inset, rect.y0 + inset,
+                                         rect.x1 - inset, rect.y1 - inset)
                     rotate = rotate_map.get((face_index, row, col), 0)
                     keep_proportion = False
                     src_page = src[number - 1]

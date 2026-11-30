@@ -78,7 +78,7 @@ class FontPicker(tk.Toplevel):
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
-        self.tree.tag_configure("missing", foreground="#999999")
+        self.tree.tag_configure("missing", foreground="#8a5a00")   # was #999999: 2.6:1
         self.tree.tag_configure("folder", foreground="#134e8e")
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._on_select())
         self.tree.bind("<Double-1>", self._on_double)

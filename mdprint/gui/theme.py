@@ -32,6 +32,9 @@ DEFAULT = LIGHT
 
 FONT_UI = "Segoe UI"           # single source for the chrome font family
 FONT_MONO = "Consolas"         # single source for the monospace panes
+#: chrome font size.  8, not ttk's 9: the options sidebar is 118 rows of label + control,
+#: and the smaller size is what makes a tab fit a screenful instead of a scroll.
+FONT_SIZE = 8
 
 #: light chrome colours — the baseline every widget is born with.  A theme swap
 #: retints these literals through the recolor walker.
@@ -60,7 +63,15 @@ TO_DARK = {
     "#ff7b72": "#ff8f88",        # log: error
     "#e3b341": "#e6c25a",        # log: warning
     "#7ee787": "#8be29b",        # log: ok
-    "#6b6878": "#8b949e",        # log: dim
+    "#6b6878": "#8b949e",
+    # the readable light inks (the log tags, the font picker, the vars tree).  Their
+    # dark counterparts stay bright: #ff7b72/#e3b341/#7ee787/#8b949e measured only
+    # 1.4-2.8:1 on the light log background, i.e. invisible in the light theme.
+    "#a4271c": "#ff8f88",
+    "#8a5a00": "#e6c25a",
+    "#1a7f37": "#8be29b",
+    "#5a5f6a": "#8b949e",
+    "#6b6f78": "#8b949e",        # log: dim
 }
 #: widget options that can hold one of those literals
 COLOUR_OPTIONS = ("background", "foreground", "insertbackground", "highlightbackground",
@@ -165,8 +176,8 @@ def _theme_engine(style: ttk.Style) -> str:
 
 def _style_light(root: tk.Misc, style: ttk.Style) -> None:
     style.theme_use(_theme_engine(style))
-    _named_fonts(FONT_UI, 9)
-    ui = (FONT_UI, 9)
+    _named_fonts(FONT_UI, FONT_SIZE)
+    ui = (FONT_UI, FONT_SIZE)
     bg = "#e6e6ea"              # chrome face (between the lit panes)
     panel = "#f0f0f4"           # buttons, notebook tabs
     field = "#ffffff"           # entry/list fields
@@ -202,8 +213,17 @@ def _style_light(root: tk.Misc, style: ttk.Style) -> None:
     style.configure("TFrame", background=bg)
     style.configure("TLabelframe", background=bg, relief="groove")
     style.configure("TLabelframe.Label", background=bg, foreground=fg)
-    style.configure("TEntry", fieldbackground=field, foreground=fg, relief="sunken")
+    # the *element* value of the ttk theme wins over `configure` for these two options
+    # (lookup returned the theme's #9e9a91 while configure said the accent), so the
+    # selection pair goes in a map: maps beat element defaults, and selected text has
+    # to be legible.  Verified by reading it back with `lookup`.
+    for _style in ("TEntry", "TCombobox", "Treeview"):
+        style.map(_style, selectbackground=[("!disabled", accent)],
+                  selectforeground=[("!disabled", "#ffffff")])
+    style.configure("TEntry", fieldbackground=field, foreground=fg, relief="sunken",
+                    selectbackground=accent, selectforeground="#ffffff")
     style.configure("TCombobox", fieldbackground=field, background=panel, foreground=fg,
+                    selectbackground=accent, selectforeground="#ffffff",
                     arrowcolor=fg)
     style.map("TCombobox", fieldbackground=[("readonly", field)],
               foreground=[("readonly", fg)])
@@ -218,6 +238,7 @@ def _style_light(root: tk.Misc, style: ttk.Style) -> None:
                     troughcolor="#dcdce2", arrowcolor=fg)
     style.configure("TProgressbar", background=accent, troughcolor="#d4d4da")
     style.configure("Treeview", background=field, fieldbackground=field,
+                    selectbackground=accent, selectforeground="#ffffff",
                     foreground=fg, relief="sunken", rowheight=17)
     style.map("Treeview", background=[("selected", accent)],
               foreground=[("selected", "#ffffff")])
@@ -230,8 +251,8 @@ def _style_light(root: tk.Misc, style: ttk.Style) -> None:
 
 def _style_dark(root: tk.Misc, style: ttk.Style) -> None:
     style.theme_use(_theme_engine(style))
-    _named_fonts(FONT_UI, 9)
-    ui = (FONT_UI, 9)
+    _named_fonts(FONT_UI, FONT_SIZE)
+    ui = (FONT_UI, FONT_SIZE)
     opacity = "#20242a"
     panel = "#262b33"
     field = "#1b1e24"
@@ -267,8 +288,17 @@ def _style_dark(root: tk.Misc, style: ttk.Style) -> None:
     style.configure("TFrame", background=opacity)
     style.configure("TLabelframe", background=opacity, relief="groove")
     style.configure("TLabelframe.Label", background=opacity, foreground=fg)
-    style.configure("TEntry", fieldbackground=field, foreground=fg, relief="sunken")
+    # the *element* value of the ttk theme wins over `configure` for these two options
+    # (lookup returned the theme's #9e9a91 while configure said the accent), so the
+    # selection pair goes in a map: maps beat element defaults, and selected text has
+    # to be legible.  Verified by reading it back with `lookup`.
+    for _style in ("TEntry", "TCombobox", "Treeview"):
+        style.map(_style, selectbackground=[("!disabled", accent)],
+                  selectforeground=[("!disabled", "#ffffff")])
+    style.configure("TEntry", fieldbackground=field, foreground=fg, relief="sunken",
+                    selectbackground=accent, selectforeground="#ffffff")
     style.configure("TCombobox", fieldbackground=field, background=panel, foreground=fg,
+                    selectbackground=accent, selectforeground="#ffffff",
                     arrowcolor=fg)
     style.map("TCombobox", fieldbackground=[("readonly", field)],
               foreground=[("readonly", fg)])
@@ -283,6 +313,7 @@ def _style_dark(root: tk.Misc, style: ttk.Style) -> None:
                     troughcolor="#2a3038", arrowcolor=fg)
     style.configure("TProgressbar", background="#1f4e79", troughcolor="#1b1e24")
     style.configure("Treeview", background=field, fieldbackground=field,
+                    selectbackground=accent, selectforeground="#ffffff",
                     foreground=fg, relief="sunken", rowheight=17)
     style.map("Treeview", background=[("selected", accent)],
               foreground=[("selected", "#ffffff")])
