@@ -173,7 +173,15 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             logical_raw = raw_pdf
 
         logical = tmpdir / "logical.pdf"
-        pages = pdfops.stamp_page_numbers(logical_raw, logical, geom, job.sheet)
+        pages = pdfops.stamp_page_numbers(
+            logical_raw, logical, geom, job.sheet,
+            title=str((stats.get("frontmatter") or {}).get("title") or md.stem),
+            style=style.id,
+            # the chapter map, resolved against the same file being stamped: the running head
+            # needs to know which page each chapter started on, and only the typeset document
+            # knows that
+            outline_pages=(pdfops.resolve_outline_pages(logical_raw, stats.get("outline") or [])
+                           if job.sheet.running_head else None))
         if job.sheet.watermark:
             stamped = tmpdir / "watermark.pdf"
             pdfops.add_watermark(logical, stamped, job.sheet.watermark, geom)

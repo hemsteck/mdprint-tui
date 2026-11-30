@@ -229,6 +229,13 @@ class SheetSpec:
                                         # it on a landscape cell instead of reshaping it
     page_offset: int = 1                # number of the first logical page
     watermark: str = ""
+    #: A running head, stamped at the PDF stage (only the finished document knows which page a
+    #: chapter landed on).  Tokens: {title} {chapter} {page} {pages} {mode} {style} {date} —
+    #: an unknown token is printed as written rather than silently dropped.
+    running_head: str = ""
+    #: off by default, so adding this feature changed no existing job's output
+    running_head_position: str = "off"  # off|header-center|header-outer|footer-center|footer-outer
+    running_head_rule: bool = True      # a hairline under a head, the way a book has one
     guides_overlay: str = "off"         # type-area parts printed into the PDF
                                         # off|area|area+columns|area+columns+cells|all
 

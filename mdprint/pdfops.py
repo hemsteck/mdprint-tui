@@ -180,8 +180,127 @@ def _number_geometry(geom, spec, index: int, total: int) -> tuple[str, tuple[flo
     return label, (x, y), size
 
 
-def stamp_page_numbers(src: str | Path, out: str | Path, geom, spec) -> int:
-    """Add sequential page numbers to logical pages (before imposition)."""
+#: Tokens a running head may use.  An unknown one is left as written: a visible `{typo}` in the
+#: margin is a better outcome than a silently empty head.
+HEAD_TOKENS = ("title", "chapter", "page", "pages", "mode", "style", "date")
+
+
+def format_running_head(pattern: str, *, title: str = "", chapter: str = "", page: int = 0,
+                        pages: int = 0, mode: str = "", style: str = "", date: str = "") -> str:
+    """Fill a running head's tokens.  Unknown ones survive, on purpose."""
+    values = {"title": title, "chapter": chapter, "page": str(page), "pages": str(pages),
+              "mode": mode, "style": style, "date": date}
+    return re.sub(r"\{([^{}]*)\}",
+                  lambda match: values.get(match.group(1).strip().lower(), match.group(0)),
+                  str(pattern or ""))
+
+
+def chapters_by_page(entries, pages: int | None = None) -> dict[int, str]:
+    """Which chapter is current on each page: the last h1/h2 starting at or before it.
+
+    This is the whole reason a running head is stamped at the PDF stage rather than asked of
+    CSS: only the finished document knows which page a heading landed on.  Entries come from
+    `resolve_outline_pages` in whatever shape it produced (dict, tuple or object), and `pages`
+    says how far to carry the answer — a chapter runs to the end of the document, not to the
+    last heading in it.
+    """
+    chapters: dict[int, str] = {}
+    current = ""
+    rows = []
+    for entry in entries or []:
+        level = page = None
+        label = ""
+        if isinstance(entry, dict):
+            level, page = entry.get("level"), entry.get("page")
+            label = str(entry.get("title") or entry.get("label") or "")
+        elif isinstance(entry, (list, tuple)):
+            if len(entry) >= 3:
+                level, label, page = entry[0], str(entry[1]), entry[2]
+            elif len(entry) == 2:
+                page, label = entry[1], str(entry[0])
+        else:
+            level = getattr(entry, "level", None)
+            page = getattr(entry, "page", None)
+            label = str(getattr(entry, "title", "") or getattr(entry, "label", ""))
+        if page is None:
+            continue
+        rows.append((int(level or 1), int(page), label))
+    for level, page, label in sorted(rows, key=lambda row: (row[1], row[0])):
+        if level <= 2 and label:
+            current = label
+        chapters.setdefault(page, current)
+    # fill the gaps: a page with no heading carries the chapter that was running, to the end
+    filled: dict[int, str] = {}
+    running = ""
+    last = max(max(chapters) if chapters else 0, int(pages or 0))
+    for page in range(1, last + 1):
+        running = chapters.get(page, running)
+        filled[page] = running
+    return filled
+
+
+def _head_geometry(geom, spec, index: int, text: str) -> tuple[tuple[float, float], float, bool]:
+    """(x, y), size and whether this is a head (rule below) or a foot, for a running head."""
+    body_pt = geom.scale * 5.0
+    size = max(2.0, min(4.2, body_pt * 0.5))
+    page_w, page_h = geom.page_w_mm * PT_PER_MM, geom.page_h_mm * PT_PER_MM
+    top, right, bottom, left = (value * PT_PER_MM for value in geom.margins)
+    width = fitz.get_text_length(text, fontname="helv", fontsize=size)
+    place = str(getattr(spec, "running_head_position", "header-outer"))
+    outer_right = index % 2 == 0
+    head = "header" in place
+    if "center" in place:
+        x = (page_w - width) / 2
+    else:
+        x = page_w - right * 0.5 - width if outer_right else left * 0.5
+    y = (max(1.2 * PT_PER_MM, top * 0.6) + size * 0.6 if head
+         else page_h - max(0.8 * PT_PER_MM, bottom * 0.4))
+    return (x, y), size, head
+
+
+def stamp_running_heads(doc, geom, spec, *, title: str = "", style: str = "",
+                        outline_pages=None, total: int | None = None) -> int:
+    """Draw the running head on every logical page of an open document.  Returns how many.
+
+    A head is stamped, not styled, for the same reason the page numbers are: a head that names
+    the current chapter needs to know which page the chapter started on, and that is only true
+    once the document has been typeset.
+    """
+    pattern = str(getattr(spec, "running_head", "") or "")
+    if not pattern.strip() or str(getattr(spec, "running_head_position", "")) == "off":
+        return 0
+    chapters = chapters_by_page(outline_pages or [], pages=int(total or doc.page_count))
+    pages = int(total or doc.page_count)
+    today = time.strftime("%Y-%m-%d")
+    drawn = 0
+    for index, page in enumerate(doc):
+        text = format_running_head(pattern, title=title, chapter=chapters.get(index + 1, ""),
+                                   # `page_offset` *is* the number on the first page, so it
+                                   # replaces the 1 rather than adding to it
+                                   page=index + int(getattr(spec, "page_offset", 1) or 0),
+                                   pages=pages, mode=geom.mode, style=style, date=today)
+        if not text.strip():
+            continue
+        (x, y), size, head = _head_geometry(geom, spec, index, text)
+        page.insert_text((x, y), text, fontsize=size, fontname="helv", color=GRAY,
+                         overlay=True)
+        if head and getattr(spec, "running_head_rule", True):
+            width = geom.page_w_mm * PT_PER_MM
+            margin = geom.margins[3] * PT_PER_MM
+            line_y = y + size * 0.8
+            page.draw_line((margin, line_y), (width - geom.margins[1] * PT_PER_MM, line_y),
+                           color=GRAY, width=0.25)
+        drawn += 1
+    return drawn
+
+
+def stamp_page_numbers(src: str | Path, out: str | Path, geom, spec, *, title: str = "",
+                       style: str = "", outline_pages=None) -> int:
+    """Add sequential page numbers to logical pages (before imposition).
+
+    Also the running head, in the same pass and the same save: both need the finished page
+    geometry, and a second open/save cycle per document buys nothing.
+    """
     doc = fitz.open(str(src))
     total = doc.page_count
     if spec.page_numbers != "off":
@@ -189,7 +308,9 @@ def stamp_page_numbers(src: str | Path, out: str | Path, geom, spec) -> int:
             label, (x, y), size = _number_geometry(geom, spec, i, total)
             page.insert_text((x, y), label, fontsize=size, fontname="helv",
                              color=GRAY, overlay=True)
-    doc.set_metadata({"title": Path(out).stem,
+    stamp_running_heads(doc, geom, spec, title=title, style=style, outline_pages=outline_pages,
+                        total=total)
+    doc.set_metadata({"title": title or Path(out).stem,
                       "subject": f"mdprint {geom.mode}: {total} logical pages"})
     stamp_dates(doc)
     doc.save(str(out), garbage=4, deflate=True)

@@ -2,6 +2,35 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.14.0
+
+Running heads: a book's head, naming the chapter it belongs to.
+
+### Added
+- **`sheet.running_head`** — printed on every page, and filled at the PDF stage rather than in
+  CSS, because "which chapter is this page in?" is only answerable once the document has been
+  typeset. Tokens: `{title} {chapter} {page} {pages} {mode} {style} {date}`. An unknown token is
+  printed as written — `{typo}` sitting in the margin beats a silently empty head.
+- **`sheet.running_head_position`** (`off | header-center | header-outer | footer-center |
+  footer-outer`) — `outer` mirrors on facing pages the way a book does it. **Off by default**, so
+  adding the feature changed no existing job's output.
+- **`sheet.running_head_rule`** — a hairline under a header (not under a footer).
+- The chapter map itself: `pdfops.chapters_by_page` carries the last h1/h2 forward, page by page,
+  and a subheading never becomes the head.
+
+### Fixed while verifying (both found by looking at the printed page, not the code)
+- **`{page}` double-counted `page_offset`** — a document whose first page is numbered 1 printed
+  "2" in the head.
+- **The chapter map stopped at the *last heading*, not the end of the document**, so every page
+  after the final chapter printed a head with no chapter in it (`· 3/4`). A chapter runs to the
+  end of the book.
+
+### Tests
+- `tests/test_running_heads.py` — token filling (an unknown token survives), the page→chapter map
+  (carries past the last heading, ignores subheadings), and one real build per placement,
+  asserting the text *and* the left edge on every page: odd pages > 500 pt, even pages < 40 pt,
+  which is what "it mirrors" means in millimetres.
+
 ## 1.13.0
 
 Two knobs for the whole page, and the settings surface one notch smaller.
