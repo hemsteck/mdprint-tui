@@ -2,6 +2,76 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.5.0
+
+### Added
+- **A live 1:1 pane on the left** (*Live type (1:1)*, the tick in its header, or
+  *Theme ▸ Live type pane (left)*; remembered in `gui.json`). It shows the logical page
+  while the centre pane keeps the imposed sheet, so the type you are setting never scrolls
+  out of view. The tick pauses it *and* hides the pane; *Pop out* hands the same view to the
+  detached window. It rides the auto-preview's debounce and renders **only while it is
+  visible** — a second browser render per edit (≈+0.35 s), which is why it is switched
+  separately — and its header says what it cost (`live · 320 ms · logical page 1`). It is
+  **off by default**: five panes squeeze the options sidebar below what a slider row needs on
+  a 1500 px window, and paying a render for a pane nobody is looking at is not a gift.
+- **The options sidebar is much denser and the help moved to tooltips.** A field's hint was
+  a permanent grey line under every row, which doubled the height of a 112-field sidebar
+  (**5476 px → 3784 px** of scrolling): hints are now shown on hover, wrapped beside the
+  control. The row is label + control + pin, nothing else.
+- **The pin is a small mark, not a checkbox, and it is built only when it is needed.**
+  It was a "pin" `Checkbutton` per row — as loud as the control it protects, 112 times over.
+  It is now a quiet `▪` in the row's right corner that lights up amber when set (the row label
+  still goes bold, the explanation is a tooltip). Only its *state* exists per row; the mark
+  widget is built when the row is hovered or actually pinned, because 118 `tk.Label`s cost
+  ~150 ms of the start path and almost every row is unpinned: **start 1314 → 1131 ms**, and
+  nothing is built for the rows you never touch.
+- **The value in force is visible without hovering.** A slider whose box is empty (meaning
+  *the style decides*) shows the number actually in effect in small grey type beside its ↺
+  button; the tooltip gives the sentence (`space before a heading → in force: 2.19mm`).
+- **Padding and margins come as "all the same" or four values.** *Cell padding*,
+  *Code padding* and *Quote padding* each got a uniform mm slider plus a `T,R,B,L` box, and
+  *Block spacing* got a slider for the space around blocks. The four-value box wins when it
+  is filled, accepts comma *or* space separated numbers, and hands anything that is not a
+  bare number straight to CSS (`0.12mm 0.2mm`, `0.4em`, `inherit` — old jobs and presets keep
+  working unchanged). Page margins already worked this way.
+
+### Fixed
+- **The list scale multiplier did nothing visible.** `list_scale` only stretched the indent
+  and the 0.07 mm list gap while every other multiplier resized its text (measured on paper:
+  heading 1.60×, quote 1.60×, table 1.60×, code 1.60× — list 1.00×). There is now a
+  `--mdp-list-size` the list text follows (list 1.60×), declared in the base stylesheet *and*
+  the generated engine block.
+- **The hint dictionary leaked foreign keys into every form.** `set_effective` wrote the
+  value-in-force note for *every* key in the map, so each section's form held hints for fields
+  it does not own (the old code silently no-op'd on a missing label). A form now only touches
+  its own fields.
+- **The CSS sidebar had to ask for its width.** A `PanedWindow` sizes panes from what they
+  request, so the new left pane squeezed the options sidebar and a slider row's buttons fell
+  off the edge; the two sidebars now request their width (320 / 290 px).
+- **The style catalogue and the style sample were literally unreadable on the light theme.**
+  Canvas items keep the colours they are drawn with (the theme walk reaches widget options,
+  not `create_text` fills), and those literals measured **1.0–1.4:1** against the light
+  canvas — captions and the "rendering …" placeholder were invisible. Canvas text now picks
+  its ink from the window theme (`widgets.CANVAS_INK` / `CANVAS_INK_DIM`, 7.8:1 and 4.9:1 on
+  light, 11.5:1 and 5.8:1 on dark), the sample note prints dark on the paper it sits on, and
+  both canvases register a `_mdp_redraw` so a theme switch repaints them. The dim hint colour
+  went from 4.35:1 to 5.6:1, and the free pin mark (`#cfcfcf`, 1.4:1) is now a findable grey.
+- **The style list's columns did not fit the column.** 118+86+34 px of columns in a 247 px
+  tree used to sum to 305 px: the "pt" column was entirely off the edge and the long ids were
+  clipped, with no horizontal scrollbar to reach them. The columns are slimmer now and the
+  tree has a horizontal scrollbar; the preset and style description labels wrap to their
+  actual width instead of a fixed 330/320 px (the right end of every wrapped line was cut).
+- **`sheet.gutter_mm` and `--gutter-mm` did nothing.** The field, the CLI flag and every
+  preset carried it; no geometry, imposition or CSS code read it (`sheet.gap_mm` is the space
+  between pages). Removed, and `tests/test_settings.py::ContractTest` now pins its absence.
+- **Two variables were used but declared nowhere** (`--mdp-column-width`,
+  `--mdp-table-spacing`): no style could see them and the variable table never listed them.
+  Both are declared in the base sheet now — together with a test that walks every
+  `var(--mdp-…)` in the base sheet and the engine block and fails on anything that is neither
+  declared nor emitted. `--mdp-quote-indent`, which was declared *and* scaled but read by
+  nothing, is gone from the contract (the same test would have flagged it).
+- The dead `Lock.TCheckbutton` style went with the old pin checkbox.
+
 ## 1.4.0
 
 ### Changed

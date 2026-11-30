@@ -97,7 +97,6 @@ NON_NULLABLE = {
     "content.widows": 2,
     "content.orphans": 2,
     "sheet.gap_mm": 0.0,
-    "sheet.gutter_mm": 0.0,
     "sheet.paper_thickness_mm": 0.0,
     "sheet.creep_mm": 0.0,
     "sheet.signature_pages": 0,
@@ -151,8 +150,6 @@ FIELDS: tuple[Field, ...] = (
            "short edge for top-bound booklets, long edge for side-bound"),
     _sheet_slider("sheet.gap_mm", "Gap (mm)", 0, 20, 0.5, 0.0,
                   "space around every page on the sheet"),
-    _sheet_slider("sheet.gutter_mm", "Gutter (mm)", 0, 20, 0.5, 0.0,
-                  "extra margin at the spine"),
     _sheet_slider("sheet.paper_thickness_mm", "Paper thickness (mm)", 0, 0.6, 0.01, 0.0,
                   "one sheet — used for the spine estimate and to derive the booklet creep "
                   "(0.10 for 100 g/m², 0.13 for 120 g/m²)"),
@@ -295,6 +292,9 @@ FIELDS: tuple[Field, ...] = (
     _slider("content.orphans", "Orphans (min lines kept)", "Paragraphs", 1, 5, 1, 2,
             "fewest lines a paragraph may carry onto a fresh page", var="--mdp-orphans",
             integral=True),
+    _slider("content.block_gap_mm", "Block spacing (mm)", "Paragraphs", 0, 6, 0.02, 0.3,
+            "space above and below a block (table, code, quote, figure) — empty = the "
+            "style's value", var="--mdp-block-gap"),
     _fmt("content.drop_caps", "Drop caps", "Paragraphs", "bool", (),
          "the paragraph after a heading opens with a large decorated initial"),
 
@@ -331,6 +331,12 @@ FIELDS: tuple[Field, ...] = (
            "empty = the style's value; transparent for none"),
     _fmt("content.code_border", "Code border", "Code", "enum", BORDER_CHOICES,
          "style = what the style defines · none · left bar · full frame"),
+    _slider("content.code_pad_mm", "Code padding (mm)", "Code", 0, 4, 0.01, 0.12,
+            "space between the code and its frame, all four sides — empty = the style's "
+            "value", var="--mdp-code-pad"),
+    _fmt("content.code_pad", "Padding T,R,B,L", "Code", "text", (),
+         "four values, comma or space separated (top,right,bottom,left); one value = all "
+         "sides, two = vertical,horizontal — this beats the uniform padding above"),
 
     # ----------------------------------------------------- format · Tables
     _slider("content.table_scale", "Table scale ×", "Tables", 0.4, 1.6, 0.05, 1.0,
@@ -338,8 +344,13 @@ FIELDS: tuple[Field, ...] = (
     _fmt("content.table_banding", "Row banding", "Tables", "enum",
          ("off", "shade", "accent"),
          "zebra rows: off · shade = a grey tint · accent = a tint of the style's accent"),
-    _fmt("content.cell_pad", "Cell padding", "Tables", "text", (),
-         "CSS padding inside every cell, e.g. \"0.12mm 0.2mm\" — empty = the style's value"),
+    _slider("content.cell_pad_mm", "Cell padding (mm)", "Tables", 0, 3, 0.01, 0.12,
+            "padding inside every cell, all four sides — empty = the style's value",
+            var="--mdp-cell-pad"),
+    _fmt("content.cell_pad", "Padding T,R,B,L", "Tables", "text", (),
+         "four values, comma or space separated (top,right,bottom,left); one value = all "
+         "sides, two = vertical,horizontal — this beats the uniform padding above and also "
+         "takes a hand-written CSS value like \"0.12mm 0.2mm\""),
     _color("content.head_bg", "Header background", "Tables",
            "empty = the style's value; transparent for none"),
     _fmt("content.table_layout", "Column sizing", "Tables", "enum", TABLE_LAYOUT_CHOICES,
@@ -367,6 +378,12 @@ FIELDS: tuple[Field, ...] = (
             "multiplier on block-quote type"),
     _slider("content.image_scale", "Image width ×", "Quotes & figures", 0.2, 1.0, 0.05, 1.0,
             "maximum width of images", var="--mdp-img-scale"),
+    _slider("content.quote_pad_mm", "Quote padding (mm)", "Quotes & figures", 0, 4, 0.01, 0.12,
+            "space between a quote's text and its rule, all four sides — empty = the style's "
+            "value", var="--mdp-quote-pad"),
+    _fmt("content.quote_pad", "Padding T,R,B,L", "Quotes & figures", "text", (),
+         "four values, comma or space separated (top,right,bottom,left); one value = all "
+         "sides, two = vertical,horizontal — this beats the uniform padding above"),
     _fmt("content.figure_captions", "Figure captions", "Quotes & figures", "bool", (),
          "an image with alt text becomes a captioned figure (its alt text is the caption; "
          "a title in the link wins)"),

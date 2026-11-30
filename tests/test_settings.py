@@ -6,14 +6,21 @@ reaches the stylesheet as a variable.  None of the three is checked by a screens
 """
 from __future__ import annotations
 
+import json
+import os
 import re
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from mdprint import cssbuild, geometry, mdrender, presets
+from mdprint.gui import app as gui_app
+from mdprint.gui import theme, widgets
 from mdprint.gui.widgets import FormGrid
 from mdprint.styles import get_style
 from mdprint.tui import fields as F
-from tests.test_gui import GuiTestCase
+from tests.test_gui import SAMPLE, GuiTestCase
 
 
 def _job():
@@ -300,6 +307,72 @@ class NewCssSettingTest(unittest.TestCase):
         """The knob is markup, not a variable: emitting `--mdp-h1-break` was a lie."""
         self.assertNotIn("--mdp-h1-break", _css(self._job_with(chapter_breaks=True)))
 
+    def test_padding_all_the_same_or_four_values(self):
+        """"1" = all sides, "1,2,3,4" = top,right,bottom,left, "1 2" = vertical,horizontal."""
+        self.assertEqual(cssbuild.box_value("1"), "1mm")
+        self.assertEqual(cssbuild.box_value("1,2,3,4"), "1mm 2mm 3mm 4mm")
+        self.assertEqual(cssbuild.box_value("1 2 3 4"), "1mm 2mm 3mm 4mm")
+        self.assertEqual(cssbuild.box_value("1 2"), "1mm 2mm")
+        self.assertEqual(cssbuild.box_value("", 1.5), "1.5mm")
+        self.assertEqual(cssbuild.box_value("", None), "")
+        self.assertEqual(cssbuild.box_value("0.12mm 0.2mm"), "0.12mm 0.2mm",
+                         "a hand-written CSS value is left alone")
+        self.assertEqual(cssbuild.box_value("inherit"), "inherit")
+        self.assertEqual(cssbuild.box_value("1,2,3,4", 9.0), "1mm 2mm 3mm 4mm",
+                         "the explicit four values beat the uniform slider")
+
+    def test_the_uniform_padding_sliders_reach_the_variables(self):
+        """A padded box is a *setting* when the slider is used, the style's value when not."""
+        for key, var in (("cell_pad_mm", "--mdp-cell-pad"),
+                         ("code_pad_mm", "--mdp-code-pad"),
+                         ("quote_pad_mm", "--mdp-quote-pad"),
+                         ("block_gap_mm", "--mdp-block-gap")):
+            with self.subTest(key=key):
+                job = self._job_with(**{key: 1.5})
+                style = get_style(job.css.style_id or None)
+                geom = geometry.resolve(job, style)
+                self.assertEqual(cssbuild.override_vars(job, style, geom)[var], "1.5mm")
+                sources = {name: source
+                           for name, _value, source in cssbuild.css_variables(job, style, geom)}
+                self.assertEqual(sources[var], "setting", f"{key} is not a setting")
+                # empty: the scaled style value is in force, not our number
+                plain = self._job_with()
+                value = cssbuild.override_vars(plain, style,
+                                               geometry.resolve(plain, style))[var]
+                self.assertNotEqual(value, "1.5mm", f"{key} empty must not emit our number")
+
+    def test_the_four_value_padding_wins_over_the_uniform_one(self):
+        out = self._set(cell_pad="1,2,3", cell_pad_mm="1.5")
+        self.assertEqual(out["--mdp-cell-pad"], "1mm 2mm 3mm")
+        self.assertEqual(self._set(cell_pad="0.4em")["--mdp-cell-pad"], "0.4em",
+                         "an em value passes through untouched")
+
+    def test_the_list_scale_scales_the_list_text(self):
+        """Scaling only the indent (and a 0.07 mm gap) made this control look dead."""
+        out = self._set(list_scale="1.5")
+        self.assertEqual(out["--mdp-list-size"], "1.5em")
+        self.assertIn("var(--mdp-list-size", _css(self._job_with(list_scale=1.5)))
+        self.assertIn("var(--mdp-list-size", cssbuild.ENGINE_BEHAVIOUR)
+        self.assertNotIn("--mdp-list-size", self._set())
+
+    def test_every_element_scale_reaches_the_css(self):
+        """One test per element: image, headings, code, inline code, tables, quotes, lists."""
+        expected = {
+            "image_scale": "--mdp-img-scale",
+            "headings_scale": "--mdp-h1-scale",
+            "code_scale": "--mdp-code-size",
+            "inline_code_scale": "--mdp-inline-code-size",
+            "table_scale": "--mdp-table-size",
+            "quote_scale": "--mdp-quote-size",
+            "list_scale": "--mdp-list-size",
+        }
+        base = self._set()
+        for key, var in expected.items():
+            with self.subTest(key=key):
+                out = self._set(**{key: "1.4"})
+                self.assertIn(var, out, f"{key} does not touch {var}")
+                self.assertNotEqual(str(out[var]), str(base.get(var, "")), key)
+
     def test_the_new_variables_are_consumed_by_the_css(self):
         """A variable nobody reads is not a setting — both CSS sources must use them."""
         css = _css(self._job_with(keep_tables_together=True))
@@ -402,6 +475,173 @@ class ScrollFrameTest(GuiTestCase):
         self.assertIsNone(app.sidebar._scroll_job)
 
 
+class LivePaneTest(GuiTestCase):
+    """The left sidebar: a live 1:1 render of the logical page in its own pane."""
+
+    def test_the_left_pane_is_a_live_type_render(self):
+        # a private settings file, so "starts switched off" is the real default and not
+        # whatever a previous test happened to write into the shared scratch store
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.environ.get("MDPRINT_GUI_SETTINGS")
+            os.environ["MDPRINT_GUI_SETTINGS"] = str(Path(tmp) / "gui.json")
+            self.addCleanup(self._restore_gui_settings, old)
+            app = self.make_app()
+            self.assertFalse(app._live_active(), "it starts switched off")
+            self.assertNotIn(str(app.live_pane), app.main_split.panes())
+            app.set_live_pane(True)
+            self.assertTrue(app.live.sample_mode, "it is a type render, not the sheet")
+            panes = app.main_split.panes()
+            self.assertIn(str(app.live_pane), panes)
+            self.assertEqual(str(app.live_pane), panes[0], "the live pane is leftmost")
+            self.assertTrue(app._live_active())
+
+    @staticmethod
+    def _restore_gui_settings(old):
+        if old is None:
+            os.environ.pop("MDPRINT_GUI_SETTINGS", None)
+        else:
+            os.environ["MDPRINT_GUI_SETTINGS"] = old
+
+    def test_hiding_the_pane_stops_rendering_it(self):
+        app = self.make_app()
+        app.set_live_pane(True)
+        app.set_live_pane(False)
+        self.assertNotIn(str(app.live_pane), app.main_split.panes())
+        self.assertFalse(app._live_active())
+        app._live_pdf("/does/not/exist.pdf", 0.1)      # must be a no-op, not a crash
+        app.set_live_pane(True)
+        self.assertEqual(str(app.live_pane), app.main_split.panes()[0])
+        self.assertTrue(app._live_active())
+
+    def test_the_tick_and_the_menu_stay_in_step(self):
+        app = self.make_app()
+        app.set_live_pane(True)
+        app.set_live_pane(False)
+        self.assertFalse(app.var_live.get())
+        self.assertFalse(app.var_live_menu.get())
+        app.var_live_menu.set(True)
+        app.set_live_pane(app.var_live_menu.get())     # exactly what the menu command does
+        self.assertTrue(app._live_active())
+
+    def test_the_worker_only_renders_the_page_while_the_pane_is_live(self):
+        app = self.make_app()
+        sheet = mock.MagicMock(return_value=Path(app.scratch) / "sheet.pdf")
+        page = mock.MagicMock(return_value=Path(app.scratch) / "page.pdf")
+        with mock.patch.object(gui_app.pipeline, "render_first_sheet", sheet), \
+                mock.patch.object(gui_app.pipeline, "render_first_page", page):
+            app._auto_preview_worker(app.job, str(SAMPLE), "", False)
+            self.assertEqual(page.call_count, 0, "a hidden pane must cost nothing")
+            self.assertEqual(sheet.call_count, 1)
+            app._auto_preview_worker(app.job, str(SAMPLE), "", True)
+            self.assertEqual(page.call_count, 1, "a live pane gets the logical page")
+            self.assertEqual(page.call_args.kwargs.get("pages"), 1)
+        # and the choice survives a restart
+        app.set_live_pane(False)
+        store = json.loads(Path(theme.settings_path()).read_text(encoding="utf-8"))
+        self.assertFalse(store.get("live_pane"))
+
+
+class ContractTest(unittest.TestCase):
+    """The stylesheet and the engine block are a contract: nothing may be dangling."""
+
+    def _sources(self) -> str:
+        from pathlib import Path
+
+        import mdprint
+
+        base = Path(mdprint.__file__).parent / "styles" / "00_base.css"
+        return base.read_text(encoding="utf-8") + cssbuild.ENGINE_BEHAVIOUR
+
+    def test_every_variable_used_is_declared_or_emitted(self):
+        """A `var(--mdp-x)` needs a source, or the setting behind it is invisible.
+
+        The base sheet read `--mdp-column-width` and `--mdp-table-spacing` without
+        declaring them: no style could see them and the variable table never listed them.
+        """
+        sources = self._sources()
+        declared = set(re.findall(r"(--mdp-[a-z0-9-]+)\s*:", sources))
+        job = _job()
+        style = get_style(job.css.style_id or None)
+        emitted = set(cssbuild.override_vars(job, style, geometry.resolve(job, style)))
+        for name in sorted(set(re.findall(r"var\((--mdp-[a-z0-9-]+)", sources))):
+            with self.subTest(var=name):
+                self.assertTrue(name in declared or name in emitted,
+                                f"{name} is used but neither declared nor emitted")
+        self.assertIn("--mdp-column-width", declared)
+        self.assertIn("--mdp-table-spacing", declared)
+
+    def test_no_dead_variable_is_scaled(self):
+        """Scaling a variable nobody reads is work that cannot show up anywhere."""
+        sources = self._sources()
+        for name in cssbuild.SCALED_LENGTH_VARS + cssbuild.SCALED_PAD_VARS:
+            with self.subTest(var=name):
+                self.assertIn(f"var({name}", sources, f"{name} is scaled but never used")
+
+    def test_dead_options_are_gone(self):
+        """An option nothing reads costs a row, a flag and a preset slot.
+
+        `sheet.gutter_mm` (and `--gutter-mm`) was written by the field, the CLI and every
+        preset and read by nothing at all — `sheet.gap_mm` is the space between pages.
+        """
+        import dataclasses
+
+        from mdprint import spec
+
+        names = {f.name for f in dataclasses.fields(spec.SheetSpec)}
+        self.assertNotIn("gutter_mm", names)
+        self.assertFalse([f.key for f in F.FIELDS if "gutter" in f.key])
+
+
+class ContrastTest(unittest.TestCase):
+    """"Style presets are not readable" was a measurement: 1.0–1.4:1 on the light canvas."""
+
+    LIGHT_CANVAS = "#dcdce0"          # theme.WELL_BG, light
+    DARK_CANVAS = "#15181c"           # theme.WELL_BG, dark
+
+    def test_the_gallery_text_is_readable_in_both_themes(self):
+        for ink, name in ((widgets.CANVAS_INK["light"], "ink/light"),
+                          (widgets.CANVAS_INK_DIM["light"], "dim/light")):
+            with self.subTest(ink=name):
+                ratio = widgets.contrast_ratio(ink, self.LIGHT_CANVAS)
+                self.assertGreaterEqual(ratio, 4.5, f"{name} is {ratio:.2f}:1")
+        for ink, name in ((widgets.CANVAS_INK["dark"], "ink/dark"),
+                          (widgets.CANVAS_INK_DIM["dark"], "dim/dark")):
+            with self.subTest(ink=name):
+                ratio = widgets.contrast_ratio(ink, self.DARK_CANVAS)
+                self.assertGreaterEqual(ratio, 4.5, f"{name} is {ratio:.2f}:1")
+
+    def test_the_note_over_a_sample_is_readable_on_paper(self):
+        ratio = widgets.contrast_ratio(widgets.CARD_NOTE_INK, "#ffffff")
+        self.assertGreaterEqual(ratio, 4.5, f"the sample note is {ratio:.2f}:1")
+
+    def test_the_old_literals_would_fail_this(self):
+        """Guard the guard: the colours that made the gallery unreadable are still gone."""
+        for literal in ("#dddddd", "#bbbbbb", "#cfcfcf"):
+            ratio = widgets.contrast_ratio(literal, self.LIGHT_CANVAS)
+            self.assertLess(ratio, 2.0, f"{literal} was supposed to be unreadable")
+
+
+class StyleListTest(GuiTestCase):
+    """The style list in the left column: columns must fit, or be reachable."""
+
+    def test_the_style_tree_fits_or_can_be_scrolled_sideways(self):
+        """305 px of columns in a 247 px tree hid the "pt" column with no way to reach it."""
+        app = self.make_app()
+        self.assertTrue(str(app.tree_styles.cget("xscrollcommand")),
+                        "the style list needs a horizontal scrollbar")
+        total = sum(int(app.tree_styles.column(column, "width"))
+                    for column in ("#0", "id", "pt"))
+        self.assertLessEqual(total, 250, f"{total} px of columns in a ~250 px tree")
+
+    def test_the_left_descriptions_wrap_to_their_column(self):
+        app = self.make_app()
+        for widget in (app.label_preset, app.label_style):
+            configure = widget.bind("<Configure>")
+            self.assertTrue(configure, f"{widget} does not re-wrap on resize")
+            self.assertLessEqual(int(widget.cget("wraplength")), 260,
+                                 "a fixed wrap wider than the column clips the text")
+
+
 class SliderWidgetTest(GuiTestCase):
     """The Tk side: a range widget that keeps the entry as the source of truth."""
 
@@ -416,12 +656,14 @@ class SliderWidgetTest(GuiTestCase):
         them really is mapped and inside the pane, rather than trusting a screenshot.
         """
         app = self.make_app()
-        app.deiconify()                  # a withdrawn window has no real pane geometry
+        app.state("normal")              # geometry() is ignored while the window is zoomed
+        app.geometry("1600x950")         # a normal working window, and a withdrawn one
+        app.deiconify()                  # has no real pane geometry
         app.update()
         app.update_idletasks()
         side = app.sidebar
-        if side.winfo_width() < 250:
-            self.skipTest(f"no real sidebar geometry here ({side.winfo_width()} px)")
+        if side.winfo_width() < 280:
+            self.skipTest(f"no room for a sidebar on this screen ({side.winfo_width()} px)")
         left, right = side.winfo_rootx(), side.winfo_rootx() + side.winfo_width()
         seen = 0
         for section, form in app.forms.items():
@@ -484,20 +726,74 @@ class SliderWidgetTest(GuiTestCase):
         form = app.forms["Headings"]
         form.set_effective({self.KEY: "0.34mm"})
         self.assertAlmostEqual(form.scale_vars[self.KEY].get(), 0.34, places=6)
-        self.assertIn("0.34mm", form.hints[self.KEY].cget("text"))
+        self.assertIn("in force: 0.34mm", form.hints[self.KEY],
+                      "the tooltip text carries the sentence")
+        self.assertEqual(form.values[self.KEY].cget("text"), "0.34mm",
+                         "and the row shows the number without hovering")
         self.assertEqual(form.vars[self.KEY].get(), "",
                          "showing the value must not write it into the job")
         form.read()
         self.assertIsNone(app.job.content.heading_gap_mm)
 
+    def test_the_hint_is_a_tooltip_not_a_row(self):
+        """A permanent grey line under every field doubled the sidebar's height."""
+        app = self.make_app()
+        form = app.forms["Headings"]
+        self.assertTrue(all(isinstance(text, str) for text in form.hints.values()))
+        for key in form.hints:
+            self.assertTrue(form.tips.get(key), f"{key} has no tooltip")
+        tip = form.tips[self.KEY][0]
+        self.assertIn("heading", tip.text().lower())
+        tip._show()
+        self.assertIsNotNone(tip.window, "the tooltip should open on demand")
+        tip._hide()
+        self.assertIsNone(tip.window, "and close again")
+
+    def test_the_pin_is_a_small_mark(self):
+        app = self.make_app()
+        form = app.forms["Headings"]
+        self.assertNotIn(self.KEY, form.lock_marks,
+                         "an unpinned row has no mark widget until it is hovered")
+        mark = form.pin_mark(self.KEY)          # what a hover does
+        self.assertEqual(mark.cget("text"), "▪")
+        self.assertEqual(mark.cget("foreground"), form.PIN_OFF)
+        self.assertTrue(mark.bind("<Button-1>"), "the mark must be clickable")
+        form._toggle_lock(self.KEY)             # exactly what the click handler does
+        app.update()
+        self.assertEqual(mark.cget("foreground"), form.PIN_ON)
+        self.assertTrue(form.lock_vars[self.KEY].get())
+        self.assertIn(self.KEY, app.locks)
+        form.hover_row(self.KEY)                # hovering again repaints, does not rebuild
+        self.assertIs(form.pin_mark(self.KEY), mark)
+        self.assertIn(self.KEY, app.locks)
+
+    def test_a_tooltip_does_not_outlive_the_window(self):
+        """The bubble is a Toplevel: it must go when the window it belongs to goes."""
+        import tkinter as tk
+
+        app = self.make_app()
+        form = app.forms["Headings"]
+        tip = form.tips[self.KEY][0]
+        tip._show()
+        window = tip.window
+        self.assertTrue(window.winfo_exists())
+        app.destroy()
+        try:
+            alive = bool(window.winfo_exists())
+        except tk.TclError:
+            alive = False
+        self.assertFalse(alive, "a tooltip outlived its window")
+
     def test_the_hint_names_the_value_it_goes_back_to(self):
         app = self.make_app()
         form = app.forms["Headings"]
         form.set_effective({self.KEY: "0.34mm"})
-        self.assertIn("in force: 0.34mm", form.hints[self.KEY].cget("text"))
+        self.assertIn("in force: 0.34mm", form.hints[self.KEY])
         form.vars[self.KEY].set("1.2")
-        self.assertIn("overridden", form.hints[self.KEY].cget("text"),
-                      "typing a value is an override and the hint must say so")
+        self.assertIn("overridden", form.hints[self.KEY],
+                      "typing a value is an override and the tooltip must say so")
+        self.assertEqual(form.values[self.KEY].cget("text"), "",
+                         "with an override the box itself carries the number")
         self.assertEqual(form.resets[self.KEY].cget("text"), "↺",
                          "the button is three characters wide: no value in it")
 

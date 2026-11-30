@@ -59,6 +59,7 @@ from .widgets import (
     SheetMap,
     StylePicker,
     StyleSwatch,
+    Tooltip,
     TypeSampleWindow,
 )
 
@@ -154,6 +155,9 @@ class MdprintGui(tk.Tk):
         self._sample_pending = False             # a change arrived while it was rendering
         self._sample_fp: tuple | None = None     # settings the shown sample was rendered for
         self._sample_window = None               # detached, live type sample (Toplevel)
+        #: the left live pane: shown/ticked state (the menu reads it before the layout
+        #: exists, so it is seeded here from the same gui.json the pane reads)
+        self._live_shown = bool(theme.load_settings().get("live_pane", False))
         # scratch for preview bitmaps, style samples and the warm browser profile
         self.scratch = cachelib.cache_dir()
         self.scratch.mkdir(parents=True, exist_ok=True)
@@ -348,6 +352,10 @@ class MdprintGui(tk.Tk):
         menu.add_cascade(label="Styles", menu=style_menu)
 
         view_menu = tk.Menu(menu, tearoff=False)
+        self.var_live_menu = tk.BooleanVar(value=bool(self._live_shown))
+        view_menu.add_checkbutton(label="Live type pane (left)", variable=self.var_live_menu,
+                                  command=lambda: self.set_live_pane(self.var_live_menu.get()))
+        view_menu.add_separator()
         for theme_id, label in theme.THEMES.items():
             view_menu.add_radiobutton(label=label, value=theme_id, variable=self.var_theme,
                                       command=lambda t=theme_id: self.set_theme(t))
@@ -487,9 +495,14 @@ class MdprintGui(tk.Tk):
             listing.bind("<Double-Button-1>", lambda _e: self.preset_apply())
             self.preset_lists[kind] = listing
         self.list_presets = self.preset_lists["output"]     # the set-up list (compat)
-        self.label_preset = ttk.Label(preset_pane, text="", wraplength=330, justify="left",
+        self.label_preset = ttk.Label(preset_pane, text="", wraplength=248, justify="left",
                                       style="Hint.TLabel")
         self.label_preset.pack(fill="x", pady=(4, 2))
+        # wrap to whatever the column is: a fixed 330 px wrap in a 267 px column clipped the
+        # right end of every long line
+        self.label_preset.bind(
+            "<Configure>",
+            lambda e: e.widget.configure(wraplength=max(120, e.width - 8)))
         box = ttk.Frame(preset_pane)
         box.pack(fill="x")
         row = ttk.Frame(box)
@@ -526,10 +539,19 @@ class MdprintGui(tk.Tk):
         self.tree_styles.heading("#0", text="Style")
         self.tree_styles.heading("id", text="ID")
         self.tree_styles.heading("pt", text="pt")
-        self.tree_styles.column("#0", width=150)
-        self.tree_styles.column("id", width=110, anchor="w")
-        self.tree_styles.column("pt", width=45, anchor="e")
-        self.tree_styles.pack(fill="x", padx=4, pady=(4, 0))
+        # Fixed columns that added up to 305 px in a 247 px tree hid the "pt" column and
+        # clipped the long ids (the same value also appears in the card meta line), with no
+        # way to reach them: slim them and give the tree a horizontal scrollbar.
+        self.tree_styles.column("#0", width=118, stretch=False)
+        self.tree_styles.column("id", width=86, anchor="w", stretch=False)
+        self.tree_styles.column("pt", width=34, anchor="e", stretch=False)
+        tree_box = ttk.Frame(box)
+        tree_box.pack(fill="x", padx=4, pady=(4, 0))
+        style_hsb = ttk.Scrollbar(tree_box, orient="horizontal",
+                                 command=self.tree_styles.xview)
+        self.tree_styles.configure(xscrollcommand=style_hsb.set)
+        self.tree_styles.pack(fill="x")
+        style_hsb.pack(fill="x")
         self.tree_styles.bind("<<TreeviewSelect>>", lambda _e: self.on_style_select())
         head = ttk.Frame(box)
         head.pack(fill="x", pady=(4, 0))
@@ -550,9 +572,12 @@ class MdprintGui(tk.Tk):
                    command=self.open_style_picker).pack(side="right", padx=4)
         self.swatch = StyleSwatch(box)
         self.swatch.pack(fill="both", expand=True, pady=(2, 0))
-        self.label_style = ttk.Label(box, text="", wraplength=320,
+        self.label_style = ttk.Label(box, text="", wraplength=248,
                                      style="Hint.TLabel", justify="left")
         self.label_style.pack(fill="x", pady=(4, 0))
+        self.label_style.bind(
+            "<Configure>",
+            lambda e: e.widget.configure(wraplength=max(120, e.width - 8)))
 
     def _build_right(self, right: ttk.Frame) -> None:
         # the action bar is packed first so Tk can never clip it
@@ -604,6 +629,37 @@ class MdprintGui(tk.Tk):
         main = ttk.Frame(split)
         main_split = ttk.PanedWindow(main, orient="horizontal")
         main_split.pack(fill="both", expand=True)
+        self.main_split = main_split
+
+        # ---- left sidebar: a live 1:1 render of the logical page
+        # Its own pane, so the type you are setting stays in view while the CSS sidebar
+        # scrolls; the imposed sheet keeps the centre pane.  It rides the same debounce as
+        # the auto-preview but only renders while it is on screen and ticked — a second
+        # browser render per edit is worth watching (≈+0.35 s), not paying for blind.
+        settings = theme.load_settings()
+        live_side = ttk.LabelFrame(main_split, text="Live type (1:1)", padding=2)
+        live_head = ttk.Frame(live_side)
+        live_head.pack(fill="x")
+        # off by default: five panes squeeze the options sidebar below the width a slider
+        # row needs on a 1500 px window, and a second browser render per edit should be a
+        # decision.  Switch it on once (the tick or the Theme menu) and it stays on.
+        self.var_live = tk.BooleanVar(value=bool(settings.get("live_pane", False)))
+        ttk.Checkbutton(live_head, text="Live", variable=self.var_live,
+                        command=self.set_live_pane).pack(side="left")
+        Tooltip(live_head.winfo_children()[-1],
+                "render the logical page at 1:1 while you edit; unticking hides this pane "
+                "(a second browser render per edit, so it is switched separately)")
+        ttk.Button(live_head, text="Pop out", width=8,
+                   command=self.action_show_sample).pack(side="right")
+        self.live = PdfPreview(live_side, self.scratch, sample_mode=True,
+                               on_pdf_guides=self._pdf_guides_changed)
+        self.live.pack(fill="both", expand=True)
+        # a modest *request* (the preview inside would ask for 430 px and squeeze the
+        # options sidebar on a window that is not maximised) — the sash still drags it
+        # wider, and a PanedWindow hands extra space out by weight
+        live_side.configure(width=260, height=420)
+        live_side.pack_propagate(False)
+        self._live_shown = bool(settings.get("live_pane", False))
 
         # ---- centre: page preview on top, geometry readout beneath it
         centre = ttk.Frame(main_split)
@@ -636,7 +692,7 @@ class MdprintGui(tk.Tk):
         # ---- right sidebar 1: CSS options (full height)
         # The look settings — every format section and the CSS variables — live
         # here, scrolling in a pane of their own.
-        css_side = ScrollFrame(main_split)
+        css_side = ScrollFrame(main_split, width=320)
         self.sidebar = css_side          # tools/tests scroll it for the vars table
         side = css_side.inner
         for section in F.SECTIONS_FORMAT:
@@ -683,7 +739,7 @@ class MdprintGui(tk.Tk):
         self.map = SheetMap(mapbox, height=120, max_sheets=1)
         self.map.pack(fill="both", expand=True)
 
-        out_scroll = ScrollFrame(out_side)
+        out_scroll = ScrollFrame(out_side, width=290)
         out_scroll.pack(fill="both", expand=True)
         notebook = out_scroll.inner
         self.notebook = notebook
@@ -710,9 +766,13 @@ class MdprintGui(tk.Tk):
             form = self.forms[tab]
             self._output_snapshot[tab] = {k: str(v.get()) for k, v in form.vars.items()}
 
+        main_split.add(live_side, weight=1)     # it yields to the sidebars when space is short
         main_split.add(centre, weight=4)
         main_split.add(css_side, weight=2)
         main_split.add(out_side, weight=2)
+        self.live_pane = live_side
+        if not self._live_shown:
+            main_split.forget(live_side)
 
         # ---------------------------------------------------------- log
         bottom = ttk.Frame(split)
@@ -1788,10 +1848,12 @@ class MdprintGui(tk.Tk):
         job = presets.capture(self.job)              # snapshot for the worker thread
         source = self.job.inputs[0]
         style_dir = self.job.css.style_dir
+        live = self._live_active()                   # read the tick on the main thread
         threading.Thread(target=self._auto_preview_worker,
-                         args=(job, source, style_dir), daemon=True).start()
+                         args=(job, source, style_dir, live), daemon=True).start()
 
-    def _auto_preview_worker(self, job: Job, source: str, style_dir: str) -> None:
+    def _auto_preview_worker(self, job: Job, source: str, style_dir: str,
+                             live: bool = False) -> None:
         started = time.perf_counter()
         try:
             style = get_style(job.css.style_id or None, style_dir or None)
@@ -1802,6 +1864,18 @@ class MdprintGui(tk.Tk):
             self._queue.put(("auto", (str(pdf), time.perf_counter() - started)))
         except Exception as exc:
             self._queue.put(("auto_error", str(exc)))
+            return
+        if not live:
+            return
+        # the left pane wants the *logical* page at 1:1 — a second render, which is why
+        # it is gated on the pane being visible
+        try:
+            page = pipeline.render_first_page(job, source, style=style,
+                                              char_limit=SAMPLE_CHARS, pages=1)
+            self._queue.put(("auto_sample", (str(page),
+                                             time.perf_counter() - started)))
+        except Exception as exc:
+            self._queue.put(("auto_sample_error", str(exc)))
 
     def _auto_preview_done(self, pdf: str, seconds: float) -> None:
         self._auto_running = False
@@ -1822,6 +1896,45 @@ class MdprintGui(tk.Tk):
         if self._auto_pending:
             self._auto_pending = False
             self._maybe_auto_preview()
+
+    # ------------------------------------------------------------------ live pane
+    def _live_active(self) -> bool:
+        """Render the left pane only while it is on screen and ticked."""
+        return bool(self._live_shown) and bool(self.var_live.get())
+
+    def set_live_pane(self, shown: bool | None = None) -> None:
+        """Show or hide the left live pane (the tick and the View menu both land here)."""
+        shown = bool(self.var_live.get()) if shown is None else bool(shown)
+        was = self._live_shown
+        self._live_shown = shown
+        self.var_live.set(shown)
+        split, pane = getattr(self, "main_split", None), getattr(self, "live_pane", None)
+        if split is not None and pane is not None:
+            try:
+                if shown:
+                    split.insert(0, pane, weight=1)
+                else:
+                    split.forget(pane)
+            except tk.TclError as exc:
+                self.log.write(f"Live pane: {exc}", "warn")
+        theme.save_settings({"live_pane": shown})
+        if getattr(self, "var_live_menu", None) is not None:
+            self.var_live_menu.set(shown)
+        self.live.label_info.configure(text="live · logical page 1" if shown else "paused")
+        if shown and not was:
+            self._auto_fingerprint = None      # it has never rendered: ask for one now
+            self._maybe_auto_preview()
+
+    def _live_pdf(self, pdf: str, seconds: float) -> None:
+        """The worker finished a logical-page render: show it, unless it went away."""
+        if not self._live_active():
+            return
+        try:
+            self.live.load_pdf(pdf)
+            self.live.label_info.configure(
+                text=f"live · {seconds * 1000:.0f} ms · logical page 1")
+        except Exception as exc:
+            self.log.write(f"Live pane render failed: {exc}", "warn")
 
     # ------------------------------------------------------------------ type sample
     def sample_window(self):
@@ -2041,6 +2154,10 @@ class MdprintGui(tk.Tk):
                 elif kind == "auto_error":
                     self._auto_running = False
                     self.log.write(f"Auto-preview failed: {payload}", "err")
+                elif kind == "auto_sample":
+                    self._live_pdf(*payload)
+                elif kind == "auto_sample_error":
+                    self.log.write(f"Live pane render failed: {payload}", "warn")
                 elif kind == "swatch_img":
                     self._swatch_img(*payload)
                 elif kind == "swatch_idle":

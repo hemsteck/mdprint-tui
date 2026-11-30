@@ -87,6 +87,7 @@
   --mdp-heading-transform: none;  /* uppercase | none */
 
   /* ---- lists ------------------------------------------------------------- */
+  --mdp-list-size: 1em;           /* list text size (multiplier of the body size) */
   --mdp-list-indent: 1.8mm;
   --mdp-list-step: 1.45mm;
   --mdp-list-gap: 0.07mm;
@@ -129,7 +130,6 @@
 
   /* ---- blockquotes & callouts -------------------------------------------- */
   --mdp-quote-size: 1em;
-  --mdp-quote-indent: 0.6mm;
   --mdp-quote-pad: 0.12mm 0.25mm 0.12mm 0.6mm;
   --mdp-quote-bg: #f7f7f7;
   --mdp-quote-border: 0.6pt solid var(--mdp-ink-2);
@@ -149,6 +149,11 @@
   --mdp-title-rule: 0.7pt solid var(--mdp-ink);
   --mdp-measure: auto;            /* extra max-width for text (e.g. 38em) */
   --mdp-img-scale: 1;             /* image max-width multiplier */
+  /* one text column in mm — the engine injects the real number; declared here so the
+     stylesheet is self-contained and the variable table can show it */
+  --mdp-column-width: 0mm;
+  /* margin around a table: the block gap unless a Table spacing is set */
+  --mdp-table-spacing: var(--mdp-block-gap, 0.3mm);
   --mdp-margin-ratio: 0.028;      /* default page margin: ratio x short page edge */
   --mdp-tab-size: 4;              /* spaces per tab character in code blocks */
   --mdp-table-break: auto;        /* auto | avoid — keep a table on one page */
@@ -290,6 +295,7 @@ dl > dd + dt { margin-top: 0.14mm; }
 
 /* ------------------------------------------------------------------ lists */
 ul, ol { margin: 0.10mm 0 var(--mdp-para-gap); padding: 0 0 0 var(--mdp-list-indent);
+         font-size: var(--mdp-list-size, 1em);
          border-left: var(--mdp-list-rule); }
 ul { list-style-type: var(--mdp-marker-char); }
 ol { list-style-type: var(--mdp-ol-marker); }

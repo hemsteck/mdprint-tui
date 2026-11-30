@@ -24,7 +24,7 @@ FONT_EXT = (".ttf", ".otf", ".woff2", ".woff")
 SCALED_LENGTH_VARS = (
     "--mdp-para-gap", "--mdp-block-gap", "--mdp-heading-gap-above",
     "--mdp-heading-gap-below", "--mdp-list-indent", "--mdp-list-step",
-    "--mdp-list-gap", "--mdp-hr-gap", "--mdp-quote-indent",
+    "--mdp-list-gap", "--mdp-hr-gap",
 )
 # Style variables holding a whitespace list of lengths only.
 SCALED_PAD_VARS = (
@@ -47,6 +47,29 @@ def _fmt(n: float) -> str:
 
 #: a bare hex colour as a human types it: "333", "1f3a5f", "3338"
 BARE_HEX = re.compile(r"[0-9a-fA-F]{3,8}")
+
+
+_NUMBER = re.compile(r"[-+]?\d+(?:[.,]\d+)?")
+
+
+def box_value(text: str = "", uniform_mm: float | None = None) -> str:
+    """A CSS box value (padding/margin) from "all the same" or "T,R,B,L".
+
+    ``"1"`` → ``1mm`` (all sides) · ``"1,2,3,4"`` or ``"1 2 3 4"`` →
+    ``1mm 2mm 3mm 4mm`` (top, right, bottom, left) · ``"1 2"`` → ``1mm 2mm``
+    (vertical, horizontal — CSS's own two-value form).  Anything else is passed
+    through verbatim, so a hand-written ``"0.12mm 0.2mm"``, ``"0.4em"`` or
+    ``inherit`` keeps working.  No text and no uniform value → ``""`` (the style decides).
+    """
+    raw = str(text or "").strip()
+    if raw:
+        parts = [p for p in re.split(r"[,\s]+", raw) if p]
+        if 1 <= len(parts) <= 4 and all(_NUMBER.fullmatch(p) for p in parts):
+            return " ".join(f"{p}mm" for p in parts)
+        return raw
+    if uniform_mm is not None:
+        return f"{_fmt(float(uniform_mm))}mm"
+    return ""
 
 
 def _css_value(raw) -> str:
@@ -173,6 +196,7 @@ table.mdp-table-wrap-right{float:right;width:48%;margin:var(--mdp-table-spacing,
 td.mdp-num,th.mdp-num{text-align:right;font-variant-numeric:tabular-nums}
 td.mdp-center,th.mdp-center{text-align:center}
 li.mdp-task{list-style:none}
+ul,ol{font-size:var(--mdp-list-size,1em)}
 .mdp-box{display:inline-block;width:1.6mm;height:1.6mm;border:0.35pt solid currentColor;
   margin-right:0.5mm;vertical-align:-0.1mm}
 li.mdp-done-item>.mdp-box{background:currentColor}
@@ -321,6 +345,10 @@ def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
     if c.list_step_mm is not None:
         out["--mdp-list-step"] = f"{_fmt(c.list_step_mm)}mm"
     if c.list_scale != 1.0 or f != 1.0:
+        # the list's *text* too — scaling only the indent and the 0.07mm gap made the
+        # control look dead next to the code/table/quote multipliers
+        if c.list_scale != 1.0:
+            out["--mdp-list-size"] = f"{_fmt(c.list_scale)}em"
         for name in ("--mdp-list-indent", "--mdp-list-step", "--mdp-list-gap"):
             if name in out:
                 continue
@@ -383,8 +411,14 @@ def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
     for name, value in code_borders.get(str(c.code_border), {}).items():
         out[name] = value
 
-    if c.cell_pad:
-        out["--mdp-cell-pad"] = _css_value(c.cell_pad)
+    if c.cell_pad or c.cell_pad_mm is not None:
+        out["--mdp-cell-pad"] = box_value(c.cell_pad, c.cell_pad_mm)
+    if c.code_pad or c.code_pad_mm is not None:
+        out["--mdp-code-pad"] = box_value(c.code_pad, c.code_pad_mm)
+    if c.quote_pad or c.quote_pad_mm is not None:
+        out["--mdp-quote-pad"] = box_value(c.quote_pad, c.quote_pad_mm)
+    if c.block_gap_mm is not None:
+        out["--mdp-block-gap"] = f"{_fmt(float(c.block_gap_mm))}mm"
     if c.table_layout in ("fixed", "auto"):
         out["--mdp-table-layout"] = c.table_layout
     if c.keep_tables_together:

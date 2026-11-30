@@ -135,12 +135,20 @@ class ContentSpec:
     # ---- code --------------------------------------------------------------
     code_bg: str = ""                   # --mdp-code-bg
     code_border: str = "style"          # style|none|left|full
+    code_pad_mm: float | None = None    # --mdp-code-pad, all sides
+    code_pad: str = ""                  # --mdp-code-pad, "T,R,B,L" in mm (wins)
 
     # ---- tables ------------------------------------------------------------
-    cell_pad: str = ""                  # --mdp-cell-pad, e.g. "0.12mm 0.2mm"
+    cell_pad: str = ""                  # --mdp-cell-pad, "T,R,B,L" in mm (wins)
+    cell_pad_mm: float | None = None    # --mdp-cell-pad, all sides
     head_bg: str = ""                   # --mdp-head-bg
     table_layout: str = "style"         # style|fixed|auto
     keep_tables_together: bool = False  # no table is split across a page
+
+    # ---- boxes around blocks (quotes, figures, rules) ----------------------
+    quote_pad_mm: float | None = None   # --mdp-quote-pad, all sides
+    quote_pad: str = ""                 # --mdp-quote-pad, "T,R,B,L" in mm (wins)
+    block_gap_mm: float | None = None   # --mdp-block-gap: space around a block
 
     # ---- document ----------------------------------------------------------
     chapter_breaks: bool = False        # every h1 starts a new page
@@ -161,7 +169,6 @@ class SheetSpec:
     pages_per_sheet: int | None = None  # logical pages per printed sheet
                                         # (nup: both sides add up; duplex=False → per face)
     gap_mm: float = 0.0                 # gap between imposed pages
-    gutter_mm: float = 0.0              # extra spine-side gap for booklets
     paper_thickness_mm: float = 0.0     # one sheet, for the spine estimate and creep
     creep_mm: float = 0.0               # booklet creep: shift of the innermost leaf (mm);
                                         # 0 + a thickness derives it from the leaf count

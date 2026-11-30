@@ -35,7 +35,6 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--single-sided", dest="duplex", action="store_false")
     p.add_argument("--flip", choices=("short", "long"), default="short")
     p.add_argument("--gap-mm", type=float, default=0.0, help="gap between the pages")
-    p.add_argument("--gutter-mm", type=float, default=0.0)
     p.add_argument("--paper-thickness", type=float, default=0.0, metavar="MM",
                    help="one sheet, in mm (0.10 for 100 g/m²) — gives the booklet spine "
                         "estimate and, with --creep left empty, the creep compensation")
@@ -292,7 +291,7 @@ def job_from_args(args) -> Job:
         pages_per_sheet=(args.pages_per_sheet if args.pages_per_sheet is not None
                          else (1 if (args.mode or "pages") == "pages" else None)),
         rows=args.rows, cols=args.cols,
-        gap_mm=args.gap_mm, gutter_mm=args.gutter_mm, guides=args.guides,
+        gap_mm=args.gap_mm, guides=args.guides,
         paper_thickness_mm=float(getattr(args, "paper_thickness", 0.0) or 0.0),
         creep_mm=float(getattr(args, "creep", 0.0) or 0.0),
         signature_pages=int(getattr(args, "signature", 0) or 0),

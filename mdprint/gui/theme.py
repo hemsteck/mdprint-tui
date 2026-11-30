@@ -223,11 +223,9 @@ def _style_light(root: tk.Misc, style: ttk.Style) -> None:
               foreground=[("selected", "#ffffff")])
     style.configure("Treeview.Heading", background="#dcdce2", relief="raised", padding=2)
     style.configure("Status.TLabel", foreground=fg, relief="sunken", padding=(4, 1))
-    style.configure("Hint.TLabel", foreground="#6b6878")
+    style.configure("Hint.TLabel", foreground="#5a5768")
     style.configure("Section.TLabel", font=(FONT_UI, 10, "bold"),
                     foreground="#0a58c8", padding=(0, 4, 0, 2))
-    style.configure("Lock.TCheckbutton", font=(FONT_UI, 7), foreground="#8a5a00",
-                    background=bg)
 
 
 def _style_dark(root: tk.Misc, style: ttk.Style) -> None:
@@ -293,8 +291,6 @@ def _style_dark(root: tk.Misc, style: ttk.Style) -> None:
     style.configure("Hint.TLabel", foreground="#93a0b0")
     style.configure("Section.TLabel", font=(FONT_UI, 10, "bold"),
                     foreground="#7fb0e0", padding=(0, 4, 0, 2))
-    style.configure("Lock.TCheckbutton", font=(FONT_UI, 7), foreground="#d8a24a",
-                    background=opacity)
 
 
 def _memory(widget: tk.Misc) -> dict:

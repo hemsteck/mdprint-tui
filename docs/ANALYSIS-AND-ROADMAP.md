@@ -386,3 +386,25 @@ lazily (visible sections first, the rest on idle) — not to raise the number.
 8. Remove the duplicate import and the four dead helpers; add `ruff` (B10, I10).
 9. `pyproject.toml` + console entry point (I13).
 10. Browser-free CI job + the cache-key regression test (I14, I7).
+
+### The dense sidebar, the live pane and the padding pairs (v1.5) — how each is proven
+
+| Change | Proof |
+|:--|:--|
+| An element scale resizes that element's *text* | `out/_shots/scale_probe.py` builds the same document twice (all scales 1.0 vs 1.6) and reads the font size per element out of the PDF: heading/quote/table/code 1.60×, list 1.60× after `--mdp-list-size` |
+| Hints are tooltips, not rows | `test_the_hint_is_a_tooltip_not_a_row` (a string per field, a tooltip per row, opens on demand and closes) + `test_a_tooltip_does_not_outlive_the_window`; the measured effect is 5476 → 3784 px of sidebar |
+| The pin is a mark | `test_the_pin_is_a_small_mark` — `▪`, `PIN_OFF` → `PIN_ON` on click, `lock_vars`/`app.locks` still the state anyone reads |
+| The value in force is visible | `test_the_value_in_force_is_shown_without_becoming_an_override` — the readout shows `0.34mm` while the box stays empty and the job keeps `None`; overridden → the readout clears and the tooltip says so |
+| Padding: all the same or four values | `test_padding_all_the_same_or_four_values` (`"1"`/`"1,2,3,4"`/`"1 2"`/pass-through) + `test_the_four_value_padding_wins_over_the_uniform_one` + the four sliders reported as `setting` in the variable table |
+| The live pane is real and costs nothing while hidden | `LivePaneTest` — off by default, leftmost when switched on, worker renders the logical page only when `live` is passed, the choice survives a restart in gui.json |
+| Every slider row fits the pane | `test_every_slider_row_is_fully_visible_in_the_sidebar` — every scale mapped, ≥120 px, its ↺ button inside the pane (this is what caught the 100 px squeeze and the sidebar that had to request its width) |
+
+### The audit fixes (v1.5) — two read-only subagents, every claim re-checked
+
+| Finding | Proof it is fixed |
+|:--|:--|
+| `--mdp-column-width` / `--mdp-table-spacing` were used but declared nowhere | `ContractTest.test_every_variable_used_is_declared_or_emitted` walks every `var(--mdp-…)` in `00_base.css` + `ENGINE_BEHAVIOUR` and fails on one that is neither declared nor emitted |
+| `--mdp-quote-indent` was declared and scaled but read by nothing | removed from the base `:root` and `SCALED_LENGTH_VARS`; `test_no_dead_variable_is_scaled` keeps the list honest |
+| `sheet.gutter_mm` / `--gutter-mm` did nothing (no reader in geometry, impose, cssbuild, pipeline) | removed from spec/CLI/field table; `test_dead_options_are_gone` pins the absence |
+| The style catalogue and sample were unreadable on the light theme (canvas literals at 1.0–1.4:1) | theme-aware `CANVAS_INK` + `_mdp_redraw`; `ContrastTest` asserts ≥4.5:1 for every canvas ink in both themes and that the old literals still fail |
+| The style tree's columns (305 px) did not fit its 247 px column and hid "pt" | slimmer columns (118+86+34) plus a horizontal scrollbar; the preset/style labels wrap to their measured width |

@@ -12,6 +12,39 @@ from ..spec import MODE_PRESETS
 from ..tui import fields as F
 from . import theme
 
+#: Canvas *items* keep the colours they were drawn with — the theme walk reaches widget
+#: options, not `create_text` fills.  So the few canvas surfaces pick their ink from the
+#: window's theme themselves, the way SheetMap.COLORS does.  The old literals
+#: (#bbbbbb / #cfcfcf / #dddddd) measured 1.0–1.4:1 against the light canvas, i.e. invisible
+#: text: that is the "style presets are not readable" report.  9pt text wants 4.5:1.
+CANVAS_INK = {"light": "#3a3f47", "dark": "#c9d1d9"}
+CANVAS_INK_DIM = {"light": "#5a5768", "dark": "#8b93a0"}
+#: the note printed *over* a rendered sample sits on paper, which is light in both themes
+CARD_NOTE_INK = "#3a3f47"
+
+
+def canvas_ink(widget, dim: bool = False) -> str:
+    """A readable canvas text colour for the widget's current theme."""
+    try:
+        dark = str(getattr(widget.winfo_toplevel(), "_mdp_theme", "light")) == "dark"
+    except tk.TclError:
+        dark = False
+    return (CANVAS_INK_DIM if dim else CANVAS_INK)["dark" if dark else "light"]
+
+
+def contrast_ratio(fg: str, bg: str) -> float:
+    """WCAG contrast between two #rrggbb colours (used by the readability test)."""
+
+    def lum(colour: str) -> float:
+        colour = colour.lstrip("#")
+        parts = [int(colour[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        channels = [p / 12.92 if p <= 0.03928 else ((p + 0.055) / 1.055) ** 2.4
+                    for p in parts]
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+    bright, dark = sorted((lum(fg), lum(bg)), reverse=True)
+    return (bright + 0.05) / (dark + 0.05)
+
 #: labels for the overlay levels; the token is what the job/PDF carries
 LEVEL_TEXT = {
     "off": "off",
@@ -28,17 +61,20 @@ class ScrollFrame(ttk.Frame):
 
     The wheel works anywhere over the pane (Enter/Leave route the binding), scrolls a
     fixed-sized step and Shift+wheel scrolls sideways, so a sidebar full of option rows
-    is usable without hunting for the scrollbar.
+    is usable without hunting for the scrollbar.  `width` is the pane's *initial* width
+    request — a PanedWindow sizes panes from what they ask for, so a sidebar that must
+    hold a slider row (label + range + box + buttons) has to ask for the room.
     """
 
     WHEEL_STEP = 18            # px per wheel unit
 
-    def __init__(self, master, **kw):
+    def __init__(self, master, width: int | None = None, **kw):
         super().__init__(master, **kw)
         self._scroll_job = None
         self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0,
                                 yscrollincrement=self.WHEEL_STEP,
-                                xscrollincrement=self.WHEEL_STEP)
+                                xscrollincrement=self.WHEEL_STEP,
+                                **({"width": int(width)} if width else {}))
         self.vsb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.inner = ttk.Frame(self.canvas)
         self._window = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
@@ -101,6 +137,85 @@ class ScrollFrame(ttk.Frame):
         return "break"
 
 
+class Tooltip:
+    """A small help bubble for a widget — Tk has no built-in one.
+
+    Hints used to be a permanent grey line under every option row, which doubled the
+    height of a 112-field sidebar; they are now shown on hover only.  Attach one to the
+    row's label *and* its control, and keep the text on the form (`FormGrid.hints`) so a
+    tooltip that opens later shows the current value-in-force note, not a stale one.
+    """
+
+    DELAY_MS = 420
+
+    def __init__(self, widget, text_source, wraplength: int = 300):
+        self.widget = widget
+        self.text_source = text_source        # str or callable
+        self.wraplength = wraplength
+        self.window: tk.Toplevel | None = None
+        self._job = None
+        widget.bind("<Enter>", self._schedule, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+        widget.bind("<ButtonPress>", self._hide, add="+")
+        widget.bind("<Destroy>", self._hide, add="+")
+
+    # ------------------------------------------------------------------ plumbing
+    def text(self) -> str:
+        source = self.text_source
+        return str(source() if callable(source) else source or "")
+
+    def _schedule(self, _event=None):
+        self._cancel()
+        if self.text():
+            self._job = self.widget.after(self.DELAY_MS, self._show)
+
+    def _cancel(self):
+        if self._job is not None:
+            try:
+                self.widget.after_cancel(self._job)
+            except Exception:
+                pass
+            self._job = None
+
+    def _hide(self, _event=None):
+        self._cancel()
+        if self.window is not None:
+            window, self.window = self.window, None
+            try:
+                window.destroy()
+            except Exception:
+                pass
+
+    def _show(self):
+        self._job = None
+        text = self.text()
+        if not text or self.window is not None:
+            return
+        try:
+            x = self.widget.winfo_rootx() + 12
+            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+        except tk.TclError:
+            return
+        window = tk.Toplevel(self.widget)
+        window.wm_overrideredirect(True)
+        window.attributes("-topmost", True)
+        label = tk.Label(window, text=text, justify="left", wraplength=self.wraplength,
+                         background="#ffffe0", foreground="#1a1a1a",
+                         relief="solid", borderwidth=1, font=(theme.FONT_UI, 8),
+                         padx=5, pady=3)
+        label.pack()
+        # keep it on screen: a tooltip that opens off the right edge is not a tooltip
+        window.update_idletasks()
+        width, height = window.winfo_reqwidth(), window.winfo_reqheight()
+        screen_w = window.winfo_screenwidth()
+        if x + width > screen_w - 8:
+            x = max(8, screen_w - width - 8)
+        if y + height > window.winfo_screenheight() - 8:
+            y = max(8, y - height - self.widget.winfo_height() - 8)
+        window.wm_geometry(f"+{int(x)}+{int(y)}")
+        self.window = window
+
+
 class FormGrid(ttk.Frame):
     """Builds one option tab from the shared field table.
 
@@ -114,6 +229,10 @@ class FormGrid(ttk.Frame):
     FONT_KEYS = ("content.body_font", "content.mono_font")
     #: a colour box nobody has filled yet is drawn in this (the style's value)
     EMPTY_SWATCH = "#dcdce0"
+    #: the pin mark: quiet while the row is free, amber once it is pinned.  #cfcfcf was
+    #: invisible on the light sidebar (1.4:1) — subtle has to still be findable
+    PIN_OFF = "#9aa2ac"
+    PIN_ON = "#b8770a"
 
     def __init__(self, master, tab: str, job, on_change=None, locks=None,
                  on_lock=None, on_font_pick=None, **kw):
@@ -132,53 +251,96 @@ class FormGrid(ttk.Frame):
         self.scale_vars: dict[str, tk.DoubleVar] = {}
         self.scales: dict[str, ttk.Scale] = {}
         self.resets: dict[str, ttk.Button] = {}
-        self.hints: dict[str, ttk.Label] = {}
+        #: the help text per field — shown in a hover tooltip, never as a permanent row
+        self.hints: dict[str, str] = {}
+        self.tips: dict[str, list[Tooltip]] = {}
+        #: the small grey readout of the value actually in force (slider rows only)
+        self.values: dict[str, ttk.Label] = {}
         self.swatches: dict[str, tk.Label] = {}
+        self.lock_marks: dict[str, tk.Label] = {}
+        self.lock_rows: dict[str, int] = {}
         self.effective: dict[str, str] = {}
         self._syncing = False
         self.columnconfigure(1, weight=1)
+        # the pin column keeps its width even while no mark exists, so a mark appearing on
+        # hover cannot shift the row's controls
+        self.columnconfigure(3, minsize=16)
         row = 0
         for field in F.fields_of_tab(tab):
-            # slim, dense rows: label and input on one line, the hint line
-            # underneath in a smaller face — the input column is shared, so every
-            # box in the window aligns.
-            # A slider or a colour needs more room than the 99 px the label leaves it
-            # in this sidebar (a slider that short is a joke, and its ↺ button is not
-            # even mapped), so those rows put the label on its own line and give the
-            # controls the full width.
+            # One line per field: the label, then the control, then the pin mark in the
+            # right corner.  A slider or a colour gets a second line for its controls —
+            # beside the 22-character label column a slider was 99 px wide and its reset
+            # button was not even mapped.  The help text is a hover tooltip: as a
+            # permanent grey line it doubled the height of a 112-field sidebar.
             wide = field.kind in ("slider", "color")
-            label = ttk.Label(self, text=field.label, width=0 if wide else 24, anchor="w")
+            label = ttk.Label(self, text=field.label, width=0 if wide else 22, anchor="w")
             label.grid(row=row, column=0, columnspan=4 if wide else 1,
-                       sticky="w", padx=(4, 3), pady=0)
+                       sticky="w", padx=(4, 3), pady=(1, 0))
             self.labels[field.key] = label
+            self.hints[field.key] = field.help or ""
             widget = self._make(field)
             if wide:
                 widget.grid(row=row + 1, column=0, columnspan=4, sticky="ew",
-                            padx=(6, 6), pady=(0, 0))
+                            padx=(6, 6), pady=(0, 1))
             else:
-                widget.grid(row=row, column=1, columnspan=2, sticky="ew", pady=0)
+                widget.grid(row=row, column=1, columnspan=2, sticky="ew", pady=(1, 0))
             self._make_lock(field.key, row)
-            if field.help:
-                hint = ttk.Label(self, text=field.help, foreground="#8a8a8a",
-                                 font=(theme.FONT_UI, 7), anchor="w", justify="left",
-                                 wraplength=240)
-                hint.grid(row=row + (2 if wide else 1), column=0 if wide else 1,
-                          columnspan=4 if wide else 2, sticky="w",
-                          padx=(6 if wide else 2, 4), pady=(0, 2))
-                self.hints[field.key] = hint
-            row += 3 if wide else 2
+            self._add_tooltips(field.key, label, widget)
+            row += 2 if wide else 1
         self.locks = {key for key in self.locks if key in self.lock_vars}
         if self.locks:                 # nothing pinned? skip 112 configure calls
             for key in self.labels:
                 self._paint_lock(key)
 
     def _make_lock(self, key: str, row: int) -> None:
-        """A 'pin' checkbox per row: presets must not overwrite this value."""
+        """Register a row's pin.  The mark itself is built only when it is needed.
+
+        A `tk.Label` per row cost ~150 ms of the start path (measured: 118 of them), and
+        almost every row is unpinned.  The *state* is the `BooleanVar` (cheap); the mark is
+        built when the row is hovered, when the row is actually pinned, or when anything
+        asks for it (`pin_mark`).  That also keeps the control as unobtrusive as the user
+        asked: a quiet mark that shows up when you are looking at the row.
+        """
         var = tk.BooleanVar(value=key in self.locks)
         self.lock_vars[key] = var
-        box = ttk.Checkbutton(self, text="pin", variable=var, style="Lock.TCheckbutton",
-                              command=lambda k=key: self._toggle_lock(k))
-        box.grid(row=row, column=3, sticky="e", padx=(4, 6))
+        self.lock_rows[key] = row
+        if key in self.locks:
+            self.pin_mark(key)
+
+    def pin_mark(self, key: str) -> tk.Label | None:
+        """The pin mark for a row, built on first use (hover, lock, or a caller)."""
+        mark = self.lock_marks.get(key)
+        if mark is not None:
+            return mark
+        row = self.lock_rows.get(key)
+        if row is None:
+            return None
+        locked = key in self.locks
+        mark = tk.Label(self, text="▪", font=(theme.FONT_UI, 9), cursor="hand2",
+                        foreground=self.PIN_ON if locked else self.PIN_OFF)
+        mark.grid(row=row, column=3, sticky="e", padx=(4, 5))
+        mark.bind("<Button-1>", lambda _e, k=key: self._toggle_lock(k))
+        Tooltip(mark, "Pin — a preset must not overwrite this value")
+        self.lock_marks[key] = mark
+        return mark
+
+    def hover_row(self, key: str) -> None:
+        """The pointer is on a row: make its pin mark visible."""
+        if self.pin_mark(key) is not None:
+            self._paint_lock(key)
+
+    def _add_tooltips(self, key: str, *widgets) -> None:
+        """One tooltip per widget of a row, reading the form's live help text.
+
+        The same `<Enter>` also reveals the row's pin mark.
+        """
+        self.tips[key] = [Tooltip(w, lambda k=key: self.hints.get(k, "")) for w in widgets]
+        for widget in widgets:
+            widget.bind("<Enter>", lambda _e, k=key: self.hover_row(k), add="+")
+
+    def set_help(self, key: str, text: str) -> None:
+        """Replace a field's help text (the slider rows append the value in force)."""
+        self.hints[key] = text
 
     def _toggle_lock(self, key: str) -> None:
         if key in self.locks:
@@ -188,13 +350,21 @@ class FormGrid(ttk.Frame):
         self._paint_lock(key)
         self.on_lock(key, key in self.locks)
 
-    def _paint_lock(self, key: str) -> None:
+    def _paint_lock(self, key: str, build: bool = True) -> None:
+        """Paint a row's pin state; `build=False` never creates a missing mark.
+
+        Lock files are loaded by walking every row, and building 118 marks there would undo
+        the point of registering them lazily.
+        """
         label = self.labels.get(key)
         if label is None:
             return
         locked = key in self.locks
         label.configure(font=(theme.FONT_UI, 9, "bold") if locked else (theme.FONT_UI, 9),
                         foreground="#8a5a00" if locked else "")
+        mark = self.pin_mark(key) if build else self.lock_marks.get(key)
+        if mark is not None:
+            mark.configure(foreground=self.PIN_ON if locked else self.PIN_OFF)
 
     def set_locks(self, keys) -> None:
         """Adopt a lock set (e.g. loaded from disk) and repaint.
@@ -205,8 +375,13 @@ class FormGrid(ttk.Frame):
         self.locks = {str(k) for k in (keys or ()) if str(k) in self.lock_vars}
         for key, var in self.lock_vars.items():
             var.set(key in self.locks)
+        # repaint what exists (and build a mark only for a row that is actually locked):
+        # walking every row with build=True would create 118 marks on a lock-file load
         for key in self.labels:
-            self._paint_lock(key)
+            if key in self.locks:
+                self._paint_lock(key)
+            elif key in self.lock_marks:
+                self._paint_lock(key, build=False)
 
     def lock_text(self) -> dict[str, str]:
         """Raw text of every locked field, exactly as shown in the widgets."""
@@ -279,6 +454,13 @@ class FormGrid(ttk.Frame):
             reset = ttk.Button(holder, text="↺", width=3, style="Lock.TButton",
                                command=lambda k=key: self.clear_key(k))
             reset.pack(side="left", padx=(2, 0))
+            # the value in force, visible without hovering: the box is empty by design.
+            # A fixed 8 characters, and only the first number of a multi-value box —
+            # "0.3364mm 0.5886mm" as a natural-width label made the row request more than
+            # the pane has, which squeezed the slider down to its 100 px minimum.
+            readout = ttk.Label(holder, text="", style="Hint.TLabel", width=8, anchor="e")
+            readout.pack(side="left", padx=(4, 0))
+            self.values[key] = readout
             scale.configure(command=lambda raw, k=key: self._scale_moved(k, raw))
 
             def slider_changed(*_a, k=key):
@@ -421,24 +603,29 @@ class FormGrid(ttk.Frame):
         self._repaint_reset(key)
 
     def _repaint_reset(self, key: str) -> None:
-        """Keep the hint honest: the value in force, or *overridden* once the box has one.
+        """Name the value in force: in the tooltip always, in the row while the box is empty.
 
-        The ↺ button never changes its text: at three characters wide it would clip
-        anything longer, and the hint already names what it goes back to.
+        The tooltip carries the sentence, because that is where the help text lives now;
+        the small grey readout beside the ↺ button carries the number, so "empty means the
+        style decides" is visible without hovering.
         """
         field = F.FIELDS_BY_KEY.get(key)
-        hint = self.hints.get(key)
-        var = self.vars.get(key)
-        if field is None or hint is None or var is None:
+        if field is None or key not in self.vars:
             return
         value = self.effective.get(key, "")
-        overridden = bool(str(var.get() or "").strip())
+        var = self.vars.get(key)
+        overridden = bool(str("" if var is None else var.get() or "").strip())
         if value and overridden:
-            hint.configure(text=f"{field.help}  →  overridden (↺ back to {value})")
+            self.hints[key] = f"{field.help}  →  overridden (↺ back to {value})"
         elif value:
-            hint.configure(text=f"{field.help}  →  in force: {value}")
+            self.hints[key] = f"{field.help}  →  in force: {value}"
         else:
-            hint.configure(text=field.help)
+            self.hints[key] = field.help
+        readout = self.values.get(key)
+        if readout is not None:
+            # one number, not "0.3364mm 0.5886mm": the tooltip carries the whole value
+            short = value.split()[0] if value else ""
+            readout.configure(text="" if overridden else short)
 
     def clear_key(self, key: str) -> None:
         """Back to the style's value — the box goes empty again."""
@@ -458,6 +645,8 @@ class FormGrid(ttk.Frame):
         for key, text in (values or {}).items():
             field = F.FIELDS_BY_KEY.get(key)
             if field is None or field.kind != "slider":
+                continue
+            if key not in self.vars:         # another section owns this field
                 continue
             self.effective[key] = str(text)
             self._repaint_reset(key)
@@ -1334,6 +1523,7 @@ class StyleSwatch(ttk.Frame):
         self.canvas = tk.Canvas(self, background=theme.WELL_BG, highlightthickness=0,
                                 height=300, width=300)
         self.canvas.pack(fill="both", expand=True)
+        self._mdp_redraw = self._draw          # theme.apply repaints the canvas items
         self._path: Path | None = None
         self._note = ""
         self.canvas.bind("<Configure>", lambda _e: self._draw())
@@ -1353,7 +1543,7 @@ class StyleSwatch(ttk.Frame):
         width = max(60, self.canvas.winfo_width())
         height = max(60, self.canvas.winfo_height())
         if self._path is None or not Path(self._path).is_file():
-            self.canvas.create_text(8, 8, anchor="nw", fill="#bbbbbb",
+            self.canvas.create_text(8, 8, anchor="nw", fill=canvas_ink(self.canvas),
                                     text=self._note or "no style sample", width=width - 16,
                                     font=(theme.FONT_UI, 9))
             return
@@ -1367,7 +1557,8 @@ class StyleSwatch(ttk.Frame):
         self.canvas.create_rectangle(2, 2, width - 2, height - 2, outline="#5a5a5a")
         self.canvas.create_image(width / 2, (height - 18) / 2 + 2, image=image)
         if self._note:
-            self.canvas.create_text(width / 2, height - 6, anchor="s", fill="#cfcfcf",
+            self.canvas.create_text(width / 2, height - 6, anchor="s",
+                                    fill=canvas_ink(self.canvas, dim=True),
                                     text=self._note[:64], font=(theme.FONT_UI, 8))
 
 
@@ -1392,6 +1583,7 @@ class StyleGrid(ttk.Frame):
         self.scroller.pack(fill="both", expand=True)
         self.inner = self.scroller.inner
         self.inner.bind("<Configure>", self._reflow)
+        self._mdp_redraw = self.redraw      # theme.apply repaints the card canvases
 
     # ------------------------------------------------------------------ build
     def set_styles(self, styles) -> None:
@@ -1452,27 +1644,49 @@ class StyleGrid(ttk.Frame):
         if factor > 1:
             image = image.subsample(factor, factor)
         self._photos[style_id] = image
-        canvas = cell["canvas"]
-        canvas.delete("all")
-        canvas.create_rectangle(1, 1, self.IMG_W - 1, self.IMG_H - 1, outline="#5a5a5a")
-        canvas.create_image(self.IMG_W / 2, self.IMG_H / 2, image=image)
-        cell["shown"] = True
         cell["note"] = note
-        if note:
-            cell["canvas"].create_text(self.IMG_W / 2, self.IMG_H - 8, anchor="s",
-                                       fill="#dddddd", text=note[:40],
-                                       font=(theme.FONT_UI, 8))
+        cell["pending"] = ""
+        self._paint(style_id)
 
     def set_pending(self, style_id: str, text: str = "rendering …") -> None:
+        cell = self.cells.get(style_id)
+        if cell is None:
+            return
+        cell["pending"] = text
+        self._paint(style_id)
+
+    def _paint(self, style_id: str) -> None:
+        """Draw one card from its state (an image, or the placeholder).
+
+        Split out so a theme switch can repaint every card: the text colour of a canvas
+        item depends on the theme, and the theme walk cannot reach canvas items.
+        """
         cell = self.cells.get(style_id)
         if cell is None:
             return
         canvas = cell["canvas"]
         canvas.delete("all")
         canvas.create_rectangle(1, 1, self.IMG_W - 1, self.IMG_H - 1, outline="#5a5a5a")
-        canvas.create_text(8, 8, anchor="nw", fill="#bbbbbb", width=self.IMG_W - 16,
-                           text=f"{style_id}\n{text}", font=(theme.FONT_UI, 9))
-        cell["shown"] = False
+        photo = self._photos.get(style_id)
+        if photo is None:
+            canvas.create_text(8, 8, anchor="nw", fill=canvas_ink(canvas),
+                               width=self.IMG_W - 16,
+                               text=f"{style_id}\n{cell.get('pending') or 'rendering …'}",
+                               font=(theme.FONT_UI, 9))
+            cell["shown"] = False
+            return
+        canvas.create_image(self.IMG_W / 2, self.IMG_H / 2, image=photo)
+        cell["shown"] = True
+        if cell.get("note"):
+            # printed over the rendered page, which is paper: light in both themes
+            canvas.create_text(self.IMG_W / 2, self.IMG_H - 8, anchor="s",
+                               fill=CARD_NOTE_INK, text=cell["note"][:40],
+                               font=(theme.FONT_UI, 8))
+
+    def redraw(self) -> None:
+        """Repaint every card (called by `theme.apply`)."""
+        for style_id in list(self.cells):
+            self._paint(style_id)
 
     # ------------------------------------------------------------------ selection
     def pick(self, style_id: str) -> None:

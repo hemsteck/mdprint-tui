@@ -64,15 +64,22 @@ multi-sheet booklets (the first printed sheet is the outermost).
 GUI layout (every border is a draggable sash):
 
 ```
-┌ Inputs ────────────────┬ Page preview (full sheet) ┬ CSS options ───────┬ Output options ─────┐
-│ Output mode            │  ◀ Page 1/1 ▶  Sheet/ (s) │  Style · Columns    │  Imposition plan (1) │
-│ Presets · print set-up │  Reading pages  Zoom:     │  Typesetting ·      │  Sheet · Output      │
-│ Presets · look         │  Fit / Width / Real / %   │  Text area ·        │                     │
-│ Style gallery          │  all pages ▢  Guides ▢    │  Scaling · Document │                     │
-│ ─ format sidebar →     ├───────────────────────────┴─────────────────────┴─────────────────────┤
-│ (right side now)       │ Log                          Plan · Preview · Build …                 │
-└────────────────────────┴───────────────────────────────────────────────────────────────────────┘
+┌ Inputs ────────────────┬ Live type (1:1) ─┬ Page preview (full sheet) ┬ CSS options ───────┬ Output options ─────┐
+│ Output mode            │  Live ▢  Pop out │  ◀ Page 1/1 ▶  Sheet/ (s) │  Style · Layout     │  Imposition plan (1) │
+│ Presets · print set-up │  the logical     │  Reading pages  Zoom:     │  Body text ·        │  Sheet · Output      │
+│ Presets · look         │  page at 1:1,    │  Fit / Width / Real / %   │  Headings · …       │                      │
+│ Style gallery          │  live while you  │  all pages ▢  Guides ▢    │  Colour · Scaling   │                      │
+│                        │  edit (optional) ├───────────────────────────┴─────────────────────┴──────────────────────┤
+│                        │                  │ Log                          Plan · Preview · Build · Type sample…        │
+└────────────────────────┴──────────────────┴────────────────────────────────────────────────────────────────────────┘
 ```
+
+The left pane (*Theme ▸ Live type pane (left)*, or the tick in its own header) renders the
+**logical page at 1:1** while the centre pane keeps the imposed sheet, so the type you are
+tuning stays in view while the sidebar scrolls. It rides the auto-preview's debounce and only
+renders while it is visible and ticked — a second browser render per edit (≈+0.35 s), which is
+why it is a switch of its own; *Pop out* hands the same view to the detached window, whose
+*Redraw* is instant.
 
 The window is split along exactly one line: **everything that shapes the look** (style,
 columns, type, text area, scaling, document, CSS plus the CSS variables) lives in the
@@ -304,7 +311,21 @@ lands: **Style**, **Layout**, **Body text**, **Headings**, **Paragraphs**, **Lis
 An element's own multiplier and colour live with that element (headings own the heading
 scale and heading colour, code owns the code scale and code background, and so on); only the
 things that affect the whole sheet — global scaling, the four document inks — sit in
-*Scaling* and *Colour*. 112 fields in all, 33 of them sliders.
+*Scaling* and *Colour*. 118 fields in all, 37 of them sliders.
+
+**One row per field, help on hover.** A row is the label, the control and a small pin; the
+help text is a tooltip (wrapped beside the control after a moment), not a permanent line under
+every field — as a line it doubled the height of the sidebar. The pin is a faint `▪` in the
+row's right corner that lights up amber when set (the row label goes bold too): a preset must
+not overwrite a pinned value. A slider whose box is empty shows the number actually in force
+in small grey type next to its ↺ button, so *empty = the style decides* is visible at a glance.
+
+**Padding and margins: all the same, or four values.** *Cell padding*, *Code padding* and
+*Quote padding* each offer a uniform mm slider plus a `T,R,B,L` box (comma or space
+separated: one value = all sides, two = vertical/horizontal, four = top,right,bottom,left);
+the `T,R,B,L` box wins when it is filled and also takes a hand-written CSS value
+(`0.12mm 0.2mm`, `0.4em`, `inherit`). *Block spacing* sets the space around blocks (tables,
+code, quotes, figures), and the page margins have had exactly this pair all along.
 
 **Sliders.** A scaling value is a range widget with a number box beside it. The **box is the
 source of truth**; dragging the slider writes the snapped number into it, and typing a number
