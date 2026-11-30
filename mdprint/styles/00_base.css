@@ -453,6 +453,46 @@ figure.mdp-code-figure figcaption { margin: 0.4mm 0 0; }
 caption.mdp-caption-below { caption-side: bottom; }
 .mdp-numbered-code { text-indent: 0; }
 
+/* --- GitHub alerts / Obsidian callouts ----------------------------------------------- */
+/* `> [!note] Title` — the same syntax in both dialects.  The accent of each kind is a
+   variable with a sensible default, so a style can retune the five looks. */
+.mdp-callout {
+  font-size: var(--mdp-quote-size); color: var(--mdp-ink);
+  margin: var(--mdp-block-gap) 0; padding: var(--mdp-quote-pad);
+  background: var(--mdp-callout-bg, var(--mdp-shade));
+  /* where the engine supports it, mix the accent into the *paper*: a pastel that assumes
+     white would glare on a dark style.  The declaration above is the fallback. */
+  background: color-mix(in srgb, var(--mdp-callout-ink, var(--mdp-accent)) 8%, var(--mdp-paper));
+  border-inline-start: 1.2pt solid var(--mdp-callout-ink, var(--mdp-accent));
+  break-inside: avoid;
+}
+.mdp-callout-title { font-weight: 700; font-size: 0.98em; margin: 0 0 0.2mm;
+  color: var(--mdp-callout-ink, var(--mdp-accent)); text-transform: none; }
+.mdp-callout > :last-child { margin-bottom: 0; }
+.mdp-callout-note      { --mdp-callout-ink: #2b6cb0; --mdp-callout-bg: #eef4fb; }
+.mdp-callout-tip       { --mdp-callout-ink: #1f7a4d; --mdp-callout-bg: #eefaf1; }
+.mdp-callout-important { --mdp-callout-ink: #6b46c1; --mdp-callout-bg: #f4f0fb; }
+.mdp-callout-question  { --mdp-callout-ink: #b7791f; --mdp-callout-bg: #fdf7e8; }
+.mdp-callout-warning   { --mdp-callout-ink: #b7791f; --mdp-callout-bg: #fdf7e8; }
+.mdp-callout-caution   { --mdp-callout-ink: #c53030; --mdp-callout-bg: #fdeeee; }
+.mdp-callout-example   { --mdp-callout-ink: var(--mdp-ink-2); --mdp-callout-bg: var(--mdp-shade); }
+.mdp-callout-quote     { --mdp-callout-ink: var(--mdp-ink-3); --mdp-callout-bg: transparent; }
+.mdp-callout-neutral   { --mdp-callout-ink: var(--mdp-ink-3); --mdp-callout-bg: var(--mdp-shade); }
+
+/* --- Obsidian syntax that prints ----------------------------------------------------- */
+.mdp-highlight { background: var(--mdp-highlight-bg, #ffe9a8); color: var(--mdp-ink);
+  padding: 0 0.1mm; }
+.mdp-tag { color: var(--mdp-accent); font-size: 0.9em; white-space: nowrap;
+  border-bottom: 0.3pt solid var(--mdp-rule); }
+.mdp-wikilink { color: var(--mdp-ink); text-decoration: underline; text-decoration-style: dotted;
+  text-decoration-thickness: 0.25pt; text-underline-offset: 0.15em; }
+/* Obsidian's extra checkbox states: cancelled is struck through, in progress is half
+   filled, a question mark gets a dashed box. */
+.mdp-box.mdp-cancelled { background: var(--mdp-ink-3); }
+li.mdp-cancelled-item { color: var(--mdp-ink-3); text-decoration: line-through; }
+.mdp-box.mdp-progress { background: linear-gradient(to right, var(--mdp-ink) 50%, transparent 50%); }
+.mdp-box.mdp-question { border-style: dashed; }
+
 /* --- named blocks: what a document may say about a paragraph's job ------------------- */
 /* Every colour comes from a variable, so these follow the selected style. */
 p.mdp-lead, .mdp-block.mdp-lead { font-size: 1.12em; line-height: 1.35; color: var(--mdp-ink);

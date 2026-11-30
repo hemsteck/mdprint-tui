@@ -2,6 +2,68 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.9.0
+
+GitHub- and Obsidian-flavoured Markdown, printed. Three layers, each where it is safe: a
+**source pass** for what is whole-line or stateful (`%%comments%%`, `![[embeds]]`), **inline
+rules** registered with the parser for what appears mid-sentence (`==highlight==`, `#tag`,
+`[[wikilink]]`, `^blockref`) — which is what keeps them out of code spans — and a **markup
+pass** for the callouts, which are a blockquote whose first line says `[!note]`.
+
+### Added
+- **`markdown_flavor`** (`auto | commonmark | gfm | obsidian | both`) — `auto` follows what the
+  document actually uses: a sheet with `==`, `[[` or `%%` in it is read as Obsidian (which is
+  GitHub-flavoured Markdown plus its own syntax), one with `> [!note]`, a task list or a
+  `~~strike~~` as GitHub's, and plain prose stays CommonMark. The resolved dialect and the
+  detected one are both reported.
+- **Alerts and callouts** — `> [!note]`, `[!tip]`, `[!important]`, `[!warning]`, `[!caution]`
+  (GitHub's five) and Obsidian's longer list (`info`, `todo`, `abstract`, `success`, `question`,
+  `danger`, `bug`, `example`, `quote`, …) folded onto eight looks; an invented `> [!banana]`
+  still prints as a neutral callout with its text intact. Titles could sit on the marker line,
+  and callouts nest. Each look is a CSS variable pair with a sensible default, and the
+  background is `color-mix`ed with the *paper* where the engine supports it, so a pastel
+  written for white does not glare on a dark style (with the flat colour as the fallback).
+- **Obsidian syntax** — `==highlight==` (a `<mark>`), `#tag` and `#nested/tag`, wikilinks
+  (`[[Note]]`, `[[Note|alias]]`, `[[Note#Heading]]` print as their text; the target is recorded
+  so you can see what was linked), `^blockref` dropped as scaffolding, and the extra checkbox
+  states `- [-]`, `- [/]`, `- [?]` with their own drawn boxes.
+- **`%%comments%%`** are dropped from the print — inline and block, fence-aware, with the lines
+  they occupied left empty so every line number after a comment is still the right one. An
+  unclosed `%%` swallows the rest, Obsidian's reading and the more useful one.
+- **`![[embeds]]`** — an image goes through the ordinary figure path (`![[shot.png|alt]]` →
+  `![alt](path)`, so it gets the caption, scaling and border like any other image); a note is
+  read and inlined, with sections (`![[Note#Heading]]`), a depth limit of 3 and a seen-set, so
+  two notes that embed each other terminate. Anything missing prints visibly as
+  `[embed: name]` and is recorded as a warning — never silence.
+- **GitHub's other bits**: bare URLs become links (`linkify`, GitHub's own behaviour the minute
+  it sees `> [!`, a task list or a strike-through), and the Obsidian dialect turns on the
+  parser's **smart typography** (`--` → –, `...` → …, straight quotes → curly), which is what
+  Obsidian's reading view does by default.
+- **`--flavor/--flavour`** and **`--vault`** on the CLI; `markdown_flavor`,
+  `markdown_comments`, `markdown_embeds` and `vault_dir` in the settings (so `--set` reaches
+  them too). `vault_dir` is where `[[Note]]` and `![[Note]]` are looked for besides the source
+  file's own folder — the natural setting for a vault.
+- The job reports the dialect and counts what it did: callouts (by kind), highlights, tags,
+  wikilinks, embeds, comments removed, block refs, and a list of embed warnings.
+
+### Fixed (all three found by the dialect probe, not by reading the code)
+- **Embeds were resolved inside code fences.** A `![[x]]` inside a fenced block is text the
+  reader is meant to see, and a substitution that walks the whole document rewrites it; the
+  pass is now fence-aware. This is the one of the three that would have corrupted a document.
+- **A title-less `> [!note]` swallowed its body into the title.** The marker and the body share
+  the blockquote's first paragraph (a soft break is not a new element), so the paragraph has to
+  be split by hand: title as its own block, the rest as the body.
+- **The embed counter counted a found file whose section was missing** — a warning dressed up
+  as a success.
+
+### Known limits
+- `$math$` and mermaid fences are **not typeset**: a browser print path cannot render them, so
+  they stay code blocks.
+- `%%` inside an *inline* code span is still treated as a comment: the source pass runs before
+  the parser has told code from prose (a fenced block is handled).
+- A callout title stops at inline markup (`[!note] **bold** title` keeps the words, not the
+  bold), since the marker is split out of the paragraph textually.
+
 ## 1.8.0
 
 Five finishing options from the layout/formatting round, each reaching the markup, the CSS

@@ -491,6 +491,46 @@ outlines, the page number in every cell, the fold creases (dashed grey) and the 
 (dashed red), plus a caption per face; `--svg-type-area` adds the type area and the column
 rules. Pure geometry: no renderer and no PDF library are involved, so it costs milliseconds.
 
+## Markdown dialects — GitHub and Obsidian
+
+`mdprint` reads **GitHub-flavoured Markdown** and **Obsidian-flavoured Markdown** as well as
+CommonMark, and `markdown_flavor` decides which: `auto` (the default) follows what the document
+actually uses — a sheet with `==`, `[[` or `%%` is read as Obsidian (which is GFM plus its own
+syntax), one with `> [!note]`, a task list or a `~~strike~~` as GitHub's — and `commonmark`
+turns both off, which is how you find out whether a construct came from your document or from
+the engine.
+
+```markdown
+> [!warning] Before you print this
+> The gutter is 5 mm, not 8.
+
+An ==important phrase== with a #tag and a [[Some note|wikilink]].
+
+![[diagram.png|The wiring]]
+![[Some note#The section that matters]]
+```
+
+| Reads as | Becomes |
+|---|---|
+| `> [!note]`, `[!tip]`, `[!warning]`, `[!caution]`, `[!important]`, plus Obsidian's names (`info`, `todo`, `success`, `question`, `danger`, `bug`, `example`, `quote`, …) | a styled callout, with the title on the marker line, nesting supported; an invented `> [!banana]` still prints as a neutral callout rather than vanishing |
+| `==highlight==` | `<mark>` |
+| `#tag`, `#nested/tag` | a styled tag |
+| `[[Note]]`, `[[Note\|alias]]`, `[[Note#Heading]]` | the text it displays (the target is recorded, so you can see what was linked) |
+| `![[image.png\|alt]]` | a normal image, so it gets the same caption, scaling and border as any other |
+| `![[Note]]`, `![[Note#Heading]]` | the note, read and inlined — 3 levels deep, cycles stopped; a missing target prints `[embed: name]` and is reported |
+| `%%comment%%` | dropped from the print (inline or block, never inside a code fence) |
+| `- [-]` `- [/]` `- [?]` | cancelled, in-progress and question boxes |
+| `^blockref` | dropped — scaffolding, not prose |
+| bare URLs, and in the Obsidian dialect `--`, `...`, `"quotes"` | links; en dashes, ellipses, curly quotes |
+
+Code fences are left **verbatim**: a `==`, a `%%` or a `![[…]]` inside one is text a reader is
+meant to see, which is why the syntax is applied by parser rules and fence-aware passes rather
+than one substitution over the document.
+
+`--vault DIR` (or the *Vault folder* setting) is where `[[Note]]` and `![[Note]]` are looked
+for besides the source file's own folder. Not typeset, and never silently: `$math$` and mermaid
+fences stay code blocks, because a browser print path cannot render them.
+
 ## Styles
 
 16 selectable styles in four families, each a complete design decision (typeface

@@ -499,6 +499,20 @@ FIELDS: tuple[Field, ...] = (
     _fmt("content.named_blocks", "Named blocks", "Document", "bool", (),
          "a paragraph can say what job it does: :::note … ::: (lead, aside, note, warning, "
          "tip, smallprint) or a {.lead} line before it; an unknown name stays plain text"),
+    _fmt("content.markdown_flavor", "Markdown dialect", "Document", "enum",
+         ("auto", "commonmark", "gfm", "obsidian", "both"),
+         "auto follows what the document uses: GitHub's syntax (> [!note] alerts, task "
+         "lists, ~~strike~~, bare-URL links) and Obsidian's (==highlight==, %%comments%%, "
+         "#tags, [[wikilinks]], ![[embeds]], callouts); commonmark turns both off"),
+    _fmt("content.markdown_comments", "Hide %%comments%%", "Document", "bool", (),
+         "Obsidian's hidden text is dropped from the print, never printed by accident "
+         "(text inside code fences is left alone)"),
+    _fmt("content.markdown_embeds", "Resolve ![[embeds]]", "Document", "bool", (),
+         "an embedded image goes through the normal figure path; an embedded note is read "
+         "and inlined (3 levels deep, cycles stopped); anything missing prints visibly as "
+         "[embed: name] and is reported"),
+    _fmt("content.vault_dir", "Vault folder", "Document", "text", (),
+         "where [[Note]] and ![[Note]] are looked for, besides the source file's own folder"),
     _fmt("content.footnote_marker", "Footnote marker", "Document", "enum",
          ("bracket", "super"),
          "how a reference in the text looks: [1] in brackets, or a bare superscript 1"),

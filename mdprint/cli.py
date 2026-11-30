@@ -82,6 +82,14 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--lang", default="",
                    help="document language for hyphenation/metadata (e.g. en, de) — "
                         "empty = the front matter's lang:, else en")
+    p.add_argument("--flavor", "--flavour", dest="flavor", default=None,
+                   choices=("auto", "commonmark", "gfm", "obsidian", "both"),
+                   help="Markdown dialect: auto (default) follows the document — GitHub "
+                        "alerts/tasks/strike/autolinks and Obsidian "
+                        "highlights/callouts/tags/wikilinks/embeds/comments; commonmark "
+                        "turns both off")
+    p.add_argument("--vault", dest="vault_dir", default=None,
+                   help="folder where [[Note]] and ![[Note]] embeds are looked for")
     p.add_argument("--font-dir", default=None, help="folder with local .ttf/.otf")
     p.add_argument("--margin", type=float, default=None, help="page margin in mm")
     p.add_argument("--margins", default=None, help="four values: top,right,bottom,left")
@@ -293,6 +301,8 @@ def job_from_args(args) -> Job:
         section_numbering=args.numbering, title_block=args.title_block,
         frontmatter_mode=args.frontmatter, boxes=args.boxes,
         doc_lang=getattr(args, "lang", "") or "",
+        markdown_flavor=getattr(args, "flavor", None) or "auto",
+        vault_dir=getattr(args, "vault_dir", None) or "",
         margins_mm=([args.margin] * 4 if args.margin is not None else None),
         variables=variables,
     )

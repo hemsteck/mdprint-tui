@@ -115,6 +115,12 @@ class ContentSpec:
     toc_title: str = ""                 # heading printed above the TOC (e.g. "Contents")
     footnotes: bool = True               # [^1] footnotes + Term/: definition lists
     named_blocks: bool = True            # :::note … ::: containers and {.lead} paragraphs
+    # ---- markdown dialect --------------------------------------------------------------
+    markdown_flavor: str = "auto"        # auto|commonmark|gfm|obsidian|both
+    markdown_comments: bool = True       # drop %%comments%% (Obsidian's hidden text)
+    markdown_embeds: bool = True         # resolve ![[note]] and ![[image.png]] (Obsidian)
+    vault_dir: str = ""                  # where [[…]]/![[…]] are looked for, besides the
+    #                                      source file's own folder
     footnote_marker: str = "bracket"     # bracket|[1] | super — the shape of the reference
     footnote_numbers: str = "arabic"     # arabic|alpha|roman — the numbering of the notes
     footnote_separator: bool = True      # the rule between text and footnotes

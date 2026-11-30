@@ -5,11 +5,13 @@ import html as _html
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from markdown_it import MarkdownIt
 from mdit_py_plugins.deflist import deflist_plugin
 from mdit_py_plugins.footnote import footnote_plugin
 
+from . import dialects
 from .colour import is_dark
 from .geometry import Geometry
 from .paper import PT_PER_MM
@@ -132,6 +134,19 @@ class RenderStats:
     tasks: int = 0
     chars: int = 0
     words: int = 0
+    # ---- markdown dialects (GitHub alerts, Obsidian callouts and syntax) --------------
+    dialect: str = "commonmark"                     # what the job rendered as
+    detected: str = "commonmark"                    # what the source looked like
+    callouts: int = 0
+    callout_kinds: dict = field(default_factory=dict)
+    highlights: int = 0
+    tags: int = 0
+    wikilinks: int = 0
+    wikilink_targets: list[str] = field(default_factory=list)
+    embeds: int = 0
+    comments: int = 0
+    blockrefs: int = 0
+    embed_warnings: list[str] = field(default_factory=list)
     frontmatter_keys: list[str] = None  # type: ignore[assignment]
     frontmatter: dict = field(default_factory=dict)
     outline: list = field(default_factory=list)     # [[level, title], …] for PDF bookmarks
@@ -291,14 +306,23 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
 
 # --------------------------------------------------------------------------- post-processing
 def _tasks(markup: str, stats: RenderStats) -> str:
+    """`- [x]` becomes a drawn box — and Obsidian's extra states get their own look."""
+    states = {
+        "x": ("mdp-done-item", "mdp-done"),
+        "-": ("mdp-cancelled-item", "mdp-cancelled"),
+        "/": ("mdp-progress-item", "mdp-progress"),
+        "?": ("mdp-question-item", "mdp-question"),
+    }
+
     def repl(m):
-        done = m.group(1).lower() == "x"
+        state = m.group(1).lower()
         stats.tasks += 1
-        cls = "mdp-task mdp-done-item" if done else "mdp-task"
-        box = 'mdp-box mdp-done' if done else 'mdp-box'
+        extra, box_extra = states.get(state, ("", ""))
+        cls = " ".join(part for part in ("mdp-task", extra) if part)
+        box = " ".join(part for part in ("mdp-box", box_extra) if part)
         return f'<li class="{cls}"><span class="{box}"></span>'
 
-    return re.sub(r"<li>\[([ xX])\]\s*", repl, markup)
+    return re.sub(r"<li>\[([ xX\-/?])\]\s*", repl, markup)
 
 
 _CAPTION_LINE = re.compile(r"^\s*(Table|Figure)\s*:\s*(\S.*)$")
@@ -629,6 +653,24 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
 
     meta, body = split_frontmatter(source)
     stats.frontmatter_keys = sorted(meta)
+
+    # ---- markdown dialect: what the document is written in -----------------------------
+    # `auto` follows the constructs the source actually uses; the three layers (source
+    # pass, inline rules, markup pass) are applied only for the dialect that owns them.
+    flavors = dialects.plan(str(getattr(c, "markdown_flavor", "auto") or "auto"), body)
+    stats.dialect = flavors["dialect"]
+    stats.detected = flavors["detected"]
+    obsidian, gfm = flavors["obsidian"], flavors["gfm"]
+    base_dir = Path(job.inputs[0]).expanduser().parent if job.inputs else Path.cwd()
+    vault = None
+    if getattr(c, "vault_dir", ""):
+        vault = Path(str(c.vault_dir)).expanduser()
+    if obsidian and getattr(c, "markdown_comments", True):
+        body = dialects.strip_comments(body, stats)
+    if obsidian and getattr(c, "markdown_embeds", True):
+        body = dialects.resolve_embeds(body, base=base_dir, vault=vault, stats=stats)
+    if obsidian:
+        body = dialects.convert_checkboxes(body)
     # document language: front matter wins, then the job field, then the English default.
     # Chromium uses it for hyphenation and line breaking, so a German default on an
     # English document hyphenates with the wrong rules.
@@ -643,20 +685,24 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
         if c.title_block and c.frontmatter_mode in ("title-block", "both"):
             prelude += title_block_html(meta)
 
-    parser = (MarkdownIt("default", {"html": False, "typographer": False, "breaks": False,
-                                     "linkify": False})
+    parser = (MarkdownIt("default", {"html": False, "typographer": obsidian, "breaks": False,
+                                     "linkify": gfm})
               .enable(["table", "strikethrough"]))
     if c.footnotes:
         parser.use(footnote_plugin)
     parser.use(deflist_plugin)
     if getattr(c, "named_blocks", True):
         _use_named_blocks(parser)
+    if obsidian:
+        dialects.inline_plugin(parser, stats=stats)
     renderer = _code_renderer(geom, job, style, stats, code_base_pt)
     parser.add_render_rule("fence", renderer)
     parser.add_render_rule("code_block", renderer)
     markup = parser.render(body)
     if getattr(c, "named_blocks", True):
         markup = _named_classes(markup)
+    if gfm or obsidian:
+        markup = dialects.render_callouts(markup, stats)
 
     markup = _tasks(markup, stats)
     table_widths, table_captions = _table_meta(body)
