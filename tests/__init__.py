@@ -1,8 +1,10 @@
 """Test package for mdprint (run: python -m unittest discover -s tests -v)."""
 import atexit
 import os
+import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 
 # The suite must never read or write the user's own settings (saved theme, font
@@ -17,6 +19,46 @@ os.environ.setdefault("MDPRINT_PREWARM", "0")
 # prewarm, no browser probe.  Without this a suite of Tk windows in one process stalls in
 # `setUp` on work that was never about the code under test (see gui/app.py::TEST_MODE).
 os.environ.setdefault("MDPRINT_TEST_MODE", "1")
+
+# --------------------------------------------------------------------- per-test watchdog
+# One hung test used to stall the entire suite (and did it silently: three runs died with no
+# summary line at all).  Every test now gets a bound; when it is exceeded the *name* of the test
+# is printed before exiting, so a stall can be reported instead of guessed at.
+import threading  # noqa: E402
+import unittest as _unittest  # noqa: E402
+
+_TEST_TIMEOUT_S = float(os.environ.get("MDPRINT_TEST_TIMEOUT", "180") or 0)
+_original_run = _unittest.TestCase.run
+
+
+def _run_with_watchdog(self, result=None):
+    if _TEST_TIMEOUT_S <= 0:
+        return _original_run(self, result)
+
+    def bail() -> None:
+        # A stack dump turns "it hangs" into "it is blocked here": the one thing a watchdog is
+        # for.  Printed for every thread, because the interesting frame is often a worker.
+        print(f"\nmdprint tests: {self.id()} exceeded {_TEST_TIMEOUT_S:.0f}s and was stopped "
+              "(MDPRINT_TEST_TIMEOUT=0 disables the bound)", flush=True)
+        frames = sys._current_frames()
+        for thread in threading.enumerate():
+            frame = frames.get(thread.ident)
+            print(f"  --- thread {thread.name} ({'daemon' if thread.daemon else 'main'}) ---",
+                  flush=True)
+            if frame is not None:
+                traceback.print_stack(frame)
+        os._exit(3)                  # a blocked Tk or browser call cannot be unwound politely
+
+    watchdog = threading.Timer(_TEST_TIMEOUT_S, bail)
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        return _original_run(self, result)
+    finally:
+        watchdog.cancel()
+
+
+_unittest.TestCase.run = _run_with_watchdog
 
 # --------------------------------------------------------------------------- run lock
 # Two test processes at once fight over the same machine: the GUI tests drive a real

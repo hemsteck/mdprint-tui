@@ -281,22 +281,53 @@ def favourite_families() -> list[Family]:
     return rows
 
 
-def missing_installed(stack: str, *, label: str) -> str | None:
-    """The first family of a CSS stack that is not installed, or None when fine.
+#: CSS generic families: not something to warn about, and not something to look up.
+GENERIC_FAMILIES = ("serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui",
+                    "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded", "inherit",
+                    "initial", "unset", "default")
 
-    Returns a human warning only when the *first* choice cannot render, so a stack that
-    already falls back where it is supposed to stays quiet.  GDI is only touched when a
-    stack is actually provided (callers pass the effective stacks from cssbuild).
+
+def missing_installed(stack: str, *, label: str) -> str | None:
+    """A warning when *nothing* in this CSS stack can render, or None when it is fine.
+
+    Only when no named face in the stack is installed: a stack is *supposed* to fall through
+    ("Inter" → "Segoe UI" → sans-serif is a deliberate chain, not a fallback failure), and
+    warning about a missing first face would fire on 15 of the 16 catalogue styles while their
+    actual output is exactly what the style intended.  The interesting case is the one where
+    no named face exists at all and the generic family decides.  (This rule is *different* from
+    what this function used to do — it warned on the first face, which is why the warning the
+    sign-off check was written for never fired: every style's first face is a download.)
     """
-    name = (stack.split(",")[0].strip().strip("\"'") if stack else "")
-    if not name:
+    faces = [part.strip().strip("\"'") for part in (stack or "").split(",") if part.strip()]
+    named = [face for face in faces if face.lower() not in GENERIC_FAMILIES]
+    if not named:
+        return None                                   # no opinion on a generic-only stack
+    known = {family.name.lower() for family in installed()}
+    if any(face.lower() in known for face in named):
         return None
-    if any(f.name.lower() == name.lower() for f in installed()):
-        return None
-    fallback = next((n.strip().strip("\"'") for n in stack.split(",")[1:]
-                     if n.strip()), "") or "the generic family"
-    return ("'%s' is not installed — the %s will render in '%s' instead"
-            % (name, label, fallback))
+    return ("none of %s is installed — the %s will render in a generic family instead"
+            % (", ".join(f"'{face}'" for face in named[:3]), label))
+
+
+def stack_notes(stacks: dict[str, str] | None) -> list[str]:
+    """Informational substitutions: the first face is missing, a later one will be used.
+
+    Not a warning — the output is what the style intends — but worth one line on a build,
+    because "I asked for Linux Libertine and got Times New Roman" is a fact about the print.
+    """
+    notes: list[str] = []
+    if not stacks:
+        return notes
+    known = {family.name.lower() for family in installed()}
+    for label, stack in stacks.items():
+        faces = [part.strip().strip("\"'") for part in (stack or "").split(",") if part.strip()]
+        named = [face for face in faces if face.lower() not in GENERIC_FAMILIES]
+        if len(named) < 2 or named[0].lower() in known:
+            continue
+        used = next((face for face in named[1:] if face.lower() in known), "")
+        if used:
+            notes.append(f"{label}: '{named[0]}' is not installed, using '{used}'")
+    return notes
 
 
 def check_stacks(stacks: dict[str, str] | None) -> list[str]:

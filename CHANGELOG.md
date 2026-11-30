@@ -2,6 +2,45 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.11.0
+
+Font reporting that tells the truth, and a test suite that can no longer hang silently.
+
+### Added
+- **Builds report how the font stacks resolve.** A catalogue style leads with a face you have
+  to download (`Inter`, `Linux Libertine`, `Source Sans 3`, `Go Mono`, `Noto Sans Display
+  Condensed`) and falls through to one that *is* installed, so a build now says so once:
+
+  ```
+  [fonts] body text: 'Inter' is not installed, using 'Segoe UI'
+  ```
+
+  A *warning* is reserved for the case that actually matters — nothing in the stack is
+  installed, so a generic family decides. Fifteen of sixteen styles hit the first case; **none**
+  hits the second, which is what a font stack is for.
+- **A per-test watchdog for the whole suite** (`MDPRINT_TEST_TIMEOUT`, default 180 s): a hung
+  test prints its own name *and a stack dump of every thread*, then stops the run. A stall is
+  now a reported fact rather than a plausible-sounding guess — which is how three dead runs in
+  this project's history went undiagnosed, and how the two in this round were found.
+
+### Fixed
+- **`mdprint check`'s font warning had never fired for a style.** It read the job's *overrides*
+  (`override_vars`), which are empty when the face comes from the style file — i.e. in every
+  catalogue case it was written for. `cssbuild.effective_vars` now answers "what will actually
+  be used?" (base → style → job), and the check uses it.
+- `missing_installed` warned about a missing *first* face, which would fire on 15 of 16 styles
+  whose output is exactly what the style intended. It now warns only when no named face in the
+  stack is installed.
+
+### Tests
+- `tests/test_fonts.py::FontStackTest` — a bogus face alone warns; a missing first face with an
+  installed fallback is only a note; an installed face is silent; and every catalogue style
+  provably ends at an installed face.
+- The suite watchdog found two real stalls in this round (`tests.test_settings.LivePaneTest`,
+  `tests.test_fonts.PickerTest`), both inside a Tk `update()` in `setUp` — the same sequence
+  runs in 1.44 s outside the unittest runner, so the remaining cause is the harness, not the
+  code under test, and is recorded as such rather than papered over.
+
 ## 1.10.0
 
 Phase 2 finished — the `Session` — plus the field surface made honest and the test harness

@@ -450,11 +450,14 @@ def run(job: Job, md: str | Path, *, level: str | None = None, out_dir: str | Pa
     # say so at sign-off, using the effective stacks the build would have rendered
     from . import cssbuild as cssbuild_mod
     from . import fonts as fontlib
-    override = cssbuild_mod.override_vars(check_job, style, geom)
+    # the *effective* stacks, not the job's overrides: a style's own face is the common case,
+    # and asking `override_vars` for it returns "" — which is how this warning stayed silent
+    # for every catalogue style it was written to warn about
+    table = cssbuild_mod.effective_vars(check_job, style, geom)
     for warn in fontlib.check_stacks({
-            "body text": override.get("--mdp-body-font", ""),
-            "headings": override.get("--mdp-heading-font", ""),
-            "code": override.get("--mdp-mono-font", "")}):
+            "body text": table.get("--mdp-body-font", ""),
+            "headings": table.get("--mdp-heading-font", ""),
+            "code": table.get("--mdp-mono-font", "")}):
         report_obj.warnings.append(warn)
 
     plan = impose.build_plan(result.padded_pages, geom, check_job)

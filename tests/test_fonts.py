@@ -285,5 +285,70 @@ class PickerTest(Isolated):
         picker.destroy()
 
 
+class FontStackTest(unittest.TestCase):
+    """A stack is *supposed* to fall through; only "nothing here can render" is a warning."""
+
+    def setUp(self):
+        from mdprint import presets
+        from mdprint.styles import get_style
+        self.job = presets.default_job()
+        self.style = get_style(None)
+
+    def test_a_bogus_face_alone_is_a_warning(self):
+        from mdprint import fonts
+        warnings = fonts.check_stacks({"body text": '"No Such Face", serif'})
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("No Such Face", warnings[0])
+        self.assertIn("generic family", warnings[0])
+
+    def test_a_missing_first_face_with_an_installed_fallback_is_only_a_note(self):
+        from mdprint import fonts
+        stack = '"No Such Face","Arial",sans-serif'
+        self.assertEqual(fonts.check_stacks({"body text": stack}), [])
+        notes = fonts.stack_notes({"body text": stack})
+        self.assertEqual(len(notes), 1)
+        self.assertIn("using 'Arial'", notes[0])
+
+    def test_an_installed_face_is_silent(self):
+        from mdprint import fonts
+        self.assertEqual(fonts.check_stacks({"body text": "Arial, sans-serif"}), [])
+        self.assertEqual(fonts.stack_notes({"body text": "Arial, sans-serif"}), [])
+
+    def test_the_effective_table_is_what_the_style_declares(self):
+        # the bug that made `check`'s font warning dead: the effective table answers "what
+        # will be used?", `override_vars` only answers "what did this job state?"
+        from mdprint import cssbuild, geometry
+        table = cssbuild.effective_vars(self.job, self.style, geometry.resolve(self.job,
+                                                                              self.style))
+        self.assertTrue(table.get("--mdp-body-font"), "a style declares a body font")
+        override = cssbuild.override_vars(self.job, self.style,
+                                          geometry.resolve(self.job, self.style))
+        self.assertNotIn("--mdp-body-font", override, "…and the job overrides none of it")
+
+    def test_the_build_reports_how_the_stacks_resolve(self):
+        from mdprint import pipeline
+        lines = pipeline.font_warnings(self.job, self.style)
+        joined = " | ".join(lines)
+        # the catalogue styles lead with a download and fall through to an installed face, so
+        # the honest answer here is a substitution note, never a warning
+        self.assertTrue(all("generic family" not in line for line in lines), joined)
+        self.assertIn("not installed, using", joined)
+
+    def test_every_catalogue_style_ends_at_an_installed_face(self):
+        from mdprint import cssbuild, fonts, geometry
+        from mdprint.styles import load_styles
+        generics = set(fonts.GENERIC_FAMILIES)
+        for style in load_styles():
+            with self.subTest(style=style.id):
+                table = cssbuild.effective_vars(self.job, style,
+                                                geometry.resolve(self.job, style))
+                stack = table.get("--mdp-body-font", "")
+                named = [f.strip().strip("\"'") for f in stack.split(",")
+                         if f.strip() and f.strip().strip("\"'").lower() not in generics]
+                known = {f.name.lower() for f in fonts.installed()}
+                self.assertTrue(any(f.lower() in known for f in named),
+                                f"{style.id}: no installed face in {stack!r}")
+
+
 if __name__ == "__main__":
     unittest.main()

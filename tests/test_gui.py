@@ -72,12 +72,12 @@ def have_renderer() -> bool:
 
 
 class GuiTestCase(unittest.TestCase):
-    """Shared setup: hidden window, widgets realised, always destroyed."""
+    """Shared setup: hidden window, widgets realised, always destroyed.
 
-    #: A GUI test that hangs must *fail with its own name*, not sit there: an unbounded stall
-    #: is indistinguishable from a slow machine, and it has already hidden three dead runs in
-    #: this project.  Set `MDPRINT_GUI_TEST_TIMEOUT=0` to run without the guard.
-    TIMEOUT_S = float(os.environ.get("MDPRINT_GUI_TEST_TIMEOUT", "120") or 0)
+    A hung test is named and stopped by the suite-level watchdog in `tests/__init__.py`
+    (`MDPRINT_TEST_TIMEOUT`), which also dumps every thread's stack — a stall here is almost
+    always a blocked Tk or browser call, and that dump is the only way to see where.
+    """
 
     @classmethod
     def setUpClass(cls):
@@ -92,18 +92,6 @@ class GuiTestCase(unittest.TestCase):
         os.environ["MDPRINT_PRESETS"] = str(Path(self._preset_dir.name) / "presets.json")
         os.environ["MDPRINT_LOCKS"] = str(Path(self._preset_dir.name) / "locks.json")
         self.addCleanup(self._restore_presets)
-        if self.TIMEOUT_S > 0:
-            watchdog = threading.Timer(self.TIMEOUT_S, self._timeout)
-            watchdog.daemon = True
-            watchdog.start()
-            self.addCleanup(watchdog.cancel)
-
-    def _timeout(self) -> None:
-        """Fail loudly, naming the test that is still running."""
-        name = self.id().split(".")[-1]
-        print(f"\nmdprint tests: {name} exceeded {self.TIMEOUT_S:.0f}s — see "
-              "MDPRINT_GUI_TEST_TIMEOUT", flush=True)
-        os._exit(3)                   # a Tk or browser call cannot be interrupted politely
 
     def _restore_presets(self):
         for key, old in (("MDPRINT_PRESETS", self._old_presets),

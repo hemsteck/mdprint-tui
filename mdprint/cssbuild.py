@@ -516,6 +516,16 @@ def _vars_block(variables: dict[str, str]) -> str:
     return f":root {{{body}\n}}"
 
 
+def effective_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
+    """The variable table as the renderer will see it: base, style, then the job's overrides.
+
+    `override_vars` answers a different question — what this *job* states — which is why a
+    font check built on it stayed silent for every catalogue style: their faces come from the
+    style file, not from an override.  Anything asking "what will actually be used?" wants this.
+    """
+    return {name: value for name, value, _source in css_variables(job, style, geom)}
+
+
 def build_css(job: Job, style: Style, geom: Geometry, *,
               include_base: bool | None = None) -> str:
     """Full stylesheet text for a job."""

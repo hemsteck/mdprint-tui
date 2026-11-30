@@ -301,6 +301,29 @@ def combined_base(job: Job, first: str | Path, style: Style) -> str:
     return f"{stem}{tag}_gesamt_{job.mode}_{style.id}"
 
 
+def font_warnings(job: Job, style: Style) -> list[str]:
+    """How the effective font stacks will actually resolve on *this* machine.
+
+    Two different things come out of one lookup: a *warning* when nothing in a stack is
+    installed (the generic family decides, which is never what a style intended), and an
+    informational substitution when the style's first face is a download and the chain falls
+    through to an installed one.  `mdprint check` warns at sign-off; this is the same
+    information where the surprise happens — on the build.
+
+    Nothing here is fatal, and nothing here is silent: a wrong face is a fact about the print.
+    """
+    from . import fonts as fontlib
+    try:
+        geom = geometry.resolve(job, style)
+        table = cssbuild.effective_vars(job, style, geom)
+        stacks = {"body text": table.get("--mdp-body-font", ""),
+                  "headings": table.get("--mdp-heading-font", ""),
+                  "code": table.get("--mdp-mono-font", "")}
+        return fontlib.check_stacks(stacks) + fontlib.stack_notes(stacks)
+    except Exception:                    # a font listing must never break a build
+        return []
+
+
 def build_job(job: Job, *, progress=None, emit_extras: bool = True,
               style: Style | None = None) -> list[BuildResult]:
     """Build every input of a job; per-file errors are collected, not raised.
@@ -310,6 +333,9 @@ def build_job(job: Job, *, progress=None, emit_extras: bool = True,
     """
     style = style or get_style(job.css.style_id or job.style_id,
                                job.css.style_dir or None)
+    if progress:
+        for warning in font_warnings(job, style):
+            progress("fonts", warning)
     results: list[BuildResult] = []
     errors: list[tuple[str, Exception]] = []
     if job.combine and len(job.inputs) > 1:
