@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import cssbuild, geometry, impose, mdrender, overlay, pdfops, render
+from .geometry import Geometry
 from .keys import stable_digest
 from .spec import Job
 from .styles import Style, get_style
