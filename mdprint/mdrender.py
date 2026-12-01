@@ -152,6 +152,8 @@ class RenderStats:
     references: int = 0                             # `@fig:x` / `@tbl:x` seen
     references_found: int = 0                       # labelled captions a reference could reach
     reference_warnings: list[str] = field(default_factory=list)
+    #: `^^[…]` notes put in the margin
+    sidenotes: int = 0
     frontmatter_keys: list[str] = None  # type: ignore[assignment]
     frontmatter: dict = field(default_factory=dict)
     outline: list = field(default_factory=list)     # [[level, title], …] for PDF bookmarks
@@ -392,6 +394,74 @@ def _reference_plugin(parser) -> None:
 
     parser.inline.ruler.before("link", "mdp_ref", rule)
     parser.add_render_rule("mdp_ref", render)
+
+
+_SIDENOTE_OPEN = "^^["
+
+
+def _sidenote_plugin(parser, job, stats) -> None:
+    """`^^[text]` → a note in the margin beside its line.
+
+    Deliberately **not** `^[text]`: markdown-it's footnote plugin already implements that as
+    pandoc's *inline footnote*, so a sidenote needs its own marker and `^[…]` keeps working as it
+    did.  The two cannot collide — one caret and two carets — so no rule ordering is involved.
+
+    The body is scanned with bracket depth so `^^[a [b] c]` closes in the right place, and it is
+    parsed as inline markdown, so emphasis and code inside a note behave.
+    """
+    side = str(getattr(job.content, "sidenote_side", "right") or "right")
+    extra = " mdp-side-left" if side == "left" else ""
+    try:
+        width = float(getattr(job.content, "sidenote_width_mm", 34.0) or 34.0)
+    except (TypeError, ValueError):
+        width = 34.0
+    # the width goes inline (it is the user's number); the placement does NOT use a negative
+    # margin: Chromium clips a float to its multi-column container, so a note that tried to hang
+    # into the page margin was silently dropped from the print.  Measured: the span was in the
+    # markup and absent from the PDF.  A note that stays inside the column prints.
+    inline = f"width:{width:.2f}mm"
+    counter = {"n": 0}
+
+    def rule(parse_state, silent):
+        src = parse_state.src
+        if not src.startswith(_SIDENOTE_OPEN, parse_state.pos):
+            return False
+        index = parse_state.pos + len(_SIDENOTE_OPEN)
+        depth = 0
+        while index < len(src):
+            char = src[index]
+            if char == "\\":
+                index += 2
+                continue
+            if char == "[":
+                depth += 1
+            elif char == "]":
+                if depth == 0:
+                    break
+                depth -= 1
+            index += 1
+        if index >= len(src):
+            return False                     # unclosed: leave it as written, visibly
+        inner = src[parse_state.pos + len(_SIDENOTE_OPEN):index]
+        if not silent:
+            counter["n"] += 1
+            token = parse_state.push("mdp_sidenote", "", 0)
+            token.meta = {"side": extra}
+            children: list = []              # token.children starts as None; the parser fills a list
+            parse_state.md.inline.parse(inner, parse_state.md, parse_state.env, children)
+            token.children = children
+        parse_state.pos = index + 1
+        stats.sidenotes += 1
+        return True
+
+    def render(renderer, tokens, idx, options, env):
+        token = tokens[idx]
+        body = renderer.renderInline(token.children, options, env)
+        return (f'<span class="mdp-sidenote{(token.meta or {}).get("side", "")}"'
+                f' style="{inline}">{body}</span>')
+
+    parser.inline.ruler.before("link", "mdp_sidenote", rule)
+    parser.add_render_rule("mdp_sidenote", render)
 
 
 def _use_named_blocks(parser) -> None:
@@ -884,6 +954,8 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     if obsidian:
         dialects.inline_plugin(parser, stats=stats)
     _reference_plugin(parser)
+    if getattr(c, "sidenotes", False):
+        _sidenote_plugin(parser, job, stats)
     renderer = _code_renderer(geom, job, style, stats, code_base_pt)
     parser.add_render_rule("fence", renderer)
     parser.add_render_rule("code_block", renderer)

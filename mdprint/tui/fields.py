@@ -246,6 +246,9 @@ FIELDS: tuple[Field, ...] = (
          "style = what the style defines"),
     _fmt("content.balance_columns", "Balance columns", "Layout", "bool", (),
          "off fills the first column completely before the next"),
+    _slider("content.sidenote_width_mm", "Sidenote width (mm)", "Layout", 12, 70, 1.0, 34.0,
+            "how wide a margin note is; it hangs width + 4 mm beyond the text column, so the "
+            "page margin wants at least that much room"),
     _slider("content.margin_mm", "Margin (mm)", "Layout", 0, 40, 0.5, 2.0,
             "the same margin on all four sides", var="--mdp-margin-t"),
     _fmt("content.margins_explicit", "Margins T,R,B,L (mm)", "Layout", "text", (),
@@ -452,6 +455,13 @@ FIELDS: tuple[Field, ...] = (
          ("above", "below", "off"),
          "a line reading \"Table: …\" directly above a table becomes its caption, with the "
          "same styling as a figure caption"),
+    _fmt("content.sidenotes", "Sidenotes", "Document", "bool", (),
+         "a note written as ^^[like this] hangs in the margin beside its line — Chromium has no "
+         "float: footnote, so it stays with its paragraph and cannot move to the foot of the page; "
+         "^[like this] is still an ordinary footnote"),
+    _fmt("content.sidenote_side", "Sidenote side", "Document", "enum", ("right", "left"),
+         "which margin the notes hang in — Chromium cannot tell which page is the outer one, so "
+         "this is a choice rather than \"outer\""),
     _fmt("content.caption_numbers", "Caption numbers", "Document", "enum",
          ("off", "document", "section"),
          "\"Figure 1.\" / \"Table 3.\" in front of every caption — document counts through the "

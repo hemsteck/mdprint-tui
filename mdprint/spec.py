@@ -162,6 +162,18 @@ class ContentSpec:
     #: A caption may carry a label — `{#fig:flow}` / `{#tbl:bench}` at its end — which
     #: `@fig:flow` / `@tbl:bench` in the text then resolves to its number.
     caption_numbers: str = "off"        # off|document|section
+    #: `^^[text]` puts a note in the margin beside the line it belongs to.  Chromium has no
+    #: `float: footnote` (that is WeasyPrint), so this is a float pulled out by a negative margin:
+    #: the note stays where its paragraph is — which is exactly what makes it a sidenote rather
+    #: than a footnote — and cannot be collected at the foot of the page.  Off by default, so a
+    #: document containing `^^[` renders as written until this is turned on.
+    sidenotes: bool = False
+    #: which side the notes hang on.  Chromium cannot know which page is the outer one, so the
+    #: side is a choice rather than "outer".
+    sidenote_side: str = "right"        # right|left
+    #: how wide a note is; it hangs `width + 4mm` beyond the text column, so the page margin
+    #: should be at least that wide (the build says so when it is not).
+    sidenote_width_mm: float = 34.0
     # ---- lists -------------------------------------------------------------
     list_marker: str = "style"          # style|disc|square|dash|dot|none
     marker_color: str = ""              # --mdp-marker-color

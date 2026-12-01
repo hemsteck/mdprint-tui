@@ -270,7 +270,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         geometry={**geom.__dict__ | {"page_paper_name": geom.page_paper_name},
                   "column_w_mm": round(geom.column_w_mm, 3),
                   "cell": [round(geom.cell_w_mm, 3), round(geom.cell_h_mm, 3)]},
-        warnings=warnings + geom.notes,
+        warnings=warnings + geom.notes + sidenote_warnings(job, geom),
     )
     result.instructions = instructions
     if job.open_after:
@@ -310,6 +310,30 @@ def combined_base(job: Job, first: str | Path, style: Style) -> str:
     stem = Path(first).stem
     tag = f"_{job.name_suffix}" if job.name_suffix else ""
     return f"{stem}{tag}_gesamt_{job.mode}_{style.id}"
+
+
+def sidenote_warnings(job: Job, geom: Geometry) -> list[str]:
+    """A sidenote floats inside the text column, so the *column* has to be wider than the note.
+
+    The failure is quiet in both directions — too wide and the line beside the note is squeezed to
+    a sliver, wider than the column and the note takes the whole line — so the numbers get compared
+    here, against the column the layout actually resolved.  Nothing is said when the geometry has no
+    column width to offer; a warning about a number nobody set is noise.
+    """
+    if not getattr(job.content, "sidenotes", False):
+        return []
+    try:
+        width = float(getattr(job.content, "sidenote_width_mm", 34.0) or 34.0)
+    except (TypeError, ValueError):
+        width = 34.0
+    try:
+        column = float(getattr(geom, "column_w_mm", 0) or 0)
+    except (TypeError, ValueError):
+        column = 0.0
+    if column and width > column * 0.6:
+        return [f"a {width:.0f}mm sidenote in a {column:.0f}mm column leaves the text beside it "
+                f"only {column - width:.0f}mm wide — narrow the note or the column gap"]
+    return []
 
 
 def font_warnings(job: Job, style: Style) -> list[str]:

@@ -2,6 +2,49 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.19.0
+
+Sidenotes — and a measured limit on what Chromium will print.
+
+### Added
+- **`content.sidenotes`** (off by default) — `^^[like this]` becomes a small note beside the line
+  that raises it.  The marker is deliberately **not** `^[like this]`: markdown-it implements that
+  as pandoc's *inline footnote*, and it keeps working as one.  One caret and two carets cannot
+  collide, so no rule ordering is involved.
+- `content.sidenote_side` (`right`/`left`) — Chromium cannot know which page is the outer one, so
+  the side is a choice rather than "outer".
+- `content.sidenote_width_mm` — the note's width; the body's own numbers.
+- The note's text is parsed as inline markdown, so emphasis, code and links inside it behave, and
+  the closing bracket is found by bracket depth, so `^^[see [the table] above]` closes correctly.
+  An unclosed `^^[` is left as written.
+- `pipeline.sidenote_warnings(job, geom)` — a note that would squeeze the line beside it to a
+  sliver is reported on the build, against the column the layout actually resolved.
+
+### The limit, stated plainly
+- A note **cannot hang in the page margin** with this renderer.  The first implementation did the
+  obvious thing — a float with a negative margin — and Chromium **dropped it from the PDF
+  entirely**: the span was in the markup (and counted), and absent from the printed page.  A float
+  cannot leave its multi-column container (`main { columns: … }`), and there is no overflow rule to
+  blame.  The note is therefore a float **inside** the column, which does print.  Hanging in the
+  outer margin is a WeasyPrint `float: footnote` job.
+- **Where** in the column that float lands is not yet explained: it measured ~60 pt short of the
+  column's right edge.  The test asserts presence, not position, and says so — a second guess was
+  not made.
+
+### Fixed
+- The first version of the sidenote check read `content.margin_mm`, which is a **virtual** key that
+  no `ContentSpec` has, so it would have silently compared against zero and never fired.  It now
+  reads the resolved column width.  (Third time this session that a check read a field that does
+  not exist — the class of bug worth watching for.)
+
+### Tests
+- `tests/test_sidenotes.py` (13 tests): off by default (and the documented surprise — with the
+  feature off the doubled caret degrades to a literal caret plus a footnote, because the footnote
+  plugin reads the second caret), the float and its inline width, the side, the width being the
+  user's number, `^[…]` still a footnote, nested brackets, an unclosed note, inline markdown inside
+  a note, counting, the squeeze warning, silence when it fits — and one real build proving the note
+  reaches the printed page.
+
 ## 1.18.0
 
 Labels/cards mode, and the skill's body split into topic references.

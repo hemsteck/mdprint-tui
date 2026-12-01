@@ -452,6 +452,15 @@ figure.mdp-code-figure figcaption, caption.mdp-table-caption {
 /* the number a caption carries, and the reference that names it */
 .mdp-caption-number { font-weight: 650; margin-inline-end: 0.15em; }
 .mdp-ref { color: inherit; }
+/* Sidenotes (see content.sidenotes).  Width is inline — it is the user's number — and this is the
+   placement and the typography.  A note is a float at the edge of the *text column*, narrowing the
+   line beside it.  It cannot hang into the page margin: Chromium clips a float to its multi-column
+   container, so a note with a negative margin was silently dropped from the print (measured — the
+   span was in the markup, absent from the PDF).  Hanging in the outer margin is a WeasyPrint
+   `float: footnote` job. */
+.mdp-sidenote { display: block; float: right; clear: right; margin: 0 0 1.2mm 3mm;
+  font-size: 0.82em; line-height: 1.25; text-align: left; break-inside: avoid; hyphens: auto; }
+.mdp-sidenote.mdp-side-left { float: left; clear: left; margin: 0 3mm 1.2mm 0; }
 figure.mdp-code-figure figcaption { margin: 0.4mm 0 0; }
 caption.mdp-caption-below { caption-side: bottom; }
 .mdp-numbered-code { text-indent: 0; }
