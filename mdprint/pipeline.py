@@ -83,6 +83,9 @@ def default_pages_per_sheet(job: Job) -> int | None:
         return 16 if key in ("A4", "A3", "LETTER") else 8
     if job.mode == "nup":
         return 4
+    if job.mode == "labels":
+        # label sheets are bought in fixed grids; 21 (3 x 7) is the common A4 sheet
+        return 21 if key in ("A4", "A3", "LETTER") else 12
     return None
 
 

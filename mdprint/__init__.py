@@ -10,5 +10,5 @@ Output modes
 All geometry is millimetres internally; print units are points (1pt = 1/72in).
 """
 
-__version__ = "1.17.0"
+__version__ = "1.18.0"
 __all__ = ["__version__"]

@@ -154,6 +154,39 @@ def _plan_nup(page_count: int, geom: Geometry, job) -> Plan:
     return plan
 
 
+def _plan_labels(page_count: int, geom: Geometry, job) -> Plan:
+    """Every cell on every sheet gets the *same* page: labels, cards, name badges.
+
+    What matters here is not how many pages the document has but how many copies of it the sheet
+    needs, so `sheet.label_count` decides — a one-page document and 21 labels is a perfectly
+    sensible request, and deriving the sheet count from `page_count` would print one label and
+    twenty empty cells.  Page 1 is the label; the grid comes from `pages_per_sheet` exactly as in
+    N-up (21 → 3 x 7 on A4), and the count is rounded up to whole sheets so the last sheet is
+    filled with placeholders rather than cutting off mid-row.
+    """
+    cols, rows, per_face = geom.cols, geom.rows, geom.pages_per_face
+    per_sheet = geom.pages_per_sheet
+    wanted = int(getattr(job.sheet, "label_count", 0) or 0) or per_sheet
+    padded = pad_to(wanted, per_sheet)
+    plan = Plan("labels", wanted, padded, per_sheet, geom)
+    for start in range(0, max(padded, 1), per_sheet):
+        front = _empty_face(rows, cols)
+        for i in range(per_face):
+            r, c = divmod(i, cols)
+            _put(front, r, c, 1 if start + i < wanted else None)
+        faces = [front]
+        if geom.duplex:
+            back = _empty_face(rows, cols)
+            for i in range(per_face):
+                r, c = divmod(i, cols)
+                _put(back, r, c, 1 if start + i < wanted else None)
+            faces.append(back)
+        plan.sheets.append(SheetPlan(len(plan.sheets), faces))
+    plan.notes.append(f"{wanted} label(s), {cols} x {rows} per sheet, all of them page 1 "
+                      "— cut on the grid lines")
+    return plan
+
+
 def _plan_booklet(page_count: int, geom: Geometry, job) -> Plan:
     cols, rows = geom.cols, geom.rows
     if cols % 2:
@@ -283,6 +316,8 @@ def build_plan(page_count: int, geom: Geometry, job) -> Plan:
         plan = _plan_pages(page_count, geom, job)
     elif geom.mode == "nup":
         plan = _plan_nup(page_count, geom, job)
+    elif geom.mode == "labels":
+        plan = _plan_labels(page_count, geom, job)
     elif geom.mode == "booklet":
         plan = _plan_booklet(page_count, geom, job)
     elif geom.mode in ("zine", "pocketfold"):

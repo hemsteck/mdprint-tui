@@ -2,6 +2,47 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.18.0
+
+Labels/cards mode, and the skill's body split into topic references.
+
+### Added
+- **`mode="labels"`** — one card printed in every cell of a bought label grid: address labels, name
+  badges, business cards.  The number that decides the sheet count is **how many labels were asked
+  for**, not how many pages the document has: a one-page document and 70 labels is a legitimate
+  request, and deriving the sheet count from the page count would print one label and twenty empty
+  cells.  So `sheet.label_count` (new) is the count, the grid comes from `pages_per_sheet` exactly
+  as in N-up (21 → 3 × 7 on A4, and now the *default* for this mode), and a partly-filled last
+  sheet is padded rather than cut off.  `cards` and `badges` are accepted as aliases, and the mode
+  is available everywhere the others are because the CLI (`--mode`), the GUI picker and the spec
+  validation all read `spec.MODES`.
+- Verified on the printed page, not just in the plan: 70 labels at 21 per sheet print **four PDF
+  pages holding 21 / 21 / 21 / 7** copies of the card — the imposer really does place the same
+  logical page in every cell.
+- Cut lines are noted in the plan (`cut on the grid lines`) but not yet drawn; the label grid is
+  a cut grid, and drawing the guides is the next step for this mode.
+
+### Changed
+- The **`mdprint-print-pipeline` skill's body went from 99,993 characters to ~4,900 (76 lines)**.
+  Every one of its 18 topic sections was moved *verbatim* into a per-topic `references/*.md` file
+  (five new ones: presets-and-locks, themes-and-font-browser, the-option-surface,
+  tables-and-layout, architecture-and-preview), and the body now carries only the always-on rules
+  — verify by measurement, English only, one field table for all four front ends — plus an index of
+  the 19 references.  Nothing was summarised away: each moved section is marked
+  `<!-- moved from the skill body, kept verbatim -->` so a later pass can merge it with the
+  condensed text the references already had.  A skill body is loaded in full on every use, so 99 KB
+  was being paid for a handful of rules that apply to every task.
+
+### Fixed
+- `pipeline.default_pages_per_sheet` returned `None` for labels, so the mode had no sensible default
+  grid; A4/A3/Letter now default to 21.
+
+### Tests
+- `tests/test_labels.py` (9 tests): the mode and both aliases are known, 70 labels are four sheets
+  of 21 (padded to 84), **every cell holds page 1** (never "page 5"), the last sheet is 7 filled
+  and 14 empty, the grid is reported in the plan's notes, no count means exactly one sheet, the
+  default grid is 21, and two real builds — 20 copies on one sheet, and 21/21/21/7 across four.
+
 ## 1.17.0
 
 The settings filter, and two real defects found while testing it.

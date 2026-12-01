@@ -150,6 +150,10 @@ FIELDS: tuple[Field, ...] = (
     _sheet("sheet.pages_per_sheet", "Pages per sheet", "int",
            (), "booklet: 4/8/16 · nup: 2/4/6/8/9/16 — with duplex that is half per "
                "printed side"),
+    _sheet("sheet.label_count", "Labels to print", "int", (),
+           "labels/cards mode: how many copies of the first page — the sheet count follows from "
+           "the grid (70 labels at 21 per sheet is four sheets, the last one partly empty); "
+           "empty = exactly one sheet"),
     _sheet("sheet.cols", "Grid columns", "int", (), "empty = automatic", 16),
     _sheet("sheet.rows", "Grid rows", "int", (), "empty = automatic", 16),
     _sheet("sheet.duplex", "Duplex", "bool", (),

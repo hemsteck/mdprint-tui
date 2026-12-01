@@ -15,10 +15,11 @@ from typing import Any
 
 from .paper import paper as get_paper
 
-MODES = ("pages", "nup", "booklet", "zine", "pocketfold")
+MODES = ("pages", "nup", "labels", "booklet", "zine", "pocketfold")
 #: modes of older jobs/presets that were merged into another mode on load.  The
-#: PocketMod is the classic one-cut zine fold, so its mode maps onto `zine`.
-MODE_ALIASES = {"pocketmod": "zine"}
+#: PocketMod is the classic one-cut zine fold, so its mode maps onto `zine`; `cards`
+#: and `badges` are the spellings a user reaches for when they mean labels.
+MODE_ALIASES = {"pocketmod": "zine", "cards": "labels", "badges": "labels"}
 ORIENTATIONS = ("auto", "portrait", "landscape")
 COLUMN_RULES = ("style", "none", "hairline", "solid", "dashed")
 GUIDES = ("style", "none", "fold", "fold+cut", "crop", "frame")
@@ -219,6 +220,10 @@ class SheetSpec:
     cols: int | None = None
     pages_per_sheet: int | None = None  # logical pages per printed sheet
                                         # (nup: both sides add up; duplex=False → per face)
+    #: labels/cards mode: how many copies of the first page to print.  The sheet count follows
+    #: from the grid (`pages_per_sheet`), so 70 labels at 21 per sheet is four sheets, the last
+    #: one partly empty.
+    label_count: int | None = None
     gap_mm: float = 0.0                 # gap between imposed pages
     paper_thickness_mm: float = 0.0     # one sheet, for the spine estimate and creep
     creep_mm: float = 0.0               # booklet creep: shift of the innermost leaf (mm);
