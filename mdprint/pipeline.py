@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import re
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cssbuild, geometry, impose, mdrender, overlay, pdfops, render
+from . import cssbuild, geometry, impose, mdrender, overlay, pdfops, printlog, render
 from .geometry import Geometry
 from .keys import stable_digest
 from .spec import Job
@@ -387,6 +388,12 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             render.open_with_default_app(print_pdf)
         except Exception as exc:  # pragma: no cover - viewer dependent
             result.warnings.append(f"PDF could not be opened automatically: {exc}")
+    # one record per build.  The log must never break a build: a full disk or a read-only
+    # folder is a warning, not a failure.
+    try:
+        printlog.record_build(result, job)
+    except OSError as exc:
+        print(f"mdprint: warning: print-run log not written ({exc})", file=sys.stderr)
     return result
 
 

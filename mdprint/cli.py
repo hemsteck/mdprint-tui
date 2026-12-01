@@ -735,7 +735,16 @@ def print_job_results(job, results, *, printer: str | None = None, copies: int =
                             "status": f"failed: {exc}",
                             "message": f"print failed for {name}: {exc}"})
             continue
-        reports.append(_print_report(name, info, printer, job.sheet.paper))
+        report = _print_report(name, info, printer, job.sheet.paper)
+        reports.append(report)
+        if report["ok"] and not report["dry_run"]:
+            # one record per actual print.  The log must never break a print: a write failure is
+            # a warning, and the print has already happened.
+            from . import printlog
+            try:
+                printlog.record_print(report, job)
+            except OSError as exc:
+                print(f"mdprint: warning: print-run log not written ({exc})", file=sys.stderr)
     return reports
 
 
@@ -1212,6 +1221,186 @@ def cmd_cache(args) -> int:
     return 0
 
 
+def _print_diff_report(result: dict) -> None:
+    """The human `mdprint diff` report: the two summaries, then the first differing page."""
+    a, b = result["a"], result["b"]
+
+    def fonts_text(names: list[str]) -> str:
+        return ", ".join(names) if names else "(none embedded)"
+
+    print("mdprint diff")
+    print(f"  A: {Path(a['path']).name}  {a['pages']} page(s)  "
+          f"{a['page_sizes'][0] if a['page_sizes'] else '(unreadable)'}")
+    print(f"  B: {Path(b['path']).name}  {b['pages']} page(s)  "
+          f"{b['page_sizes'][0] if b['page_sizes'] else '(unreadable)'}")
+    print()
+
+    def row(label: str, a_text: str, b_text: str, same: bool) -> None:
+        mark = "identical" if same else "differ"
+        print(f"  {label:<18} {a_text}  |  {b_text}   [{mark}]")
+
+    row("page count", str(a["pages"]), str(b["pages"]), a["pages"] == b["pages"])
+    row("page size(s)", a["page_sizes"][0] if a["page_sizes"] else "-",
+        b["page_sizes"][0] if b["page_sizes"] else "-",
+        a["page_sizes"] == b["page_sizes"])
+    row("embedded fonts", fonts_text(a["fonts"]), fonts_text(b["fonts"]),
+        a["fonts"] == b["fonts"])
+    row("page-1 drawings", str(a["drawings_page1"]), str(b["drawings_page1"]),
+        a["drawings_page1"] == b["drawings_page1"])
+    print()
+
+    if result["identical"]:
+        print("  result: identical")
+        return
+    page = result["first_differing_page"]
+    if page:
+        print(f"  first differing page: {page}"
+              + (f" (word {result['first_differing_line']} of the page text)"
+                 if result["first_differing_line"] else ""))
+        if result["diff"]:
+            print(f"  --- unified diff (page {page}) ---")
+            for line in result["diff"].splitlines():
+                print("  " + line)
+    else:
+        print("  text is identical; only the metadata above differs")
+    print(f"  result: differ ({len(result['differences'])} change(s))")
+
+
+def cmd_diff(args) -> int:
+    """Compare two finished PDFs: exit 0 identical, 1 differ, 2 a file cannot be read."""
+    from . import pdfdiff
+    infos = [pdfdiff.read_pdf(p) for p in args.pdfs]
+    broken = [info for info in infos if not info.ok]
+    if broken:
+        for info in broken:
+            print(f"cannot read {info.path}: {info.error}", file=sys.stderr)
+        if args.json:
+            print(json.dumps({"error": "unreadable",
+                              "files": [info.as_dict() for info in infos]},
+                             indent=2, ensure_ascii=False))
+        return 2
+    result = pdfdiff.compare(infos[0], infos[1])
+    if args.json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        _print_diff_report(result)
+    return 0 if result["identical"] else 1
+
+
+def cmd_printlog(args) -> int:
+    """Read the print-run log back: the builds and the actual prints, oldest first."""
+    from . import printlog
+    path = printlog.log_path()
+    tail = int(getattr(args, "tail", 20) or 0)
+    records = printlog.read(tail=tail)
+    if args.json:
+        print(json.dumps({"path": str(path), "records": records},
+                         indent=2, ensure_ascii=False))
+        return 0
+    print(f"Print log: {path}")
+    if not records:
+        print("  no entries yet \u2014 build or print once to start the log")
+        return 0
+    for record in records:
+        print("  " + printlog.describe(record))
+    print(f"  {len(records)} entr{'y' if len(records) == 1 else 'ies'}"
+          + (f" (last {tail})" if tail and len(records) == tail else ""))
+    return 0
+
+
+def _preset_near_miss(name: str) -> list[str]:
+    """Names close to a mistyped preset — the same near-miss help `mdprint explain` offers."""
+    import difflib
+
+    from . import presets as store
+    names = list(store.all_presets())
+    near = [candidate for candidate in names if name.lower() in candidate.lower()][:4]
+    if not near:
+        near = difflib.get_close_matches(name, names, n=4, cutoff=0.6)
+    return near
+
+
+def _setting_value_text(value) -> str:
+    return "(unset)" if value in (None, "") else str(value)
+
+
+def cmd_preset_diff(args) -> int:
+    """Which settings two presets disagree about — both values shown.
+
+    Driven entirely off the field table (`mdprint/tui/fields.py`), the one list all four front
+    ends read, so a new setting shows up here without a second list to keep in step.  A value is
+    read through `fields.get_value`, so a virtual row (a view over two spec fields) compares too.
+    """
+    from . import presets as store
+    from .tui import fields as F
+
+    jobs: dict[str, object] = {}
+    for raw in (args.a, args.b):
+        try:
+            jobs[raw] = store.get_preset(raw)
+        except KeyError:
+            near = _preset_near_miss(raw)
+            print(f"no such preset: {raw}")
+            if near:
+                print("  did you mean " + ", ".join(near) + "?")
+            print("  `mdprint presets` lists every preset")
+            return 2
+    job_a, job_b = jobs[args.a], jobs[args.b]
+
+    differences: list[dict] = []
+    for field in F.FIELDS:
+        try:
+            value_a = F.get_value(job_a, field.key)
+            value_b = F.get_value(job_b, field.key)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue                      # a row with no readable value simply cannot disagree
+        if _setting_value_text(value_a) != _setting_value_text(value_b):
+            differences.append({"key": field.key, "label": field.label, "kind": field.kind,
+                                "a": _setting_value_text(value_a),
+                                "b": _setting_value_text(value_b)})
+
+    def label(name, job) -> str:
+        kind = store.kind_of(job=job, name=name)
+        origin = "built-in" if store.is_builtin(name) else "own"
+        return f"{name} ({origin}, {store.kind_text(kind)})"
+
+    if args.json:
+        print(json.dumps({"a": args.a, "b": args.b,
+                          "kinds": [store.kind_of(job=job_a, name=args.a),
+                                    store.kind_of(job=job_b, name=args.b)],
+                          "differences": differences, "count": len(differences)},
+                         indent=2, ensure_ascii=False))
+        return 0
+
+    print("mdprint preset diff")
+    print(f"  A: {label(args.a, job_a)}")
+    print(f"  B: {label(args.b, job_b)}")
+    print()
+    if not differences:
+        print("  no setting differs \u2014 the two presets agree on every field")
+        return 0
+    for item in differences:
+        print(f"  {item['key']:<32} ({item['label']}): {item['a']}  vs  {item['b']}")
+    print(f"\n  {len(differences)} setting(s) differ")
+    return 0
+
+
+def cmd_lint(args) -> int:
+    """Flag structure problems a reader will hit; exit non-zero on an error-class finding."""
+    from . import lint as lintlib
+    job = job_from_args(args)
+    paths = list(job.inputs)
+    if not paths:
+        raise SystemExit("Please specify at least one Markdown file.")
+    style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
+    findings = lintlib.lint_files(paths, job=job, style=style)
+    if args.json:
+        print(json.dumps([f.as_dict() for f in findings], indent=2, ensure_ascii=False))
+    else:
+        print(lintlib.report_text(findings, paths=paths))
+    return 1 if lintlib.has_errors(findings) else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The whole command line interface.
 
@@ -1241,6 +1430,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_print.add_argument("--show", action="store_true",
                          help="show the print command without printing")
     p_print.set_defaults(func=cmd_print)
+
+    p_printlog = sub.add_parser("printlog", help="show the print-run log "
+                                                 "(builds and actual prints)")
+    p_printlog.add_argument("--tail", type=int, default=20,
+                            help="show only the last N entries (0 = all; default %(default)s)")
+    p_printlog.add_argument("--json", action="store_true", help="machine-readable output")
+    p_printlog.set_defaults(func=cmd_printlog)
 
     p_watch = sub.add_parser("watch", help="rebuild whenever an input file changes "
                                            "(edit loop; Ctrl+C to stop)")
@@ -1274,6 +1470,17 @@ def build_parser() -> argparse.ArgumentParser:
                          help="exit code 1 on warnings too (own "
                               "type-area notes do not count)")
     p_check.set_defaults(func=cmd_check)
+
+    p_diff = sub.add_parser("diff", help="compare two finished PDFs "
+                                         "(exit 0 identical, 1 differ, 2 unreadable)")
+    p_diff.add_argument("pdfs", nargs=2, metavar=("A", "B"), help="the two PDFs to compare")
+    p_diff.add_argument("--json", action="store_true", help="machine-readable output")
+    p_diff.set_defaults(func=cmd_diff)
+
+    p_lint = sub.add_parser("lint", help="flag structure problems a reader will hit "
+                                         "(exit non-zero on an error-class finding)")
+    _add_build_options(p_lint)
+    p_lint.set_defaults(func=cmd_lint)
 
     p_styles = sub.add_parser("styles", help="show the style catalogue")
     p_styles.add_argument("--json", action="store_true")
@@ -1320,6 +1527,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_pexp.add_argument("--name", action="append", default=None,
                         help="only this preset (repeatable)")
     p_pexp.set_defaults(func=cmd_preset_export)
+
+    p_preset = sub.add_parser("preset", help="preset questions (currently: diff)")
+    preset_sub = p_preset.add_subparsers(dest="preset_command")
+    p_pdiff = preset_sub.add_parser("diff", help="which settings two presets disagree about")
+    p_pdiff.add_argument("a", metavar="A", help="the first preset (built-in or your own)")
+    p_pdiff.add_argument("b", metavar="B", help="the second preset")
+    p_pdiff.add_argument("--json", action="store_true", help="machine-readable output")
+    p_pdiff.set_defaults(func=cmd_preset_diff)
+    p_preset.set_defaults(func=None)
 
     p_locks = sub.add_parser("locks", help="show/change locked fields "
                                            "(presets may not overwrite them)")
@@ -1441,6 +1657,10 @@ def main(argv=None) -> int:
         from .gui.app import run
         return run(inputs=args.inputs, job_path=args.job or None,
                    style_dir=args.style_dir or None, theme_name=args.theme)
+    if getattr(args, "func", None) is None:
+        print(f"mdprint: '{args.command}' needs a subcommand "
+              f"(try `mdprint {args.command} --help`)", file=sys.stderr)
+        return 2
     return args.func(args)
 
 

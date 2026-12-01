@@ -2,6 +2,47 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.25.0
+
+Four tools for telling whether a change did what you meant: PDF diff, preset diff, a print-run log, and a structure lint.
+
+### Added — mdprint diff a.pdf b.pdf
+- Compares two finished PDFs: page count, page size(s), per-page extracted text with whitespace collapsed,
+  the **first differing page named** with a short unified diff of it, the embedded fonts of each, and a
+  page-1 vector-drawing count as a cheap guides/marks canary.  Exit 0 when identical, 1 when they differ,
+  2 when a file cannot be read — and it says which.  `--json` supported.
+- This is the comparison that had to be rebuilt by hand three times while the recent layout work was done.
+
+### Added — mdprint preset diff a b
+- Which settings two presets actually disagree about, both values shown, driven off the field table the four
+  front ends already share — so virtual rows compare too, and there is no second list to drift.  Works
+  built-in to built-in and built-in to custom; an unknown name gets the CLI's near-miss suggestion, not a
+  traceback.  `--json` supported.
+
+### Added — the print-run log
+- One record per build (timestamp, input, mode/style, logical pages, sheets, engine, settings digest via
+  stable_digest) and one per actual print.  mdprint printlog reads it back with --tail N and --json.
+  MDPRINT_PRINTLOG points it elsewhere; the test suite sets it to its own scratch so the real log is never
+  touched.
+- **It cannot break a build**: pointed deliberately at an unwritable path, the build still exits 0 and writes
+  its PDF, and the failure is a warning on stderr from a specific OSError — not a swallowed exception.  This
+  repository was swept of 59 of those, and this is the pattern that replaces them.
+
+### Added — mdprint lint
+- Flags what a reader will hit, each with file:line and a one-line reason: a heading level jump, a duplicate
+  heading, a figure or table referenced but never defined (reusing the renderer's own reference_warnings, so
+  lint and the printed page agree), a footnote referenced but never defined, an uncaptioned table in a
+  document that numbers captions, empty image alt text, and a section with no body text.
+- Two classes: **error** for reader-visible breakage, **note** for the merely-unused (an unreferenced caption
+  label, an unused footnote definition).  Notes never affect the exit code.  Exit 1 on errors, 0 on a clean
+  document.  `--json` supported.
+
+### Verified
+- ruff clean; mdprint audit unchanged (silent excepts 0, spec/table drift 0, guides 0); 41 tests green across
+  the four new suites.  Re-run here by hand: preset diff on two built-ins, a print log with two real builds
+  (two distinct setting digests), and lint over a deliberately broken document reporting 6 findings with
+  lines and reasons.
+
 ## 1.24.0
 
 Six features: the plan as a decision tool, four CLI additions, and per-language typography.

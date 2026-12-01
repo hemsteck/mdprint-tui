@@ -13,6 +13,7 @@ from pathlib import Path
 _SCRATCH = tempfile.mkdtemp(prefix="mdprint-tests-")
 os.environ.setdefault("MDPRINT_GUI_SETTINGS", os.path.join(_SCRATCH, "gui.json"))
 os.environ.setdefault("MDPRINT_FONTS", os.path.join(_SCRATCH, "fonts.json"))
+os.environ.setdefault("MDPRINT_PRINTLOG", os.path.join(_SCRATCH, "printlog.jsonl"))
 os.environ.pop("MDPRINT_THEME", None)
 os.environ.setdefault("MDPRINT_PREWARM", "0")
 # A widget test wants a window and nothing else — no debounced plan, no page count, no
