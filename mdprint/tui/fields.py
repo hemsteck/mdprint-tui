@@ -559,6 +559,11 @@ FIELDS: tuple[Field, ...] = (
     _fmt("content.doc_lang", "Language", "Document", "text", (),
          "BCP-47 tag for hyphenation and accessibility (e.g. en, de, fr) — empty = "
          "the front matter's lang:, else en"),
+    _fmt("content.smart_quotes", "Smart quotes", "Document", "bool", (),
+         "off by default: when on, straight quotes become the document language's "
+         "typographic pair — German „…“ and ‚…‘, English “…” and ‘…’ — and -- becomes a "
+         "dash. Code spans, code fences and link titles are left as written; a language "
+         "with no pair is left untouched and reported"),
 
     # --------------------------------------------------------- format · CSS
     _fmt("css.extra_css_file", "CSS file", "CSS", "path", (),

@@ -2,6 +2,62 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.24.0
+
+Six features: the plan as a decision tool, four CLI additions, and per-language typography.
+
+### Added — the GUI plan diff
+- The plan summary under the sheet map is now a **before/after diff** against the last settled plan:
+  change a setting and it reads `since last build: sheets 2 → 4 · blanks 0 → 2`, showing only the
+  figures that moved, with the new value last.  `planinfo.py` gained `plan_changes`, `diff_line` and
+  `summary_with_diff`; the baseline seeds on the first refresh (startup) and a build settles it.  No
+  new control, and the map's is untouched.
+- **Proven not to render**: the test wraps `render_first_sheet`, `render_first_page` and `build_file`
+  in call counters and asserts `{sheet: 0, page: 0, build: 0}` — the diff appears with the renderer
+  never called, which is the whole point of it.
+- Note: the brief's example read `4 sheets → 2 sheets · blanks 0 → 0`; the implementation uses the
+  compact `sheets 4 → 2 · blanks 0 → 2` (label first).  One line to flip if the other reads better.
+
+### Added — `serve`'s `/print`
+- `GET /print` sends the last built PDF to a printer, through **one shared print path** with
+  `mdprint print` (`print_job_results`) rather than a second copy of it.  `--printer` and `--copies`
+  on `serve`.  404 before anything is built; a failing printer reports 500 with the reason and no
+  traceback.
+
+### Added — `mdprint explain <key>`
+- Answers "why is this value what it is?": the value in force, **the layer that decided it** (a job
+  override / a preset / the style / the base default), its CSS variable, what each other catalogue
+  style would give, and which front ends expose it.  A virtual key says plainly that it has no single
+  source.  Built on the `(name, value, source)` triples `cssbuild` already returned and nobody could see.
+
+### Added — the last-build delta and `--bundle`
+- Every build keeps the previous `*.job.json` as `*.job.prev.json` and reports the settings that
+  changed since: `! changed since the last build: pages_per_sheet 4 → 2`.  Cosmetic keys (inputs,
+  output_dir, open_after) are ignored, and nothing is said when nothing changed.
+- `mdprint build x.md --bundle out.zip` writes one artefact: the input(s), every referenced asset, the
+  CSS actually rendered, the job JSON and a README saying how to rebuild.  Relative member names, so
+  an extracted bundle rebuilds with `mdprint build <input> --job job.json`.
+
+### Added — per-language typography (`content.smart_quotes`, off by default)
+- Straight quotes become the correct pair for the document's language: `„…“` / `‚…‘` in German,
+  `“…”` / `‘…’` in English, with `--` → dash.  The language is read from the value the renderer
+  already resolved (front matter `lang`/`sprache` → the job field → English), reduced to its primary
+  subtag, so there is no second source of truth.
+- It skips what must not be touched — fenced blocks, inline code, link and image destinations and
+  titles, autolinks — by reusing `dialects._transform_outside_fences`, and a line that is *only*
+  structure (a thematic break, a setext underline, a table delimiter row) keeps its dashes.  An
+  unsupported language is a no-op **plus** a note on `reference_warnings`; silence would be worse.
+- Verified on the printed page, not just the markup: the same source under `lang: de`, `lang: en` and
+  no language, with quotes in prose, in a code span and in a fence.  With the setting **off** the
+  emitted markup is byte-identical to before (sha256 compared), and the golden-PDF suite stays green —
+  which is the guard that an opt-in feature stayed opt-in.
+- `docs/SETTINGS.md` regenerated, so the generated reference cannot drift from the field table.
+
+### Housekeeping
+- One stray unused `import os` was removed from `pipeline.py` by the agent working on the GUI (it was
+  the only thing failing the repo-wide ruff gate and was not in HEAD); ruff is clean and the affected
+  suites pass.
+
 ## 1.23.0
 
 The plan everywhere, the Tk loop actually fixed, and a portable standalone exe.

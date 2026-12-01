@@ -472,6 +472,130 @@ def cmd_settings(args) -> int:
     return 0
 
 
+def _explain_layer(*, css_source: str, job_value, spec_default: str, preset_name: str,
+                   preset_sets_it: bool, style_id: str, virtual: bool) -> str:
+    """Which layer decided a setting: a preset, the style, the job, or the base default.
+
+    The CSS-variable table answers ``setting`` / ``style`` / ``default``; ``setting`` is split
+    into *preset* (a named preset set this value and the job still matches it) and *the job*
+    (a flag, ``--set``, the job JSON, or a value the geometry computes, like the scaled body
+    size).  A virtual row has no single attribute behind it, and says so.
+    """
+    if virtual:
+        return "no single source — a virtual row (a view over more than one field)"
+    if preset_name and preset_sets_it:
+        return f"preset {preset_name}"
+    if css_source == "style":
+        return f"the style ({style_id})"
+    if css_source == "default":
+        return "the base default (00_base.css)"
+    if css_source == "setting":
+        return "the job (a flag, --set, or a value the geometry computes)"
+    if str(job_value) not in ("", "None") and str(job_value) != str(spec_default):
+        return "the job (a flag, --set, or the job JSON)"
+    return "the spec default"
+
+
+def _explain_value(value) -> str:
+    return "(unset — the style decides)" if value in (None, "") else str(value)
+
+
+def cmd_explain(args) -> int:
+    """Explain one setting: the value in force, the layer that decided it, what every other
+    catalogue style would give, and which front ends expose it.
+
+    The value and its ``source`` come from `cssbuild.css_variables` — the same table the GUI
+    reads — so this cannot drift from what a build actually uses.  A *virtual* key is honest
+    about having no single source.
+    """
+    from . import cssbuild
+    from . import presets as store
+    from .tui import fields as F
+
+    key = str(args.key).strip()
+    field = F.FIELDS_BY_KEY.get(key)
+    if field is None:
+        import difflib
+        print(f"no such setting: {key}")
+        near = difflib.get_close_matches(key, list(F.FIELDS_BY_KEY), n=4, cutoff=0.6)
+        if near:
+            print("  did you mean " + ", ".join(near) + "?")
+        print("  `mdprint settings` lists every setting")
+        return 2
+
+    job = job_from_args(args)
+    style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
+    geom = resolve_geometry(job, style)
+    virtual = key in F.VIRTUAL_KEYS
+    var = field.var or ""
+    table = {name: (value, source)
+             for name, value, source in cssbuild.css_variables(job, style, geom)}
+
+    try:
+        job_value = F.get_value(job, key)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        job_value = None
+
+    preset_name = str(getattr(args, "preset", "") or "")
+    preset_sets_it = False
+    if preset_name:
+        try:
+            preset_job = store.get_preset(preset_name)
+            pv = F.get_value(preset_job, key)
+            default = F.spec_default(key)
+            preset_sets_it = (str(pv) not in ("", "None")
+                              and str(pv) != str(default)
+                              and str(pv) == str(job_value))
+        except (KeyError, AttributeError, TypeError, ValueError):
+            preset_sets_it = False
+
+    css_value, css_source = table.get(var, (None, "")) if var else (None, "")
+    if virtual:
+        value_text = _explain_value(job_value)
+    elif var and css_source:
+        value_text = css_value
+    else:
+        value_text = _explain_value(job_value)
+        css_source = css_source or ""
+
+    layer = _explain_layer(css_source=css_source, job_value=job_value,
+                           spec_default=F.spec_default(key), preset_name=preset_name,
+                           preset_sets_it=preset_sets_it, style_id=style.id, virtual=virtual)
+
+    print(f"{key}  —  {field.label}")
+    print(f"  value in force   {value_text}")
+    print(f"  decided by       {layer}")
+    if var:
+        print(f"  css variable     {var}")
+    default = F.spec_default(key)
+    if default not in ("", None):
+        print(f"  spec default     {default}")
+    if field.choices:
+        print(f"  choices          {' | '.join(field.choices)}")
+
+    if var:
+        print(f"\nwhat each catalogue style would give ({var}):")
+        from .styles import base_vars, load_styles
+        base = base_vars()
+        for s in load_styles(job.css.style_dir or None):
+            declared = s.var(var)
+            shown = declared if declared is not None else base.get(var)
+            origin = "style" if declared is not None else "base default"
+            mark = "   ← current" if s.id == style.id else ""
+            print(f"  {s.id:22} {_explain_value(shown):32} {origin}{mark}")
+    else:
+        print("\nwhat each catalogue style would give:")
+        print("  (no CSS variable — the stylesheets do not set this; it comes from the "
+              "job/spec alone)")
+
+    print("\nfront ends that expose it:")
+    print(f"  CLI      --set {key}=…" + (f"   [{field.kind}]" if field.kind else ""))
+    print(f"  serve    /set?{key}=…")
+    print(f"  TUI      a row in the “{field.tab}” tab")
+    print(f"  GUI      a row in the “{field.tab}” section")
+    return 0
+
+
 def cmd_build(args) -> int:
     job = job_from_args(args)
     if not job.inputs:
@@ -494,6 +618,13 @@ def cmd_build(args) -> int:
                 print(f"  ! {w}")
     if getattr(args, "proof", False):
         _write_proof_sheets(job, results, style, quiet=args.quiet)
+    if getattr(args, "bundle", ""):
+        from . import bundle as bundle_mod
+        info = bundle_mod.build_bundle(args.bundle, job, results, style=style)
+        print(f"\nBundle: {info['path']}")
+        print(f"  {info['size']:,} bytes · {len(info['members'])} member(s)")
+        for name in info["members"]:
+            print(f"    {name}")
     if args.json:
         print(json.dumps([r.as_dict() for r in results], indent=2, ensure_ascii=False))
     return 1 if errors else 0
@@ -554,9 +685,62 @@ def cmd_watch(args) -> int:
     return 0
 
 
+def _print_report(name: str, info: dict, printer: str | None, paper: str) -> dict:
+    """One printed (or dry-run) PDF, as data a caller can print or turn into a status."""
+    tool = str(info.get("tool", ""))
+    command = " ".join(str(x) for x in (info.get("command") or []))
+    if info.get("dry_run"):
+        status = "dry run (not sent to a printer)"
+        message = f"would print ({tool}): {command}"
+    else:
+        if "exit" in info:
+            status = f"exit {info['exit']}"
+        elif tool in ("sumatrapdf", "lp"):
+            status = "exit 0"                      # those backends raise on a non-zero exit
+        elif tool == "shell":
+            status = "handed to the system print verb"
+        else:
+            status = "sent"
+        message = (f"sent to the printer ({tool}, paper {info.get('paper', paper)}, 100 %): "
+                   f"{name}")
+    return {"ok": True, "pdf": name, "tool": tool,
+            "printer": info.get("printer") or (printer or ""),
+            "paper": info.get("paper", paper), "command": command,
+            "dry_run": bool(info.get("dry_run")), "status": status, "message": message}
+
+
+def print_job_results(job, results, *, printer: str | None = None, copies: int = 1,
+                      dry_run: bool = False) -> list[dict]:
+    """Send each built PDF to a printer — the ONE print path.
+
+    `mdprint print` and `serve`'s ``GET /print`` both come here, so the backend choice, the
+    paper and the 100 % scale all live in `printout` and neither front end re-implements them.
+    One report per PDF (`{ok, pdf, tool, printer, paper, status, dry_run, command, message}`);
+    a failure is a report with ``ok=False`` rather than an exception, so a caller can turn it
+    into an exit code or an honest HTTP status and never a traceback.
+    """
+    from . import printout
+    reports: list[dict] = []
+    for r in results or []:
+        if not getattr(r, "print_pdf", ""):
+            continue
+        name = Path(r.print_pdf).name
+        try:
+            info = printout.print_pdf(r.print_pdf, paper=job.sheet.paper,
+                                      copies=max(1, int(copies or 1)),
+                                      printer=printer, dry_run=dry_run)
+        except Exception as exc:                # noqa: BLE001 — the failure *is* the report
+            reports.append({"ok": False, "pdf": name, "tool": "", "printer": printer or "",
+                            "paper": job.sheet.paper, "command": "", "dry_run": bool(dry_run),
+                            "status": f"failed: {exc}",
+                            "message": f"print failed for {name}: {exc}"})
+            continue
+        reports.append(_print_report(name, info, printer, job.sheet.paper))
+    return reports
+
+
 def cmd_print(args) -> int:
     """Build the job, then send the imposed PDF to a printer at 100 % on the chosen paper."""
-    from . import printout
     job = job_from_args(args)
     if not job.inputs:
         raise SystemExit("Please specify at least one Markdown file.")
@@ -570,24 +754,19 @@ def cmd_print(args) -> int:
     errors = [r for r in results if not r.print_pdf]
     if getattr(args, "proof", False):
         _write_proof_sheets(job, results, style, quiet=args.quiet)
-    for r in results:
-        if not r.print_pdf:
+    reports = print_job_results(job, results, printer=args.printer,
+                                copies=args.copies, dry_run=args.show)
+    for report in reports:
+        if not report["ok"]:
+            print(f"  ! {report['message']}")
+            errors.append(report)
             continue
-        try:
-            info = printout.print_pdf(r.print_pdf, paper=job.sheet.paper,
-                                      copies=max(1, args.copies), printer=args.printer,
-                                      dry_run=args.show)
-        except Exception as exc:
-            print(f"  ! print failed for {Path(r.print_pdf).name}: {exc}")
-            errors.append(r)
+        if report["dry_run"]:
+            print(f"  would print ({report['tool']}): {report['command']}")
             continue
-        if info.get("dry_run"):
-            print(f"  would print ({info['tool']}): "
-                  f"{' '.join(str(x) for x in info['command'])}")
-            continue
-        print(f"  sent to the printer ({info['tool']}, paper {info['paper']}, 100 %): "
-              f"{Path(r.print_pdf).name}")
-        if info["tool"] == "shell":
+        print(f"  sent to the printer ({report['tool']}, paper {report['paper']}, 100 %): "
+              f"{report['pdf']}")
+        if report["tool"] == "shell":
             print("  ! the system print verb cannot fix scale/paper — set the printer to "
                   "actual size / DIN A4 / no booklet mode")
     if args.json:
@@ -638,7 +817,9 @@ def cmd_serve(args) -> int:
     if not job.inputs:
         raise SystemExit("Please specify at least one Markdown file.")
     servemod.run(job, host=args.host, port=int(args.port), pages=int(args.pages or 0),
-                 style_dir=getattr(args, "style_dir", "") or "")
+                 style_dir=getattr(args, "style_dir", "") or "",
+                 printer=getattr(args, "printer", None),
+                 copies=max(1, int(getattr(args, "copies", 1) or 1)))
     return 0
 
 
@@ -1045,6 +1226,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_build = sub.add_parser("build", help="generate PDF(s)")
     _add_build_options(p_build)
+    p_build.add_argument("--bundle", default="", metavar="ZIP",
+                         help="also write one zip with the input(s), the images they "
+                              "reference, the style CSS the build used, the job JSON and a "
+                              "README that says how to rebuild it")
     p_build.set_defaults(func=cmd_build)
 
     p_print = sub.add_parser("print", help="build, then send the print PDF to a printer "
@@ -1153,6 +1338,14 @@ def build_parser() -> argparse.ArgumentParser:
                        help="write docs/SETTINGS.md generated from the field table")
     p_set.set_defaults(func=cmd_settings)
 
+    p_explain = sub.add_parser("explain", help="explain one setting: its value, the layer "
+                                               "that decided it, what each style would give "
+                                               "and which front ends expose it")
+    _add_build_options(p_explain)
+    p_explain.add_argument("key", help="a setting key, e.g. content.columns "
+                                       "(mdprint settings lists them all)")
+    p_explain.set_defaults(func=cmd_explain)
+
     p_sw = sub.add_parser("swatch", help="render style samples (like in the GUI)")
     p_sw.add_argument("--style", default="", help="only this style (ID or name)")
     p_sw.add_argument("--style-dir", default=None)
@@ -1192,6 +1385,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--pages", default="0",
                          help="assume this many pages until the first build (the plan is an "
                               "estimate until then; the build replaces it with the real count)")
+    p_serve.add_argument("--printer", default=None,
+                         help="printer for GET /print (default: the system default printer)")
+    p_serve.add_argument("--copies", type=int, default=1,
+                         help="copies GET /print sends (default: 1)")
     p_serve.set_defaults(func=cmd_serve)
 
     p_tui = sub.add_parser("tui", help="start the terminal UI (slower, remote-friendly)")

@@ -29,13 +29,16 @@ from .styles import get_style
 class JobServer:
     """The state a served job has: the job, the sitting, and the last build."""
 
-    def __init__(self, job, *, pages: int = 0, style_dir: str | None = None):
+    def __init__(self, job, *, pages: int = 0, style_dir: str | None = None,
+                 printer: str | None = None, copies: int = 1):
         self.job = job
         self.session = Session()
         self.style_dir = style_dir or job.css.style_dir or ""
         self.last_result: pipeline.BuildResult | None = None
         self.last_error = ""
         self.assumed_pages = bool(pages)
+        self.printer = printer                # honoured by GET /print (else the system default)
+        self.copies = max(1, int(copies or 1))
         self.lock = threading.Lock()
         if pages:
             self.session.note_pages(pages, "from the command line")
@@ -113,6 +116,37 @@ class JobServer:
         except OSError:
             return None
 
+    def print_now(self, *, dry_run: bool = False) -> tuple[int, dict]:
+        """Send the last build's PDF to a printer.  Returns ``(http_status, payload)``.
+
+        404 until something has been built (there is nothing to print), and the same print
+        path `mdprint print` uses — never a copy of it.  A print failure is reported honestly
+        (500, with the reason) rather than raised, so the response is never a traceback.
+        """
+        with self.lock:
+            if self.last_result is None or not self.last_result.print_pdf:
+                return 404, {"ok": False,
+                             "error": "nothing built yet — GET /build first"}
+            if not Path(self.last_result.print_pdf).is_file():
+                return 404, {"ok": False, "error": "the built PDF is gone — GET /build again"}
+            reports = cli.print_job_results(self.job, [self.last_result],
+                                            printer=self.printer, copies=self.copies,
+                                            dry_run=dry_run)
+            failed = [r for r in reports if not r["ok"]]
+            payload = {
+                "ok": not failed,
+                "printer": self.printer or "(system default)",
+                "pdf": Path(self.last_result.print_pdf).name,
+                "results": reports,
+            }
+            if failed:
+                payload["error"] = failed[0]["message"]
+                return 500, payload
+            first = reports[0] if reports else {}
+            payload["status"] = first.get("status", "")
+            payload["tool"] = first.get("tool", "")
+            return 200, payload
+
 
 def _text_page(server: JobServer) -> str:
     """The plan as something a 200-pixel-wide screen can read."""
@@ -133,6 +167,7 @@ def _text_page(server: JobServer) -> str:
     lines += ["", "GET /plan.json   the same as JSON",
               "GET /build       build now, then report",
               "GET /pdf         the PDF of the last build",
+              "GET /print       send that PDF to a printer (add ?dry=1 to preview)",
               "GET /set?content.table_rules=cols&sheet.running_head={chapter}",
               ""]
     return "\n".join(lines)
@@ -194,30 +229,38 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             self._send(data, "application/pdf")
             return
+        if route == "/print":
+            want_dry = str(query.get("dry", ["0"])[-1]).lower() in ("1", "true", "yes", "on")
+            status, payload = self.jobs.print_now(dry_run=want_dry)
+            self._json(payload, status)
+            return
         if route in ("/", "/text"):
             self._text(_text_page(self.jobs))
             return
-        self._text("not found — try /, /plan.json, /set, /build, /pdf", 404)
+        self._text("not found — try /, /plan.json, /set, /build, /pdf, /print", 404)
 
 
 def make_server(job, *, host: str = "127.0.0.1", port: int = 8765, pages: int = 0,
-                style_dir: str | None = None) -> tuple[ThreadingHTTPServer, JobServer]:
+                style_dir: str | None = None, printer: str | None = None,
+                copies: int = 1) -> tuple[ThreadingHTTPServer, JobServer]:
     """A server and its state, not yet started — the caller decides the thread."""
-    jobs = JobServer(job, pages=pages, style_dir=style_dir)
+    jobs = JobServer(job, pages=pages, style_dir=style_dir, printer=printer, copies=copies)
     httpd = ThreadingHTTPServer((host, port), _Handler)
     httpd.jobs = jobs                                     # type: ignore[attr-defined]
     return httpd, jobs
 
 
 def run(job, *, host: str = "127.0.0.1", port: int = 8765, pages: int = 0,
-        style_dir: str | None = None, announce=print) -> None:
+        style_dir: str | None = None, printer: str | None = None, copies: int = 1,
+        announce=print) -> None:
     """Serve until interrupted.  `announce` is how the address gets told to a human."""
-    httpd, jobs = make_server(job, host=host, port=port, pages=pages, style_dir=style_dir)
+    httpd, jobs = make_server(job, host=host, port=port, pages=pages, style_dir=style_dir,
+                              printer=printer, copies=copies)
     actual = httpd.server_address[1]
     announce(f"mdprint serve on http://{host}:{actual}/ — {jobs.plan()['file'] or 'no file'}")
     if host not in ("127.0.0.1", "localhost"):
         announce(f"  warning: bound to {host}, so anything on the network can reach it")
-    announce("  GET / (plan as text) · /plan.json · /set?… · /build · /pdf")
+    announce("  GET / (plan as text) · /plan.json · /set?… · /build · /pdf · /print")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

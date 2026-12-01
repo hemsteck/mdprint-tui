@@ -1,6 +1,7 @@
 """End-to-end build: Markdown → HTML → PDF → (imposition) → files on disk."""
 from __future__ import annotations
 
+import re
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -41,6 +42,8 @@ class BuildResult:
     stats: dict = field(default_factory=dict)
     geometry: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    #: every image the Markdown referenced, resolved to a file on disk (for `--bundle`)
+    assets: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return self.__dict__.copy()
@@ -64,6 +67,102 @@ def _unique(path: Path) -> Path:
         if not cand.exists():
             return cand
         i += 1
+
+
+#: Job keys that describe *where/how it ran*, not the setting: a delta must ignore them.
+_COSMETIC_KEYS = frozenset({"inputs", "output_dir", "open_after"})
+
+
+def _flatten(data: dict, prefix: str = "") -> dict:
+    """Nested spec dicts → dotted leaf keys (`content.columns`), so a diff reads plainly."""
+    out: dict = {}
+    for key, value in (data or {}).items():
+        name = f"{prefix}{key}"
+        if isinstance(value, dict):
+            out.update(_flatten(value, name + "."))
+        else:
+            out[name] = value
+    return out
+
+
+def settings_delta(previous: Job, current: Job) -> str:
+    """One line naming the settings that changed between two jobs, or "" when none did.
+
+    Cosmetic keys (the input path, the output folder, open-after) are ignored: they say
+    nothing about what a build produced.  Only the last segment of a key is shown, the way
+    the setting is spoken about (`pages_per_sheet 4 → 2`, not `sheet.pages_per_sheet`).
+    """
+    old, new = _flatten(previous.to_dict()), _flatten(current.to_dict())
+    changes: list[str] = []
+    for key in sorted(set(old) | set(new)):
+        if key.split(".", 1)[0] in _COSMETIC_KEYS:
+            continue
+        before, after = old.get(key), new.get(key)
+        if before != after:
+            changes.append(f"{key.rpartition('.')[2]} {before} → {after}")
+    if not changes:
+        return ""
+    return "changed since the last build: " + ", ".join(changes)
+
+
+def job_delta(job_path: Path, current: Job) -> str:
+    """The delta against the job JSON already written at `job_path`, or "" if there is none."""
+    if not job_path.is_file():
+        return ""
+    try:
+        previous = Job.load(job_path)
+    except Exception:                    # a corrupt/hand-edited job file is not worth failing a build
+        return ""
+    try:
+        return settings_delta(previous, current)
+    except Exception:                    # a delta is a courtesy; never let it break the build
+        return ""
+
+
+def keep_previous_job(job_path: Path, prev_path: Path) -> None:
+    """Copy the job JSON about to be replaced to `prev_path` (best effort)."""
+    try:
+        prev_path.write_bytes(job_path.read_bytes())
+    except OSError:
+        pass  # a missing .prev only costs the *next* delta; never fail the build over it
+
+
+_IMG_SRC = re.compile(r"<img\b[^>]*?\bsrc\s*=\s*[\"']([^\"']+)[\"']", re.I)
+
+
+def resolve_assets(html_text: str, base: Path) -> list[str]:
+    """The on-disk files behind every `<img>` the renderer emitted, in order.
+
+    The Markdown has already been parsed (MarkdownIt produced the `<img>` tags), so this
+    reads the finished markup rather than re-parsing the source — reference-style images
+    and Obsidian embeds included.  Remote (`http:`, `data:`) sources name no local file and
+    are skipped; a relative src resolves against the same directory the renderer used.
+    """
+    from urllib.parse import unquote, urlparse
+
+    found: list[str] = []
+    for raw in _IMG_SRC.findall(html_text or ""):
+        src = raw.strip()
+        if not src or src.startswith(("data:", "#", "mailto:")):
+            continue
+        low = src.lower()
+        if low.startswith(("http://", "https://")):
+            continue
+        if low.startswith("file:"):
+            src = unquote(urlparse(src).path)
+            if re.match(r"^/[A-Za-z]:", src):     # windows file URL: "/C:/…" → "C:/…"
+                src = src[1:]
+        else:
+            src = unquote(src)
+        path = Path(src)
+        if not path.is_absolute():
+            path = base / path
+        try:
+            if path.is_file() and str(path.resolve()) not in found:
+                found.append(str(path.resolve()))
+        except OSError:
+            continue                     # an unreadable path simply is not an asset we can bundle
+    return found
 
 
 def _outdir(job: Job, md: Path) -> Path:
@@ -254,7 +353,15 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             html_out = _unique(outdir / f"{base}.html")
             html_out.write_text(html_text, encoding="utf-8")
             files["html"] = str(html_out)
-        job_path = _unique(outdir / f"{base}.job.json")
+        # The job JSON keeps a *stable* name (unlike the PDFs, which are _unique): it records
+        # the settings, so a repeated build of the same input overwrites it.  The copy it
+        # replaces is kept as `.job.prev.json`, which is what the next build diffs against.
+        job_path = outdir / f"{base}.job.json"
+        delta = job_delta(job_path, job)
+        if delta:
+            warnings.append(delta)
+        if job_path.is_file():
+            keep_previous_job(job_path, outdir / f"{base}.job.prev.json")
         job_path.write_text(job.to_json(), encoding="utf-8")
         files["job"] = str(job_path)
         say("files", ", ".join(Path(v).name for v in files.values()))
@@ -272,6 +379,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
                   "column_w_mm": round(geom.column_w_mm, 3),
                   "cell": [round(geom.cell_w_mm, 3), round(geom.cell_h_mm, 3)]},
         warnings=warnings + geom.notes + sidenote_warnings(job, geom),
+        assets=resolve_assets(html_text, md.resolve().parent),
     )
     result.instructions = instructions
     if job.open_after:

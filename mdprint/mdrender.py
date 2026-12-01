@@ -904,6 +904,104 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
     return markup, entries, toc
 
 
+# --------------------------------------------------------------------------- smart quotes
+#: The typographic quote pairs a document language uses, keyed by the *primary* subtag so
+#: `de-AT` and `de` share the German row.  A language with no row is a deliberate silence, not
+#: a gap: the wrong pair is worse than an untouched straight quote, so nothing is guessed.
+QUOTE_PAIRS = {
+    "de": {"double": ("\u201e", "\u201c"), "single": ("\u201a", "\u2018")},   # „…“  ‚…‘
+    "en": {"double": ("\u201c", "\u201d"), "single": ("\u2018", "\u2019")},   # “…”  ‘…’
+}
+
+#: The one straight-quote glyph that becomes an apostrophe (`geht’s`, `don’t`) — right single
+#: quote in every language that uses one, so it is not part of the per-language table.
+_APOSTROPHE = "\u2019"
+
+#: A line that is only dashes, pipes, colons, plus signs and spaces is *syntax*, not prose: a
+#: thematic break (`---`), a setext underline, or a table's delimiter row (`|:--:|----|`).  A
+#: dash pass that rewrote one of these would stop the element being an element, so they are
+#: skipped whole.
+_STRUCTURAL_LINE = re.compile(r"^[\s|:+\-]*$")
+
+#: The spans a quote/dash pass must leave exactly as written: an inline code span (a run of
+#: backticks), a link/image destination and title (`](…)`), and a scheme or e-mail autolink.
+#: A source pass never sees a *generated* attribute, and this keeps the hand-written ones out
+#: of reach too.
+_PROTECTED = re.compile(
+    r"(`+)[^`]*?\1"                          # inline code span (same run length opens and closes)
+    r"|\]\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)"    # link/image destination and title
+    r"|<[A-Za-z][A-Za-z0-9+.\-]*:[^<>\s]+>"  # `<scheme:…>` autolink
+    r"|<[^\s<>@]+@[^\s<>@]+>"                # `<name@host>` autolink
+)
+
+
+def _primary_subtag(lang: str) -> str:
+    """`de-AT` / `de_AT` / `DE` → `de` — the part a language table is keyed on."""
+    return str(lang or "").strip().lower().replace("_", "-").split("-")[0]
+
+
+def _quote_opens(text: str, index: int) -> bool:
+    """Is the quote at `index` an *opening* one?  By context, the way a typesetter reads it."""
+    previous = text[index - 1] if index else ""
+    return previous == "" or previous.isspace() or previous in "([{<\u201e\u201c\u201a\u2018\u00ab\u00bb"
+
+
+def _convert_prose(text: str, pairs: dict) -> str:
+    """Straight quotes and `--` in one run of ordinary text (never code or a link target)."""
+    open_d, close_d = pairs["double"]
+    open_s, close_s = pairs["single"]
+    # an em dash from `---` first, or the `--` rule would eat its prefix
+    text = text.replace("---", "\u2014").replace("--", "\u2013")
+    out: list[str] = []
+    for index, char in enumerate(text):
+        if char == '"':
+            out.append(open_d if _quote_opens(text, index) else close_d)
+        elif char == "'":
+            previous = text[index - 1] if index else ""
+            following = text[index + 1] if index + 1 < len(text) else ""
+            if previous.isalnum() and following.isalnum():
+                out.append(_APOSTROPHE)              # geht’s, don’t — not a quotation
+            else:
+                out.append(open_s if _quote_opens(text, index) else close_s)
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+def _convert_line(line: str, pairs: dict) -> str:
+    """Convert a single source line, stepping over the spans `_PROTECTED` reaches."""
+    if _STRUCTURAL_LINE.match(line) and "-" in line:
+        return line                                  # a break/underline/delimiter row: syntax
+    out: list[str] = []
+    cursor = 0
+    for match in _PROTECTED.finditer(line):
+        out.append(_convert_prose(line[cursor:match.start()], pairs))
+        out.append(match.group(0))                   # code span / link target: verbatim
+        cursor = match.end()
+    out.append(_convert_prose(line[cursor:], pairs))
+    return "".join(out)
+
+
+def smart_quote_body(body: str, lang: str, stats: RenderStats) -> str:
+    """Replace straight quotes with the document language's typographic pair.
+
+    The pass is the same shape as the dialect source passes — `dialects._transform_outside_fences`
+    turns the body into the runs *between* code fences and hands each one to `transform`, so a
+    fenced block is never reached; `_PROTECTED` does the same job inside a run, for code spans
+    and link targets.  A language with no table is left as written and reported on
+    `reference_warnings` (the list the unresolved-reference and bare-`Figure:` notes already use),
+    because a silent no-op would look like a working setting that did nothing.
+    """
+    pairs = QUOTE_PAIRS.get(_primary_subtag(lang))
+    if pairs is None:
+        stats.reference_warnings.append(
+            f"smart quotes: no typographic quote pairs for language '{lang or 'en'}' — "
+            "quotes left as written")
+        return body
+    return dialects._transform_outside_fences(
+        body, lambda chunk: "\n".join(_convert_line(line, pairs) for line in chunk.split("\n")))
+
+
 # --------------------------------------------------------------------------- main entry
 def build_html(source: str, geom: Geometry, style: Style, job: Job,
                code_base_pt: float, toc_pages: dict | None = None,
@@ -938,12 +1036,18 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
         body = dialects.resolve_embeds(body, base=base_dir, vault=vault, stats=stats)
     if obsidian:
         body = dialects.convert_checkboxes(body)
-    # caption lines leave the flow here, before anything parses them into paragraphs
-    body, table_captions, figure_captions = _caption_lines(body, stats)
     # document language: front matter wins, then the job field, then the English default.
     # Chromium uses it for hyphenation and line breaking, so a German default on an
-    # English document hyphenates with the wrong rules.
+    # English document hyphenates with the wrong rules.  Resolved once, here, and shared by the
+    # `<html lang=…>` and the smart-quote pass below — one source of truth, not two.
     stats.lang = str(meta.get("lang") or meta.get("sprache") or c.doc_lang or "en").strip() or "en"
+    # per-language typography, opt-in: straight quotes become the document language's pair
+    # (German „…“, English “…”) outside code spans, code fences and link titles.  Gated on the
+    # setting, which is off by default, so a document that never asked for it is untouched.
+    if getattr(c, "smart_quotes", False):
+        body = smart_quote_body(body, stats.lang, stats)
+    # caption lines leave the flow here, before anything parses them into paragraphs
+    body, table_captions, figure_captions = _caption_lines(body, stats)
 
     prelude = ""
     if meta:

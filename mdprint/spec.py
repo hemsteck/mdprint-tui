@@ -93,6 +93,12 @@ class ContentSpec:
     justify: bool = False
     text_direction: str = "ltr"
     doc_lang: str = ""                  # BCP-47 tag for hyphenation/metadata; "" → front matter, else "en"
+    #: Replace straight quotes with the document language's typographic pair — German „…“ and
+    #: ‚…‘, English “…” and ‘…’ — and turn `--`/`---` into a dash.  Off by default, so an
+    #: existing document's output is byte-for-byte what it was; code spans, code fences and link
+    #: titles are never touched, and a language with no pair table is left as written and
+    #: reported on the render warnings.
+    smart_quotes: bool = False
 
     code_autofit: bool = True           # shrink overlong code lines to fit
     code_min_pt: float = 1.6

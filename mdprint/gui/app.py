@@ -147,6 +147,11 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
         self.style = None
         self.style_list: list = []
         self.plan = None
+        #: the plan the summary is diffed against — the plan as of the last build, or of
+        #: startup when nothing has been built yet (seeded on the first plan refresh)
+        self._plan_baseline: dict | None = None
+        #: the plan dict built by the last refresh, kept so a build can settle to it
+        self._plan_info: dict | None = None
         self.last_results: list[pipeline.BuildResult] = []
         self.preset_names: list[str] = []
         self.forms: dict = {}                     # filled by `_build_left`
@@ -908,16 +913,42 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
         The numbers and the warnings come from `planinfo` — the same shape `serve`'s
         `/plan.json` and `plan --json` return — so the whole window agrees with the other
         front ends on what a setting does to the sheet.
+
+        The line is a *diff* against the last settled plan (`self._plan_baseline`): an edit
+        that moves the sheet shows only the figures that moved (`since last build: sheets
+        4 → 2`), and an edit that changes nothing shows the plain summary.  It is geometry
+        only — computing it never renders, which is the whole point of showing it live.
         """
         try:
             info = planinfo.plan_dict(self.job, self.style, geom, pages,
                                       pages_source=self.session.pages_source or "estimated",
                                       plan=plan)
-            self.var_plan_summary.set(planinfo.summary_line(info))
+            if self._plan_baseline is None:
+                # nothing built or settled yet: the plan the window opened with is the
+                # reference, so the *first* change already reads as a change (not a wall of
+                # arrows on a fresh window that has shown nothing else)
+                self._plan_baseline = info
+            self._plan_info = info
+            self.var_plan_summary.set(
+                planinfo.summary_with_diff(info, self._plan_baseline))
             self._set_plan_warnings(info["warnings"])
         except Exception as exc:            # a summary must never break the plan it describes
             self.var_plan_summary.set("")
             self._set_plan_warnings([f"plan summary failed: {exc}"])
+
+    def accept_plan(self) -> None:
+        """Settle the baseline to the plan now in force — a build just made it real.
+
+        Called when a build finishes (see `_build_done`).  The figures that were just printed
+        become the reference, so the next setting change reads as a change *since that build*
+        and the diff clears the moment it settles.  No render: it adopts the plan dict the
+        last refresh already built.
+        """
+        info = self._plan_info
+        if not info:
+            return
+        self._plan_baseline = info
+        self.var_plan_summary.set(planinfo.summary_line(info))
 
     def _set_plan_warnings(self, warnings: list[str]) -> None:
         """Rebuild the short warning list under the summary (capped; click for the rest)."""
@@ -1522,6 +1553,11 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
             self.session.pages_fingerprint = self._pages_fingerprint()
             self.log.write(f"created: {', '.join(Path(r.print_pdf).name for r in results)}",
                            "ok")
+            # the build settled the geometry: re-plan with the length it proved, then adopt
+            # that plan as the baseline a later edit is diffed against.  Neither renders —
+            # planning is geometry only (the preview below is the render).
+            self.refresh_plan()
+            self.accept_plan()
             self.action_render_preview(auto=True)
         if errors:
             messagebox.showerror("mdprint", "\n".join(errors[:6]))

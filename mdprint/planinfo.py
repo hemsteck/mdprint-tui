@@ -84,3 +84,62 @@ def summary_line(plan: dict) -> str:
     warnings = len(plan.get("warnings", ()) or ())
     return (f"{sheets} sheet{_plural(sheets)} · {pages} page{_plural(pages)} · "
             f"{blanks} blank{_plural(blanks)} · {warnings} warning{_plural(warnings)}")
+
+
+#: The figures a diff compares — exactly the four `summary_line` shows, in its order, so a
+#: change reads as *those* numbers moving rather than a second, different vocabulary.
+_DIFF_FIELDS = (
+    ("sheets", "sheets"),
+    ("logical_pages", "pages"),
+    ("blank_slots", "blanks"),
+    ("warnings", "warnings"),
+)
+
+#: What the diff is measured against, shown before the first pair.
+DIFF_MARKER = "since last build"
+
+
+def _plan_count(plan: dict, key: str) -> int:
+    """The single number a field contributes to the summary line (`warnings` → its count)."""
+    if key == "warnings":
+        return len(plan.get("warnings", ()) or ())
+    return int(plan.get(key, 0) or 0)
+
+
+def plan_changes(baseline: dict | None, plan: dict) -> list[tuple[str, int, int]]:
+    """The fields that moved between two plans, as ``[(label, was, now), …]``.
+
+    Only what a setting *actually* changed appears: the line is there to read the effect of an
+    edit against the last settled plan, not to repeat every number.  A ``baseline`` of ``None``
+    (nothing built or settled yet) is no diff — the same as an identical plan.
+    """
+    if not baseline:
+        return []
+    changes = []
+    for key, label in _DIFF_FIELDS:
+        was, now = _plan_count(baseline, key), _plan_count(plan, key)
+        if was != now:
+            changes.append((label, was, now))
+    return changes
+
+
+def diff_line(changes: list[tuple[str, int, int]], *, marker: str = DIFF_MARKER) -> str:
+    """``since last build: sheets 4 → 2 · blanks 2 → 0`` — only the fields that moved.
+
+    The new value is last on every pair, and the marker says what the comparison is against.
+    """
+    moved = " · ".join(f"{label} {was} → {now}" for label, was, now in changes)
+    return f"{marker}: {moved}"
+
+
+def summary_with_diff(plan: dict, baseline: dict | None, *, marker: str = DIFF_MARKER) -> str:
+    """The one line under the sheet map — the plain summary, or the diff against a baseline.
+
+    Nothing changed (or no baseline yet) gives exactly `summary_line`, as before; a plan that
+    moved shows only the fields that moved, with the new value last.  One line either way, so
+    the map and the warnings below it never reflow.
+    """
+    changes = plan_changes(baseline, plan)
+    if not changes:
+        return summary_line(plan)
+    return diff_line(changes, marker=marker)
