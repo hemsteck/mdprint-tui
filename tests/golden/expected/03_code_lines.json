@@ -1,0 +1,17 @@
+{
+  "word": "SCANFENCE",
+  "modes": {
+    "pages": {
+      "pages": 1,
+      "drawings": 2,
+      "word_count": 1,
+      "text": "Parser Notes The scanner is small and does exactly one thing well. 1 /* SCANFENCE marker lives in this comment once */ 2 static int scan_line(FILE *in, char *buf, int cap) { 3 int n = 0, ch; 4 while (n < cap - 1 && (ch = fgetc(in)) != EOF) { 5 if (ch == '\\n') break; 6 buf[n++] = (char)ch; 7 } 8 buf[n] = '\\0'; 9 return n; 10 } It returns the number of characters stored, excluding the terminator. The caller owns the buffer and must pass its capacity. 1"
+    },
+    "labels": {
+      "pages": 1,
+      "drawings": 16,
+      "word_count": 8,
+      "text": "Parser Notes The scanner is small and does exactly one thing well. 1 /* SCANFENCE marker lives in this comment once */ 2 static int scan_line(FILE *in, char *buf, int cap) { 3 int n = 0, ch; 4 while (n < cap - 1 && (ch = fgetc(in)) != EOF) { 5 if (ch == '\\n') break; 6 buf[n++] = (char)ch; 7 } 8 buf[n] = '\\0'; 9 return n; 10 } It returns the number of characters stored, excluding the terminator. The caller owns the buffer and must pass its capacity. 1 Parser Notes The scanner is small and does exactly one thing well. 1 /* SCANFENCE marker lives in this comment once */ 2 static int scan_line(FILE *in, char *buf, int cap) { 3 int n = 0, ch; 4 while (n < cap - 1 && (ch = fgetc(in)) != EOF) { 5 if (ch == '\\n') break; 6 buf[n++] = (char)ch; 7 } 8 buf[n] = '\\0'; 9 return n; 10 } It returns the number of characters stored, excluding the terminator. The caller owns the buffer and must pass its capacity. 1 Parser Notes The scanner is small and does exactly one thing well. 1 /* SCANFENCE marker lives in this comment once */ 2 static int scan_line(FILE *in, char *buf, int cap) { 3 int n = 0, ch; 4 while (n < cap - 1 && (ch = fgetc(in)) != EOF) { 5 if (ch == '\\n') break; 6 buf[n++] = (char)ch; 7 } 8 buf[n] = '\\0'; 9 return n; 10 } It returns the number of characters stored, excluding the terminator. The caller owns the buffer and must pass its capacity. 1 Parser Notes The scanner is small and does exactly one thing well. 1 /* SCANFENCE marker lives in this comment once */ 2 static int scan_line(FILE *in, char *buf, int cap) { 3 int n = 0, ch; 4 while (n < cap - 1 && (ch = fgetc(in)) != EOF) { 5 if (ch == '\\n') break; 6 buf[n++] = (char)ch; 7 } 8 buf[n] = '\\0'; 9 return n; 10 } It returns the number of characters stored, excluding the terminator. The caller owns the buffer and must pass its capacity. 1 Parser Notes The scanner is small and does exactly one thing well. 1 /* SCANFENCE marker lives in this comment once */ 2 static int scan_line(FILE *in, char *buf, int cap) { 3 int "
+    }
+  }
+}
