@@ -275,7 +275,7 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
             window_state = {"geometry": self.geometry()}
             if self.state() != "normal":
                 window_state["win_state"] = self.state()
-            window_state["style_filter"] = self.var_filter.get()
+            window_state["style_filter"] = self.var_style_filter.get()
             try:
                 window_state["vars_sort"] = ("Source" if getattr(self, "var_varsort", None)
                                              and self.var_varsort.get() == "Source"
@@ -396,7 +396,7 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
             except tk.TclError:
                 pass                      # the debounce already fired
         self._filter_timer = self.after(
-            FILTER_DEBOUNCE_MS, lambda: self._load_styles(self.var_filter.get()))
+            FILTER_DEBOUNCE_MS, lambda: self._load_styles(self.var_style_filter.get()))
 
     def _load_styles(self, needle: str = "") -> None:
         try:
@@ -1744,7 +1744,7 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
         self.style = get_style(self.job.css.style_id or None,
                                self.job.css.style_dir or None)
         self.forms_refresh()
-        self._load_styles(self.var_filter.get())
+        self._load_styles(self.var_style_filter.get())
         self._maybe_refresh_swatch(self.current_style_id())
         self.log.write(f"Job loaded: {path}", "ok")
         self._schedule_plan(immediate=True)

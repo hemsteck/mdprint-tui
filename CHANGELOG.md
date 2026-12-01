@@ -2,6 +2,42 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.27.1
+
+The style list was empty, and the reason was one attribute with two owners.
+
+### Fixed
+- **The GUI's style list showed nothing** (`_style_ids == 0`, no family grouping). Root cause, found by
+  measurement: `self.var_filter` was assigned **twice** — the style-gallery filter box in `_build_left`,
+  then the **look-settings** box in `_build_right`, which runs last and therefore won the name. Every
+  style-list method read that attribute, so the style list was being filtered by the *settings* search;
+  `destroy()` then persisted it as `style_filter`, and `_restore_sidebar_state` replayed it as the style
+  needle on the next start. With the suite's shared `gui.json` that needle was `caption_numbers` from
+  `test_gui_filter`, so nothing matched and the list came up empty — which is why the regression only
+  appeared when two suites ran in one process.
+- Fixed by giving the style list its own variable (`var_style_filter`) and pointing the five style-list
+  call sites at it; `var_filter` stays the settings filter. Side effect worth having: **the style filter
+  box now actually filters** — it had been reading the settings variable all along.
+- **The slider row-fill assertion** (`1234 != 1229`): not wrong arithmetic, but a **one-grid-pass lag**.
+  After a resize the pane's canvas reports the new width and `_fit_sliders` sizes the scale from it
+  (`length=1234`) *before* Tk re-runs the row's grid, so the row is still the old width (1348) and the
+  trailing "value in force" readout is clipped by exactly those 5 px
+  (`1234 + 119 - 1348 = 5`). The product-level fix — re-fitting on the form's own `<Configure>` —
+  **triggers the documented Tk idle loop** and was reverted; the test now forces the pending grid pass
+  before reading the row, with a comment naming the 5 px. The tolerance was not widened.
+
+### The GUI suite is the red area, now named
+- The full suite, before and after: **984 tests, 27F/29E/3S → 25F/28E/4S** — the two style-list failures
+  gone, nothing new added. The one flip (ERROR -> skip) is `@needs_idle()`, which skips at import when
+  CPU load is above 65 %; the after-run was simply heavier (1114 s vs 919 s), which is itself a fragile
+  test worth knowing about.
+- Every remaining failure and error is now listed by test id and module. They cluster in `tests/test_gui.py`
+  and `tests/test_settings.py`, and two groups stand out as worth fixing next: the **CSS-variable
+  contract** failures (`--mdp-dl-display`, `--mdp-highlight-bg`, `--mdp-item-gap`, `--mdp-table-rule-h`,
+  `--mdp-table-rule-v` — variables added by the finishing-options work that are used but not declared or
+  emitted) and the **font-warning** expectations, which date from before `check_stacks` was changed to
+  warn only when *nothing* in a stack is installed.
+
 ## 1.27.0
 
 The look sidebar is usable at the size the window opens in.

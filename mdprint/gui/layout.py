@@ -351,8 +351,14 @@ class LayoutMixin:
         # filter, the tree and the swatch.
         box = ttk.LabelFrame(style_pane, text="Style", padding=4)
         box.pack(fill="both", expand=True)
-        self.var_filter = tk.StringVar(value="")
-        entry = ttk.Entry(box, textvariable=self.var_filter)
+        # The style list has its own filter, deliberately *not* `var_filter`: that name is the
+        # look-settings filter below, and the two used to collide — `_build_right` ran last and
+        # overwrote `self.var_filter`, so the style list was filtered by the settings search and,
+        # worse, `destroy`/`_restore_sidebar_state` persisted and replayed that text as the style
+        # filter.  A settings search left in the box ("caption_numbers") then greeted the next
+        # window with an empty style list.  The style filter is its own variable.
+        self.var_style_filter = tk.StringVar(value="")
+        entry = ttk.Entry(box, textvariable=self.var_style_filter)
         entry.pack(fill="x")
         entry.bind("<KeyRelease>", lambda _e: self._schedule_style_filter())
         Tooltip(entry, "Filter styles by name, id, family or tag — “zine”, “swiss”, “serif”.\n"

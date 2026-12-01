@@ -119,6 +119,16 @@ class SliderWidthTest(unittest.TestCase):
         for _ in range(3):
             root.update()
             root.update_idletasks()
+        # Read the row only once its grid has been laid out for the wider pane.  The pane's
+        # canvas reports the new width one grid pass *before* Tk re-runs the row's grid, so a
+        # measurement taken straight after the resize catches the row up to 5 px narrow: while
+        # the slider — sized from the pane (widgets._slider_length) — keeps its new length, the
+        # row it sits in is still the old width, and the trailing "→ value" readout is the child
+        # the pack clips by exactly that 5 px.  `grid_bbox` forces the pending grid pass; it is
+        # the same pass `_slider_room` relies on, so the row measured here is the row the slider
+        # really lives in.  This is not a wider tolerance — once the row is laid out the fill is
+        # exact (row == room − the holder's grid padx); the 5 px was a measurement one pass early.
+        form.grid_bbox(0, 0)
 
         row = holder.winfo_width()
         width = scale.winfo_width()

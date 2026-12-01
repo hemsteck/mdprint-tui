@@ -20,8 +20,11 @@ class PresetsMixin:
         """Bring back the style filter and the active print-set-up tab."""
         saved = theme.load_settings()
         try:
-            self.var_filter.set(saved.get("style_filter", ""))
-            self._load_styles(self.var_filter.get())
+            # the style list has its own filter (see `_build_left`): restore and replay *that*,
+            # never the look-settings box — a settings search replayed here emptied the list.
+            style_filter = saved.get("style_filter", "")
+            self.var_style_filter.set(style_filter)
+            self._load_styles(self.var_style_filter.get())
         except Exception as exc:
             self._startup_warnings.append(f"style filter not restored: {exc}")
         tab = saved.get("pane_tab")
@@ -93,7 +96,7 @@ class PresetsMixin:
         self.job = self._bind_job(presets.apply_to_job(self.job, chosen))
         self._last_preset = name
         self.var_mode.set(self.job.mode)
-        self._load_styles(self.var_filter.get())      # style_dir/font_dir may differ
+        self._load_styles(self.var_style_filter.get())      # style_dir/font_dir may differ
         self.forms_refresh()
         kept = self._apply_locks(locked)
         # a tab picker (or the sidebar list) applied the preset: clear the badges
