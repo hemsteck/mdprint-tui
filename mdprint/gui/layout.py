@@ -504,6 +504,18 @@ class LayoutMixin:
         mapbox.pack(fill="x", pady=(0, 4))
         self.map = SheetMap(mapbox, height=120, max_sheets=1)
         self.map.pack(fill="both", expand=True)
+        # A one-line plan summary under the map: what the current settings do to the sheet
+        # (sheets, pages, blanks, warnings) without paying for a render.  The warnings
+        # themselves sit beneath it — click the line for the full text.
+        ttk.Style(mapbox).configure("PlanWarn.TLabel", foreground="#b45309")
+        self.var_plan_summary = tk.StringVar(value="")
+        self.lbl_plan_summary = ttk.Label(mapbox, textvariable=self.var_plan_summary,
+                                          style="Hint.TLabel", anchor="w")
+        self.lbl_plan_summary.pack(fill="x", pady=(2, 0))
+        self.lbl_plan_summary.bind("<Button-1>", lambda _e: self._show_plan_warnings())
+        self.frm_plan_warnings = ttk.Frame(mapbox)
+        self.frm_plan_warnings.pack(fill="x")
+        self._plan_warnings: list[str] = []
 
         out_scroll = ScrollFrame(out_side, width=PANE_MIN_W)
         out_scroll.pack(fill="both", expand=True)

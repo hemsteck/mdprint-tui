@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import cli, geometry, impose, pipeline
+from . import cli, geometry, pipeline, planinfo
 from .session import Session
 from .styles import get_style
 
@@ -53,34 +53,21 @@ class JobServer:
         return f"assumed ({pages}) — GET /build to find out for real"
 
     def plan(self) -> dict:
-        """The imposition plan, computed from geometry only — no render, so it is instant."""
+        """The imposition plan, computed from geometry only — no render, so it is instant.
+
+        The shape and the warnings come from `planinfo` — the same one the CLI's `plan --json`
+        and the GUI's summary use, so every front end agrees on what a setting does.
+        """
         style = self.style()
         geom = geometry.resolve(self.job, style)
         built = getattr(self.last_result, "logical_pages", 0) or 0
         pages = built or self.session.preview_pages or 0
-        plan = None
-        if pages > 0:
-            try:
-                plan = impose.build_plan(pages, geom, self.job)
-            except RuntimeError:                  # build_plan refuses an empty job
-                plan = None
-        return {
-            "file": [str(Path(item).name) for item in self.job.inputs],
-            "mode": self.job.mode,
-            "paper": f"{self.job.sheet.paper} {geom.page_w_mm:.0f}x{geom.page_h_mm:.0f}mm",
-            "columns": geom.content_columns,
-            "logical_pages": pages,
-            "pages_source": self.pages_source(built, pages),
-            "per_sheet": plan.per_sheet if plan else 0,
-            "sheets": len(plan.sheets) if plan else 0,
-            "padded_pages": plan.padded if plan else 0,
-            "blank_slots": max(0, plan.padded - plan.page_count) if plan else 0,
-            "plan_notes": list(plan.notes) if plan else [],
-            "style": f"{style.id} ({style.name})",
-            "font_notes": pipeline.font_warnings(self.job, style),
-            "built_pdf": Path(self.last_result.print_pdf).name if self.last_result else "",
-            "error": self.last_error,
-        }
+        return planinfo.plan_dict(
+            self.job, style, geom, pages,
+            pages_source=self.pages_source(built, pages),
+            built_pdf=Path(self.last_result.print_pdf).name if self.last_result else "",
+            error=self.last_error,
+        )
 
     # ---- actions -----------------------------------------------------------------------
     def apply(self, pairs: list[str]) -> list[str]:
@@ -141,8 +128,8 @@ def _text_page(server: JobServer) -> str:
         lines.append(f"built      {plan['built_pdf']}")
     if plan["error"]:
         lines.append(f"error      {plan['error']}")
-    for note in plan["font_notes"][:3]:
-        lines.append(f"font       {note}")
+    for note in plan["warnings"][:3]:
+        lines.append(f"warning    {note}")
     lines += ["", "GET /plan.json   the same as JSON",
               "GET /build       build now, then report",
               "GET /pdf         the PDF of the last build",

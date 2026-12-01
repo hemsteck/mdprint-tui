@@ -2,6 +2,57 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.23.0
+
+The plan everywhere, the Tk loop actually fixed, and a portable standalone exe.
+
+### Added — the plan in every front end (item 6)
+- **`mdprint/planinfo.py`** — one implementation of the plan: `plan_dict` (the JSON shape), `plan_warnings`
+  (font stack + sidenote/column checks) and `summary_line`.  `serve`, the CLI, the GUI and the TUI all
+  call it, so the four front ends cannot disagree about what a setting does.
+- **`mdprint plan --json`**, and the text plan now carries a summary line
+  (`16 sheets · 16 pages · 0 blanks · 2 warnings`) plus a `Warnings` block — the same warnings a build
+  would report, with no render paid for.
+- **GUI**: a one-line summary under the Imposition-plan map, clickable for the full text, with the
+  warnings visible beneath it.  **TUI**: the same one-liner and warning list lead its plan pane.
+
+### Fixed — the Tk idle loop, at the root (item 4)
+- The +1 px ratchet is gone **and the scale still fills its row**: `FormGrid` now finds its `ScrollFrame`
+  through the master chain and binds the **scroll canvas** (whose width is the pane's, and never changes
+  when a row's content does) instead of the content-sized holder.  The slider's room is computed from
+  `grid_bbox` plus the row's other children measured at runtime, so there is no constant to drift out of
+  date — `SLIDER_CHROME` is gone.
+- Measured: `tests/test_gui.py` runs **68 tests in 112 s with 0 hangs** (it used to hang); the two
+  GUI-construction classes that stalled (`tests/test_fonts.PickerTest`, `tests/test_gui.BuildWorkerSnapshotTest`)
+  and `tests.test_settings` all reach their summary line now.  The remaining failures there belong to
+  in-flight edits elsewhere, not to this change — the old binding clamped identically.
+- `tests/test_slider_width.py` guards it: the scale must fill ≈ `row_width − chrome`, follow a resize,
+  and `update_idletasks()` must **return** with the settings store redirected.
+
+### Added — a portable standalone exe
+- **`packaging/`** (spec + `build.sh` + frozen launcher + icon) builds both forms: `dist/mdprint.exe`
+  (one file, **38 MB**, ~3.5 s to start while it re-extracts) and `dist/mdprint-portable/` (**76 MB**,
+  ~0.5 s).  Verified from outside the repo: `--version`, `--help`, `styles`, `doctor`, and a real
+  `build --mode nup` whose PDFs were opened with PyMuPDF (imposed A4 sheet + reading copy).
+- **`mdprint/paths.py`** resolves resources frozen-or-source, and `styles.py` uses it — the bundled CSS is
+  found under `sys._MEIPASS`, proven by a build whose emitted CSS starts with the base stylesheet.
+- Two packaging traps fixed: PyInstaller resolves `--add-data` sources against the **spec directory**, and
+  Textual lazy-imports its widgets so they must be collected explicitly (`_tab_pane` was missing).
+- The exe ships the package sources as data so `mdprint audit` inside the bundle reports the same numbers
+  as a source checkout.
+
+### Fixed — found by the exe, and it mattered
+- **A cp1252 console killed every build.**  The progress lines contain an arrow, a UTF-8 terminal prints
+  it happily, and a non-UTF-8 Windows console raised `UnicodeEncodeError` *inside* the render — the CLI
+  died outright.  Fixed at the stream (`sys.stdout/stderr.reconfigure(encoding="utf-8", errors="replace")`
+  at the top of `main()`, guarded), verified by forcing `PYTHONIOENCODING=cp1252`: exit 0, PDFs written.
+  A packaged exe meets such a console far more often than a developer terminal does.
+
+### Known limits
+- The exe needs **Edge or Chromium on the machine** for the CDP renderer — it cannot be bundled, and
+  `doctor` says so plainly when it is missing.  WeasyPrint is deliberately excluded (you asked to skip it),
+  so it is not a fallback inside the bundle.  One-file PyInstaller exes commonly trip antivirus heuristics.
+
 ## 1.22.0
 
 Every swallowed exception accounted for, the Figure: line made visible, and the Tk loop explained.

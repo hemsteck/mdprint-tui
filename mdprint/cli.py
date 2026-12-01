@@ -9,9 +9,9 @@ import sys
 from pathlib import Path
 
 from . import cache as cachelib
-from . import pipeline
+from . import pipeline, planinfo
 from .geometry import resolve as resolve_geometry
-from .impose import build_plan, plan_text
+from .impose import plan_text
 from .overlay import OVERLAY_CHOICES
 from .paper import PAPERS
 from .spec import MODES, ContentSpec, CssSpec, Job, SheetSpec
@@ -643,11 +643,15 @@ def cmd_serve(args) -> int:
 
 
 def cmd_plan(args) -> int:
-    """Show the sheet map without rendering (fast geometry check)."""
+    """Show the sheet map without rendering (fast geometry check).
+
+    `--json` prints the same plan `serve`'s `/plan.json` returns, so a script can read the
+    sheet count, the blanks and the warnings without a render.
+    """
     job = job_from_args(args)
     style = get_style(job.css.style_id, args.style_dir)
     geom = resolve_geometry(job, style)
-    pages = 0
+    pages_source = "specified on the command line"
     if str(args.pages).strip().lower() in ("auto", "gezaehlt", "count"):
         if not job.inputs:
             print("--pages auto needs a Markdown file")
@@ -657,17 +661,31 @@ def cmd_plan(args) -> int:
             print(f"document too large for counting (>{pipeline.COUNT_MAX_CHARS} characters); "
                   f"specify --pages N")
             return 2
-        print(f"document: {pages} logical pages ({how})")
+        pages_source = f"counted from the document ({how})"
+        if not args.json:
+            print(f"document: {pages} logical pages ({how})")
     else:
         pages = int(args.pages) or 16
-    plan = build_plan(pages, geom, job)
+    info = planinfo.plan_dict(job, style, geom, pages, pages_source=pages_source)
+    if args.json:
+        print(json.dumps(info, indent=2, ensure_ascii=False))
+        return 0
+    plan = planinfo.build_plan(job, geom, pages)
     print(geom.describe())
     print()
-    print(plan_text(plan))
-    print()
-    from .impose import assembly_instructions
-    print(assembly_instructions(plan, job))
-    if args.svg:
+    print(planinfo.summary_line(info))
+    if plan is not None:
+        print()
+        print(plan_text(plan))
+        print()
+        from .impose import assembly_instructions
+        print(assembly_instructions(plan, job))
+    if info["warnings"]:
+        print()
+        print("Warnings")
+        for warning in info["warnings"]:
+            print(f"  - {warning}")
+    if args.svg and plan is not None:
         from . import svgexport
         written = svgexport.export_svg(plan, args.svg, job,
                                        show_type_area=bool(args.svg_type_area))
@@ -1193,7 +1211,24 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _utf8_streams() -> None:
+    """Make the CLI's own output UTF-8 and lossy.
+
+    The progress lines contain characters the console code page may not have — an arrow is
+    enough — and a cp1252 console then raises UnicodeEncodeError *inside* the build, which kills
+    it outright.  A packaged exe meets such a console far more often than a developer's UTF-8
+    terminal does; this was found exactly there.  The stream is fixed, not the copy: the arrow is
+    part of the output.  Guarded, because a test's StringIO has no `reconfigure`.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass  # no reconfigure (a StringIO in a test, a closed stream): nothing to fix
+
+
 def main(argv=None) -> int:
+    _utf8_streams()
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.version or args.command is None:

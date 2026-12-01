@@ -37,7 +37,18 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from .. import cache as cachelib
-from .. import check, cssbuild, geometry, impose, overlay, pipeline, presets, printout, render
+from .. import (
+    check,
+    cssbuild,
+    geometry,
+    impose,
+    overlay,
+    pipeline,
+    planinfo,
+    presets,
+    printout,
+    render,
+)
 from .. import spread as spreadlib
 from .. import swatch as swatchlib
 from ..planview import geometry_lines
@@ -879,6 +890,7 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
                                   + f"\n\n{len(self.job.inputs)} input(s) · "
                                     f"Plan with {pages} pages ({self.session.pages_source})")
             self.map.set_plan(plan)
+            self._refresh_plan_summary(plan, geom, pages)
             self.var_status.set(f"Plan in {(time.perf_counter() - started) * 1000:.1f} ms")
             for note in plan.notes:
                 self.log.write(note, "warn")
@@ -889,6 +901,46 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
         except Exception as exc:
             self.var_status.set("Plan failed")
             self.log.write(f"Plan error: {exc}", "err")
+
+    def _refresh_plan_summary(self, plan, geom, pages: int) -> None:
+        """One line under the sheet map: sheets · pages · blanks · warnings, no render.
+
+        The numbers and the warnings come from `planinfo` — the same shape `serve`'s
+        `/plan.json` and `plan --json` return — so the whole window agrees with the other
+        front ends on what a setting does to the sheet.
+        """
+        try:
+            info = planinfo.plan_dict(self.job, self.style, geom, pages,
+                                      pages_source=self.session.pages_source or "estimated",
+                                      plan=plan)
+            self.var_plan_summary.set(planinfo.summary_line(info))
+            self._set_plan_warnings(info["warnings"])
+        except Exception as exc:            # a summary must never break the plan it describes
+            self.var_plan_summary.set("")
+            self._set_plan_warnings([f"plan summary failed: {exc}"])
+
+    def _set_plan_warnings(self, warnings: list[str]) -> None:
+        """Rebuild the short warning list under the summary (capped; click for the rest)."""
+        self._plan_warnings = list(warnings)
+        for child in self.frm_plan_warnings.winfo_children():
+            child.destroy()
+        if not self._plan_warnings:
+            return
+        shown = self._plan_warnings[:4]
+        for warning in shown:
+            ttk.Label(self.frm_plan_warnings, text="⚠ " + warning,
+                      style="PlanWarn.TLabel", wraplength=250, anchor="w",
+                      justify="left").pack(fill="x")
+        extra = len(self._plan_warnings) - len(shown)
+        if extra > 0:
+            ttk.Label(self.frm_plan_warnings, text=f"… {extra} more warning(s)",
+                      style="Hint.TLabel", anchor="w").pack(fill="x")
+
+    def _show_plan_warnings(self) -> None:
+        """Clicking the summary shows every warning in full (the list below is capped)."""
+        if not self._plan_warnings:
+            return
+        messagebox.showinfo("Plan warnings", "\n\n".join(self._plan_warnings), parent=self)
 
     def _refresh_vars(self, force: bool = False) -> None:
         """Fill the variable table: every value plus where it comes from.

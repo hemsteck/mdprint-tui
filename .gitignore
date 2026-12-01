@@ -35,3 +35,7 @@ Thumbs.db
 .DS_Store
 .idea/
 .vscode/
+
+# mdprint exe build products (regenerate: bash packaging/build.sh)
+dist/
+build/

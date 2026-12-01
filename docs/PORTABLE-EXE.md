@@ -1,0 +1,242 @@
+# Portable Windows executable
+
+`mdprint` builds a **standalone Windows console executable** with
+[PyInstaller](https://pyinstaller.org): no Python install is needed on the target machine.
+
+Two forms are produced from one spec:
+
+| Artifact | What it is | Measured size |
+| --- | --- | --- |
+| `dist/mdprint.exe` | **one-file** — the single portable file to hand to a user | 39,033,021 bytes (~37.2 MiB) |
+| `dist/mdprint-portable/` | **one-folder** — the exe plus its libraries, faster to start | 78,978,701 bytes (~75.3 MiB) total |
+| `dist/mdprint-portable/mdprint.exe` | the launcher inside the folder | 9,666,617 bytes (~9.2 MiB) |
+
+The console is kept (this is a CLI): `--help`, `--version`, `styles`, `doctor`,
+`audit`, `build`, and the rest all print to the terminal.
+
+## Build it
+
+Prerequisites (once):
+
+```bash
+# from the repository root, in git-bash
+.venv/Scripts/python.exe -m pip install pyinstaller      # 6.22.3 used for these numbers
+```
+
+Build — the wrapper is the supported entry point:
+
+```bash
+bash packaging/build.sh              # both artifacts (default)
+bash packaging/build.sh --onefile    # only dist/mdprint.exe
+bash packaging/build.sh --onefolder  # only dist/mdprint-portable/
+bash packaging/build.sh --clean      # wipe build/ and dist/, then build both
+```
+
+Under the hood each form is one PyInstaller run against the single spec:
+
+```bash
+# one-folder
+.venv/Scripts/python.exe -m PyInstaller --noconfirm --distpath dist --workpath build packaging/mdprint.spec
+# one-file
+MDPRINT_ONEFILE=1 .venv/Scripts/python.exe -m PyInstaller --noconfirm --distpath dist --workpath build packaging/mdprint.spec
+```
+
+PyInstaller is a native Windows program, so the wrapper passes it **relative** paths
+(`--distpath dist`) — absolute MSYS paths such as `/c/Users/...` are not translated.
+
+Files involved:
+
+* `packaging/mdprint.spec` — the PyInstaller recipe (one spec, both forms).
+* `packaging/mdprint_launcher.py` — the frozen entry point; calls `mdprint.cli.main`
+  and forces the standard streams to UTF-8 (see *Gotchas* below).
+* `packaging/mdprint.ico` — the exe icon, generated once from `mdprint/gui/icon-256.png`.
+* `packaging/build.sh` — the git-bash build wrapper.
+
+## How the code finds its bundled data (the frozen-safe part)
+
+mdprint reads its style catalogue from `mdprint/styles/*.css` and `catalog.json`
+**beside its own code**. Under PyInstaller the data files are unpacked into the bundle
+(`sys._MEIPASS` for one-file, the `_internal` folder for one-folder), so a path derived
+only from the source layout can point at nothing — the trap this packaging step exists to
+close.
+
+`mdprint/paths.py` states the resolution in one place:
+
+* `paths.resource_dir("styles")` returns `<repo>/mdprint/styles` from a checkout and
+  `<_MEIPASS>/mdprint/styles` in a bundle.
+* `mdprint/styles.py` uses it for `STYLE_DIR`, so `mdprint styles` and every build find
+  the catalogue in both worlds.
+
+The spec collects the data **into** the `mdprint/` package folder in the bundle
+(`"mdprint/styles"`), which is exactly the directory `paths.package_dir()` resolves to.
+Because the resolution lives in `paths.py` **and** the data lands where `Path(__file__)`
+points, no other module needed a change: `mdprint.audit` (which also globs `styles/*.css`)
+keeps working unmodified.
+
+## What is bundled
+
+* The whole `mdprint` package and the libraries it needs at runtime:
+  `markdown-it-py`, `mdit-py-plugins`, **PyMuPDF**, **Textual** + Rich (the TUI),
+  Pygments, and the standard library.
+* `tkinter` — pulled in because the GUI front end imports it; `mdprint gui` therefore
+  also runs from the exe on Windows.
+* **Data files:** `mdprint/styles/` (17 `.css` files including `00_base.css`,
+  `catalog.json`, `CONTRACT.md`) and the GUI icons `mdprint/gui/icon*.png`, collected
+  into `mdprint/styles` / `mdprint/gui` in the bundle.
+* **The package's own `.py` sources**, collected under `mdprint/src/`. `mdprint audit` —
+  and the `audit` line of `mdprint doctor` — is the package inspecting its *own source*
+  (it walks `*.py` files to count silent excepts, oversized modules and settings nothing
+  reads). A frozen build keeps the code in the PYZ archive where no file walk can see it,
+  so the check would mis-report every setting as "unread". Shipping the sources as plain
+  data (nothing imports from `mdprint/src/`, so it cannot shadow the frozen package) makes
+  the exe's audit output **identical** to a source checkout's.
+
+## What is NOT bundled
+
+* **Microsoft Edge / Chromium — an external dependency the CDP renderer needs.** The exe
+  does not ship a browser. On first use the renderer locates Edge (or Chrome) on the
+  machine; if none is found, `mdprint doctor` reports:
+
+  ```
+    renderer        no — no Edge/Chrome and no WeasyPrint
+    browser         None
+  ```
+
+  and a `build` then fails with
+  `RuntimeError: WeasyPrint is not available; install it or use Edge/Chrome`.
+  Install Microsoft Edge (present on every supported Windows by default), or pass
+  `--browser <path-to-browser>`.
+* **WeasyPrint — deliberately excluded.** It is the optional fallback renderer and pulls
+  in a large dependency tree (cffi, Pillow, fontTools, tinycss2, cssselect2, pydyf,
+  pyphen) that the primary Chromium/Edge path never touches. The exe is therefore ~10s of
+  MB smaller, and `mdprint doctor` honestly reports `weasyprint   False`. A build that
+  leaves it in would work only if WeasyPrint *and its GTK runtime* are present anyway, so
+  excluding it costs nothing here. (To bundle it instead, drop `weasyprint`/`PIL`/`cffi`
+  from the `excludes` list in the spec and rebuild.)
+
+## Verified run (outside the repository)
+
+The exe was copied to a scratch directory outside the repo and exercised there:
+
+```bash
+SCRATCH="C:/Users/Administrator/AppData/Local/Temp/mdprint-exe-test"
+cp dist/mdprint.exe "$SCRATCH/mdprint.exe"
+cd "$SCRATCH"
+```
+
+```
+$ ./mdprint.exe --version
+mdprint 1.22.0
+                                                       exit 0
+
+$ ./mdprint.exe --help            # 39 lines, exit 0
+usage: mdprint [-h] [--version]
+               {build,print,watch,plan,check,styles,fonts,presets,...,doctor,audit,cache,serve,tui,gui} ...
+Markdown → print-ready PDFs (booklet, A4 columns, zine, PocketMod) with TUI
+and CLI.
+...
+
+$ ./mdprint.exe styles | head
+id                   family      name              pt     density  use
+01-ieee-compact      Technical   IEEE Compact      5.00   5        A4/A5 conference paper, A7 booklet
+02-blueprint-nested  Technical   Blueprint Nested  4.80   4        A7/A6 technical booklet, A4 plan
+03-ledger-mono       Technical   Ledger Mono       4.60   5        A7/A6 ledger, A4 accounts
+...                                                            exit 0
+
+$ ./mdprint.exe doctor
+health:
+  renderer        yes (chromium: msedge.exe)
+  fonts           body text: 'Inter' is not installed, using 'Segoe UI'
+  settings store  writable — C:\Users\Administrator\AppData\Local\mdprint\presets.json
+  audit           1 hard failure(s): big modules: 4 over 900 lines (widgets.py, app.py, cli.py, mdrender.py)
+
+python       3.14.9
+browser      C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+styles       16
+folds        True
+weasyprint   False
+tmp          C:\Users\ADMINI~1\AppData\Local\Temp
+warm_renderer True
+cache_mb     0.0
+                                                       exit 0
+```
+
+(Audit reports the same "4 big modules" as a source checkout — the sources are bundled, so
+the self-check is faithful. It is a project-health measure, not a failure of the exe.)
+
+A real document was then built from the scratch directory:
+
+```bash
+$ ./mdprint.exe build some.md --mode nup --out out
+  [fonts    ] body text: 'Inter' is not installed, using 'Segoe UI'
+  [fonts    ] headings: 'Inter' is not installed, using 'Segoe UI'
+  [layout   ] nup: 148.50x210.00mm logical (2 columns) on A4 297x210mm landscape, 2x1 per side, duplex, typo scaling x1.41
+  [render   ] 395 characters Markdown → 31,928 characters HTML
+  [pdf      ] msedge.exe (warm, 3.11s)
+  [pages    ] 1 logical pages at 148.50x210.00mm
+  [outline  ] 1 bookmarks
+  [impose   ] 1 sheets, 3 empty slots
+  [files    ] some_nup_09-swiss-minimal.css, some_nup_09-swiss-minimal_Montage.txt, some_nup_09-swiss-minimal.job.json
+
+some.md: some_nup_09-swiss-minimal.pdf | Reading pages: some_nup_09-swiss-minimal_Leseseiten.pdf | 1 logical pages → 1 sheets (2x1 per printed side)
+                                                       exit 0
+```
+
+The PDF was confirmed real with PyMuPDF from the project venv:
+
+```
+some_nup_09-swiss-minimal.pdf: 2 page(s), 841.9x595.3pt        # A4 landscape duplex sheet (front+back)
+   page1 text: Portable mdprint test This document proves the standalone exe renders a real PDF. A HEADING ...
+some_nup_09-swiss-minimal_Leseseiten.pdf: 1 page(s), 421.0x595.0pt   # 148.5x210mm reading page
+```
+
+The emitted `some_nup_09-swiss-minimal.css` starts with `/* --- 00_base.css --- */`,
+confirming the **bundled** stylesheet (not a source-tree file) drove the render.
+
+## Measured sizes and start-up times
+
+Measured on this machine (Windows 11, Python 3.14.9, PyInstaller 6.22.3):
+
+| | one-file `dist/mdprint.exe` | one-folder `dist/mdprint-portable/` |
+| --- | --- | --- |
+| size | 39,033,021 B (~37.2 MiB) | 78,978,701 B (~75.3 MiB), launcher 9,666,617 B |
+| `--version` start | 3.53 / 3.89 / 3.55 s | 0.54 / 0.53 / 0.57 s |
+
+The one-file exe is roughly **7× slower to start** because it unpacks ~38 MB into a fresh
+`%TEMP%\_MEIxxxx` folder on every launch. Ship the one-file for portability; prefer the
+one-folder when start-up matters.
+
+## Known limits and gotchas
+
+* **One-file first-start extraction.** Every run of the one-file exe extracts the whole
+  bundle to a temporary folder and deletes it at exit — expect a few seconds of delay and
+  a short burst of disk I/O at each launch. The one-folder build avoids this entirely.
+* **Antivirus false positives are common.** An unsigned one-file PyInstaller bootloader
+  is a frequent heuristic hit (Defender, SmartScreen, corporate AV), because the pattern —
+  a self-extracting, self-modifying exe — is also a malware technique. Code-sign the exe,
+  or distribute the one-folder build, if this matters. Users may also see a SmartScreen
+  "unknown publisher" prompt.
+* **A browser is required and is not bundled.** See *What is NOT bundled* above.
+* **The scratch cache.** `mdprint` writes previews and the warm-browser profile under a
+  `.cache` folder resolved from the package location — for a bundle that is inside
+  `_MEIPASS`. For one-file that folder is the per-run temp extraction (cleared on exit,
+  so it never accumulates); for one-folder it sits inside the app folder. Point
+  `MDPRINT_CACHE` at a writable directory to relocate it.
+* **Unicode output on redirected streams.** mdprint's help and status text contain
+  non-ASCII glyphs (`→`, `—`). When stdout is a pipe or a file, Windows Python defaults to
+  the ANSI code page and argparse's `--help` would raise `UnicodeEncodeError`. The bundle's
+  entry point reconfigures stdout/stderr to UTF-8 (`errors="replace"`) before the CLI runs,
+  so `--help` and every report survive redirection. This is scoped to the exe — importing
+  mdprint as a library never touches a caller's streams.
+* **`audit` needs the bundled sources.** If you trim the `mdprint/src/` entries from the
+  spec's `datas`, `mdprint audit` (and doctor's audit line) will report every setting as
+  "unread" — the sources are what it reads.
+
+## Rebuilding from a dirty tree
+
+`build/` is PyInstaller's work directory and `dist/` holds the artifacts; both are
+regenerated and are **not** committed. To start clean:
+
+```bash
+bash packaging/build.sh --clean
+```

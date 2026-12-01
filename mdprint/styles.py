@@ -6,7 +6,12 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-STYLE_DIR = Path(__file__).resolve().parent / "styles"
+from . import paths
+
+#: The selectable stylesheets.  ``paths.resource_dir`` resolves to the source tree when
+#: run from a checkout and to the extracted bundle (``sys._MEIPASS``) under PyInstaller,
+#: so the catalogue is found in both.
+STYLE_DIR = paths.resource_dir("styles")
 BASE_CSS = "00_base.css"
 CATALOG = "catalog.json"
 

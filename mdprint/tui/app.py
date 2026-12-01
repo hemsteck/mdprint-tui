@@ -39,7 +39,7 @@ from textual.widgets import (
 )
 from textual.widgets.select import InvalidSelectValueError
 
-from .. import cssbuild, geometry, impose, pipeline, presets
+from .. import cssbuild, geometry, impose, pipeline, planinfo, presets
 from ..planview import geometry_lines, plan_markup
 from ..session import Session
 from ..spec import Job
@@ -335,8 +335,18 @@ class MdprintApp(App):
             pages = int(self.session.preview_pages or 16)
             plan = impose.build_plan(pages, geom, self.job)
             self.plan = plan
+            # one line + the warnings, from the same plan shape serve and the CLI use, so the
+            # sheet map's numbers never disagree with `plan --json`
+            info = planinfo.plan_dict(self.job, self.style, geom, pages,
+                                      pages_source=self.session.pages_source or "estimated",
+                                      plan=plan)
             self.preview_text = "\n".join(geometry_lines(geom, self.style))
-            self.map_text = plan_markup(plan, max_sheets=2)
+            self.summary_text = planinfo.summary_line(info)
+            map_lines = [self.summary_text, "", plan_markup(plan, max_sheets=2)]
+            if info["warnings"]:
+                map_lines += ["", "[yellow]Warnings[/yellow]"]
+                map_lines += [f"[yellow]⚠ {warning}[/yellow]" for warning in info["warnings"]]
+            self.map_text = "\n".join(map_lines)
             self.query_one("#preview", Static).update(self.preview_text)
             self.query_one("#map", Static).update(self.map_text)
             log = self.query_one("#log", RichLog)

@@ -52,6 +52,29 @@ LEVEL_TEXT = {
 LEVEL_TOKEN = {label: token for token, label in LEVEL_TEXT.items()}
 
 
+def _pad_values(value) -> list[int]:
+    """The pixel numbers in a Tk padx/pady option ('0 4', '(3, 0)', (4, 5)) as ints."""
+    try:
+        return [int(part) for part in re.findall(r"-?\d+", str(value))]
+    except ValueError:
+        return []
+
+
+def _scroll_ancestor(widget: tk.Misc) -> "ScrollFrame | None":
+    """The nearest `ScrollFrame` above `widget`, if this form lives in one.
+
+    A slider row must size itself from the pane's width, and inside a ScrollFrame that is the
+    canvas's width.  The row's own width is the sum of its children, so reading it back is a
+    feedback loop (docs/TK-IDLE-LOOP.md); the canvas does not move when a row's content does.
+    """
+    node = getattr(widget, "master", None)
+    while node is not None:
+        if isinstance(node, ScrollFrame):
+            return node
+        node = getattr(node, "master", None)
+    return None
+
+
 class ScrollFrame(ttk.Frame):
     """A vertically scrollable frame that sizes itself to its content.
 
@@ -243,9 +266,9 @@ class FormGrid(ttk.Frame):
     expose exactly the same option surface.
     """
 
-    #: px a slider row spends on the box, the reset button and the readout — the scale gets
-    #: the rest of the row, because a ttk.Scale cannot be told to fill, only a length
-    SLIDER_CHROME = 118
+    #: The row's slider chrome is measured per row (the box, the ↺ button and the readout
+    #: are the row's *other* children), never assumed: it depends on the font, so a constant
+    #: undercounted it and made the row ratchet (docs/TK-IDLE-LOOP.md).
 
     #: text fields that get an "Aa…" button opening the font browser
     FONT_KEYS = ("content.body_font", "content.mono_font")
@@ -285,6 +308,11 @@ class FormGrid(ttk.Frame):
         self.effective_labels: dict[str, ttk.Label] = {}
         self.effective: dict[str, str] = {}
         self._syncing = False
+        #: the pane's scroller, if this form lives in one: a slider's length comes from its
+        #: canvas, whose width is the pane's, not from the row (see docs/TK-IDLE-LOOP.md)
+        self._scroll = _scroll_ancestor(self)
+        self._fit_bind = None
+        self._fit_job = None
         #: the label column is the same width in every tab of the sidebar, so a setting sits
         #: in the same place whichever group it belongs to
         self.columnconfigure(0, minsize=112)
@@ -313,6 +341,114 @@ class FormGrid(ttk.Frame):
         if self.locks:                 # nothing pinned? skip 112 configure calls
             for key in self.labels:
                 self._paint_lock(key)
+        self._bind_slider_fit()
+
+    # ------------------------------------------------------------- slider widths
+    def _bind_slider_fit(self) -> None:
+        """Follow the pane's canvas so a slider fills its row without a feedback loop.
+
+        A `ttk.Scale` keeps the length it was born with and only `length` sizes its trough, so
+        the row has to tell it how wide to be.  Sizing it from the row itself is a ratchet —
+        the row's width *is* the sum of its children — and `update_idletasks()` never returns
+        inside a ScrollFrame (docs/TK-IDLE-LOOP.md).  The canvas's width is the pane's width
+        and does not change when a row's content does, so the length is taken from it.
+        """
+        scroll = self._scroll
+        if scroll is None or not self.scales:
+            return
+        try:
+            self._fit_bind = scroll.canvas.bind("<Configure>", self._fit_sliders, add="+")
+            # a pane that is already laid out will not fire <Configure> again for this form
+            self._fit_job = self.after_idle(self._fit_sliders)
+        except tk.TclError:
+            self._fit_bind = None
+            self._fit_job = None
+
+    def _fit_sliders(self, _event=None) -> None:
+        """Give every slider the pane's width minus the fixed parts of its own row."""
+        self._fit_job = None
+        scroll = self._scroll
+        if scroll is None:
+            return
+        try:
+            canvas = scroll.canvas
+            if not canvas.winfo_exists():
+                return
+            pane = _event.width if _event is not None and _event.width > 1 \
+                else canvas.winfo_width()
+        except tk.TclError:
+            return
+        room = self._slider_room(pane)
+        if room is None:                 # the grid has not been laid out yet: no signal
+            return
+        for key, scale in list(self.scales.items()):
+            holder = self.widgets.get(key)
+            if holder is None:
+                continue
+            try:
+                if not scale.winfo_exists() or not holder.winfo_exists():
+                    continue
+                target = self._slider_length(holder, scale, room)
+                if int(float(scale.cget("length"))) != target:
+                    scale.configure(length=target)
+            except tk.TclError:
+                continue        # Tk teardown: the widget is already gone
+
+    def _slider_room(self, pane: int) -> "int | None":
+        """The width a slider row may use: the pane, minus the columns beside the control.
+
+        The label column is to its left; the pin column and the grey "→ value" notes are to
+        its right.  All three are laid out independently of the slider, so their widths are
+        subtracted from the pane's width and nothing the slider does can change the answer —
+        which is what keeps this out of the feedback loop of docs/TK-IDLE-LOOP.md.  A column
+        with no widget of its own still holds its `minsize`.
+        """
+        cols, rows = self.grid_size()
+        if cols < 2:
+            return None
+        left_box = self.grid_bbox(0, 0)
+        if not left_box or left_box[2] <= 0:
+            return None                  # not laid out yet — the next <Configure> will do
+        right = 0
+        for col in range(3, cols):
+            box = self.grid_bbox(col, 0, col, max(1, rows) - 1)
+            width = box[2] if box else 0
+            if width <= 0:
+                width = int(self.columnconfigure(col).get("minsize", 0) or 0)
+            right += width
+        return pane - left_box[2] - right
+
+    def _slider_length(self, holder, scale, room: int) -> int:
+        """The scale's length: the row's room minus the chrome beside it.
+
+        The chrome is the sum of the row's *other* children — the box, the ↺ button and the
+        readout — measured rather than assumed, so a wider font or a different theme cannot
+        undercount it (a constant did, and made the row ratchet).
+        """
+        pads = _pad_values(holder.grid_info().get("padx", 0))
+        pad_right = pads[1] if len(pads) > 1 else (pads[0] if pads else 0)
+        chrome = 0
+        for child in holder.pack_slaves():
+            if child is scale:
+                continue
+            gap = _pad_values(child.pack_info().get("padx", 0))
+            chrome += sum(gap) + child.winfo_reqwidth()
+        return max(60, room - pad_right - chrome)
+
+    def destroy(self) -> None:
+        if self._fit_job is not None:
+            try:
+                self.after_cancel(self._fit_job)
+            except tk.TclError:
+                pass        # Tk teardown: the widget is already gone
+            self._fit_job = None
+        if self._fit_bind is not None and self._scroll is not None:
+            try:
+                self._scroll.canvas.unbind("<Configure>", self._fit_bind)
+            except tk.TclError:
+                pass        # Tk teardown: the widget is already gone
+            self._fit_bind = None
+        super().destroy()
 
     def _make_lock(self, key: str, row: int) -> None:
         """Register a row's pin.  The mark itself is built only when it is needed.
@@ -536,11 +672,11 @@ class FormGrid(ttk.Frame):
             # the pane has, which squeezed the slider down to its 100 px minimum.
             readout = ttk.Label(holder, text="", style="Hint.TLabel", width=6, anchor="e")
             readout.pack(side="left", padx=(4, 0))
-            # a ttk.Scale keeps whatever length it was born with: bind it to the space the
-            # row actually has, or it stays 80 px wide in a 700 px sidebar
-            holder.bind("<Configure>",
-                        lambda e, s=scale: s.configure(
-                            length=max(60, e.width - self.SLIDER_CHROME)))
+            # A ttk.Scale keeps the length it was born with, so the form tells it how wide the
+            # row is — from the *pane's* canvas, never from this row (its width is the sum of
+            # its children, and sizing the scale from it is a feedback loop that grows 1 px per
+            # idle pass and makes update_idletasks() never return).  See _bind_slider_fit and
+            # docs/TK-IDLE-LOOP.md.
             self.values[key] = readout
             scale.configure(command=lambda raw, k=key: self._scale_moved(k, raw))
 
