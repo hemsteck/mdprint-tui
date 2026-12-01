@@ -24,6 +24,9 @@ ORIENTATIONS = ("auto", "portrait", "landscape")
 COLUMN_RULES = ("style", "none", "hairline", "solid", "dashed")
 GUIDES = ("style", "none", "fold", "fold+cut", "crop", "frame")
 MARKS = ("none", "corners", "crosses")
+#: PDF page labels (/PageLabels).  "off" leaves every existing job's output exactly as it
+#: was; "frontmatter" labels the pages before the body i, ii, iii and restarts the body at 1.
+PAGE_LABELS = ("off", "frontmatter")
 
 
 def _f(value, default=None):
@@ -251,6 +254,13 @@ class SheetSpec:
     guides: str = "style"               # GUIDES
     marks: str = "none"                 # MARKS (registration/crop marks)
     page_numbers: str = "footer-center"  # off|footer-center|footer-outer|header-outer
+    #: PDF page labels (/PageLabels): "off" (the default) changes no existing job's output;
+    #: "frontmatter" labels the pages before the body's first chapter i, ii, iii and restarts
+    #: the body at 1, the way a real book counts — a reader who jumps to "page 12" lands on
+    #: the twelfth printed body page.  The boundary is the first chapter heading the table of
+    #: contents machinery resolves; a document with no front matter (or no heading to mark
+    #: where the body begins) is labelled not at all, and the build says so.
+    page_labels: str = "off"
     reader_pdf: bool = True             # also emit reading-order PDF (booklet/zine)
     cover_page: bool = False            # force blank first page
     auto_rotate: bool = False           # nup: keep the logical page portrait and turn
@@ -368,6 +378,8 @@ class Job:
             raise ValueError(f"orientation must be one of {ORIENTATIONS}")
         if self.sheet.flip not in ("short", "long"):
             raise ValueError("flip must be 'short' or 'long'")
+        if self.sheet.page_labels not in PAGE_LABELS:
+            raise ValueError(f"page_labels must be one of {PAGE_LABELS}")
         if c.body_size_pt is not None and not (2.0 <= c.body_size_pt <= 24.0):
             raise ValueError("body size must be between 2 and 24 pt")
         if self.sheet.pages_per_sheet is not None and self.sheet.pages_per_sheet < 1:

@@ -81,6 +81,7 @@ PAPER_CHOICES = tuple(sorted(PAPERS))
 GUIDE_CHOICES = ("style", "fold", "fold+cut", "frame", "crop", "none")
 MARK_CHOICES = ("none", "corners", "crosses")
 NUMBER_CHOICES = ("footer-center", "footer-outer", "header-outer", "off")
+PAGE_LABEL_CHOICES = ("off", "frontmatter")
 RULE_CHOICES = ("style", "none", "hairline", "solid", "dashed")
 TRANSFORM_CHOICES = ("style", "none", "uppercase", "small-caps")
 MARKER_CHOICES = ("style", "disc", "square", "dash", "dot", "none")
@@ -186,6 +187,10 @@ FIELDS: tuple[Field, ...] = (
            "all=+mm rulers — for proofing, not for the final print"),
     _sheet("sheet.page_numbers", "Page numbers", "enum", NUMBER_CHOICES,
            "where the number sits on the sheet"),
+    _sheet("sheet.page_labels", "Page labels", "enum", PAGE_LABEL_CHOICES,
+           "frontmatter = label the pages before the first chapter i, ii, iii and restart the "
+           "body at 1 (a reader's page 12 is the twelfth printed body page, and {page} in a "
+           "running head follows the label); off by default, so no existing job's output changes"),
     _fmt("sheet.running_head", "Running head", "Sheet", "text", (),
          "printed on every page, filled at the PDF stage where the page each chapter started "
          "on is known — tokens: {title} {chapter} {page} {pages} {mode} {style} {date}; an "

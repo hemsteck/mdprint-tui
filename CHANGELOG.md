@@ -2,6 +2,44 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.26.0
+
+A preview you can work in, and page labels that make the output a book.
+
+### Added — the preview (five improvements)
+- **A page navigator**: `page / total` for the current source, an entry to jump to a page, and
+  Home/End/PageUp/PageDown on the pane. With no document it disables itself rather than pretending.
+- **Ctrl+F search** of the rendered pages, which was the biggest hole in the pane and a proof-reader's
+  first action: hits are counted (`1 of 3`), the view jumps to the hit's page, the rectangles are drawn
+  on the canvas at the current zoom, and Escape clears them.
+- **Print from the preview**, through the *one* shared print path (`cli.print_job_results`) that
+  `mdprint print` and `serve`'s `/print` also use — and it sends the **print** PDF, never the reading
+  copy. A test asserts which file was handed over, because that is the mistake worth preventing.
+- **Changed pages since the last build**, reusing today's `pdfdiff` rather than a second comparator:
+  the status area reads `2 of 6 pages differ from the last build` and the changed pages are marked.
+- **A label that says what the pane is showing** — `Print sheet · imposed — this is the sheet that
+  prints` / `Reading copy · not imposed` / `Type sample · NO imposition`. The live pane is a type
+  sample *without* the imposition, and until now nothing said so plainly enough; a user who reads a
+  sample as a proof prints the wrong thing. This is the cheapest of the five and the most valuable.
+
+### Added — PDF page labels
+- `sheet.page_labels` (`off | frontmatter`, **off by default**): front matter reads i, ii, iii and the
+  body restarts at 1. The boundary is not invented — it comes from the resolved outline, the same map
+  the table of contents and the running head already use.
+- `{page}` in a running head and the `page_numbers` footer print the **label** when this is on, and are
+  byte-identical to before when it is off. `cover_page` leaves the cover unnumbered rather than
+  corrupting the tree, and a watermark or overlay preserves the labels.
+- A document with no front matter labels **nothing** and says so in the build warnings, rather than
+  labelling the whole document as front matter. Verified by accident in review: a one-page document
+  reports *"nothing was labelled — no front matter was found before the body"*.
+- PyMuPDF 1.28.2 supports writing and reading page labels, so the tests read them back from the
+  finished PDF (`get_page_labels()` → i, ii, iii, 1) plus a raw `/PageLabels`-in-bytes check.
+
+### Verified here
+- ruff clean; `mdprint audit` unchanged (silent excepts 0, spec/table drift 0, unread settings 0,
+  guides 0); 42 tests green across page labels, preview tools and running heads; and one real build
+  of my own confirming the honest no-op path end to end.
+
 ## 1.25.0
 
 Four tools for telling whether a change did what you meant: PDF diff, preset diff, a print-run log, and a structure lint.

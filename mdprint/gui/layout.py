@@ -379,7 +379,8 @@ class LayoutMixin:
                     textvariable=self.var_auto_delay).pack(side="left")
         ttk.Label(head, text="ms", style="Hint.TLabel").pack(side="left", padx=(2, 0))
         self.preview = PdfPreview(prevbox, self.scratch,
-                                 on_pdf_guides=self._pdf_guides_changed)
+                                 on_pdf_guides=self._pdf_guides_changed,
+                                 on_print=self.action_print_preview)
         self.preview.pack(fill="both", expand=True)
 
         infobox = ttk.LabelFrame(centre_col, text="Geometry", padding=4)

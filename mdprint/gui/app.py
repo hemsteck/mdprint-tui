@@ -46,7 +46,6 @@ from .. import (
     pipeline,
     planinfo,
     presets,
-    printout,
     render,
 )
 from .. import spread as spreadlib
@@ -96,6 +95,32 @@ from .widgets import (
 #: exactly the things that made a suite of Tk windows in one process stall for two minutes in
 #: `GuiTestCase.setUp` — the harness waiting on work that was never about the code under test.
 #: (TEST_MODE comes from `const.py` — see its docstring for what a widget test skips.)
+
+
+def compare_builds(previous_pdf, current_pdf) -> tuple[int, list[int]]:
+    """(total pages, changed 0-based pages) between two builds of the same input.
+
+    Reuses `mdprint.pdfdiff` — the reader `mdprint diff` uses — and compares the per-page
+    text and page size that reader already extracts, so there is no second PDF comparator
+    in the project.  A change in the page count shows up as the pages past the old end.
+    """
+    from .. import pdfdiff
+    previous = pdfdiff.read_pdf(previous_pdf)
+    current = pdfdiff.read_pdf(current_pdf)
+    if not (previous.ok and current.ok):
+        return 0, []
+    changed: list[int] = []
+    for index in range(current.pages):
+        if index >= len(previous.texts):
+            changed.append(index)                      # the document grew: this page is new
+            continue
+        if current.texts[index] != previous.texts[index]:
+            changed.append(index)
+            continue
+        if (index < len(previous.page_sizes)
+                and current.page_sizes[index] != previous.page_sizes[index]):
+            changed.append(index)
+    return current.pages, changed
 
 
 class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
@@ -1542,6 +1567,9 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
             self._pump_timer = None
 
     def _build_done(self, results, errors) -> None:
+        # the build this one supersedes must be read *before* `last_results` is overwritten:
+        # what was in force a moment ago is what the changed-page comparison is about
+        previous_pdf = self._recent_pdf()
         self._busy = False
         self.last_results = results
         self.var_status.set("done" if not errors else f"{len(errors)} errors")
@@ -1559,6 +1587,8 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
             self.refresh_plan()
             self.accept_plan()
             self.action_render_preview(auto=True)
+            # say which pages moved since the previous build of the same input
+            self._report_build_changes(previous_pdf, last.print_pdf)
         if errors:
             messagebox.showerror("mdprint", "\n".join(errors[:6]))
         if self.var_auto.get():
@@ -1599,35 +1629,73 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
             self.log.write(f"Preview failed: {exc}", "err")
             self.var_status.set("Preview failed")
 
+    def _report_build_changes(self, previous_pdf, current_pdf) -> None:
+        """Say which pages differ from the previous build of the same input.
+
+        The comparison is `compare_builds` (which reuses `mdprint.pdfdiff`); the changed
+        pages are marked in the preview.  A first build — nothing to compare against — says
+        nothing at all, rather than pretending the whole document is unchanged.
+        """
+        current = Path(current_pdf)
+        if previous_pdf is None or not Path(previous_pdf).is_file():
+            self.preview.set_changed_pages(set(), current)
+            return
+        if Path(previous_pdf).resolve() == current.resolve():
+            self.preview.set_changed_pages(set(), current)     # the same file: not a build
+            return
+        try:
+            total, changed = compare_builds(previous_pdf, current)
+        except Exception as exc:                 # a comparison must never fail a build
+            self.log.write(f"Build comparison skipped: {exc}", "warn")
+            return
+        if not changed:
+            self.var_status.set(f"no page differs from the last build ({total} pages)")
+            self.preview.set_changed_pages(set(), current)
+            return
+        self.var_status.set(f"{len(changed)} of {total} pages differ from the last build")
+        self.log.write(f"{len(changed)} of {total} pages differ from the last build "
+                       f"({Path(previous_pdf).name} → {current.name})", "warn")
+        self.preview.set_changed_pages(set(changed), current)
+
     # ------------------------------------------------------------------ files
     def action_print(self) -> None:
-        """Send the print PDF to a printer at 100 % on the job's paper.
+        """Print the built PDF — the same shared path the preview's Print button uses."""
+        self.action_print_preview()
 
-        The PDF is already imposed and already sized, so nothing may scale it and the
-        driver must not add its own booklet mode.  SumatraPDF (if present) fixes both
-        settings on the command line; otherwise the shell print verb is used and the
-        log states what could not be guaranteed.
+    def action_print_preview(self) -> None:
+        """Send the on-screen *print* PDF to a printer — through the ONE print path.
+
+        `cli.print_job_results`, which `mdprint print` and `serve`'s ``/print`` also use,
+        is the only print path in the project; this builds the sheet's result and hands it
+        over.  The reading copy is a reading order, not the imposed sheet, so it is never
+        what goes to the printer.  Nothing built means nothing is sent, and the log says so.
         """
         self._collect()
         target = self._recent_pdf()
         if target is None or not Path(target).is_file():
-            messagebox.showinfo("mdprint", "No PDF yet — build first (Ctrl+B).")
+            self.var_status.set("nothing to print")
+            self.log.write("Nothing to print — build first (Ctrl+B).", "warn")
             return
+        from .. import cli
+        result = pipeline.BuildResult(
+            source=str(target), mode=self.job.mode,
+            style=self.job.css.style_id or "", style_name="", print_pdf=str(target))
         try:
-            info = printout.print_pdf(target, paper=self.job.sheet.paper)
-        except Exception as exc:
-            messagebox.showerror("mdprint", f"Printing failed:\n{exc}")
+            reports = cli.print_job_results(self.job, [result])
+        except Exception as exc:                 # a print must report, never raise
+            self.var_status.set("print failed")
             self.log.write(f"Printing failed: {exc}", "err")
             return
-        self.var_status.set("sent to the printer")
-        if info["tool"] == "sumatrapdf":
-            self.log.write(f"Printing {Path(target).name} — 100 %, {info['paper']}, "
-                           f"no booklet mode.", "ok")
-        else:
-            self.log.write(f"Sent {Path(target).name} to the default printer. Set the "
-                           f"printer to actual size (100 %) and DIN A4 with no booklet "
-                           f"mode — install SumatraPDF to have this set automatically.",
-                           "warn")
+        for report in reports or []:
+            if report.get("ok"):
+                name = report.get("printer") or "the system default printer"
+                self.var_status.set(f"sent to {name}")
+                self.log.write(f"Printed {report.get('pdf')} to {name} "
+                               f"({report.get('status', 'sent')}, "
+                               f"paper {report.get('paper')}, 100 %).", "ok")
+            else:
+                self.var_status.set("print failed")
+                self.log.write(report.get("message", "print failed"), "err")
 
     def action_open_pdf(self) -> None:
         target = self._recent_pdf()

@@ -159,11 +159,135 @@ def normalize_to(src: str | Path, out: str | Path, w_mm: float, h_mm: float,
 
 
 # --------------------------------------------------------------------------- stamps
-def _number_geometry(geom, spec, index: int, total: int) -> tuple[str, tuple[float, float], float]:
-    """Return (text, (x, y) in points, font size) for a logical page number."""
+
+# ----------------------------------------------------------------- PDF page labels
+#: front-matter roman numerals are lowercase, so the label reads i, ii, iii.  Only forward
+#: numerals appear — front matter longer than 3999 pages is not a book.
+_ROMAN_TABLE = ((1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"),
+                (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i"))
+
+
+def roman_numeral(number: int) -> str:
+    """Lowercase roman numeral (1 → i), for a front-matter page label."""
+    number = max(1, int(number))
+    out: list[str] = []
+    for value, letters in _ROMAN_TABLE:
+        while number >= value:
+            out.append(letters)
+            number -= value
+    return "".join(out)
+
+
+def frontmatter_body_start(outline_pages) -> int | None:
+    """The 1-based logical page where the *body* starts, from the resolved outline.
+
+    The body begins at the first chapter heading — the very heading the table of contents
+    and the running head are built from, so this reuses that notion of "where the book
+    starts" rather than inventing a second one.  A document whose first chapter is already
+    on page 1 has no front matter, and one with no headings at all has no boundary to
+    trust: both return ``None``, and the caller labels nothing (and says so).
+    """
+    rows: list[tuple[int, int]] = []
+    for entry in outline_pages or []:
+        level = page = None
+        if isinstance(entry, dict):
+            level, page = entry.get("level"), entry.get("page")
+        elif isinstance(entry, (list, tuple)) and len(entry) >= 3:
+            level, page = entry[0], entry[2]
+        elif isinstance(entry, (list, tuple)) and len(entry) == 2:
+            page = entry[1]
+        else:
+            level, page = getattr(entry, "level", None), getattr(entry, "page", None)
+        if page is None:
+            continue
+        try:
+            rows.append((int(level or 1), int(page)))
+        except (TypeError, ValueError):
+            continue
+    if not rows:
+        return None
+    # the body's first chapter (h1) is the boundary; a document without one falls back to
+    # its first heading of any level, so a book written entirely in h2 still gets a bound
+    chapters = [page for level, page in rows if level == 1]
+    first = min(chapters) if chapters else min(page for _level, page in rows)
+    return first if first > 1 else None
+
+
+def _boundary(spec, outline_pages) -> int | None:
+    """The body's start page when page labels are on, else None (the setting is off)."""
+    if str(getattr(spec, "page_labels", "off") or "off") != "frontmatter":
+        return None
+    return frontmatter_body_start(outline_pages)
+
+
+def _label_for(index: int, body_start: int | None) -> str | None:
+    """The reader-facing label of 0-based logical page ``index``, or None when unlabelled.
+
+    Front matter reads i, ii, iii; the body restarts at 1 — so the label is the page number
+    a reader would cite, not the physical page count.
+    """
+    if not body_start:
+        return None
+    page = index + 1
+    return roman_numeral(page) if page < body_start else str(page - body_start + 1)
+
+
+def apply_page_labels(doc, body_start: int, *, cover_pages: int = 0) -> int:
+    """Write the ``/PageLabels`` tree: front matter i…, then the body restarting at 1.
+
+    Uses PyMuPDF's own page-label writer, which builds a correct number tree — hand-rolling
+    the tree is the alternative and is not worth the risk.  ``cover_pages`` leaves that many
+    leading pages unnumbered (a blank cover carries no number), the way a bound book does.
+    Returns the number of ranges written (0 when there is no front matter to label).
+    """
+    if not body_start or body_start <= 1:
+        return 0
+    body_index = body_start - 1 + cover_pages
+    if body_index >= doc.page_count:
+        return 0
+    ranges: list[dict] = []
+    front_start = 0
+    if cover_pages > 0:
+        # an empty style with no prefix numbers nothing: the cover is left blank
+        ranges.append({"startpage": 0, "prefix": "", "style": "", "firstpagenum": 1})
+        front_start = cover_pages
+    ranges.append({"startpage": front_start, "prefix": "", "style": "r", "firstpagenum": 1})
+    ranges.append({"startpage": body_index, "prefix": "", "style": "D", "firstpagenum": 1})
+    doc.set_page_labels(ranges)
+    return len(ranges)
+
+
+def stamp_page_labels(path: str | Path, body_start: int, *, cover_pages: int = 0) -> int:
+    """(Re)write the ``/PageLabels`` tree of a PDF already on disk, in place.
+
+    The stamping pass writes the tree on the logical document; a blank cover is inserted at
+    the front *after* that, which shifts every page by one (and would otherwise leave the
+    cover numbered), so the tree is re-applied here with the cover left unnumbered.
+    """
+    doc = fitz.open(str(path))
+    tmp = Path(path).with_name(Path(path).name + ".labels.tmp")
+    try:
+        count = apply_page_labels(doc, body_start, cover_pages=cover_pages)
+        if not count:
+            return 0
+        stamp_dates(doc)
+        doc.save(str(tmp), garbage=4, deflate=True)
+    finally:
+        doc.close()
+    Path(tmp).replace(path)
+    return count
+
+
+def _number_geometry(geom, spec, index: int, total: int,
+                     *, text: str | None = None) -> tuple[str, tuple[float, float], float]:
+    """Return (text, (x, y) in points, font size) for a logical page number.
+
+    ``text`` overrides the printed number with a page *label* (i, ii, 1, 2 …); when it is
+    None the physical number (``index + page_offset``) is used, exactly as before.
+    """
     body_pt = geom.scale * 5.0
     size = max(2.0, min(4.2, body_pt * 0.5))
-    label = str(index + spec.page_offset)
+    label = str(index + spec.page_offset) if text is None else str(text)
     page_w, page_h = geom.page_w_mm * PT_PER_MM, geom.page_h_mm * PT_PER_MM
     top, right, bottom, left = (x * PT_PER_MM for x in geom.margins)
     place = spec.page_numbers
@@ -273,13 +397,19 @@ def stamp_running_heads(doc, geom, spec, *, title: str = "", style: str = "",
         return 0
     chapters = chapters_by_page(outline_pages or [], pages=int(total or doc.page_count))
     pages = int(total or doc.page_count)
+    # when page labels are on, `{page}` prints the reader's label (iii, then 1, 2 …) so the
+    # head agrees with the PDF's own /PageLabels; when off it is the physical number exactly
+    # as before
+    body_start = _boundary(spec, outline_pages)
     today = time.strftime("%Y-%m-%d")
     drawn = 0
     for index, page in enumerate(doc):
+        page_number: str | int = (index + int(getattr(spec, "page_offset", 1) or 0)
+                                  if body_start is None else _label_for(index, body_start))
         text = format_running_head(pattern, title=title, chapter=chapters.get(index + 1, ""),
                                    # `page_offset` *is* the number on the first page, so it
                                    # replaces the 1 rather than adding to it
-                                   page=index + int(getattr(spec, "page_offset", 1) or 0),
+                                   page=page_number,
                                    pages=pages, mode=geom.mode, style=style, date=today)
         if not text.strip():
             continue
@@ -305,14 +435,20 @@ def stamp_page_numbers(src: str | Path, out: str | Path, geom, spec, *, title: s
     """
     doc = fitz.open(str(src))
     total = doc.page_count
+    body_start = _boundary(spec, outline_pages)
     if spec.page_numbers != "off":
         for i in range(doc.page_count):
             page = doc[i]
-            label, (x, y), size = _number_geometry(geom, spec, i, total)
+            label, (x, y), size = _number_geometry(geom, spec, i, total,
+                                                   text=_label_for(i, body_start))
             page.insert_text((x, y), label, fontsize=size, fontname="helv",
                              color=GRAY, overlay=True)
     stamp_running_heads(doc, geom, spec, title=title, style=style, outline_pages=outline_pages,
                         total=total)
+    # the /PageLabels tree, so a reader who jumps to "page 12" lands on the twelfth printed
+    # body page; a document with no front matter writes none (the caller reports why)
+    if body_start:
+        apply_page_labels(doc, body_start)
     doc.set_metadata({"title": title or Path(out).stem,
                       "subject": f"mdprint {geom.mode}: {total} logical pages"})
     stamp_dates(doc)

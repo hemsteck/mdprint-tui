@@ -1133,11 +1133,12 @@ class PdfPreview(ttk.Frame):
     IMAGE_CACHE = 6
 
     def __init__(self, master, scratch: Path, on_pdf_guides=None, on_sample=None,
-                 sample_mode: bool = False, **kw):
+                 on_print=None, sample_mode: bool = False, **kw):
         super().__init__(master, **kw)
         self.scratch = scratch
         self.on_pdf_guides = on_pdf_guides
         self.on_sample = on_sample
+        self.on_print = on_print
         # a type sample has exactly one source and no imposition, so it hides the source
         # radio and the "into PDF" level — it is a detached window of its own
         self.sample_mode = sample_mode
@@ -1160,13 +1161,35 @@ class PdfPreview(ttk.Frame):
         self._images: "OrderedDict[str, tk.PhotoImage]" = OrderedDict()
         self._last_dpi = 0
         self._prefetch_job = None
+        #: the real document length, independent of the loaded scope: the navigator's total
+        #: (the pane shows one page at a time, but the number must reach the whole document)
+        self.doc_pages = 0
+        #: search: the hits of the current query (page index, rect in PDF points), which one
+        #: is current, and whether the bar is up — drawn on the canvas by `_render_current`
+        self._hits: list[tuple[int, tuple[float, float, float, float]]] = []
+        self._hit_index = -1
+        #: 0-based pages that differ from the previous build of the same input (see
+        #: `set_changed_pages`), and the PDF they belong to
+        self._changed_pages: set[int] = set()
+        self._changed_source: Path | None = None
 
         bar = ttk.Frame(self)
         bar.pack(fill="x")
-        ttk.Button(bar, text="◀", width=3, command=lambda: self.step(-1)).pack(side="left")
+        ttk.Button(bar, text="◀", width=3,
+                   command=self.page_back).pack(side="left")
+        # ---- page navigator: `page / total`, with an entry that jumps on Enter.  It pages
+        # the whole document even while the pane holds one page in view.
+        self.var_page = tk.StringVar(value="")
+        self.nav_entry = ttk.Entry(bar, textvariable=self.var_page, width=4, justify="center")
+        self.nav_entry.pack(side="left", padx=(4, 1))
+        self.nav_entry.bind("<Return>", self._nav_jump)
+        self.nav_entry.configure(state="disabled")
+        self.label_pages = ttk.Label(bar, text="/ –")
+        self.label_pages.pack(side="left")
         self.label_info = ttk.Label(bar, text="no preview")
         self.label_info.pack(side="left", padx=6)
-        ttk.Button(bar, text="▶", width=3, command=lambda: self.step(1)).pack(side="left")
+        ttk.Button(bar, text="▶", width=3,
+                   command=self.page_forward).pack(side="left")
         ttk.Button(bar, text="1:1", width=4,
                    command=lambda: self.set_zoom("100 %")).pack(side="left", padx=(8, 0))
         ttk.Button(bar, text="−", width=2, command=self.zoom_out).pack(side="left")
@@ -1190,6 +1213,10 @@ class PdfPreview(ttk.Frame):
                             command=self._source_changed).pack(side="right", padx=(0, 2))
             ttk.Radiobutton(bar, text="Reading pages", value="reader", variable=self.var_source,
                             command=self._source_changed).pack(side="right", padx=2)
+            # print straight from the preview — always the imposed sheet, never the reading copy
+            self.btn_print = ttk.Button(bar, text="Print", width=7,
+                                        command=self._request_print)
+            self.btn_print.pack(side="right", padx=(0, 8))
 
         bar2 = ttk.Frame(self)
         bar2.pack(fill="x")
@@ -1218,6 +1245,34 @@ class PdfPreview(ttk.Frame):
             self.label_guides = ttk.Label(bar2, text="", style="Hint.TLabel")
             self.label_guides.pack(side="left")
 
+        # ---- what is really on screen.  A type sample is not a proof of the imposed sheet,
+        # and trusting one as a proof prints the wrong thing, so this is a visible label.
+        self.var_source_label = tk.StringVar(value="")
+        self.label_source = ttk.Label(self, textvariable=self.var_source_label,
+                                      anchor="w", padding=(6, 2))
+        self.label_source.configure(font=(theme.FONT_UI, theme.FONT_SIZE, "bold"))
+        self.label_source.pack(fill="x")
+
+        # ---- search inside the rendered pages (Ctrl+F).  It hides until asked for; Enter
+        # steps to the next hit, Escape clears the highlight and puts the bar away.
+        self.search_bar = ttk.Frame(self)
+        ttk.Label(self.search_bar, text="Find", style="Hint.TLabel").pack(side="left",
+                                                                          padx=(4, 3))
+        self.var_search = tk.StringVar(value="")
+        self.entry_search = ttk.Entry(self.search_bar, textvariable=self.var_search, width=24)
+        self.entry_search.pack(side="left")
+        self.entry_search.bind("<Return>", lambda _e: self.search_next(1))
+        self.entry_search.bind("<Shift-Return>", lambda _e: self.search_next(-1))
+        self.entry_search.bind("<Escape>", lambda _e: self.close_search())
+        ttk.Button(self.search_bar, text="Next", width=5,
+                   command=lambda: self.search_next(1)).pack(side="left", padx=(4, 0))
+        ttk.Button(self.search_bar, text="Prev", width=5,
+                   command=lambda: self.search_next(-1)).pack(side="left", padx=(2, 0))
+        ttk.Button(self.search_bar, text="✕", width=3,
+                   command=self.close_search).pack(side="left", padx=(4, 0))
+        self.label_search = ttk.Label(self.search_bar, text="", style="Hint.TLabel")
+        self.label_search.pack(side="left", padx=6)
+
         self.canvas = tk.Canvas(self, background=theme.WELL_BG, highlightthickness=0,
                                 height=430, width=430)
         self.canvas.pack(fill="both", expand=True)
@@ -1234,8 +1289,13 @@ class PdfPreview(ttk.Frame):
                              ("<ButtonRelease-2>", lambda _e: self._end_drag()),
                              ("<Left>", lambda _e: (self.step(-1), "break")),
                              ("<Right>", lambda _e: (self.step(1), "break")),
-                             ("<Home>", lambda _e: self._go_to(0)),
-                             ("<End>", lambda _e: self._go_to(self.page_count - 1))):
+                             ("<Prior>", lambda _e: (self.page_back(), "break")),
+                             ("<Next>", lambda _e: (self.page_forward(), "break")),
+                             ("<Home>", lambda _e: (self.page_first(), "break")),
+                             ("<End>", lambda _e: (self.page_last(), "break")),
+                             ("<Control-f>", lambda _e: (self.open_search(), "break")),
+                             ("<Control-F>", lambda _e: (self.open_search(), "break")),
+                             ("<Escape>", lambda _e: (self.close_search(), "break"))):
             self.canvas.bind(seq, handler)
 
     def set_geometry(self, geom, gap_mm: float = 0.0, *, rotations: dict | None = None,
@@ -1359,6 +1419,11 @@ class PdfPreview(ttk.Frame):
         """Remember both PDFs; the radio buttons decide which one is shown."""
         self.print_pdf = Path(print_pdf) if print_pdf else None
         self.reader_pdf = Path(reader_pdf) if reader_pdf and Path(reader_pdf).is_file() else None
+        # a different build invalidates the old comparison and the old search: the marks and
+        # the hit rectangles were about the document that just went away
+        self._changed_pages = set()
+        self._changed_source = None
+        self.clear_search()
         if self.reader_pdf is None and self.var_source.get() == "reader":
             self.var_source.set("print")          # Sheet is the default, and the fallback
         self._source_changed()
@@ -1469,6 +1534,178 @@ class PdfPreview(ttk.Frame):
         self._render_current()
         return "break"
 
+    # ------------------------------------------------------------------ navigator
+    def page_total(self) -> int:
+        """The real document length — the navigator's total, 0 when nothing is loaded."""
+        return max(0, int(getattr(self, "doc_pages", 0) or 0))
+
+    def goto_page(self, number, *, render: bool = True) -> int:
+        """Jump to a 1-based page number, clamped to the whole document.
+
+        The pane rasters one page at a time, so this reaches pages the loaded scope does
+        not hold; `_render_current` draws whatever `self.index` names.
+        """
+        total = self.page_total()
+        if total <= 0:
+            return 0
+        page = max(1, min(total, int(number)))
+        self.index = page - 1
+        if render:
+            self._render_current()
+        return page
+
+    def page_forward(self, count: int = 1) -> None:
+        self.goto_page((self.index + 1) + int(count))
+
+    def page_back(self, count: int = 1) -> None:
+        self.goto_page((self.index + 1) - int(count))
+
+    def page_first(self) -> None:
+        self.goto_page(1)
+
+    def page_last(self) -> None:
+        self.goto_page(self.page_total())
+
+    def _nav_jump(self, *_event) -> str:
+        """The entry was submitted: go to the typed page, or put the real one back."""
+        raw = (self.var_page.get() or "").strip()
+        try:
+            number = int(raw)
+        except (TypeError, ValueError):
+            self._set_nav_state(self.index + 1 if self.page_count else None)
+            return "break"
+        self.goto_page(number)
+        return "break"
+
+    def _set_nav_state(self, page_number) -> None:
+        """Reflect the page in view over the total, or degrade honestly with no document."""
+        total = self.page_total()
+        if page_number is None or total <= 0:
+            self.nav_entry.configure(state="disabled")
+            self.var_page.set("")
+            self.label_pages.configure(text="/ –")
+            return
+        self.nav_entry.configure(state="normal")
+        self.var_page.set(str(int(page_number)))
+        self.label_pages.configure(text=f"/ {total}")
+
+    # ------------------------------------------------------------------ search
+    def open_search(self) -> None:
+        """Show the search bar and put the caret in it (Ctrl+F)."""
+        self.search_bar.pack(fill="x", before=self.canvas)
+        self.entry_search.focus_set()
+        self.entry_search.select_range(0, "end")
+
+    def close_search(self, *_event) -> str:
+        """Hide the search bar and clear every hit (Escape, the ✕)."""
+        self.clear_search()
+        self.search_bar.pack_forget()
+        return "break"
+
+    def clear_search(self) -> None:
+        """Forget the query and take the hit rectangles off the canvas (Escape)."""
+        self._hits = []
+        self._hit_index = -1
+        if getattr(self, "var_search", None) is not None:
+            self.var_search.set("")
+        self.canvas.delete("search_hit")
+        self._update_search_label()
+
+    def _search_hits(self, term: str):
+        """Every occurrence of `term` in the shown PDF as ``(page_index, rect_in_points)``."""
+        hits: list = []
+        term = (term or "").strip()
+        if not term or not self.pdf:
+            return hits
+        try:
+            doc = self._open_document()
+        except Exception as exc:        # a vanished file must not take search down
+            self.label_search.configure(text=f"search unavailable: {exc}")
+            return hits
+        try:
+            for index in range(doc.page_count):
+                for rect in doc[index].search_for(term):
+                    hits.append((index, (rect.x0, rect.y0, rect.x1, rect.y1)))
+        finally:
+            doc.close()
+        return hits
+
+    def run_search(self, term: str | None = None, *, render: bool = True) -> int:
+        """Search the shown source; returns the hit count and jumps to the first hit."""
+        if term is not None:
+            self.var_search.set(term)
+        self._hits = self._search_hits(self.var_search.get())
+        self._hit_index = 0 if self._hits else -1
+        self._update_search_label()
+        if self._hits and render:
+            self.index = self._hits[0][0]
+            self._render_current()
+        elif render and self.pdf and self.page_count:
+            self._render_current()          # no hits: repaint without the old rectangles
+        return len(self._hits)
+
+    def search_next(self, delta: int = 1) -> None:
+        """Move to the next (delta > 0) or previous hit, wrapping, and show its page."""
+        if not self._hits:
+            return
+        self._hit_index = (self._hit_index + int(delta)) % len(self._hits)
+        self._update_search_label()
+        self.index = self._hits[self._hit_index][0]
+        self._render_current()
+
+    def _update_search_label(self) -> None:
+        if getattr(self, "label_search", None) is None:
+            return
+        if not (self.var_search.get() or "").strip():
+            self.label_search.configure(text="")
+        elif not self._hits:
+            self.label_search.configure(text="no matches")
+        else:
+            self.label_search.configure(
+                text=f"{self._hit_index + 1} of {len(self._hits)}")
+
+    # ------------------------------------------------------------------ what is shown
+    def source_kind(self) -> str:
+        """Which of the three things is on screen: a type sample, the sheet, or the copy."""
+        if self.sample_mode:
+            return "sample"
+        if self.showing_reader():
+            return "reader"
+        return "print"
+
+    def source_label_text(self) -> str:
+        kind = self.source_kind()
+        if not self.pdf:
+            return "Preview · nothing loaded"
+        if kind == "sample":
+            return ("Type sample · NO imposition — one logical page at 1:1, "
+                    "not the imposed sheet that prints")
+        if kind == "reader":
+            return "Reading copy · not imposed — reading order, not the sheet that prints"
+        return "Print sheet · imposed — this is the sheet that prints"
+
+    def _update_source_label(self) -> None:
+        if getattr(self, "var_source_label", None) is not None:
+            self.var_source_label.set(self.source_label_text())
+
+    # ------------------------------------------------------------------ changed pages
+    def set_changed_pages(self, indices, source=None) -> None:
+        """Mark 0-based pages that differ from the last build of the same input.
+
+        `source` is the PDF the marks belong to, so switching to the reading copy (a
+        different document) does not inherit the sheet's marks.
+        """
+        self._changed_pages = {int(i) for i in (indices or ())}
+        self._changed_source = Path(source) if source else None
+        if self.pdf is not None and (self._changed_source is None
+                                     or self.pdf == self._changed_source):
+            self._render_current()
+
+    def _request_print(self) -> None:
+        """The preview's Print button — the app decides what a print means."""
+        if self.on_print is not None:
+            self.on_print()
+
     # ------------------------------------------------------------------ drawing
     def _on_resize(self, event=None) -> None:
         size = (self.canvas.winfo_width(), self.canvas.winfo_height())
@@ -1523,9 +1760,10 @@ class PdfPreview(ttk.Frame):
     def _prefetch_neighbour(self) -> None:
         """Raster the next page in idle time so paging only has to blit it."""
         self._prefetch_job = None
-        if not self.pdf or self.page_count < 2 or not self._last_dpi:
+        total = self.page_total()
+        if not self.pdf or total < 2 or not self._last_dpi:
             return
-        target = min(self.index + 1, self.page_count - 1)
+        target = min(self.index + 1, total - 1)
         if target == self.index:
             return
         doc = None
@@ -1540,10 +1778,12 @@ class PdfPreview(ttk.Frame):
 
     def _render_current(self) -> None:
         self._resize_job = None
+        self._update_source_label()
         self.canvas.delete("all")
         self._photos = []
         if not self.pdf or not self.page_count:
             self.label_info.configure(text="no preview")
+            self._set_nav_state(None)
             return
         width = max(80, self.canvas.winfo_width())
         height = max(80, self.canvas.winfo_height())
@@ -1558,6 +1798,7 @@ class PdfPreview(ttk.Frame):
         try:
             page_w_pt = doc[indices[0]].rect.width
             page_h_pt = doc[indices[0]].rect.height
+            pt_widths = [doc[i].rect.width for i in indices]   # for the search rectangles
             gap = 8                               # px between two pages
             if mode == "fit":                     # fit the block into a square
                 side = max(80, min(width, height) - 10)
@@ -1599,6 +1840,8 @@ class PdfPreview(ttk.Frame):
                 self._photos.append(image)
                 x = left + n * (page_w + gap)
                 self.canvas.create_image(x, top, image=image, anchor="nw")
+                self._draw_changed(x, top, w, h, indices[n])
+                self._draw_search(x, top, w, pt_widths[n], indices[n])
                 if self.var_guides.get():
                     self._draw_guides(x, top, w, h, reader=self.showing_reader(),
                                       page_index=indices[n])
@@ -1609,13 +1852,15 @@ class PdfPreview(ttk.Frame):
                 self._photos.append(image)
                 x = n * (page_w + gap)
                 self.canvas.create_image(x, 0, image=image, anchor="nw")
+                self._draw_changed(x, 0, w, h, indices[n])
+                self._draw_search(x, 0, w, pt_widths[n], indices[n])
                 if self.var_guides.get():
                     self._draw_guides(x, 0, w, h, reader=self.showing_reader(),
                                       page_index=indices[n])
             self.canvas.configure(scrollregion=(0, 0, block_w, block_h))
             self.canvas.xview_moveto(max(0.0, min(1.0, self._view[0])))
             self.canvas.yview_moveto(max(0.0, min(1.0, self._view[1])))
-        if self.page_count > 1 and self._prefetch_job is None:
+        if self.page_total() > 1 and self._prefetch_job is None:
             # warm the neighbour page's raster while nothing else is happening, so ◀ ▶
             # only has to blit an image that is already on disk
             self._prefetch_job = self.after_idle(self._prefetch_neighbour)
@@ -1632,6 +1877,7 @@ class PdfPreview(ttk.Frame):
         self.label_info.configure(text=f"{pages} / {self.page_count}"
                                        f"  ·  {zoom_text} ({dpi} dpi)"
                                        f"  ·  {name}{scope}")
+        self._set_nav_state(self.index + 1)
 
     # ------------------------------------------------------------------ guides
     def _guide_parts(self) -> tuple[str, ...]:
@@ -1703,6 +1949,39 @@ class PdfPreview(ttk.Frame):
         note = overlay.guide_note(geom, reader=reader, gap_mm=self.gap_mm)
         self.label_guides.configure(text=f"{note} · PDF: {overlay.level(self.pdf_guides_level())}"
                                          f"{'' if self.pdf_guides_level() != 'off' else ' (view only)'}")
+
+    # ------------------------------------------------------------------ overlays
+    def _draw_changed(self, x0: float, y0: float, img_w: float, img_h: float,
+                      page_index: int) -> None:
+        """Ring a page that differs from the previous build of the same input."""
+        if page_index not in self._changed_pages:
+            return
+        colour = "#b45309"
+        self.canvas.create_rectangle(x0, y0, x0 + img_w, y0 + img_h,
+                                     outline=colour, width=2, dash=(5, 3),
+                                     tags=("changed_hit",))
+        self.canvas.create_polygon(x0 + img_w - 30, y0, x0 + img_w, y0,
+                                   x0 + img_w, y0 + 16, fill=colour, outline=colour,
+                                   tags=("changed_hit",))
+        self.canvas.create_text(x0 + img_w - 16, y0 + 8, text="≠", fill="#ffffff",
+                                font=(theme.FONT_UI, 9, "bold"), tags=("changed_hit",))
+
+    def _draw_search(self, x0: float, y0: float, img_w: float, page_pt_w: float,
+                     page_index: int) -> None:
+        """Draw every search hit on `page_index`; the current one is emphasised."""
+        if not self._hits or page_pt_w <= 0:
+            return
+        scale = img_w / page_pt_w
+        for number, (page, rect) in enumerate(self._hits):
+            if page != page_index:
+                continue
+            current = number == self._hit_index
+            self.canvas.create_rectangle(x0 + rect[0] * scale, y0 + rect[1] * scale,
+                                         x0 + rect[2] * scale, y0 + rect[3] * scale,
+                                         outline="#b45309" if current else "#f59e0b",
+                                         width=2 if current else 1,
+                                         fill="#fde68a", stipple="gray50",
+                                         tags=("search_hit",))
 
 
 class TypeSampleWindow(tk.Toplevel):

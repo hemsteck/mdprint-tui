@@ -277,6 +277,11 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             logical_raw = raw_pdf
 
         logical = tmpdir / "logical.pdf"
+        # the resolved outline is needed when a running head names the chapter *and* when page
+        # labels have to find the body's first page; both read the same map
+        want_labels = str(getattr(job.sheet, "page_labels", "off") or "off") == "frontmatter"
+        outline_pages = (pdfops.resolve_outline_pages(logical_raw, stats.get("outline") or [])
+                         if (job.sheet.running_head or want_labels) else None)
         pages = pdfops.stamp_page_numbers(
             logical_raw, logical, geom, job.sheet,
             title=str((stats.get("frontmatter") or {}).get("title") or md.stem),
@@ -284,8 +289,15 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             # the chapter map, resolved against the same file being stamped: the running head
             # needs to know which page each chapter started on, and only the typeset document
             # knows that
-            outline_pages=(pdfops.resolve_outline_pages(logical_raw, stats.get("outline") or [])
-                           if job.sheet.running_head else None))
+            outline_pages=outline_pages)
+        if want_labels and pdfops.frontmatter_body_start(outline_pages) is None:
+            # the honest outcome: with no body boundary there is nothing to split into front
+            # matter and body, so nothing is labelled — rather than labelling everything i or
+            # pretending the whole document is front matter
+            warnings.append(
+                "page labels: nothing was labelled — no front matter was found before the "
+                "body (the document has no chapter heading to mark where the body starts, or "
+                "its body already begins on page 1)")
         if job.sheet.watermark:
             stamped = tmpdir / "watermark.pdf"
             pdfops.add_watermark(logical, stamped, job.sheet.watermark, geom)
@@ -304,6 +316,12 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             pdfops.add_blank_first(logical, with_cover, geom)
             logical = with_cover
             pages += 1
+            if want_labels:
+                # the cover shifted every page by one; re-apply the tree so the cover stays
+                # unnumbered and the front matter still reads i, ii, iii
+                boundary = pdfops.frontmatter_body_start(outline_pages)
+                if boundary is not None:
+                    pdfops.stamp_page_labels(logical, boundary, cover_pages=1)
             say("cover", "blank cover page inserted (unnumbered)")
         say("pages", f"{pages} logical pages at "
                      f"{geom.page_w_mm:.2f}x{geom.page_h_mm:.2f}mm")
