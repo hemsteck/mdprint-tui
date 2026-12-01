@@ -394,6 +394,24 @@ class LayoutMixin:
         # are reachable, and a tab is a place you can find a group in.
         css_box = ttk.Frame(main_split)
         self.sidebar_box = css_box
+        # ---- the filter over the look settings
+        # They are spread over five tabs; finding one means knowing which tab it is in.  The box
+        # matches key, label and help text, filters every tab at once and switches to the first
+        # tab that has a match — so "columns" gets you to a row without a tour of the tabs.
+        fbox = ttk.Frame(css_box)
+        fbox.pack(fill="x")
+        ttk.Label(fbox, text="Filter", style="Hint.TLabel").pack(side="left", padx=(4, 3))
+        self.var_filter = tk.StringVar()
+        self._filter_job = None
+        filter_entry = ttk.Entry(fbox, textvariable=self.var_filter, width=16)
+        filter_entry.pack(side="left", fill="x", expand=True, pady=(2, 1))
+        filter_entry.bind("<KeyRelease>", lambda _e: self._filter_typed())
+        filter_entry.bind("<Escape>", lambda _e: self.clear_settings_filter())
+        Tooltip(filter_entry,
+                "show only the settings matching — a key (table_rules), a label or a word from "
+                "the help text; several words must all match; Escape clears")
+        self.filter_status = ttk.Label(fbox, style="Hint.TLabel")
+        self.filter_status.pack(side="left", padx=(4, 4))
         book = ttk.Notebook(css_box)
         book.pack(fill="both", expand=True)
         self.notebook_format = book
@@ -531,6 +549,69 @@ class LayoutMixin:
 
         split.add(main, weight=6)
         split.add(bottom, weight=1)
+
+    # ---- the settings filter -----------------------------------------------------------
+    def _filter_typed(self) -> None:
+        """Debounce the filter — re-gridding a hundred-odd rows per keystroke is visible jank."""
+        job = getattr(self, "_filter_job", None)
+        if job:
+            try:
+                self.after_cancel(job)
+            except Exception:
+                pass
+        self._filter_job = self.after(120, self.filter_settings)
+
+    def clear_settings_filter(self) -> None:
+        self.var_filter.set("")
+        self.filter_settings()
+
+    def filter_settings(self) -> str:
+        """Filter the look sidebar's rows by the box's text; returns the status line.
+
+        Every tab is filtered at once, and a tab whose rows are all filtered out switches to the
+        first tab that has something to show.  The look tabs build their rows lazily, so a search
+        builds them: a filter that quietly ignored three tabs out of six would be worse than no
+        filter.  The output sidebar is left alone — those rows are few, always visible, and tied
+        to their preset strips.
+        """
+        self._filter_job = None
+        needle = self.var_filter.get().strip()
+        if needle:
+            built = self.__dict__.setdefault("_filter_built", set())
+            for tab_name in list(self.pending_tabs):
+                if tab_name not in built:        # build each tab once, whatever _build_tab pops
+                    built.add(tab_name)
+                    self._build_tab(tab_name)
+        shown = total = 0
+        per_tab: dict[str, tuple[int, int]] = {}
+        for tab_name, sections in F.SECTION_TABS:
+            rows = tot = 0
+            for section in sections:
+                form = self.forms.get(section)
+                if form is None:
+                    continue
+                in_form, in_total = form.filter_rows(needle)
+                rows += in_form
+                tot += in_total
+            per_tab[tab_name] = (rows, tot)
+            shown += rows
+            total += tot
+        if needle:
+            book = getattr(self, "notebook_format", None)
+            current = book.tab(book.select(), "text") if book is not None else ""
+            if per_tab.get(current, (0, 0))[0] == 0:
+                for tab_name, _sections in F.SECTION_TABS:
+                    if per_tab.get(tab_name, (0, 0))[0] and book is not None:
+                        scroll = self.sidebars.get(tab_name)
+                        if scroll is not None:
+                            book.select(scroll)
+                        break
+        status = f"{shown} of {total}" if needle else ""
+        if needle and not shown:
+            status = "nothing matches — Escape clears"
+        if getattr(self, "filter_status", None) is not None:
+            self.filter_status.configure(text=status)
+        return status
 
     def _build_visible_tab(self) -> None:
         """Build the settings tab the user just opened (see `_build_tab`)."""

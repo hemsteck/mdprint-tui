@@ -2,6 +2,57 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.17.0
+
+The settings filter, and two real defects found while testing it.
+
+### Added
+- **A filter box over the look settings.**  The 120 rows are spread over five tabs, so finding one
+  meant knowing which tab it lived in.  The box matches the setting's **key**, its **label** and
+  its **help text** (`table_rules`, `Caption numbers`, `columns` all work), several words must all
+  match, and it filters **every tab at once** — building the tabs whose rows had not been built
+  yet, because a search that quietly ignored three tabs out of five would be worse than no search.
+  A tab with nothing to show switches to the first tab that has something.  The status reads
+  `7 of 120`, or `nothing matches — Escape clears`.  Typing is debounced by 120 ms (re-gridding a
+  hundred rows per keystroke is visible jank), and the matches are **re-gridded into consecutive
+  rows** rather than merely hidden — a search that leaves a screenful of gaps is a search you
+  scroll through instead of reading.
+- `FormGrid.filter_rows(needle)` and the window-level `filter_settings()` / `clear_settings_filter()`
+  are public, so the TUI can use the same matching later.
+- An unknown `--set` key now falls back to a fuzzy match when the substring search finds nothing:
+  `content.table_rulez=cols` answers with *four* suggestions instead of none.
+
+### Fixed
+- **`ScrollFrame` could starve Tk's idle pump**, so `update()` and `update_idletasks()` never
+  returned, the window span at 100% of one core, and this project's GUI tests stalled.  Measured
+  with a loop probe that counts registrations per call site: **1696–2103 re-arms of
+  `ScrollFrame._on_inner`** before the probe gave up.  Three changes: the scrollregion sync is
+  applied only when it **changed**, the inner frame's width is only set when it **differs**
+  (setting it unconditionally re-laid the rows out, which fired the `<Configure>` that caused it),
+  and the coalescing moved from `after_idle` to a 30 ms timer so an event that resizes as a side
+  effect of its own layout can no longer re-arm it inside the same idle cycle.
+- **`FormGrid.row_widgets` read its layout from `grid_slaves()`**, which lists only the widgets Tk
+  is currently managing — so once a row had been hidden, its widgets were invisible to the next
+  read and the row could never come back (measured: 1 of 11 rows restored when the filter was
+  cleared).  The layout is now captured once, before the first filter.
+
+### Known, and honest about it
+- Constructing the window while `MDPRINT_GUI_SETTINGS`/`MDPRINT_FONTS` are **redirected** still
+  spins Tk's idle pump: with the redirect in place `update_idletasks()` does not return, without it
+  the identical sequence returns in 0.5 s.  The suite has been stalling on this for several rounds
+  (`tests/test_gui.py` `PickerTest`, `tests/test_settings.py`).  The trigger is pinned to the
+  redirect; the mechanism is **not** explained yet.  `tests/test_gui_filter.py` constructs its one
+  window with those two variables restored, and says so in the docstring.
+
+### Tests
+- `tests/test_gui_filter.py` (12 tests).  Row level: every row shown and in order to begin with,
+  a term matching key/label/help with everything else hidden, matches compact from row 0, several
+  words ANDed, a full key finding exactly one row, a word from the help text finding its row,
+  nothing matching showing nothing, clearing restoring every row and the original order, and a pin
+  following its row into the filtered layout.  Window level: one box filtering every tab and
+  landing on `Document` for `caption_numbers`, the no-match message, and clearing restoring all
+  120 rows.
+
 ## 1.16.0
 
 `mdprint serve` — the front end a handheld can reach.

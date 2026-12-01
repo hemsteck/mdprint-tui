@@ -96,21 +96,33 @@ class ScrollFrame(ttk.Frame):
                 pass
 
     def _on_inner(self, _event=None):
-        """Coalesce the scrollregion update to the next idle cycle.
+        """Coalesce the scrollregion update — on a short timer, not on `after_idle`.
 
-        Setting `scrollregion` from inside a `<Configure>` handler kicks off another
-        geometry pass (the scrollbar changes -> the canvas resizes -> the inner frame
-        reconfigures), so building a sidebar row by row paid that cascade once per row:
-        measured on the 112-row option table, one update per idle cycle instead of one
-        per row cut the construct from ~1.16 s to ~0.81 s.
+        `after_idle` puts the sync in the same idle cycle as the `<Configure>` events that cause
+        it, so any widget that resizes as a side effect of its own layout (a wrapping label, a
+        slider row) re-arms it forever: measured 2103 re-arms, the window at 100% of one core and
+        `update()`/`update_idletasks()` never returning — which is what stalled this project's GUI
+        tests.  A few milliseconds later the geometry has settled, the sync runs once, and the
+        idle cycle is never starved.  (The original measurement still holds: one update per edit
+        instead of one per row, ~0.81 s against ~1.16 s on the 112-row option table.)
         """
         if self._scroll_job is None:
-            self._scroll_job = self.after_idle(self._sync_scrollregion)
+            self._scroll_job = self.after(30, self._sync_scrollregion)
 
     def _sync_scrollregion(self):
+        """Apply the scrollregion, but only when it actually changed.
+
+        Setting it unconditionally makes the geometry pass it triggers re-arm this same idle
+        callback — and an idle callback that always re-arms never lets `update()` return, so the
+        window spun at 100% of a core and any in-process `update()` (a test, a script) hung
+        forever.  The last applied value is the guard that ends the cascade.
+        """
         self._scroll_job = None
         if self.canvas.winfo_exists():
-            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+            bbox = self.canvas.bbox("all")
+            if bbox != getattr(self, "_last_scrollregion", "unset"):
+                self._last_scrollregion = bbox
+                self.canvas.configure(scrollregion=bbox)
 
     def destroy(self):
         if self._scroll_job is not None:
@@ -122,7 +134,17 @@ class ScrollFrame(ttk.Frame):
         super().destroy()
 
     def _on_canvas(self, event):
-        self.canvas.itemconfigure(self._window, width=event.width)
+        """Give the inner frame the canvas's width — but only when it really differs.
+
+        Setting it unconditionally *is* the feedback loop: the width change re-lays the rows out,
+        the row layout fires `<Configure>` again, `_on_inner` re-arms, and round it goes.  Measured
+        under the tests' environment: 1696 idle re-arms before the probe gave up, the window at
+        100% of a core, and `update()`/`update_idletasks()` never returning.  Comparing first ends
+        the cascade after one pass.
+        """
+        if event.width != getattr(self, "_inner_width", None):
+            self._inner_width = event.width
+            self.canvas.itemconfigure(self._window, width=event.width)
 
     def _on_wheel(self, event):
         self.canvas.yview_scroll(int(-event.delta / 40), "units")
@@ -339,6 +361,60 @@ class FormGrid(ttk.Frame):
     def set_help(self, key: str, text: str) -> None:
         """Replace a field's help text (the slider rows append the value in force)."""
         self.hints[key] = text
+
+    # ---- filtering the sidebar ---------------------------------------------------------
+    def row_widgets(self) -> dict[str, list[tuple[tk.Widget, dict]]]:
+        """Each field's widgets in its row, with their grid options — captured once.
+
+        Captured *before* the first filter and kept, because `grid_slaves()` lists only the
+        widgets Tk is currently managing: once a row has been hidden, its widgets are not in
+        that list, so a fresh reading would find an empty layout and could never bring the row
+        back.  Read back from Tk rather than recorded while building, because a slider row is
+        made by four different helpers (scale, reset, readout, pin) and none of them should have
+        to remember to register itself.
+        """
+        cached = getattr(self, "_row_layout", None)
+        if cached is not None:
+            return cached
+        by_row: dict[int, list[tuple[tk.Widget, dict]]] = {}
+        for widget in self.grid_slaves():
+            info = widget.grid_info()
+            by_row.setdefault(int(info["row"]), []).append((widget, dict(info)))
+        layout = {key: by_row.get(row, []) for key, row in self.lock_rows.items()}
+        self._row_layout = layout
+        return layout
+
+    def filter_rows(self, needle: str) -> tuple[int, int]:
+        """Show only the rows matching `needle`; returns (shown, total).
+
+        Terms are ANDed and matched against the setting's key, its label and its help text, so
+        `table rules`, `content.table_rules` and `columns` all find the same row.  Matches are
+        re-gridded into consecutive rows rather than merely hidden — a search that leaves a
+        screenful of gaps is a search you scroll through instead of reading.
+        """
+        terms = [term for term in str(needle or "").lower().split() if term]
+        layout = self.row_widgets()
+        target = 0
+        shown = 0
+        for key, label in self.labels.items():
+            if terms:
+                haystack = f"{key} {label.cget('text')} {self.hints.get(key, '')}".lower()
+                match = all(term in haystack for term in terms)
+            else:
+                match = True                      # no filter: every row, in its original order
+            widgets = layout.get(key, [])
+            if not match:
+                for widget, _info in widgets:
+                    widget.grid_remove()
+                continue
+            for widget, info in widgets:
+                widget.grid(row=target, column=int(info["column"]),
+                            columnspan=int(info["columnspan"]), sticky=info["sticky"],
+                            padx=info["padx"], pady=info["pady"])
+            self.lock_rows[key] = target          # a pin built later lands on the right row
+            target += 1
+            shown += 1
+        return shown, len(self.labels)
 
     def _toggle_lock(self, key: str) -> None:
         if key in self.locks:
