@@ -397,12 +397,15 @@ STYLE_CUT_MODES = ("zine", "pocketfold", "labels")
 def resolve_style_guides(plan: Plan, geom: Geometry) -> str:
     """The `Guides=style` default for a plan: ``fold+cut``, ``fold`` or ``none``.
 
-    This is the rule the renderer applies (and the audit reads back): a mode that emits cut
-    lines wants ``fold+cut`` so the cuts are drawn; booklet gets plain ``fold``; every other
-    mode draws nothing.  Kept as a function so the audit can ask the renderer's own rule
-    instead of re-deriving it.
+    The *plan* decides the cuts, not the mode.  A booklet of A7 pages on A5 is 4-up: it is folded
+    once and then cut apart, so its sheets carry cut lines — and a rule that drew only folds left
+    the printed sheet uncut, which is what `mdprint audit` reported as "4 cut line(s) but style
+    gives 'fold'".  Any plan that says "cut here" wants those cuts drawn; a booklet plan without
+    cut lines is folds only; every other mode draws nothing.
+
+    Kept as a function so the audit asks the renderer's own rule instead of re-deriving it.
     """
-    if plan.cut_lines and geom.mode in STYLE_CUT_MODES:
+    if plan.cut_lines:
         return "fold+cut"
     if geom.mode == "booklet":
         return "fold"

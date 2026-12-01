@@ -2,6 +2,24 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.21.1
+
+A sheet that has to be cut, gets cut.
+
+### Fixed
+- **`Guides=style` ignored a booklet's own cut lines.**  A DIN A7 booklet printed on A5 is 4-up: the
+  sheet is folded once and then **cut apart** into its four panels.  The rule drew only folds
+  whenever the mode was booklet, so the printed sheet could not be separated — `mdprint audit`
+  reported it as "4 cut line(s) but style gives 'fold'", and after this change that same audit line
+  reads `guides: 0`.
+- The rule now asks the *plan*, not the mode: **if the plan says "cut here", those cuts are drawn**.
+  A booklet plan with nothing to cut is still folds only; `pages` and `nup` still draw nothing,
+  because they emit no cut lines.
+
+### Tests
+- `tests/test_guides.py` — the 4-up booklet case, the A7-on-A5 case by name, a plan with nothing to
+  cut, and labels still drawing their cut grid.
+
 ## 1.21.0
 
 mypy configured, the first self-audit tools, and a golden-PDF regression suite.
