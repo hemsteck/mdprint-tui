@@ -388,6 +388,11 @@ def apply_sets(job, pairs, session=None) -> None:
         field = F.FIELDS_BY_KEY.get(key)
         if field is None:
             near = [name for name in F.FIELDS_BY_KEY if key.lower() in name.lower()][:4]
+            if not near:
+                # a substring match misses a transposed typo ("table_rulez"), which is exactly
+                # the kind that a suggestion is worth having for
+                import difflib
+                near = difflib.get_close_matches(key, list(F.FIELDS_BY_KEY), n=4, cutoff=0.65)
             hint = f" — did you mean {', '.join(near)}?" if near else \
                 " (mdprint settings lists every setting)"
             raise SystemExit(f"--set {item}: no such setting{hint}")
@@ -614,6 +619,22 @@ def cmd_check(args) -> int:
         payload = reports[0].as_dict() if len(reports) == 1 else [r.as_dict() for r in reports]
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     return 0 if all(r.passed for r in reports) else 1
+
+
+def cmd_serve(args) -> int:
+    """Serve the plan, the settings and a build over HTTP.
+
+    The one front end a handheld can reach: the plan as text, `/set?key=value` to change a
+    setting, `/build` to render and report (page counts, fonts, warnings), `/pdf` for the file.
+    """
+    from . import serve as servemod
+
+    job = job_from_args(args)
+    if not job.inputs:
+        raise SystemExit("Please specify at least one Markdown file.")
+    servemod.run(job, host=args.host, port=int(args.port), pages=int(args.pages or 0),
+                 style_dir=getattr(args, "style_dir", "") or "")
+    return 0
 
 
 def cmd_plan(args) -> int:
@@ -1004,6 +1025,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_cache.add_argument("--json", action="store_true", help="machine-readable output")
     p_cache.add_argument("--dir", default="", help="a different cache folder")
     p_cache.set_defaults(func=cmd_cache)
+
+    p_serve = sub.add_parser("serve", help="serve the plan, the settings and the built PDF "
+                                           "over HTTP (for a phone or a small screen)")
+    _add_build_options(p_serve)
+    p_serve.add_argument("--host", default="127.0.0.1",
+                         help="address to bind to (default 127.0.0.1 — this machine only; "
+                              "anything else is reachable from the whole network)")
+    p_serve.add_argument("--port", default="8765", help="port (0 = pick a free one)")
+    p_serve.add_argument("--pages", default="0",
+                         help="assume this many pages until the first build (the plan is an "
+                              "estimate until then; the build replaces it with the real count)")
+    p_serve.set_defaults(func=cmd_serve)
 
     p_tui = sub.add_parser("tui", help="start the terminal UI (slower, remote-friendly)")
     p_tui.add_argument("inputs", nargs="*")

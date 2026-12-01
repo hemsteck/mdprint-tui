@@ -2,6 +2,45 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.16.0
+
+`mdprint serve` — the front end a handheld can reach.
+
+The GUI needs a desktop and the TUI needs a terminal, so neither is available from a phone.
+This is a third front end: one page of plain text, or JSON for a script.
+
+```
+mdprint serve thesis.md --port 8765
+```
+
+| Request | What comes back |
+|---|---|
+| `GET /` (or `/text`) | the plan as text: mode, paper, columns, pages, sheets, blank slots, font notes |
+| `GET /plan.json` | the same as JSON — the imposition plan computed from geometry alone, so it is instant |
+| `GET /set?content.table_rules=cols&sheet.running_head={chapter}` | applies settings through the field table, then reports the new plan |
+| `GET /build` | renders, and reports pages, sheets, seconds, engine, warnings and the markup statistics |
+| `GET /pdf` | the PDF of the last build |
+
+### Deliberate limits
+- Binds `127.0.0.1` unless told otherwise, and says so on startup when it does not.
+- The only file it serves is the PDF it built itself — the path comes from its own state, never
+  from the request, so there is nothing to traverse.
+- No render happens to answer a plan: before the first `/build` the page count is a guess and the
+  plan says which — `assumed (8) — GET /build to find out for real`, or `from the command line`
+  when `--pages` was given. A plan that quietly invents a page count is worse than no plan.
+- An unknown setting is a 400 with a suggestion (`did you mean content.table_rules?`), never a
+  traceback; the suggestion falls back to a fuzzy match so a transposed typo still gets help.
+
+### Fixed
+- `--set` with a transposed key name (`content.table_rulez`) got no suggestion at all, because
+  the near-miss lookup was a substring test.
+
+### Tests
+- `tests/test_serve.py` (14 tests) drives the real HTTP surface on a port the OS picks: the text
+  page, the JSON plan, a setting changed from the URL (including a running head containing
+  `{braces}` and `·`), the near-miss 400, `/build` reporting what came out, `%PDF` back from
+  `/pdf`, a 404 before anything is built, and the page-count labelling in both states.
+
 ## 1.15.0
 
 Caption numbers and cross-references — the thing coursework documents actually need.

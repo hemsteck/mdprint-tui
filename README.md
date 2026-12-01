@@ -161,6 +161,35 @@ change (431 widgets), which costs ~200 ms per keystroke over a terminal or remot
 GUI updates native widgets only, recomputes the plan at most every 150 ms while typing and
 renders previews in a worker thread.
 
+## Serving the plan over HTTP — `mdprint serve`
+
+The GUI needs a desktop and the TUI needs a terminal. `serve` is the third front end: one page
+of plain text, or JSON, so a phone or a handheld can see what the job would produce — and ask
+for it to be built.
+
+```
+mdprint serve thesis.md --port 8765
+```
+
+| Request | What comes back |
+|---|---|
+| `GET /` or `/text` | the plan as text — mode, paper, columns, pages, sheets, blank slots, font notes |
+| `GET /plan.json` | the same as JSON; the imposition plan comes from geometry alone, so it is instant |
+| `GET /set?content.table_rules=cols&sheet.running_head={chapter}` | applies settings through the field table, then reports the new plan |
+| `GET /build` | renders and reports pages, sheets, seconds, engine, warnings and the markup statistics |
+| `GET /pdf` | the PDF of the last build |
+
+It binds `127.0.0.1` unless given `--host`, and says so on startup when it does not. The only
+file it ever serves is the PDF it built itself, so a request cannot reach anything else. Before
+the first `/build` the page count is a guess, and the plan says which guess:
+`assumed (8) — GET /build to find out for real`, or `from the command line` after `--pages 16`.
+An unknown setting is a 400 with a suggestion rather than a traceback:
+
+```
+$ curl -s "http://127.0.0.1:8765/set?content.table_rulez=cols"
+--set content.table_rulez=cols: no such setting — did you mean content.table_rules?
+```
+
 ## Presets
 
 A preset carries one **kind** of settings:
