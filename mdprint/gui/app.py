@@ -291,6 +291,7 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
             pass                          # closing: a failed state save must not block shutdown
         for timer in (self._plan_timer, self._pump_timer, self._auto_timer,
                       self._count_timer, self._filter_timer,
+                      getattr(self, "_split_job", None),
                       getattr(self, "_prewarm_timer", None)):
             if timer:
                 try:
@@ -299,6 +300,7 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
                     pass                  # the timer already fired
         self._plan_timer = self._pump_timer = self._auto_timer = None
         self._count_timer = None
+        self._split_job = None
         try:
             render.stop_warm()               # the shared renderer is per app process
         except Exception:

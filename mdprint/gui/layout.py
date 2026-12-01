@@ -14,7 +14,7 @@ from .. import overlay, pipeline, presets
 from ..spec import MODES
 from ..tui import fields as F
 from . import theme
-from .const import DEFAULT_AUTO_DELAY_MS, PANE_MIN_W, TEST_MODE
+from .const import DEFAULT_AUTO_DELAY_MS, TEST_MODE
 from .widgets import (
     LEVEL_TEXT,
     FormGrid,
@@ -26,6 +26,29 @@ from .widgets import (
     StyleSwatch,
     Tooltip,
 )
+
+#: What each sidebar pane *requests*, in px — its own content's need, not one shared number.
+#:
+#: A ttk.PanedWindow hands a pane its requested width plus its weight's share of whatever is
+#: left over, and when the row is over-subscribed it takes the shortfall back *in proportion
+#: to the weights*.  So the pane that asks for too little is exactly the pane that gets
+#: squeezed.  The look sidebar holds a slider row — a fixed label column, the box and ↺ button
+#: and readout (119 px of chrome), a scale you can actually drag, the pin column and the grey
+#: "value in force" note — while the print-set-up sidebar holds the sheet map; they never
+#: needed the same number.  A canvas narrower than LOOK_PANE_MIN_W clamps every scale to its
+#: 60 px floor (see the slider layout test).
+LOOK_PANE_MIN_W = 460          # a full slider row: label column + 119 chrome + 120 scale + pin
+OUTPUT_PANE_MIN_W = 300        # the sheet map plus its one-line plan summary
+
+#: The main row's three panes and their stretch weights, centre : look : output.  A resize
+#: shares the space in these proportions; so does `_place_sashes` — except that the look pane
+#: is never squeezed below the width it asks for (LOOK_PANE_MIN_W plus the notebook's own
+#: border and scrollbar), because its slider rows stop being controls below that.
+PANE_WEIGHTS = (5, 4, 3)
+
+#: A hand-picked split hands the whole row to the user; the look pane still may not take more
+#: than this share of a narrow row, so the preview and the map stay on screen.
+LOOK_MAX_SHARE = 0.45
 
 
 class LayoutMixin:
@@ -165,6 +188,78 @@ class LayoutMixin:
             self.log.write(f"Renderer: {info.get('browser') or 'Edge/Chrome missing!'}")
         self.log.write(f"Styles: {info.get('styles')} · Python {info.get('python')}")
         self.log.write(f"Presets: {presets.store_path()}", "dim")
+
+    # ------------------------------------------------------------- the main row's split
+    def _sash_taken(self, _event=None) -> None:
+        """The user pressed a sash: the split is theirs from now on.
+
+        ttk draws the sashes itself (they are not child widgets), so a press on one is
+        delivered to the paned window — which is exactly where this is bound.  After this,
+        `_place_sashes` never runs again, so a resize cannot undo a hand-picked split.
+        """
+        self._sash_user_moved = True
+
+    def _split_row(self, _event=None) -> None:
+        """Coalesce the row's `<Configure>` events into a single sash placement.
+
+        Placing them straight from the handler would re-enter Tk's own geometry pass; an
+        idle job does it once the dust has settled.  A resize is not a drag: only a press on
+        a sash (`_sash_taken`) stops this for good.
+        """
+        if getattr(self, "_sash_user_moved", True):
+            return
+        if getattr(self, "main_split", None) is None:
+            return
+        job = getattr(self, "_split_job", None)
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except tk.TclError:
+                pass                     # the idle job already ran
+        self._split_job = self.after_idle(self._place_sashes)
+
+    def _place_sashes(self) -> None:
+        """Size the three panes: weighted share, but the look pane keeps what it asked for.
+
+        Tk allocates `pane = requested + (row − Σrequested) ÷ Σweights × weight`: with a wide
+        enough row every pane gets its request, but when the row is over-subscribed the panes
+        take the shortfall back *by weight*, and the look sidebar — a slider row's worth of
+        controls — ends up at a 60 px scale.  So the look pane here keeps `max(weight share,
+        its own request)`, and the centre and output divide what is left in their weight ratio
+        (5 : 3); that ratio is the same 5 : 4 : 3 whenever the request is not the binding one,
+        so this agrees with a plain resize.  A very narrow row caps the look pane so the
+        preview and the map stay on screen.
+        """
+        self._split_job = None
+        book = getattr(self, "main_split", None)
+        if book is None or self._sash_user_moved:
+            return
+        panes = book.panes()
+        if len(panes) != len(PANE_WEIGHTS):
+            return                       # the panes are still being added
+        try:
+            available = book.winfo_width()
+        except tk.TclError:
+            return
+        if available <= 1:
+            return                       # not realised yet: the next Configure places them
+        box = getattr(self, "sidebar_box", None)
+        want = box.winfo_reqwidth() if box is not None else 0
+        total = sum(PANE_WEIGHTS)
+        share = available * PANE_WEIGHTS[1] / total
+        look = min(max(share, want), available * LOOK_MAX_SHARE)
+        rest = max(1.0, available - look)
+        others = PANE_WEIGHTS[0] + PANE_WEIGHTS[2]
+        centre = rest * PANE_WEIGHTS[0] / others
+        first = round(centre)
+        second = round(centre + look)
+        try:
+            if book.sashpos(0) != first:
+                book.sashpos(0, first)
+            if book.sashpos(1) != second:
+                book.sashpos(1, second)
+        except tk.TclError:
+            return                       # teardown: the panes are already gone
 
     def _build_left(self, left: ttk.Frame) -> None:
         # three draggable panes: inputs+mode · presets · styles with swatch
@@ -352,6 +447,14 @@ class LayoutMixin:
         main_split = ttk.PanedWindow(main, orient="horizontal")
         main_split.pack(fill="both", expand=True)
         self.main_split = main_split
+        # Tk sizes these panes from their requests and only then distributes the leftover by
+        # weight; when the row is over-subscribed it takes the shortfall back by weight, which
+        # squeezes the look sidebar to a 60 px slider.  The panes are added below, once their
+        # widths are known, by `_place_sashes`.  A press on a sash hands the split to the user.
+        self._sash_user_moved = False
+        self._split_job = None
+        main_split.bind("<ButtonPress-1>", self._sash_taken, add="+")
+        main_split.bind("<Configure>", self._split_row, add="+")
 
         # ---- left sidebar: a live 1:1 render of the logical page
         # Its own pane, so the type you are setting stays in view while the CSS sidebar
@@ -419,18 +522,19 @@ class LayoutMixin:
         self.sidebars: dict[str, ScrollFrame] = {}
         #: tabs whose rows have not been built yet (see `_build_tab`)
         self.pending_tabs: dict[str, tuple[str, ...]] = {}
-        # A *minimum* width request, not a size: the PanedWindow hands out space by weight
-        # (centre 5 : look 4 : output 3), so a fixed 320 px request from the older fixed-sidebar
-        # layout only made the panes fight over the initial split.
+        # Each look tab requests the width of a full slider row (see LOOK_PANE_MIN_W) — Tk
+        # sizes a pane from what it *asks for*, so a sidebar that must hold a draggable scale
+        # has to ask for the room.  The weight (look 4 of 5 : 4 : 3) only decides the leftover,
+        # and a shared 240 px request left every scale at its 60 px floor.
         for tab_name, sections in F.SECTION_TABS:
-            scroll = ScrollFrame(book, width=PANE_MIN_W)
+            scroll = ScrollFrame(book, width=LOOK_PANE_MIN_W)
             book.add(scroll, text=tab_name)
             self.sidebars[tab_name] = scroll
             self.pending_tabs[tab_name] = tuple(sections)
         book.bind("<<NotebookTabChanged>>", lambda _e: self._build_visible_tab())
         self._build_tab(F.SECTION_TABS[0][0])       # the tab you land on
         # the CSS variables get a tab of their own rather than a seat below 118 rows
-        vars_scroll = ScrollFrame(book, width=PANE_MIN_W)
+        vars_scroll = ScrollFrame(book, width=LOOK_PANE_MIN_W)
         book.add(vars_scroll, text="Variables")
         self.sidebars["Variables"] = vars_scroll
         side = vars_scroll.inner
@@ -518,7 +622,7 @@ class LayoutMixin:
         self.frm_plan_warnings.pack(fill="x")
         self._plan_warnings: list[str] = []
 
-        out_scroll = ScrollFrame(out_side, width=PANE_MIN_W)
+        out_scroll = ScrollFrame(out_side, width=OUTPUT_PANE_MIN_W)
         out_scroll.pack(fill="both", expand=True)
         notebook = out_scroll.inner
         self.notebook = notebook

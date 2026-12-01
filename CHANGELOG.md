@@ -2,6 +2,43 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.27.0
+
+The look sidebar is usable at the size the window opens in.
+
+### Fixed
+- **A slider row is now fully visible at the default window size**, which it was not. Measured at
+  1600x950: the look pane went **253 → 475 px**, a slider from **59/60 px → 160/160**, the narrowest
+  slider from **33 → 134 px**, and the reset button from **unmapped → mapped**. The preview paid for it
+  (centre 734 → 542 px); the map and the log are essentially unchanged. The look pane is capped at 45 %
+  of a narrow row so the preview can never vanish — that cap and the weights are constants, and are the
+  knob if the balance wants moving.
+- **The defect had been hiding behind a skip.** The test that states it — in
+  `tests/test_settings.py::SliderWidgetTest`, not the `test_gui.py` path the brief guessed — was
+  *skipping* because the sidebar was too narrow to satisfy its precondition, so it never failed and
+  never warned. It now runs and passes. A new guard, `tests/test_pane_widths.py`, asserts every
+  look-sidebar slider is mapped, at least 120 px wide and inside its pane, at an explicitly asserted
+  1600x950 — it fails rather than skips, so this cannot hide again.
+- **Cause:** the layout comments claimed the PanedWindow "hands out space by weight (centre 5 : look 4 :
+  output 3)". It does not — ttk allocates `request + leftover x weight/sum`, so when the total request
+  over-subscribes the row the *higher-weight* pane shrinks most. Raising the look pane's request from
+  240 to 370 px only moved it from 253 to 287. The fix sets the sashes from the weights, giving the look
+  pane `max(its share, its request)`, and **stops the moment the user moves a sash** — a resize must
+  never undo a hand-picked split. The comment is corrected too.
+
+### Correction to the estimate that started this
+- A usable slider row needs about **467 px here**, not the ~370 the brief assumed: this environment's Tk
+  scaling (1.334) widens the label column to 138–167 px, and the **"value in force" column added in
+  v1.20.0** takes a further ~51 px. The feature that shows what an unset setting will use is part of why
+  the sidebar ran out of room.
+
+### Verified
+- ruff clean; `mdprint audit` unchanged (silent excepts 0, guides 0); the regression net
+  (`test_gui_filter`, `test_preview_tools`, `test_plan_diff`) 34 tests OK; `tests/test_gui.py` exactly at
+  its known baseline of 5 failures / 25 errors; `tests/test_settings.py` 15F/4E → **14F/4E**, a strict
+  subset; and `update_idletasks()` returns immediately — no idle loop, which was the specific danger
+  this change was warned about.
+
 ## 1.26.0
 
 A preview you can work in, and page labels that make the output a book.
