@@ -83,6 +83,18 @@ class LabelPlanTest(unittest.TestCase):
     def test_the_default_grid_for_a_label_sheet_is_twenty_one(self):
         self.assertEqual(pipeline.default_pages_per_sheet(make_job(pages_per_sheet=None)), 21)
 
+    def test_the_grid_produces_one_cut_line_per_cell_boundary(self):
+        job = make_job(label_count=21)
+        plan, style = plan_for(job)
+        geom = geometry.resolve(job, style)
+        vertical = [c for c in plan.cut_lines if c["orientation"] == "v"]
+        horizontal = [c for c in plan.cut_lines if c["orientation"] == "h"]
+        # between the cells, never at the edges of the sheet
+        self.assertEqual(len(vertical), geom.cols - 1)
+        self.assertEqual(len(horizontal), geom.rows - 1)
+        self.assertTrue(all(0.0 < c["at"] < 1.0 for c in plan.cut_lines), plan.cut_lines)
+        self.assertTrue(all(c["kind"] == "cut" for c in plan.cut_lines))
+
 
 class LabelPrintTest(unittest.TestCase):
     def test_the_card_prints_on_every_sheet(self):
@@ -119,6 +131,34 @@ class LabelPrintTest(unittest.TestCase):
                 self.assertEqual(doc[3].get_text().count("Ada Lovelace"), 7)   # the last is part-full
             finally:
                 doc.close()
+
+
+    def test_the_cut_grid_reaches_the_sheet(self):
+        """Guides are what make the grid usable, so they are checked on the PDF, not in the plan."""
+        import pymupdf as fitz
+
+        def drawings(guides):
+            with tempfile.TemporaryDirectory(prefix="mdp-cuts-") as folder:
+                src = Path(folder) / "card.md"
+                src.write_text(DOC, encoding="utf-8")
+                job = make_job(label_count=21)
+                job.inputs = [str(src)]
+                job.output_dir = folder
+                job.sheet.guides = guides
+                result = pipeline.build_job(job, progress=lambda *_a: None)[0]
+                doc = fitz.open(result.print_pdf)
+                try:
+                    return len(doc[0].get_drawings())
+                finally:
+                    doc.close()
+
+        with_guides = drawings("fold+cut")
+        without = drawings("none")
+        # the labels' own content draws too (21 of them on this sheet), so this is a comparison
+        # rather than "nothing at all" — the guides are what the extra paths are
+        self.assertGreater(with_guides, without,
+                           f"the cut grid should add paths to the sheet ({with_guides} vs "
+                           f"{without})")
 
 
 if __name__ == "__main__":

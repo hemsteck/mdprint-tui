@@ -182,6 +182,15 @@ def _plan_labels(page_count: int, geom: Geometry, job) -> Plan:
                 _put(back, r, c, 1 if start + i < wanted else None)
             faces.append(back)
         plan.sheets.append(SheetPlan(len(plan.sheets), faces))
+    # the grid is a cut grid: every cell boundary is a cut, all the way across the sheet, so the
+    # sheet can be guillotined in two passes.  `at` is a fraction of the sheet, as in the fold
+    # modes' lines.
+    for column in range(1, cols):
+        plan.cut_lines.append({"kind": "cut", "orientation": "v", "at": column / cols,
+                               "start": 0.0, "end": 1.0})
+    for row in range(1, rows):
+        plan.cut_lines.append({"kind": "cut", "orientation": "h", "at": row / rows,
+                               "start": 0.0, "end": 1.0})
     plan.notes.append(f"{wanted} label(s), {cols} x {rows} per sheet, all of them page 1 "
                       "— cut on the grid lines")
     return plan
@@ -441,7 +450,7 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
             guides = job.sheet.guides
             if guides == "style":
                 guides = "fold+cut" if plan.cut_lines and geom.mode in (
-                    "zine", "pocketfold") else (
+                    "zine", "pocketfold", "labels") else (
                     "fold" if geom.mode == "booklet" else "none")
             cuts = (plan.cut_lines or []) + list(cut_lines or [])
             pdfops.draw_grid_guides(page, geom, guides, cut_lines=cuts)

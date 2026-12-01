@@ -2,6 +2,31 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.19.1
+
+Label cut lines, and the Tk idle loop pinned one layer deeper.
+
+### Added
+- **`_plan_labels` emits the grid's cut lines** — one per cell boundary, between the cells and never
+  at the sheet's edges, in the same `{kind, orientation, at-fraction}` shape the fold modes use — and
+  the `Guides: style` rule learned that labels are a cut grid, so the default is `fold+cut`.
+- Verified on the PDF rather than the plan: a sheet with guides draws **8 more paths** than the same
+  sheet without (the 21 labels' own content draws too, so a comparison is the assertion that means
+  something — asserting "nothing is drawn with guides off" failed on that 21).
+
+### Investigated, and pinned one layer deeper
+- The Tk idle loop under a redirected `MDPRINT_GUI_SETTINGS`/`MDPRINT_FONTS` **is not in our
+  callbacks**.  Instrumenting Tk's own schedulers (`after`/`after_idle`, counted per call site,
+  raising at 40) and every `<Configure>` on every widget: the pump never returns and **no Python
+  callback exceeds 40 registrations** — the earlier 1696 re-arms of `ScrollFrame._on_inner` are gone
+  (the guards fixed those) and the residual loop runs entirely inside Tk's geometry machinery.  So
+  the next session should look at geometry propagation (PanedWindow + canvas scrollframes), not at
+  Python code.  That is the whole value of the measurement: it rules the obvious suspect out.
+
+### Fixed
+- The guides test's first assertion was wrong in the same way several earlier ones were: it asserted
+  an absolute ("nothing is drawn") where only a comparison is meaningful.
+
 ## 1.19.0
 
 Sidenotes — and a measured limit on what Chromium will print.
