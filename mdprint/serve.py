@@ -33,7 +33,7 @@ class JobServer:
         self.job = job
         self.session = Session()
         self.style_dir = style_dir or job.css.style_dir or ""
-        self.last_result = None
+        self.last_result: pipeline.BuildResult | None = None
         self.last_error = ""
         self.assumed_pages = bool(pages)
         self.lock = threading.Lock()

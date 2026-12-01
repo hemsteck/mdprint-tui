@@ -226,10 +226,11 @@ def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
             return f"[embed: {target}]"
         inner = _front_matter_body(inner)
         if section:
-            inner = _section_of(inner, section)
-            if inner is None:
+            section_body = _section_of(inner, section)
+            if section_body is None:
                 stats.embed_warnings.append(f"section not found: {target}#{section}")
                 return f"[embed: {target}#{section}]"
+            inner = section_body
         inner = strip_comments(inner, stats)
         # counted only once it really resolved: a found file whose section is missing is a
         # warning, not an embed, and counting it would make the number mean nothing
@@ -440,7 +441,7 @@ def _section_of(text: str, heading: str) -> str | None:
         if start is None:
             if title == wanted:
                 start, level = index + 1, len(match.group(1))
-        elif len(match.group(1)) <= level:
+        elif level is not None and len(match.group(1)) <= level:
             return "\n".join(lines[start:index])
     if start is not None:
         return "\n".join(lines[start:])

@@ -114,8 +114,9 @@ def count_pages(path: str | Path) -> int:
 def page_sizes_mm(path: str | Path, limit: int | None = None) -> list[tuple[float, float]]:
     doc = fitz.open(str(path))
     try:
-        out = []
-        for i, page in enumerate(doc):
+        out: list[tuple[float, float]] = []
+        for i in range(doc.page_count):
+            page = doc[i]
             if limit is not None and i >= limit:
                 break
             out.append((page.rect.width / PT_PER_MM, page.rect.height / PT_PER_MM))
@@ -138,7 +139,8 @@ def normalize_to(src: str | Path, out: str | Path, w_mm: float, h_mm: float,
         raise RuntimeError("renderer produced a PDF without pages")
     target = fitz.open()
     width, height = w_mm * PT_PER_MM, h_mm * PT_PER_MM
-    for page in source:
+    for i in range(source.page_count):
+        page = source[i]
         rect = page.rect
         if abs(rect.width - width) > tol_mm * PT_PER_MM or abs(rect.height - height) > tol_mm * PT_PER_MM:
             source.close()
@@ -304,7 +306,8 @@ def stamp_page_numbers(src: str | Path, out: str | Path, geom, spec, *, title: s
     doc = fitz.open(str(src))
     total = doc.page_count
     if spec.page_numbers != "off":
-        for i, page in enumerate(doc):
+        for i in range(doc.page_count):
+            page = doc[i]
             label, (x, y), size = _number_geometry(geom, spec, i, total)
             page.insert_text((x, y), label, fontsize=size, fontname="helv",
                              color=GRAY, overlay=True)
@@ -426,7 +429,7 @@ def apply_outline(path: str | Path, entries: list, *, page_map=None,
         if toc:
             doc.set_toc(toc)
         if metadata:
-            current = {k: v for k, v in doc.metadata.items() if v}
+            current = {k: v for k, v in (doc.metadata or {}).items() if v}
             current.update({k: v for k, v in metadata.items() if v})
             doc.set_metadata(current)
         stamp_dates(doc)
@@ -463,7 +466,8 @@ def add_blank_first(src: str | Path, out: str | Path, geom=None) -> int:
 def add_watermark(src: str | Path, out: str | Path, text: str, geom=None) -> None:
     """Diagonal grey watermark across every page of a PDF (text stays selectable)."""
     doc = fitz.open(str(src))
-    for page in doc:
+    for i in range(doc.page_count):
+        page = doc[i]
         w, h = page.rect.width, page.rect.height
         size = max(8.0, min(w, h) * 0.16)
         width = fitz.get_text_length(text, fontname="hebo", fontsize=size)

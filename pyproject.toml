@@ -47,3 +47,13 @@ ignore = ["E501", "E402"]
 [tool.ruff.lint.per-file-ignores]
 # tests import symbols purely as an import guard
 "tests/*" = ["F401"]
+
+[tool.mypy]
+# Deliberately NOT --strict yet: the codebase predates type checking and many
+# paths are still untyped. Tighten module-by-module (see docs/MYPY.md) before
+# enabling strict. This is the first, bounded slice.
+python_version = "3.10"
+files = ["mdprint"]
+ignore_missing_imports = true
+warn_unused_ignores = false
+check_untyped_defs = true

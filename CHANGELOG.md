@@ -2,6 +2,50 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.21.0
+
+mypy configured, the first self-audit tools, and a golden-PDF regression suite.
+
+### Added — measurement (item 1)
+- **`[tool.mypy]`** in pyproject.toml: `python_version = "3.10"` (the project's floor), `files =
+  ["mdprint"]`, `check_untyped_defs`, `ignore_missing_imports`, deliberately **not** `--strict` yet.
+- First slice cleared: **395 errors → 385** across the modules one workstream owned — `pdfops.py`
+  (index loops instead of iterating a `fitz.Document`, whose stubs have no `__iter__`), `dialects.py`
+  (narrowing a `str | None`), `serve.py` (`last_result: BuildResult | None`). **No `# type: ignore`
+  was used** — every fix is a real annotation or narrowing. 388 errors remain across 22 modules,
+  measured after this round's new module landed.
+- `docs/MYPY.md` — the config, before/after totals, a per-module table and the five largest
+  remaining clusters, so the next slice is a decision rather than an exploration.
+
+### Added — the tools that keep saying it (items 2, 7, 8)
+- **`mdprint audit`** — six measurements with the reason each matters: silent excepts, modules over
+  900 lines, spec/table drift, unread settings, the first installed font face per style, and modes
+  whose cut lines the `Guides=style` rule does not draw. `--json` for machines, exit 1 on a hard
+  failure, budgeted so it can tell "worse" from "the same".
+- **`mdprint doctor`** now ends with a health block — renderer, fonts, settings store, audit — and
+  prints `unknown` rather than guessing when a check cannot be answered.
+- **`mdprint settings --docs`** generates `docs/SETTINGS.md` from the field table: 156 settings,
+  key/label/kind/default/help, grouped by section. Generated, so it cannot drift; the default comes
+  from the same `spec_default()` the GUI shows on an unset row.
+- The guides rule moved to `impose.resolve_style_guides(plan, geom)` — the renderer and the audit
+  call the same function, so the audit cannot disagree with the printer.
+
+### Added — the regression suite (item 5)
+- **`tests/test_golden_pdfs.py`** + `tests/golden/` — 8 small fixtures, each built in `pages` and
+  `labels` mode, compared against generated expectations on four summaries: page count, page-1
+  vector-drawing count, a distinctive word's occurrence count, and the first 2000 characters of
+  text with whitespace collapsed. `MDPRINT_UPDATE_GOLDEN=1` regenerates; a failure names the first
+  differing line and shows a diff. Four bugs from this project's own history would have failed it
+  on day one (a caption printed twice, a span dropped from the print, a doubled page offset, a
+  chapter map that stopped at the last heading).
+
+### Found by its own new tools, not yet fixed
+- **`audit`: booklet mode emits 4 cut lines but `Guides=style` resolves to `fold`, not `fold+cut`**
+  — so a booklet's sheets are folded but never cut.
+- **The golden suite: a bare `Figure:` line with no image above it stays a literal paragraph**, and
+  `@fig:` then resolves to `?`. Same class as the double-printed caption: a caption line that
+  silently degrades.
+
 ## 1.20.0
 
 An unset setting now says what it will actually use.
