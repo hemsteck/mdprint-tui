@@ -390,6 +390,25 @@ def _inject_links(page, src_page, rect, rotate: int) -> None:
         pass                     # links are cosmetic; the render must never fail for them
 
 
+#: modes whose `Guides=style` default draws the plan's cut lines, not only its folds
+STYLE_CUT_MODES = ("zine", "pocketfold", "labels")
+
+
+def resolve_style_guides(plan: Plan, geom: Geometry) -> str:
+    """The `Guides=style` default for a plan: ``fold+cut``, ``fold`` or ``none``.
+
+    This is the rule the renderer applies (and the audit reads back): a mode that emits cut
+    lines wants ``fold+cut`` so the cuts are drawn; booklet gets plain ``fold``; every other
+    mode draws nothing.  Kept as a function so the audit can ask the renderer's own rule
+    instead of re-deriving it.
+    """
+    if plan.cut_lines and geom.mode in STYLE_CUT_MODES:
+        return "fold+cut"
+    if geom.mode == "booklet":
+        return "fold"
+    return "none"
+
+
 def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
                 *, cut_lines: list[dict] | None = None) -> dict:
     """Draw every sheet face and save the print-ready PDF."""
@@ -449,9 +468,7 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
                         _inject_links(page, src_page, rect, rotate)
             guides = job.sheet.guides
             if guides == "style":
-                guides = "fold+cut" if plan.cut_lines and geom.mode in (
-                    "zine", "pocketfold", "labels") else (
-                    "fold" if geom.mode == "booklet" else "none")
+                guides = resolve_style_guides(plan, geom)
             cuts = (plan.cut_lines or []) + list(cut_lines or [])
             pdfops.draw_grid_guides(page, geom, guides, cut_lines=cuts)
             if overlay.overlay_enabled(job):
