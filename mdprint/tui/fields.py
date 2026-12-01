@@ -610,9 +610,49 @@ def effective_values(job, style, geom) -> dict[str, str]:
                 cssbuild.css_variables(job, style, geom)}
     out: dict[str, str] = {}
     for field in FIELDS:
-        if field.kind == "slider" and field.var and field.var in reported:
-            out[field.key] = str(reported[field.var])
+        if field.var and field.var in reported:
+            out[field.key] = str(reported[field.var])      # a CSS variable: what is in force
+        elif not field.var:
+            # No variable to ask: the default is the spec's own.  Every unset row needs one,
+            # because an empty box means "the style decides" and that is invisible — the same
+            # empty box is 18mm in one style and 24mm in another.
+            default = spec_default(field.key)
+            if default not in ("", None):
+                out[field.key] = str(default)
     return out
+
+
+def spec_default(key: str) -> str:
+    """The field's own default, read from the spec — what a *fresh* job starts from.
+
+    Read from `__init__`'s signature, because the spec classes use `__slots__`: `getattr` on the
+    *class* hands back the member descriptor (`<member 'paper' of 'SheetSpec' objects>`), not the
+    default.  Only `owner.leaf` keys answer; a virtual row (a view over two fields), a list-valued
+    default and a top-level job attribute all return "" rather than a guess, and a blank answer
+    means the front end simply shows nothing.
+    """
+    import inspect
+
+    if key in VIRTUAL_KEYS:
+        return ""
+    owner, _, leaf = key.partition(".")
+    if not leaf:
+        return ""
+    from .. import spec as spec_mod
+    holder = {"content": spec_mod.ContentSpec, "sheet": spec_mod.SheetSpec,
+              "css": spec_mod.CssSpec}.get(owner)
+    if holder is None:
+        return ""
+    try:
+        parameter = inspect.signature(holder.__init__).parameters.get(leaf)
+    except (TypeError, ValueError):                  # no introspectable __init__
+        return ""
+    if parameter is None or parameter.default is inspect.Parameter.empty:
+        return ""
+    value = parameter.default
+    if isinstance(value, (list, dict, tuple, set)) or value is None:
+        return ""
+    return str(value)
 
 
 def group_of(key: str) -> str:

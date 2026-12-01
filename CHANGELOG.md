@@ -2,6 +2,33 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.20.0
+
+An unset setting now says what it will actually use.
+
+### Added
+- **Every unset row shows the value in force**, in grey, set off by an arrow (`→ 18mm`).  An empty
+  box means "the style decides", and that was invisible: the same empty box is 18mm in one style
+  and 24mm in another.  Sliders already parked at the value and named it; now an enum, a text box
+  and a checkbox do too.  The note appears when the row is empty, disappears the moment the row has
+  a value of its own, and follows its row when the settings filter re-grids everything.
+- `fields.effective_values` reports **every** field, not just sliders — from the CSS variable table
+  when the field feeds one, and otherwise from the spec.
+- `fields.spec_default(key)` — the default a fresh job starts from, read from `__init__`'s
+  signature.  It has to be read that way: the spec classes use `__slots__`, so `getattr` on the
+  *class* hands back `<member 'paper' of 'SheetSpec' objects>` instead of `A4`.  A virtual row (a
+  view over two spec fields), a list-valued default and a top-level job attribute all answer "" —
+  a blank note beats a wrong one.  (A virtual row can still be reported through its variable: the
+  two answers differ on purpose.)
+
+### Tests
+- `tests/test_effective_defaults.py` (15 tests): spec defaults for content/sheet/css keys, the
+  virtual and list and top-level refusals, the descriptor trap, non-slider reporting, and the note
+  itself — appearing, disappearing, and travelling with its row through a filter.
+- Three of those tests were wrong before the code was: `content.columns` is 2 in a default job (not
+  empty), a `BooleanVar` is not a text row, and a virtual key *may* be reported through its
+  variable.  Each was fixed by making the test pick rows by kind rather than by name.
+
 ## 1.19.1
 
 Label cut lines, and the Tk idle loop pinned one layer deeper.

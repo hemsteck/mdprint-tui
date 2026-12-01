@@ -281,6 +281,8 @@ class FormGrid(ttk.Frame):
         self.swatches: dict[str, tk.Label] = {}
         self.lock_marks: dict[str, tk.Label] = {}
         self.lock_rows: dict[str, int] = {}
+        #: the grey "→ value" notes on rows whose box is empty — built lazily, like the pin marks
+        self.effective_labels: dict[str, ttk.Label] = {}
         self.effective: dict[str, str] = {}
         self._syncing = False
         #: the label column is the same width in every tab of the sidebar, so a setting sits
@@ -681,6 +683,32 @@ class FormGrid(ttk.Frame):
         self._set_scale(key, self._rest_value(field, "" if var is None else var.get()))
         self._repaint_reset(key)
 
+    def show_effective(self, key: str, text: str) -> None:
+        """Say what an *unset* row will actually use — the value in force, in grey.
+
+        An empty box means "the style decides", and that is invisible: the same empty box is 18mm
+        in one style and 24mm in another.  The note is set off by an arrow so it cannot be read as
+        the row's own value, and the note is dropped the moment the row has a value of its own.
+        """
+        label = self.effective_labels.get(key)
+        if not text:
+            if label is not None:
+                label.grid_remove()
+            return
+        if label is None:
+            row = self.lock_rows.get(key, 0)
+            label = ttk.Label(self, style="Hint.TLabel")
+            label.grid(row=row, column=4, sticky="e", padx=(4, 5), pady=(1, 0))
+            self.effective_labels[key] = label
+            # the row layout is captured once, before the first filter, so a note built later has
+            # to join it or it would stay behind while its row moves
+            cached = getattr(self, "_row_layout", None)
+            if cached is not None:
+                cached.setdefault(key, []).append((label, {"row": row, "column": 4,
+                                                           "columnspan": 1, "sticky": "e",
+                                                           "padx": (4, 5), "pady": (1, 0)}))
+        label.configure(text=f"→ {text}")
+
     def _repaint_reset(self, key: str) -> None:
         """Name the value in force: in the tooltip always, in the row while the box is empty.
 
@@ -723,7 +751,14 @@ class FormGrid(ttk.Frame):
         """
         for key, text in (values or {}).items():
             field = F.FIELDS_BY_KEY.get(key)
-            if field is None or field.kind != "slider":
+            if field is None:
+                continue
+            if field.kind != "slider":
+                # Not a slider, so there is nothing to park: the box keeps its (empty) value and
+                # the grey note beside the row is the only place the *unset* value can be read.
+                var = self.vars.get(key)
+                unset = var is not None and not str(var.get() or "").strip()
+                self.show_effective(key, str(text) if unset else "")
                 continue
             if key not in self.vars:         # another section owns this field
                 continue
