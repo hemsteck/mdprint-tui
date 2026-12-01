@@ -196,7 +196,7 @@ def resolve(job, style: Style) -> Geometry:
             elif not duplex:
                 notes.append(f"{mode} needs both sheet sides – duplex forced")
                 duplex = True
-        except Exception:                      # folds.py optional: keep the sheet setting
+        except ImportError:                    # folds.py optional: keep the sheet setting
             pass
 
     wanted = canonical_orientation(mode)

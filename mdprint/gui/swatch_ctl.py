@@ -41,8 +41,8 @@ class SwatchMixin:
                 style = get_style(style_id, self.job.css.style_dir or None)
                 self.swatch.show(cached, self._swatch_note(style, self.job))
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self.log.write(f"Style sample could not be shown: {exc}", "warn")
         self.swatch.set_status(f"Style sample “{style_id}” not drawn — “New” renders it.")
 
     def swatch_path_for(self, style_id: str, *, tier: str = "exact") -> Path | None:
@@ -183,7 +183,7 @@ class SwatchMixin:
             try:
                 png.unlink(missing_ok=True)
             except OSError:
-                pass
+                pass                     # a locked cache file is not worth failing a re-render
         self.swatch.set_status(f"Style sample “{style_id}” is being rendered …")
         self._swatch_want = (style_id, swatchlib.swatch_key(job, style_id))
         self.request_swatch(style_id)
@@ -223,6 +223,6 @@ class SwatchMixin:
             render.render_html_to_pdf(probe, probe.with_suffix(".pdf"))
             probe.unlink(missing_ok=True)
             probe.with_suffix(".pdf").unlink(missing_ok=True)
-        except Exception:
-            pass            # best effort: the cold path remains the fallback
+        except Exception as exc:
+            self.log.write(f"Pre-warm skipped: {exc}", "dim")   # the cold path is the fallback
 

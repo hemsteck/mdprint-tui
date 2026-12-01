@@ -28,8 +28,8 @@ class PresetsMixin:
         if tab is not None and getattr(self.notebook, "select", None) is not None:
             try:
                 self.notebook.select(tab)
-            except (tk.TclError, AttributeError):
-                pass
+            except (tk.TclError, AttributeError) as exc:
+                self._startup_warnings.append(f"tab not restored: {exc}")
 
     def _refresh_presets(self, select: str | None = None) -> None:
         """Rebuild the preset list (built-ins and user presets, sorted by name)."""
@@ -219,8 +219,8 @@ class PresetsMixin:
             recent = [r for r in recent if r != path and Path(r).is_file()][:7]
             theme.save_settings({"recent": [path, *recent]})
             self._rebuild_recent()
-        except Exception:
-            pass
+        except Exception as exc:
+            self.log.write(f"Recent list not updated: {exc}", "warn")
 
     def _rebuild_recent(self) -> None:
         recent = [r for r in theme.load_settings().get("recent", []) if Path(r).is_file()]

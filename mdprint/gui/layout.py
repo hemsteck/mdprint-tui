@@ -557,8 +557,8 @@ class LayoutMixin:
         if job:
             try:
                 self.after_cancel(job)
-            except Exception:
-                pass
+            except tk.TclError:
+                pass                     # the debounce already fired
         self._filter_job = self.after(120, self.filter_settings)
 
     def clear_settings_filter(self) -> None:
@@ -621,7 +621,7 @@ class LayoutMixin:
         try:
             self._build_tab(book.tab(book.select(), "text"))
         except tk.TclError:
-            pass
+            pass                     # the tab is gone; nothing to build
 
     def _build_tab(self, tab_name: str) -> None:
         """Build one settings tab, the first time it is opened.

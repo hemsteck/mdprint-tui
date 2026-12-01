@@ -22,9 +22,11 @@ from mdprint.cli import main
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "mdprint"
 
-#: `except …:` whose next line is a bare `pass` (a trailing comment allowed), found by a
-#: regex so it does not simply repeat the audit's AST walk.
-_SILENT_EXCEPT = re.compile(r"^[ \t]*except\b[^\n]*:[ \t]*(?:#[^\n]*)?\n[ \t]*pass\b", re.M)
+#: `except …:` whose next line is a bare `pass` with no explanation — no `#` comment on the
+#: header line and none after the `pass` (an explained `pass` is deliberate, not silent).
+#: Found by a regex so it does not simply repeat the audit's AST walk.
+_SILENT_EXCEPT = re.compile(
+    r"^[ \t]*except\b[^\n]*:[ \t]*\n[ \t]*pass[ \t]*(?:\n|$)", re.M)
 
 
 def run_cli(*argv: str) -> tuple[int, str]:

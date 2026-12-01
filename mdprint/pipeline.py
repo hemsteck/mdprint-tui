@@ -548,7 +548,7 @@ def render_first_sheet(job: Job, md: str | Path, *, style: Style | None = None,
         try:
             raw.unlink()
         except OSError:
-            pass
+            pass                     # a stale scratch sheet is not worth failing the preview
     return pdf_path
 
 
@@ -580,14 +580,14 @@ def _trim_pdf(pdf: Path, pages: int) -> None:
             try:
                 tmp.unlink()
             except OSError:
-                pass
+                pass                     # a temp file we cannot remove does not block the return
         return
     finally:
         doc.close()
     try:
         tmp.replace(pdf)
     except OSError:
-        pass
+        pass                     # the untrimmed PDF is still valid; a skipped trim is cosmetic
 
 
 def doctor(*, with_cache: bool = True) -> dict:
@@ -616,8 +616,8 @@ def doctor(*, with_cache: bool = True) -> dict:
     try:
         import weasyprint  # noqa: F401
         info["weasyprint"] = True
-    except Exception:
-        pass
+    except ImportError:
+        pass                     # WeasyPrint is an optional fallback engine
     try:
         from . import warmbrowser
         info["warm_renderer"] = not warmbrowser.disabled()

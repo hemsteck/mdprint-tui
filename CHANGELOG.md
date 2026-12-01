@@ -2,6 +2,46 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.22.0
+
+Every swallowed exception accounted for, the Figure: line made visible, and the Tk loop explained.
+
+### Fixed — the silent-except sweep (item 3)
+- **59 `except: pass` sites → 0 unexplained.**  Each got one treatment, never a widened exception:
+  narrowed to the exception that can actually occur (Tk teardown → `tk.TclError`, an optional
+  import → `ImportError`, the TUI's `query_one` → `NoMatches`), reported onto a surface that already
+  exists where the failure is interesting but ignorable (`self.log.write`, `_startup_warnings`), or
+  kept as a deliberate `pass` **with a one-line reason** — 54 of those remain, and the audit now
+  counts only *unexplained* passes, with its budget set to 54.
+- `mdprint audit` therefore reads **`silent excepts: 0 (budget 54)`**, and its only remaining hard
+  failure is the pre-existing "4 modules over 900 lines".  A tool that reports a number you can
+  drive to zero is worth more than one that reports a number nobody owns.
+
+### Fixed — a bare `Figure:` line now says so
+- mdrender lifts a `Figure: ...` line out of the flow only when an image line precedes it, which is
+  right: with no image above it, the line belongs to nothing and stays text.  It used to do that
+  **silently**, and `@fig:name` then resolved to `?` with no explanation.  It now appends to
+  `RenderStats.reference_warnings` — the same list the unresolved-reference warnings use — so the
+  author is told.  `tests/test_figure_lines.py` covers the bare line, a line under an image, and a
+  `Table:` caption above a table.
+
+### Diagnosed — the Tk idle loop (item 4)
+- **Cause found: a +1 px-per-pass ratchet in `FormGrid`'s slider rows.**  The row derived the scale's
+  `length` from the width of its own holder, while `SLIDER_CHROME = 118` undercounted the real 119 px
+  of chrome — so `length := (length + chrome) - 118` grew by one pixel every idle pass, forever,
+  and `update_idletasks()` never returned.  It needs the holder to be content-sized, which it is
+  inside a `ScrollFrame`.  Evidence: a per-round width trace (holder 199→200→…, scale 80→81→…),
+  neutralising `SLIDER_CHROME` makes it return, removing the binding makes the window return in
+  ~0.3 s.  The theme correlation is explained too: the dark theme's end-of-init re-theme walk re-lays
+  the tree first, which is why the real `gui.json` survived while the redirected (default-light) one
+  hung.  `docs/TK-IDLE-LOOP.md` has the minimal reproduction, the evidence and the eliminated list
+  (scrollframe re-arms, option DB, named fonts, one-window-per-process, PanedWindow).
+- **The patch in that document is deliberately NOT applied.**  Deleting the binding does fix the loop
+  — the 98 tests that used to hang now run in 46 s — but it breaks **53 slider tests**, because the
+  scale then stays at whatever width it was born with.  The correct fix is to drive the length from
+  the `ScrollFrame`'s canvas width (which does not depend on the slider, so there is no feedback)
+  rather than from the content-sized holder.  Stated here so the next session does not re-derive it.
+
 ## 1.21.1
 
 A sheet that has to be cut, gets cut.

@@ -213,7 +213,7 @@ class FontPicker(tk.Toplevel):
             try:
                 label.configure(font=tkfont.Font(root=self, family=family, size=size))
             except tk.TclError:
-                pass
+                pass                     # Tk rejected the face; the sample keeps its default
         self.var_stack.set(f"CSS: {fam.stack}" + ("" if usable
                                                    else "   —   not installed on this PC"))
 

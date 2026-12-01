@@ -116,8 +116,8 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
         self.minsize(1000, 640)
         try:                              # a print job wants the whole screen
             self.state("zoomed")
-        except Exception:
-            pass
+        except tk.TclError:
+            pass                          # the window manager may not know "zoomed"
         saved_settings = theme.load_settings()
         saved_geom = saved_settings.get("geometry")
         if saved_geom and saved_settings.get("win_state") != "zoomed":
@@ -125,7 +125,7 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
                 self.state("normal")
                 self.geometry(saved_geom)
             except tk.TclError:
-                pass
+                pass                      # the remembered geometry is unusable; the default stands
         self.job: Job = presets.default_job()      # DIN A4, two columns
         #: derived state lives here, not on the job: a page count the window guessed
         #: or counted is a property of this sitting, and a preset must never carry it
@@ -240,32 +240,32 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
                                              and self.var_varsort.get() == "Source"
                                              else "Name")
             except tk.TclError:
-                pass
+                pass                      # the widget is gone; remember the default order
             try:
                 window_state["pane_tab"] = self.notebook.index(self.notebook.select())
             except (tk.TclError, AttributeError):
-                pass
+                pass                      # no notebook (or no selection) at teardown
             theme.save_settings(window_state)
-        except Exception:
-            pass
+        except (tk.TclError, OSError, AttributeError):
+            pass                          # closing: a failed state save must not block shutdown
         for timer in (self._plan_timer, self._pump_timer, self._auto_timer,
                       self._count_timer, self._filter_timer,
                       getattr(self, "_prewarm_timer", None)):
             if timer:
                 try:
                     self.after_cancel(timer)
-                except Exception:
-                    pass
+                except tk.TclError:
+                    pass                  # the timer already fired
         self._plan_timer = self._pump_timer = self._auto_timer = None
         self._count_timer = None
         try:
             render.stop_warm()               # the shared renderer is per app process
         except Exception:
-            pass
+            pass                          # the renderer may already be down at exit; teardown
         try:
             super().destroy()
-        except Exception:
-            pass
+        except tk.TclError:
+            pass                          # the window is already gone; teardown must not raise
 
     # ------------------------------------------------------------------ chrome
     def _setup_style(self) -> None:
@@ -291,8 +291,8 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
             dpi = float(self.winfo_fpixels("1i"))
             if dpi > 100.0:
                 self.tk.call("tk", "scaling", round(dpi / 72.0, 3))
-        except Exception:
-            pass
+        except (tk.TclError, ValueError):
+            pass                          # DPI awareness is best effort; the default scaling stands
 
     def _set_icon(self) -> None:
         """Window/taskbar icon from the shipped PNG (no binary resource dependency)."""
@@ -350,8 +350,8 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
         if self._filter_timer is not None:
             try:
                 self.after_cancel(self._filter_timer)
-            except Exception:
-                pass
+            except tk.TclError:
+                pass                      # the debounce already fired
         self._filter_timer = self.after(
             FILTER_DEBOUNCE_MS, lambda: self._load_styles(self.var_filter.get()))
 
@@ -590,8 +590,8 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
         if self._count_timer is not None:
             try:
                 self.after_cancel(self._count_timer)
-            except Exception:
-                pass
+            except tk.TclError:
+                pass                      # the debounce already fired
         self._count_timer = self.after(COUNT_DELAY_MS, self._count_pages_now)
 
     def _count_pages_now(self) -> None:
@@ -707,7 +707,7 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
                 picker.entry.focus_set()
                 return
         except tk.TclError:
-            pass
+            pass                          # the picker window is gone; a fresh one is opened below
         self._font_picker = FontPicker(self, on_apply=self.apply_font, role=role,
                                        font_dir=self.job.css.font_dir or "")
 
@@ -730,8 +730,8 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
             if picker is not None and picker.winfo_exists():
                 picker.lift()
                 return
-        except Exception:
-            pass
+        except tk.TclError:
+            pass                          # the gallery is gone; a fresh one is opened below
         self._picker = StylePicker(self, self.style_list,
                                    cached=lambda sid: self.swatch_path_for(sid, tier="catalogue"),
                                    request=lambda sid, listener=None: self.request_swatch(
@@ -808,7 +808,7 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
                     try:
                         var.set(state[key])
                     except (tk.TclError, TypeError, ValueError):
-                        pass
+                        pass          # a value the widget cannot hold is skipped
                 form.read()
         finally:
             self._restoring = False
@@ -850,8 +850,8 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
         if self._plan_timer is not None:
             try:
                 self.after_cancel(self._plan_timer)
-            except Exception:
-                pass
+            except tk.TclError:
+                pass                      # the debounce already fired
             self._plan_timer = None
 
     def refresh_plan(self) -> None:
@@ -981,8 +981,8 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
         if self._auto_timer is not None:
             try:
                 self.after_cancel(self._auto_timer)
-            except Exception:
-                pass
+            except tk.TclError:
+                pass                      # the timer already fired
             self._auto_timer = None
 
     @staticmethod
@@ -1186,8 +1186,8 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
             window.deiconify()
             window.lift()
             window.focus_set()
-        except Exception:
-            pass
+        except tk.TclError:
+            pass                          # the sample window was closed again before it showed
         self._sample_fp = None                  # a fresh window always wants a render
         self._request_sample()
 
@@ -1198,8 +1198,8 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
         if window is not None:
             try:
                 window.destroy()
-            except Exception:
-                pass
+            except tk.TclError:
+                pass                      # the sample window is already gone
 
     def _request_sample(self) -> None:
         """Render the first SAMPLE_CHARS characters with the current CSS, at 1:1.
@@ -1320,8 +1320,8 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
         self.var_status.set(f"Proof sheet: {path.name}")
         try:
             render.open_with_default_app(str(path))
-        except Exception:
-            pass
+        except Exception as exc:
+            self.log.write(f"Could not open {path.name}: {exc}", "warn")
 
     def action_check(self) -> None:
         """Run `mdprint check`: build a control sheet, report PASS/FAIL, open the report."""
@@ -1451,7 +1451,7 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
                     self._counting = False
                     self.log.write(f"Page count not obtainable: {payload}", "warn")
         except queue.Empty:
-            pass
+            pass                          # nothing arrived in the queue this tick
         try:
             if self.winfo_exists():
                 self._pump_timer = self.after(POLL_MS, self._pump)
@@ -1635,7 +1635,7 @@ class MdprintGui(LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
                       else traceback.format_exc(limit=3))
             self.log.write(f"{where} failed: {detail.strip().splitlines()[-1]}", "warn")
         except Exception:
-            pass
+            pass                          # reporting an error must never itself raise
 
     def action_copy_diagnostics(self) -> None:
         """Copy a support bundle (versions, paths, doctor, recent log) to the clipboard."""

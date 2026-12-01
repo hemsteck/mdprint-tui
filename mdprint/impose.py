@@ -386,7 +386,7 @@ def _inject_links(page, src_page, rect, rotate: int) -> None:
                 "from": fitz.Rect(min(a[0], b[0]), min(a[1], b[1]),
                                   max(a[0], b[0]), max(a[1], b[1])),
             })
-    except Exception:
+    except (ValueError, RuntimeError):
         pass                     # links are cosmetic; the render must never fail for them
 
 

@@ -94,7 +94,7 @@ def save_locks(keys) -> Path:
             try:
                 path.unlink()
             except OSError:
-                pass
+                pass                     # the lock file is already gone; nothing to remove
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"version": STORE_VERSION, "locked": keys},

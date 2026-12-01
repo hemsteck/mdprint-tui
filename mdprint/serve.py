@@ -234,7 +234,7 @@ def run(job, *, host: str = "127.0.0.1", port: int = 8765, pages: int = 0,
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        pass
+        pass                     # Ctrl-C stops the server; that is the intended exit
     finally:
         httpd.shutdown()
         httpd.server_close()

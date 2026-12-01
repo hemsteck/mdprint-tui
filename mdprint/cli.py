@@ -772,8 +772,8 @@ def cmd_locks(args) -> int:
         value = ""
         try:
             value = f"  (current: {F.get_value(store.default_job(), key)})"
-        except Exception:
-            pass
+        except (AttributeError, KeyError, TypeError, ValueError):
+            pass                          # a key with no readable value still prints its row
         print(f"  {key:32} {label}{value}")
     if not locked:
         print("  — none: presets overwrite every value again")

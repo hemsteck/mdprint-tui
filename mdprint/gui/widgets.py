@@ -92,8 +92,8 @@ class ScrollFrame(ttk.Frame):
         for seq in ("<MouseWheel>", "<Shift-MouseWheel>"):
             try:
                 self.canvas.unbind_all(seq)
-            except Exception:
-                pass
+            except tk.TclError:
+                pass        # Tk teardown: the widget is already gone
 
     def _on_inner(self, _event=None):
         """Coalesce the scrollregion update — on a short timer, not on `after_idle`.
@@ -128,8 +128,8 @@ class ScrollFrame(ttk.Frame):
         if self._scroll_job is not None:
             try:
                 self.after_cancel(self._scroll_job)
-            except Exception:
-                pass
+            except tk.TclError:
+                pass        # Tk teardown: the widget is already gone
             self._scroll_job = None
         super().destroy()
 
@@ -191,8 +191,8 @@ class Tooltip:
         if self._job is not None:
             try:
                 self.widget.after_cancel(self._job)
-            except Exception:
-                pass
+            except tk.TclError:
+                pass        # Tk teardown: the widget is already gone
             self._job = None
 
     def _hide(self, _event=None):
@@ -201,8 +201,8 @@ class Tooltip:
             window, self.window = self.window, None
             try:
                 window.destroy()
-            except Exception:
-                pass
+            except tk.TclError:
+                pass        # Tk teardown: the widget is already gone
 
     def _show(self):
         self._job = None
@@ -1270,8 +1270,8 @@ class PdfPreview(ttk.Frame):
                 continue
             try:
                 self.after_cancel(ident)
-            except Exception:
-                pass
+            except tk.TclError:
+                pass        # Tk teardown: the widget is already gone
         super().destroy()
 
     def load_pdf(self, pdf: Path | str, max_pages: int | None = None) -> int:
@@ -1342,8 +1342,8 @@ class PdfPreview(ttk.Frame):
         if self._resize_job is not None:
             try:
                 self.after_cancel(self._resize_job)
-            except Exception:
-                pass
+            except tk.TclError:
+                pass        # Tk teardown: the widget is already gone
         self._resize_job = self.after(180, self._render_current)
 
     def _quantise_dpi(self, dpi: int) -> int:
@@ -1880,8 +1880,8 @@ class StylePicker(tk.Toplevel):
         try:
             if master.winfo_viewable():
                 self.grab_set()
-        except Exception:
-            pass
+        except tk.TclError:
+            pass        # Tk teardown: the widget is already gone
 
     # ------------------------------------------------------------------ content
     def _matches(self, style) -> bool:

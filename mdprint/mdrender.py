@@ -612,7 +612,7 @@ def _is_image_only(line: str) -> bool:
     return bool(re.fullmatch(r"\s*!\[[^\]]*\]\([^)]*\)\s*", line or ""))
 
 
-def _caption_lines(source: str) -> tuple[str, dict[int, str], dict[int, str]]:
+def _caption_lines(source: str, stats: RenderStats) -> tuple[str, dict[int, str], dict[int, str]]:
     """Lift the caption lines out of the source: (source, table captions, figure captions).
 
     Two conventions, both pandoc's: `Table: …` directly *above* a table, `Figure: …` directly
@@ -621,6 +621,11 @@ def _caption_lines(source: str) -> tuple[str, dict[int, str], dict[int, str]]:
 
     The lines are *removed* from the source, not just read: a caption line that stays in the
     flow is a paragraph, and the caption element then prints the same words twice.  (It did.)
+
+    A `Figure:` line with no image directly above it is a third case: it belongs to nothing, so
+    it stays a literal paragraph (correct — it is the user's text), but a `@fig:` reference to
+    its label would then resolve to `?`.  That half-rendered state is reported on the stats'
+    reference-warning list rather than left silent.
     """
     lines = source.split("\n")
     table_captions: dict[int, str] = {}
@@ -642,6 +647,12 @@ def _caption_lines(source: str) -> tuple[str, dict[int, str], dict[int, str]]:
                 figure_captions[figures - 1] = \
                     _FIGURE_LINE.match(lines[index + 1]).group(1).strip()
                 keep[index + 1] = False
+            continue
+        # a `Figure:` line the image pass did not claim (keep still True) has no image above it
+        match = _FIGURE_LINE.match(line)
+        if match and keep[index]:
+            stats.reference_warnings.append(
+                f"Figure: line has no image above it: {match.group(1).strip()}")
     return "\n".join(line for line, wanted in zip(lines, keep) if wanted), \
         table_captions, figure_captions
 
@@ -928,7 +939,7 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     if obsidian:
         body = dialects.convert_checkboxes(body)
     # caption lines leave the flow here, before anything parses them into paragraphs
-    body, table_captions, figure_captions = _caption_lines(body)
+    body, table_captions, figure_captions = _caption_lines(body, stats)
     # document language: front matter wins, then the job field, then the English default.
     # Chromium uses it for hyphenation and line breaking, so a German default on an
     # English document hyphenates with the wrong rules.

@@ -163,7 +163,7 @@ def _named_fonts(family: str, size: int) -> None:
         try:
             tkfont.nametofont(name).configure(family=family, size=size)
         except tk.TclError:
-            pass
+            pass                     # this Tk build does not provide every named font
 
 
 def _theme_engine(style: ttk.Style) -> str:
@@ -348,7 +348,7 @@ def _to_dark(widget: tk.Misc) -> None:
                 saved.setdefault(option, str(widget.cget(option)))
                 widget.configure(**{option: wanted})
             except tk.TclError:
-                pass
+                pass                     # the widget does not carry this option
     if isinstance(widget, tk.Text):
         for tag in widget.tag_names():
             value = str(widget.tag_cget(tag, "foreground"))
@@ -369,7 +369,7 @@ def _to_light(widget: tk.Misc) -> None:
             try:
                 widget.configure(**{option: value})
             except tk.TclError:
-                pass
+                pass                     # the widget was destroyed before the theme came back
 
 
 def _walk(widget: tk.Misc):
@@ -410,7 +410,7 @@ def apply(root: tk.Misc, name: str | None = None, *, persist: bool = False) -> s
         face = "#20242a" if name == DARK else "#e6e6ea"
         root.configure(background=face)
     except tk.TclError:
-        pass
+        pass                     # the root is on its way out; teardown must not raise
     if persist:
         remember(name)
     return name

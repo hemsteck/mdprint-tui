@@ -50,7 +50,7 @@ def stamp_dates(doc: fitz.Document) -> None:
     current.update(dates)
     try:
         doc.set_metadata(current)
-    except Exception:                       # a save must never fail for a timestamp
+    except (ValueError, RuntimeError):      # a save must never fail for a timestamp
         pass
 
 

@@ -19,6 +19,7 @@ from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.widgets import (
     Button,
     DataTable,
@@ -36,6 +37,7 @@ from textual.widgets import (
     TabPane,
     TextArea,
 )
+from textual.widgets.select import InvalidSelectValueError
 
 from .. import cssbuild, geometry, impose, pipeline, presets
 from ..planview import geometry_lines, plan_markup
@@ -272,8 +274,8 @@ class MdprintApp(App):
         elif field.kind == "enum":
             try:
                 widget.value = value
-            except Exception:
-                pass
+            except InvalidSelectValueError:
+                pass                      # a value outside the Select's choices is left as-is
         elif field.kind == "multiline":
             widget.text = "" if value is None else str(value)
         else:
@@ -297,8 +299,8 @@ class MdprintApp(App):
             F.set_value(self.job, field.key, raw, self.session)
         try:
             self.job.mode = str(self.query_one("#mode", Select).value)
-        except Exception:
-            pass
+        except NoMatches:
+            pass                          # the mode Select is not mounted; keep the job's mode
         self.job.style_id = self.job.css.style_id
         return self.job
 
@@ -347,16 +349,16 @@ class MdprintApp(App):
             # down, so never assume the widgets are still mounted in the error path
             try:
                 self.query_one("#map", Static).update(f"[red]{exc}[/red]")
-            except Exception:
-                pass
+            except NoMatches:
+                pass                      # the map is already unmounted; the text is kept anyway
 
     def on_unmount(self) -> None:
         """Stop the debounce timer, otherwise it fires on unmounted widgets."""
         if self._plan_timer is not None:
             try:
                 self._plan_timer.stop()
-            except Exception:
-                pass
+            except RuntimeError:
+                pass                      # the timer belongs to an app already torn down
             self._plan_timer = None
 
     @on(Button.Pressed, "#btn-plan")
@@ -556,8 +558,8 @@ class MdprintApp(App):
         self.style = get_style(style_id)
         try:
             self.query_one("#" + _wid("css.style_id"), Input).value = style_id
-        except Exception:
-            pass
+        except NoMatches:
+            pass                          # the style id field is not mounted
         self._style_ids = ids
         style = self.style
         self.query_one("#style-info", Static).update(
@@ -612,8 +614,8 @@ class MdprintApp(App):
         if self._plan_timer is not None:
             try:
                 self._plan_timer.stop()
-            except Exception:
-                pass
+            except RuntimeError:
+                pass                      # the timer belongs to an app already torn down
         self._plan_timer = self.set_timer(delay, self._deferred_plan)
 
     def _deferred_plan(self) -> None:
