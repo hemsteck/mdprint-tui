@@ -1,0 +1,721 @@
+"""The `cmd_*` command bodies behind `python -m mdprint <command> …`.
+
+`cli.py` owns the argument parser and `main`; every command body lives here and
+the parsed-arguments-to-`Job` helpers it shares live in `cli_support`, so no one
+module holds both the dispatch table and 640 lines of command bodies.  Every name
+is re-exported from `cli.py`, so `from mdprint.cli import cmd_build` keeps working.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import sys
+from pathlib import Path
+
+from . import cache as cachelib
+from . import pipeline, planinfo
+from .cli_support import (
+    _explain_layer,
+    _explain_value,
+    _health_line,
+    _input_state,
+    _preset_near_miss,
+    _print_diff_report,
+    _setting_value_text,
+    _write_proof_sheets,
+    _write_settings_docs,
+    job_from_args,
+    print_job_results,
+)
+from .geometry import resolve as resolve_geometry
+from .impose import plan_text
+from .styles import get_style, load_styles, style_table
+
+
+def cmd_settings(args) -> int:
+    """Print the field table: every setting, with the name `--set` takes."""
+    from .tui import fields as F
+    if getattr(args, "docs", False):
+        path = _write_settings_docs()
+        print(f"Wrote {path}")
+        return 0
+    needle = str(getattr(args, "grep", "") or "").lower()
+    tab = str(getattr(args, "tab", "") or "").lower()
+    kind = str(getattr(args, "kind", "") or "").lower()
+    fields = [f for f in F.FIELDS
+              if (not tab or f.tab.lower() == tab)
+              and (not kind or f.kind.lower() == kind)
+              and (not needle or needle in f"{f.key} {f.label}".lower())]
+    if getattr(args, "keys", False):
+        for field in fields:
+            print(field.key)
+        return 0
+    if not fields:
+        print("no setting matches")
+        return 1
+    width = max(len(f.key) for f in fields)
+    tab_width = max(len(f.tab) for f in fields)
+    current = None
+    for field in fields:
+        if field.tab != current:
+            current = field.tab
+            print(f"\n# {current}")
+        choices = f"  [{' | '.join(field.choices)}]" if field.choices else ""
+        print(f"  {field.key:<{width}}  {field.kind:<{tab_width}}  {field.label}{choices}")
+    first = fields[0]
+    example = first.choices[0] if first.choices else "1"
+    print(f"\n{len(fields)} settings — mdprint --set KEY=VALUE, e.g. --set {first.key}={example}")
+    return 0
+
+
+def cmd_explain(args) -> int:
+    """Explain one setting: the value in force, the layer that decided it, what every other
+    catalogue style would give, and which front ends expose it.
+
+    The value and its ``source`` come from `cssbuild.css_variables` — the same table the GUI
+    reads — so this cannot drift from what a build actually uses.  A *virtual* key is honest
+    about having no single source.
+    """
+    from . import cssbuild
+    from . import presets as store
+    from .tui import fields as F
+
+    key = str(args.key).strip()
+    field = F.FIELDS_BY_KEY.get(key)
+    if field is None:
+        import difflib
+        print(f"no such setting: {key}")
+        near = difflib.get_close_matches(key, list(F.FIELDS_BY_KEY), n=4, cutoff=0.6)
+        if near:
+            print("  did you mean " + ", ".join(near) + "?")
+        print("  `mdprint settings` lists every setting")
+        return 2
+
+    job = job_from_args(args)
+    style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
+    geom = resolve_geometry(job, style)
+    virtual = key in F.VIRTUAL_KEYS
+    var = field.var or ""
+    table = {name: (value, source)
+             for name, value, source in cssbuild.css_variables(job, style, geom)}
+
+    try:
+        job_value = F.get_value(job, key)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        job_value = None
+
+    preset_name = str(getattr(args, "preset", "") or "")
+    preset_sets_it = False
+    if preset_name:
+        try:
+            preset_job = store.get_preset(preset_name)
+            pv = F.get_value(preset_job, key)
+            default = F.spec_default(key)
+            preset_sets_it = (str(pv) not in ("", "None")
+                              and str(pv) != str(default)
+                              and str(pv) == str(job_value))
+        except (KeyError, AttributeError, TypeError, ValueError):
+            preset_sets_it = False
+
+    css_value, css_source = table.get(var, (None, "")) if var else (None, "")
+    if virtual:
+        value_text = _explain_value(job_value)
+    elif var and css_source:
+        value_text = css_value
+    else:
+        value_text = _explain_value(job_value)
+        css_source = css_source or ""
+
+    layer = _explain_layer(css_source=css_source, job_value=job_value,
+                           spec_default=F.spec_default(key), preset_name=preset_name,
+                           preset_sets_it=preset_sets_it, style_id=style.id, virtual=virtual)
+
+    print(f"{key}  —  {field.label}")
+    print(f"  value in force   {value_text}")
+    print(f"  decided by       {layer}")
+    if var:
+        print(f"  css variable     {var}")
+    default = F.spec_default(key)
+    if default not in ("", None):
+        print(f"  spec default     {default}")
+    if field.choices:
+        print(f"  choices          {' | '.join(field.choices)}")
+
+    if var:
+        print(f"\nwhat each catalogue style would give ({var}):")
+        from .styles import base_vars, load_styles
+        base = base_vars()
+        for s in load_styles(job.css.style_dir or None):
+            declared = s.var(var)
+            shown = declared if declared is not None else base.get(var)
+            origin = "style" if declared is not None else "base default"
+            mark = "   ← current" if s.id == style.id else ""
+            print(f"  {s.id:22} {_explain_value(shown):32} {origin}{mark}")
+    else:
+        print("\nwhat each catalogue style would give:")
+        print("  (no CSS variable — the stylesheets do not set this; it comes from the "
+              "job/spec alone)")
+
+    print("\nfront ends that expose it:")
+    print(f"  CLI      --set {key}=…" + (f"   [{field.kind}]" if field.kind else ""))
+    print(f"  serve    /set?{key}=…")
+    print(f"  TUI      a row in the “{field.tab}” tab")
+    print(f"  GUI      a row in the “{field.tab}” section")
+    return 0
+
+
+def cmd_build(args) -> int:
+    job = job_from_args(args)
+    if not job.inputs:
+        raise SystemExit("Please specify at least one Markdown file.")
+    if args.save_job:
+        job.save(args.save_job)
+        print(f"Job saved: {args.save_job}")
+
+    def progress(stage: str, detail: str = ""):
+        if not args.quiet:
+            print(f"  [{stage:9}] {detail}")
+
+    style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
+    results = pipeline.build_job(job, progress=progress, style=style)
+    errors = [r for r in results if not r.print_pdf]
+    for r in results:
+        if r.print_pdf:
+            print(f"\n{Path(r.source).name}: {r.summary()}")
+            for w in r.warnings:
+                print(f"  ! {w}")
+    if getattr(args, "proof", False):
+        _write_proof_sheets(job, results, style, quiet=args.quiet)
+    if getattr(args, "bundle", ""):
+        from . import bundle as bundle_mod
+        info = bundle_mod.build_bundle(args.bundle, job, results, style=style)
+        print(f"\nBundle: {info['path']}")
+        print(f"  {info['size']:,} bytes · {len(info['members'])} member(s)")
+        for name in info["members"]:
+            print(f"    {name}")
+    if args.json:
+        print(json.dumps([r.as_dict() for r in results], indent=2, ensure_ascii=False))
+    return 1 if errors else 0
+
+
+def cmd_watch(args) -> int:
+    """Rebuild whenever an input file changes — the edit loop."""
+    import time
+
+    job = job_from_args(args)
+    if not job.inputs:
+        raise SystemExit("Please specify at least one Markdown file.")
+    paths = [Path(p) for p in job.inputs]
+    for path in paths:
+        if not path.exists():
+            print(f"  ! {path} does not exist yet — waiting for it", file=sys.stderr)
+    interval = max(0.2, float(args.interval))
+    limit = max(0, int(args.iterations or 0))
+    print(f"Watching {len(paths)} file(s) every {interval:g}s"
+          + (f", stopping after {limit} build(s)" if limit else " — Ctrl+C to stop"))
+    seen: dict[str, tuple[int, int] | None] = {}
+    builds = 0
+    try:
+        while True:
+            state = _input_state(paths)
+            if state != seen:
+                seen = state
+                builds += 1
+                print(f"\n--- build {builds} — {time.strftime('%H:%M:%S')} ---")
+                try:
+                    cmd_build(args)
+                except SystemExit as exc:           # a bad job must not end the watch
+                    if exc.code not in (0, None):
+                        print(f"  ! build stopped: {exc}", file=sys.stderr)
+                except Exception as exc:            # noqa: BLE001 - keep watching
+                    print(f"  ! build failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+            if limit and builds >= limit:
+                break
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    return 0
+
+
+def cmd_print(args) -> int:
+    """Build the job, then send the imposed PDF to a printer at 100 % on the chosen paper."""
+    job = job_from_args(args)
+    if not job.inputs:
+        raise SystemExit("Please specify at least one Markdown file.")
+
+    def progress(stage: str, detail: str = ""):
+        if not args.quiet:
+            print(f"  [{stage:9}] {detail}")
+
+    style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
+    results = pipeline.build_job(job, progress=progress, style=style)
+    errors = [r for r in results if not r.print_pdf]
+    if getattr(args, "proof", False):
+        _write_proof_sheets(job, results, style, quiet=args.quiet)
+    reports = print_job_results(job, results, printer=args.printer,
+                                copies=args.copies, dry_run=args.show)
+    for report in reports:
+        if not report["ok"]:
+            print(f"  ! {report['message']}")
+            errors.append(report)
+            continue
+        if report["dry_run"]:
+            print(f"  would print ({report['tool']}): {report['command']}")
+            continue
+        print(f"  sent to the printer ({report['tool']}, paper {report['paper']}, 100 %): "
+              f"{report['pdf']}")
+        if report["tool"] == "shell":
+            print("  ! the system print verb cannot fix scale/paper — set the printer to "
+                  "actual size / DIN A4 / no booklet mode")
+    if args.json:
+        print(json.dumps([r.as_dict() for r in results], indent=2, ensure_ascii=False))
+    return 1 if errors else 0
+
+
+def cmd_check(args) -> int:
+    """Build with the type-area overlay, verify the imposition, write the report."""
+    from . import check as checkmod
+    job = job_from_args(args)
+    if not job.inputs:
+        raise SystemExit("Please specify at least one Markdown file.")
+
+    def progress(stage: str, detail: str = ""):
+        if not args.quiet:
+            print(f"  [{stage:9}] {detail}")
+
+    style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
+    sources = list(job.inputs)
+    if job.combine and len(sources) > 1:
+        sources = [sources[0]]          # one check over the merged document
+    reports = []
+    for index, source in enumerate(sources, start=1):
+        one = copy.deepcopy(job)
+        one.inputs = list(job.inputs) if job.combine else [source]
+        report = checkmod.run(one, source, level=args.level, out_dir=args.out or None,
+                              report=not args.no_report, style=style, progress=progress,
+                              fail_on_warning=bool(getattr(args, "fail_on_warning", False)))
+        reports.append(report)
+        print()
+        print(checkmod.report_text(report))
+    if args.json:
+        payload = reports[0].as_dict() if len(reports) == 1 else [r.as_dict() for r in reports]
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    return 0 if all(r.passed for r in reports) else 1
+
+
+def cmd_serve(args) -> int:
+    """Serve the plan, the settings and a build over HTTP.
+
+    The one front end a handheld can reach: the plan as text, `/set?key=value` to change a
+    setting, `/build` to render and report (page counts, fonts, warnings), `/pdf` for the file.
+    """
+    from . import serve as servemod
+
+    job = job_from_args(args)
+    if not job.inputs:
+        raise SystemExit("Please specify at least one Markdown file.")
+    servemod.run(job, host=args.host, port=int(args.port), pages=int(args.pages or 0),
+                 style_dir=getattr(args, "style_dir", "") or "",
+                 printer=getattr(args, "printer", None),
+                 copies=max(1, int(getattr(args, "copies", 1) or 1)))
+    return 0
+
+
+def cmd_plan(args) -> int:
+    """Show the sheet map without rendering (fast geometry check).
+
+    `--json` prints the same plan `serve`'s `/plan.json` returns, so a script can read the
+    sheet count, the blanks and the warnings without a render.
+    """
+    job = job_from_args(args)
+    style = get_style(job.css.style_id, args.style_dir)
+    geom = resolve_geometry(job, style)
+    pages_source = "specified on the command line"
+    if str(args.pages).strip().lower() in ("auto", "gezaehlt", "count"):
+        if not job.inputs:
+            print("--pages auto needs a Markdown file")
+            return 2
+        pages, how = pipeline.count_logical_pages(job, job.inputs[0], style=style)
+        if how == "zu_gross":
+            print(f"document too large for counting (>{pipeline.COUNT_MAX_CHARS} characters); "
+                  f"specify --pages N")
+            return 2
+        pages_source = f"counted from the document ({how})"
+        if not args.json:
+            print(f"document: {pages} logical pages ({how})")
+    else:
+        pages = int(args.pages) or 16
+    info = planinfo.plan_dict(job, style, geom, pages, pages_source=pages_source)
+    if args.json:
+        print(json.dumps(info, indent=2, ensure_ascii=False))
+        return 0
+    plan = planinfo.build_plan(job, geom, pages)
+    print(geom.describe())
+    print()
+    print(planinfo.summary_line(info))
+    if plan is not None:
+        print()
+        print(plan_text(plan))
+        print()
+        from .impose import assembly_instructions
+        print(assembly_instructions(plan, job))
+    if info["warnings"]:
+        print()
+        print("Warnings")
+        for warning in info["warnings"]:
+            print(f"  - {warning}")
+    if args.svg and plan is not None:
+        from . import svgexport
+        written = svgexport.export_svg(plan, args.svg, job,
+                                       show_type_area=bool(args.svg_type_area))
+        print()
+        print(f"Sheet map written: {written}")
+    return 0
+
+
+def cmd_styles(args) -> int:
+    if args.json:
+        print(json.dumps([s.as_dict() for s in load_styles(args.style_dir)],
+                         indent=2, ensure_ascii=False))
+    else:
+        print(style_table(args.style_dir))
+    return 0
+
+
+def cmd_fonts(args) -> int:
+    """Search the installed fonts and manage favourites."""
+    from . import fonts
+    changed = False
+    for name in args.fav or []:
+        print(("added to favourites: " if fonts.add_favourite(name)
+               else "already a favourite: ") + name)
+        changed = True
+    for name in args.unfav or []:
+        print(("removed from favourites: " if fonts.remove_favourite(name)
+               else "not a favourite: ") + name)
+        changed = True
+    if changed and not (args.query or args.mono or args.kind or args.favourites):
+        return 0
+    pool = fonts.installed() + fonts.folder_families(args.font_dir)
+    rows = fonts.search(" ".join(args.query), families=pool, kind=args.kind,
+                        mono=True if args.mono else None,
+                        favourites_only=args.favourites)
+    if args.favourites:                       # keep favourites that are no longer installed
+        have = {r.name.lower() for r in rows}
+        rows += [f for f in fonts.favourite_families()
+                 if f.name.lower() not in have and not args.query]
+    stars = {n.lower() for n in fonts.favourite_names()}
+    if args.json:
+        print(json.dumps([{"family": f.name, "kind": f.kind, "monospace": f.mono,
+                           "source": f.source, "favourite": f.name.lower() in stars,
+                           "css": f.stack} for f in rows], indent=2, ensure_ascii=False))
+        return 0
+    for fam in rows:
+        mark = "*" if fam.name.lower() in stars else " "
+        note = {"folder": "  (font folder)", "missing": "  (not installed)"}.get(fam.source, "")
+        print(f"{mark} {fam.name:<34} {fam.kind:<11}{note}")
+    print(f"{len(rows)} font(s)" + ("" if not args.query else f" matching '{' '.join(args.query)}'")
+          + f" · {len(stars)} favourite(s) · * = favourite")
+    return 0
+
+
+def cmd_presets(args) -> int:
+    """List every preset (built-ins plus your own) with its effective geometry."""
+    from . import presets as store
+    names = store.all_presets()
+    if getattr(args, "json", False):
+        print(json.dumps({n: store.as_blob(j) for n, j in names.items()},
+                         indent=2, ensure_ascii=False))
+        return 0
+    print(f"Preset file: {store.store_path()}\n")
+    for name, job in sorted(names.items()):
+        kind = "built-in" if store.is_builtin(name) else "own"
+        try:
+            g = resolve_geometry(job, get_style(job.css.style_id or None,
+                                                job.css.style_dir or None))
+            geom = (f"{g.sheet_paper} {g.cols}x{g.rows} "
+                    f"{g.page_w_mm:.1f}x{g.page_h_mm:.1f}mm  "
+                    f"{store.columns_text(g.content_columns)}"
+                    f"{' duplex' if g.duplex else ''}")
+        except Exception as exc:
+            geom = f"(geometry not resolvable: {exc})"
+        print(f"{name:20} {kind} {job.mode:10} {geom}")
+    print("\nApply presets:  mdprint build FILE.md --preset NAME [--columns 3 …]")
+    print("Own presets:    mdprint preset-save NAME … · preset-delete NAME")
+    return 0
+
+
+def cmd_locks(args) -> int:
+    """Show or change which fields a preset may not overwrite."""
+    from . import presets as store
+    from .tui import fields as F
+    locked = store.load_locks()
+    for key in args.lock or []:
+        if key not in F.FIELDS_BY_KEY:
+            print(f"unknown field: {key}")
+            return 2
+        locked.add(key)
+    for key in args.unlock or []:
+        locked.discard(key)
+    if args.clear:
+        locked.clear()
+    if args.lock or args.unlock or args.clear:
+        store.save_locks(locked)
+        print(f"Locks saved: {store.locks_path()}")
+    print(f"{len(locked)} field(s) locked:")
+    for key in sorted(locked):
+        field = F.FIELDS_BY_KEY.get(key)
+        label = field.label if field else "?"
+        value = ""
+        try:
+            value = f"  (current: {F.get_value(store.default_job(), key)})"
+        except (AttributeError, KeyError, TypeError, ValueError):
+            pass                          # a key with no readable value still prints its row
+        print(f"  {key:32} {label}{value}")
+    if not locked:
+        print("  — none: presets overwrite every value again")
+    print("\nLocks apply in the GUI and TUI (“locked” next to the field). "
+          "The CLI stays explicit:\nflags always win, locks are not applied there.")
+    return 0
+
+
+def cmd_swatch(args) -> int:
+    """Render style swatches to disk (the GUI does this in the background)."""
+    from . import presets as store
+    from . import swatch
+    job = store.get_preset(args.preset) if args.preset else store.default_job()
+    if args.paper:
+        job.sheet.paper = args.paper
+    if args.columns:
+        job.content.columns = args.columns
+    cache = (Path(args.out) if args.out
+             else cachelib.cache_dir() / "swatches")
+    styles = load_styles(args.style_dir or None)
+    needle = (args.style or "").strip().lower()
+    wanted = [s for s in styles
+              if not needle or needle in
+              f"{s.id} {s.name} {s.family} {' '.join(s.tags)}".lower()]
+    if not wanted:
+        print("no matching style found")
+        return 2
+
+    def progress(style_id, info):
+        if isinstance(info, str):
+            print(f"  {style_id:22} {info}")
+        else:
+            print(f"  {style_id:22} {info * 1000:6.0f} ms")
+
+    swatch.prewarm(job, cache, wanted, progress=progress)
+    print(f"\nStyle samples: {cache}")
+    print(swatch.sample_path(cache))
+    return 0
+
+
+def cmd_preset_save(args) -> int:
+    """Save the job described by the given options as a named preset."""
+    from . import presets as store
+    args.job = getattr(args, "job", "") or ""
+    job = job_from_args(args)
+    job.inputs = []                      # a preset never carries the file list
+    path = store.save_preset(args.name, job)
+    print(f"Preset saved: {args.name} → {path}")
+    print(f"  {store.describe(args.name, store.capture(job))}")
+    return 0
+
+
+def cmd_preset_delete(args) -> int:
+    from . import presets as store
+    if store.delete_preset(args.name):
+        print(f"Preset deleted: {args.name}")
+        return 0
+    if store.is_builtin(args.name):
+        print(f"“{args.name}” is a built-in preset (read-only) – "
+              f"nothing deleted.")
+        return 1
+    print(f"Preset not found: {args.name}")
+    return 1
+
+
+def cmd_preset_import(args) -> int:
+    from . import presets as store
+    touched = store.import_presets(args.path, overwrite=not args.keep)
+    print(f"{len(touched)} preset(s) imported: {', '.join(touched) or '—'}")
+    return 0 if touched else 1
+
+
+def cmd_preset_export(args) -> int:
+    from . import presets as store
+    out = store.export_presets(args.path, names=args.name or None)
+    print(f"Presets exported: {out}")
+    return 0
+
+
+def cmd_audit(args) -> int:
+    """Print the project's own measurements; exit non-zero only when a threshold is exceeded."""
+    from . import audit
+    data = audit.run()
+    if getattr(args, "json", False):
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+    else:
+        print(audit.text_report(data))
+    return 0 if data["ok"] else 1
+
+
+def cmd_doctor(args) -> int:
+    from . import audit
+    info = pipeline.doctor()
+    try:
+        audit_data = audit.run()
+    except Exception:
+        audit_data = {"failures": None}
+    print(_health_line(info, audit_data))
+    print()
+    for k, v in info.items():
+        print(f"{k:12} {v}")
+    return 0 if info.get("browser") and info.get("styles") else 2
+
+
+def cmd_cache(args) -> int:
+    """Show and shrink the scratch cache (previews, style samples, browser profiles)."""
+    root = cachelib.cache_dir(args.dir or None)
+    before = cachelib.stats(root)
+    report = None
+    if args.clear:
+        report = cachelib.clear(root)
+    elif args.prune:
+        report = cachelib.prune(root, budget_mb=args.max_mb)
+    after = cachelib.stats(root)
+    if args.json:
+        print(json.dumps({"before": before, "after": after, "report": report},
+                         ensure_ascii=False, indent=2))
+        return 0
+    print(f"Cache: {root}")
+    print(f"  {after['mb']:.1f} MB in {after['files']} files")
+    for kind, bucket in sorted(after["kinds"].items()):
+        print(f"    {kind:9} {bucket['mb']:7.1f} MB  {bucket['files']:5} files")
+    if report is not None:
+        print("  " + cachelib.describe(report))
+    elif before["mb"] > args.max_mb:
+        print(f"  over budget ({args.max_mb:.0f} MB) – `mdprint cache --prune` cleans up")
+    if not args.stats:
+        print("  Actions: --prune (delete the oldest) · --clear (delete everything)")
+    return 0
+
+
+def cmd_diff(args) -> int:
+    """Compare two finished PDFs: exit 0 identical, 1 differ, 2 a file cannot be read."""
+    from . import pdfdiff
+    infos = [pdfdiff.read_pdf(p) for p in args.pdfs]
+    broken = [info for info in infos if not info.ok]
+    if broken:
+        for info in broken:
+            print(f"cannot read {info.path}: {info.error}", file=sys.stderr)
+        if args.json:
+            print(json.dumps({"error": "unreadable",
+                              "files": [info.as_dict() for info in infos]},
+                             indent=2, ensure_ascii=False))
+        return 2
+    result = pdfdiff.compare(infos[0], infos[1])
+    if args.json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        _print_diff_report(result)
+    return 0 if result["identical"] else 1
+
+
+def cmd_printlog(args) -> int:
+    """Read the print-run log back: the builds and the actual prints, oldest first."""
+    from . import printlog
+    path = printlog.log_path()
+    tail = int(getattr(args, "tail", 20) or 0)
+    records = printlog.read(tail=tail)
+    if args.json:
+        print(json.dumps({"path": str(path), "records": records},
+                         indent=2, ensure_ascii=False))
+        return 0
+    print(f"Print log: {path}")
+    if not records:
+        print("  no entries yet \u2014 build or print once to start the log")
+        return 0
+    for record in records:
+        print("  " + printlog.describe(record))
+    print(f"  {len(records)} entr{'y' if len(records) == 1 else 'ies'}"
+          + (f" (last {tail})" if tail and len(records) == tail else ""))
+    return 0
+
+
+def cmd_preset_diff(args) -> int:
+    """Which settings two presets disagree about — both values shown.
+
+    Driven entirely off the field table (`mdprint/tui/fields.py`), the one list all four front
+    ends read, so a new setting shows up here without a second list to keep in step.  A value is
+    read through `fields.get_value`, so a virtual row (a view over two spec fields) compares too.
+    """
+    from . import presets as store
+    from .tui import fields as F
+
+    jobs: dict[str, object] = {}
+    for raw in (args.a, args.b):
+        try:
+            jobs[raw] = store.get_preset(raw)
+        except KeyError:
+            near = _preset_near_miss(raw)
+            print(f"no such preset: {raw}")
+            if near:
+                print("  did you mean " + ", ".join(near) + "?")
+            print("  `mdprint presets` lists every preset")
+            return 2
+    job_a, job_b = jobs[args.a], jobs[args.b]
+
+    differences: list[dict] = []
+    for field in F.FIELDS:
+        try:
+            value_a = F.get_value(job_a, field.key)
+            value_b = F.get_value(job_b, field.key)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue                      # a row with no readable value simply cannot disagree
+        if _setting_value_text(value_a) != _setting_value_text(value_b):
+            differences.append({"key": field.key, "label": field.label, "kind": field.kind,
+                                "a": _setting_value_text(value_a),
+                                "b": _setting_value_text(value_b)})
+
+    def label(name, job) -> str:
+        kind = store.kind_of(job=job, name=name)
+        origin = "built-in" if store.is_builtin(name) else "own"
+        return f"{name} ({origin}, {store.kind_text(kind)})"
+
+    if args.json:
+        print(json.dumps({"a": args.a, "b": args.b,
+                          "kinds": [store.kind_of(job=job_a, name=args.a),
+                                    store.kind_of(job=job_b, name=args.b)],
+                          "differences": differences, "count": len(differences)},
+                         indent=2, ensure_ascii=False))
+        return 0
+
+    print("mdprint preset diff")
+    print(f"  A: {label(args.a, job_a)}")
+    print(f"  B: {label(args.b, job_b)}")
+    print()
+    if not differences:
+        print("  no setting differs \u2014 the two presets agree on every field")
+        return 0
+    for item in differences:
+        print(f"  {item['key']:<32} ({item['label']}): {item['a']}  vs  {item['b']}")
+    print(f"\n  {len(differences)} setting(s) differ")
+    return 0
+
+
+def cmd_lint(args) -> int:
+    """Flag structure problems a reader will hit; exit non-zero on an error-class finding."""
+    from . import lint as lintlib
+    job = job_from_args(args)
+    paths = list(job.inputs)
+    if not paths:
+        raise SystemExit("Please specify at least one Markdown file.")
+    style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
+    findings = lintlib.lint_files(paths, job=job, style=style)
+    if args.json:
+        print(json.dumps([f.as_dict() for f in findings], indent=2, ensure_ascii=False))
+    else:
+        print(lintlib.report_text(findings, paths=paths))
+    return 1 if lintlib.has_errors(findings) else 0

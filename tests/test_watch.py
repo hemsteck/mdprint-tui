@@ -14,7 +14,7 @@ import time
 import unittest
 from pathlib import Path
 
-from mdprint import cli
+from mdprint import cli, cli_commands
 
 
 def _args(*argv: str):
@@ -56,11 +56,11 @@ class WatchLoopTest(unittest.TestCase):
         self.md = self.dir / "doc.md"
         self.md.write_text("# hello\n", encoding="utf-8")
         self.calls: list[int] = []
-        self._real_build = cli.cmd_build
-        cli.cmd_build = self._fake_build
+        self._real_build = cli_commands.cmd_build
+        cli_commands.cmd_build = self._fake_build
 
     def tearDown(self):
-        cli.cmd_build = self._real_build
+        cli_commands.cmd_build = self._real_build
         self._tmp.cleanup()
 
     def _fake_build(self, args) -> int:
@@ -100,7 +100,7 @@ class WatchLoopTest(unittest.TestCase):
             self.calls.append(len(self.calls) + 1)
             raise RuntimeError("renderer exploded")
 
-        cli.cmd_build = flaky
+        cli_commands.cmd_build = flaky
 
         def touch():
             time.sleep(0.3)
@@ -121,7 +121,7 @@ class WatchLoopTest(unittest.TestCase):
             self.calls.append(len(self.calls) + 1)
             raise SystemExit("no pages to impose")
 
-        cli.cmd_build = dying
+        cli_commands.cmd_build = dying
 
         def touch():
             time.sleep(0.3)

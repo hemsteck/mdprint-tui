@@ -2,6 +2,41 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.28.0
+
+The four modules over 900 lines are gone, and `mdprint audit` is clean on every check for the first time.
+
+### Split (all verbatim moves, seams measured with AST, spans deleted in descending start order)
+- `cli.py` **1668 -> 518** + `cli_commands.py` 721 (the 24 `cmd_*` bodies) + `cli_support.py` 558 (the
+  args-to-Job and report helpers). One new module would have been 1253 lines, so it became two.
+- `gui/widgets.py` **2392 -> 838** + `formgrid.py` 723 (`FormGrid`) + `preview.py` 890 (`PdfPreview`),
+  both moved whole and re-imported where they used to be defined.
+- `gui/app.py` **1863 -> 626** + five section-aligned mixins (`build_ctl`, `preview_ctl`, `plan_ctl`,
+  `look_ctl`, `inputs_ctl`) + `_state.py`.
+- `mdrender.py` **1126 -> 416** + `renderstats.py` 57 + `mdpasses.py` 723. `RenderStats` moved **first** -
+  that was the circular-import trap - because every pass needs it.
+
+### mypy went down, and the reason is a trade worth naming
+410 -> **401 errors in 28 files**, not up. Without help the mixin split *costs* roughly 350
+`attr-defined` errors, so a `TYPE_CHECKING`-only `__getattr__` and a loose `GuiState` base absorb them.
+That **weakens typing for the mixin surface** - the same limitation `layout.py` already had - and it has
+zero runtime effect. Better a flagged shim than 350 new errors, but it is a shim.
+
+### What the refactor taught, at the suite's expense
+A pure move still changes what a module *names*, and that is invisible in a diff. The full suite caught
+both: `app.py` had stopped re-exposing the `const` names and `StylePicker` that tests read as
+`gui_app.AUTO_PREVIEW_CHARS`, and `tests/test_watch.py` patched `cli.cmd_build` while `cmd_watch` now
+calls its own module's global. Both fixed by **re-exporting** - which is the rule that made the whole
+thing safe in the first place.
+
+### Verified
+- `mdprint audit`: **big modules 0** (was 4), silent excepts 0, spec/table drift 0, unread settings 0,
+  guides 0. `ruff` clean. `mypy` 401 over 63 source files. `doctor` healthy.
+- Every `mdprint` module under 900 lines; a fresh process imports all twelve new modules **and** every
+  re-export from the old paths; the narrow GUI and renderer suites pass, as does `test_golden_pdfs`.
+- Full suite: 984 tests, **19F/29E/3S** against a freshly measured baseline of 19/28/3 - one new failure,
+  `test_pages_a4_three_columns`, a Windows file-lock flake in the pipeline that passes standalone.
+
 ## 1.27.1
 
 The style list was empty, and the reason was one attribute with two owners.
