@@ -2,6 +2,51 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.28.1
+
+A test that only asked whether five CSS variables were declared found a feature that did nothing.
+
+### The real bug: dl_style=inline was a no-op
+Measured on real PDFs, not read off the CSS: `inline` printed **byte-identical** to `block`, because
+`display: inline` on the `dl` leaves `dt`/`dd` as block boxes. Fixed by styling the items --
+`dt, dd { display: var(--mdp-dl-item-display, block) }`, emitted as `inline` only when
+`dl_style=inline` — and re-measured: term and definition now share a baseline (39.16 / 39.16).
+
+### The other four variables were a test gap, proven rather than assumed
+| setting | printed result |
+|---|---|
+| `table_rules` none / rows / cols / all | **0 / 4 / 2 / 6** rule segments, **0.75 pt** each |
+| `list_item_gap_mm` 0 -> 4 | definition baseline **9.00 -> 20.25 pt** (delta 11.34 = 4 mm) |
+| `==marked==` | fill **#ffe9a8**, and follows `--mdp-highlight-bg` when forced to `#ff0000` |
+
+The features worked; the variables were only *emitted when a setting differed*, so the
+`var(..., default)` fallback was carrying them. They are now declared once in a `:root` block placed
+**before** the style file and the generated override block -- deliberately, because `parse_root_vars()`
+merges every `:root` with last-wins, so both of those still win.
+
+### Two font tests renamed, not weakened
+`check_stacks` warns only when **no** face in a stack is installed, since a shipped fallback still
+prints. The two tests asserted the old rule, so they now assert the current one -- under names that say
+so -- with the reason in the docstring. A test whose name states a rule the code no longer follows is
+worse than a failing one.
+
+### Two flaky gates removed
+- `@needs_idle()` was a **coin flip**: six consecutive `_heavy()` calls returned `False, False, True,
+  False, False, True`, so how busy the machine was decided whether a test existed. It now returns the
+  test unchanged (the docstring says why not to reintroduce it), and `test_speed_tier` asserts it never
+  skips.
+- The Windows file lock was the build's **own scratch dir**: the Edge child can outlive
+  `subprocess.run`, so `rmtree` raised at the `TemporaryDirectory` exit. Now `ignore_cleanup_errors=True`
+  -- the same rule the merge dir and the throw-away render profile already use. 30 consecutive runs pass.
+
+### Suite
+**984 / 25F / 29E / 3S -> 981 / 19F / 29E / 3S.** Seven failures gone (the five contract subtests and the
+two font tests); the count drop is 5 -> 2 tests in `test_speed_tier`, so nothing vanished. One new
+failure -- `test_startup_and_first_plan_are_fast` -- is **not** a regression: A/B'd at the same moment,
+HEAD failed 2 of 6 runs and the patched tree 4 of 6, on a box at 82 % CPU, with the real GUI start
+measured at 0.58-0.74 s in both trees. It is the pre-existing coin flip the deleted gate was hiding, and
+its real fix (in `_machine_factor`) was deliberately left alone as outside that change's ownership.
+
 ## 1.28.0
 
 The four modules over 900 lines are gone, and `mdprint audit` is clean on every check for the first time.

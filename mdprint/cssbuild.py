@@ -378,6 +378,10 @@ def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
         out["--mdp-item-gap"] = f"{_fmt(float(c.list_item_gap_mm))}mm"
     if str(c.dl_style) in ("inline", "none"):
         out["--mdp-dl-display"] = str(c.dl_style)
+    if str(c.dl_style) == "inline":
+        # `display:inline` on the list alone changes nothing on paper: dt/dd are block boxes
+        # and each still starts a line (measured — identical baselines before this was added)
+        out["--mdp-dl-item-display"] = "inline"
     # keeps: `avoid` is what a printed page wants; the switch is there to turn it off
     out["--mdp-keep-heading"] = "avoid" if c.keep_headings_with_next else "auto"
     out["--mdp-keep-figure"] = "avoid" if c.keep_figures_together else "auto"

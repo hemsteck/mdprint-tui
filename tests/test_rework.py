@@ -12,7 +12,8 @@ from unittest import mock
 
 from tests.test_fonts import have_display
 
-# a style whose first-choice face is not installed → --mdp-body-font falls back
+# a style whose first choice is not installed, but whose second choice is: the chain
+# resolves to a real face, which is a substitution and not a missing font
 DISPLAY_STYLE = "09-swiss-minimal"
 
 
@@ -27,16 +28,31 @@ def isolate_env() -> dict:
 
 
 class FontWarningTest(unittest.TestCase):
-    def test_check_stacks_flags_only_a_missing_first_choice(self):
-        with mock.patch.object(__import__("mdprint").fonts, "installed",
-                               return_value=[__import__("mdprint").fonts.Family("Segoe UI")]):
-            from mdprint import fonts
+    def test_check_stacks_warns_only_when_no_face_in_the_stack_is_installed(self):
+        """A missing first choice is a substitution, not a defect.
+
+        Every catalogue style names a downloadable face first and an installed one second
+        ('Inter', 'Segoe UI', sans-serif): warning about the miss fired on nearly every
+        style while the page printed exactly the fallback the style intended.  What is a
+        defect is a stack whose *every* face is absent — the generic family then decides
+        and the print is not the one that was designed.  `stack_notes` keeps the
+        substitution visible without calling it a warning.
+        """
+        from mdprint import fonts
+        with mock.patch.object(fonts, "installed",
+                               return_value=[fonts.Family("Segoe UI")]):
             self.assertEqual(fonts.check_stacks(
-                {"body text": '"Inter", "Segoe UI", sans-serif'}),
-                ["'Inter' is not installed — the body text will render in "
-                 "'Segoe UI' instead"])
+                {"body text": '"Inter", "Segoe UI", sans-serif'}), [])
             self.assertEqual(fonts.check_stacks({"body text": '"Segoe UI", sans-serif'}), [])
             self.assertEqual(fonts.check_stacks(None), [])
+            self.assertEqual(
+                fonts.check_stacks({"body text": '"Inter", "NoSuchFace", sans-serif'}),
+                ["none of 'Inter', 'NoSuchFace' is installed — the body text will "
+                 "render in a generic family instead"])
+            # the missing first choice is still reported, as an informational note
+            self.assertEqual(
+                fonts.stack_notes({"body text": '"Inter", "Segoe UI", sans-serif'}),
+                ["body text: 'Inter' is not installed, using 'Segoe UI'"])
 
 
 @unittest.skipUnless(have_display(), "no display for Tk")
@@ -75,16 +91,29 @@ class GuiReworkTest(unittest.TestCase):
         self.assertFalse(self.app.preset_strips["Sheet"].lbl.cget("text"),
                          "a freshly applied preset is not 'modified'")
 
-    # ---- item 3: font-fallback rows are flagged in the CSS-variable table
-    def test_a_missing_first_font_is_flagged_in_the_variable_table(self):
+    # ---- item 3: font rows whose whole stack is missing are flagged in the variable table
+    def test_a_font_stack_with_no_installed_face_is_flagged_in_the_gui(self):
+        """The flag means "this row resolves to a generic family", not "the first face is new".
+
+        The old reading was the other way round: a style whose first choice was missing got
+        flagged even though its fallback was installed and printed.  `09-swiss-minimal` asks
+        for Inter, then Segoe UI — Segoe UI is installed, so its row must stay clean; a stack
+        with nothing installed at all is the defect and must be flagged.
+        """
         self.app.job.css.style_id = DISPLAY_STYLE
         self.app._collect()
         self.app.style = __import__("mdprint").styles.get_style(DISPLAY_STYLE, None)
         self.app._refresh_vars(force=True)
         tags = {self.app.tree_vars.item(i, "text"): str(self.app.tree_vars.item(i, "tags"))
                 for i in self.app.tree_vars.get_children()}
+        self.assertNotIn("font-missing", tags.get("--mdp-body-font", ""),
+                         "an installed fallback is what the style designed for")
+        self.app.job.content.body_font = '"Inter", "No Such Face", sans-serif'
+        self.app._refresh_vars(force=True)
+        tags = {self.app.tree_vars.item(i, "text"): str(self.app.tree_vars.item(i, "tags"))
+                for i in self.app.tree_vars.get_children()}
         self.assertIn("font-missing", tags.get("--mdp-body-font", ""),
-                      "Inter is not installed, so the body-font fallback is surfaced")
+                      "nothing in this stack exists, so the generic family decides")
 
     # ---- item 6: prewarm respects the environment and the idle gate
     def test_prewarm_is_off_in_the_test_harness(self):

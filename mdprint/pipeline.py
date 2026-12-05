@@ -238,7 +238,15 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     print_pdf = _unique(outdir / f"{base}.pdf")
     reader_pdf = _unique(outdir / f"{base}_Leseseiten.pdf")
 
-    with tempfile.TemporaryDirectory(prefix="mdprint_") as tmp:
+    # The scratch dir holds `input.html` and the browser's `raw.pdf`.  On Windows an Edge
+    # child can still hold either when this block exits (the renderer is done, the mapped
+    # file is not released yet), and `shutil.rmtree` then raises
+    # `PermissionError: [WinError 32]` from *this* line — intermittent, load-dependent,
+    # and nothing to do with the PDF in the output folder.  Same rule as the merge dir
+    # below and render.py's throw-away profile: a leftover scratch file must not fail a
+    # finished build (the OS cleans %TEMP% eventually).
+    with tempfile.TemporaryDirectory(prefix="mdprint_",
+                                     ignore_cleanup_errors=True) as tmp:
         tmpdir = Path(tmp)
         html_path = tmpdir / "input.html"
         raw_pdf = tmpdir / "raw.pdf"

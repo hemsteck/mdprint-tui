@@ -443,6 +443,25 @@ td, th { border-block-start: var(--mdp-table-rule-h, none);
          border-inline-start: var(--mdp-table-rule-v, none); }
 li + li { margin-top: var(--mdp-item-gap, 0); }
 dl { display: var(--mdp-dl-display, block); }
+/* ...and a `dl` alone is not enough: block children of an inline box still start their own
+   line, so `inline` printed exactly like `block` until the items themselves were inline
+   (measured on a real build — the two versions' term/definition baselines were identical). */
+dt, dd { display: var(--mdp-dl-item-display, block); }
+/* The four switches above — plus the Obsidian `==mark==` background — are *declared* here,
+   next to the rules that read them.  A `var()` that is only used and never set leaves the
+   variable table without a row and a style with nothing it can retune; the fallbacks keep
+   working, but they were the only source.  A second :root block is deliberate:
+   `parse_root_vars()` merges every :root block (last wins), and this one sits before the
+   style file and the job's generated override block, so both still win over these values.
+   `style` remains a real choice: it emits nothing and these defaults apply. */
+:root {
+  --mdp-table-rule-h: none;       /* rows: a rule above every cell (set: 1px solid …) */
+  --mdp-table-rule-v: none;       /* cols: a rule left of every cell */
+  --mdp-item-gap: 0;              /* space between two items of the same list */
+  --mdp-dl-display: block;        /* definition list: block | inline | none */
+  --mdp-dl-item-display: block;   /* inline: dt/dd must flow, or the list stays stacked */
+  --mdp-highlight-bg: #ffe9a8;    /* ==marked== background */
+}
 section.footnotes ol, ol.footnotes-list { list-style-type: var(--mdp-footnote-numbers, decimal); }
 .footnotes-sep { display: var(--mdp-footnote-sep, block); }
 figure.mdp-code-figure { margin: var(--mdp-block-gap) 0; }
