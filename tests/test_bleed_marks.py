@@ -8,6 +8,7 @@ new, countable, and — asserted, not eyeballed — never intersect the trim rec
 A job that leaves both settings alone must produce exactly the sheet it produced before they
 existed, which is why the default case checks the boxes *and* the path count.
 """
+import hashlib
 import sys
 import tempfile
 import unittest
@@ -18,7 +19,8 @@ sys.path.insert(0, str(ROOT))
 
 import pymupdf as fitz  # noqa: E402
 
-from mdprint import geometry, impose, marks, presets  # noqa: E402
+from mdprint import geometry, impose, marks, pipeline, presets  # noqa: E402
+from mdprint import render as render_mod  # noqa: E402  (the local `render` helper shadows it)
 from mdprint.paper import PT_PER_MM  # noqa: E402
 from mdprint.spec import CROP_MARKS, Job, SheetSpec  # noqa: E402
 from mdprint.styles import get_style  # noqa: E402
@@ -397,6 +399,124 @@ class EdgeCaseTest(unittest.TestCase):
                     self.assertAlmostEqual(page.trimbox.width, paper, places=2)
             finally:
                 doc.close()
+
+
+def render_ok() -> bool:
+    """Is there a Chromium/Edge for a real end-to-end build?"""
+    return render_mod.find_browser() is not None
+
+
+@unittest.skipUnless(render_ok(), "no Chromium/Edge for PDF rendering")
+class PagesModeBleedTest(unittest.TestCase):
+    """`pages` mode copies the logical PDF — a bleed must send it through the imposition.
+
+    The copy is the fast path that keeps the links, and it is only correct while the sheet is
+    not grown.  Before this class existed a pages-mode job with a bleed produced a file
+    *identical* to the same job without one: an unbled sheet, with no warning.
+    """
+
+    SAMPLE = ROOT / "tests" / "fixtures" / "sample.md"
+    bleed = 3.0
+    bleed_pt = bleed * PT_PER_MM
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cls.plain = cls.build(root / "plain", 0.0, "off")
+        cls.bled = cls.build(root / "bled", cls.bleed, "full")
+        # the paper the plan imposes on — the plain copy can sit a fraction of a point off it
+        # when the browser rounds the A4 page, which is why it is measured from geometry
+        cls.geom = geometry.resolve(presets.get_preset("a4-1seite"), get_style(None))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    @classmethod
+    def build(cls, outdir: Path, bleed: float, crop: str) -> Path:
+        job = presets.get_preset("a4-1seite")
+        job.inputs = [str(cls.SAMPLE)]
+        job.output_dir = str(outdir)
+        job.sheet.bleed_mm = bleed
+        job.sheet.crop_marks = crop
+        result = pipeline.build_file(job, cls.SAMPLE, style=get_style(None),
+                                     emit_extras=False, base="pages-mode")
+        return Path(result.print_pdf)
+
+    @staticmethod
+    def boxes(pdf: Path) -> dict:
+        doc = fitz.open(str(pdf))
+        try:
+            page = doc[0]
+            return {"media": page.mediabox, "trim": page.trimbox,
+                    "trim_box": doc.xref_get_key(page.xref, "TrimBox")[0],
+                    "pages": doc.page_count}
+        finally:
+            doc.close()
+
+    @staticmethod
+    def digest(pdf: Path) -> str:
+        """Page boxes, text and path count: the silent copy would give the same digest."""
+        doc = fitz.open(str(pdf))
+        h = hashlib.sha256()
+        try:
+            for page in doc:
+                h.update(repr((tuple(round(v, 2) for v in page.mediabox),
+                               tuple(round(v, 2) for v in page.trimbox))).encode())
+                h.update(page.get_text("text").encode("utf-8"))
+                h.update(repr(len(page.get_drawings())).encode())
+        finally:
+            doc.close()
+        return h.hexdigest()
+
+    @staticmethod
+    def toc(pdf: Path) -> list:
+        doc = fitz.open(str(pdf))
+        try:
+            return doc.get_toc()
+        finally:
+            doc.close()
+
+    def test_the_bled_sheet_is_the_paper_plus_two_bleeds(self):
+        bled = self.boxes(self.bled)
+        paper_w = self.geom.sheet_w_mm * PT_PER_MM
+        paper_h = self.geom.sheet_h_mm * PT_PER_MM
+        self.assertAlmostEqual(bled["media"].width, paper_w + 2 * self.bleed_pt, places=2)
+        self.assertAlmostEqual(bled["media"].height, paper_h + 2 * self.bleed_pt, places=2)
+        self.assertEqual((bled["media"].x0, bled["media"].y0), (0.0, 0.0))
+        plain = self.boxes(self.plain)
+        # the copy the fast path writes is that same paper (within the renderer's rounding)
+        self.assertAlmostEqual(plain["media"].width, paper_w, delta=0.5)
+        self.assertAlmostEqual(plain["media"].height, paper_h, delta=0.5)
+
+    def test_the_trim_box_is_the_paper_at_the_bleed_offset(self):
+        bled = self.boxes(self.bled)
+        self.assertAlmostEqual(bled["trim"].width, self.geom.sheet_w_mm * PT_PER_MM, places=2)
+        self.assertAlmostEqual(bled["trim"].height, self.geom.sheet_h_mm * PT_PER_MM, places=2)
+        self.assertAlmostEqual(bled["trim"].x0, self.bleed_pt, places=2)
+        self.assertAlmostEqual(bled["trim"].y0, self.bleed_pt, places=2)
+        self.assertAlmostEqual(bled["media"].width - bled["trim"].x1,
+                               self.bleed_pt, places=2)
+
+    def test_a_default_pages_job_still_writes_no_boxes(self):
+        plain = self.boxes(self.plain)
+        self.assertEqual(plain["trim_box"], "null", "the fast path must stay untouched")
+        self.assertEqual(plain["trim"], plain["media"])
+
+    def test_the_bled_build_is_not_the_unbled_copy(self):
+        """Guard on the guard: a regression to the fast path yields the same document."""
+        self.assertNotEqual(self.digest(self.plain), self.digest(self.bled))
+        self.assertEqual(self.boxes(self.plain)["pages"], self.boxes(self.bled)["pages"])
+
+    def test_only_the_bled_build_goes_through_the_imposition(self):
+        """The copy keeps chapter bookmarks flat; an imposed sheet nests them under its face."""
+        plain, bled = self.toc(self.plain), self.toc(self.bled)
+        self.assertTrue(plain and bled)
+        self.assertFalse(any("Sheet" in entry[1] for entry in plain),
+                         [entry[1] for entry in plain])
+        self.assertTrue(any("Sheet" in entry[1] for entry in bled),
+                        [entry[1] for entry in bled])
 
 
 if __name__ == "__main__":

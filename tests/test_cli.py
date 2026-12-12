@@ -184,5 +184,70 @@ class CliTest(unittest.TestCase):
         self.assertIn("no matching style", out)
 
 
+class SetLayerTest(unittest.TestCase):
+    """`--set` must still apply when a preset or a job file supplies the base.
+
+    The documented layers are defaults < preset < job file < ``--set`` < an explicit flag.
+    The preset/job branches of `job_from_args` used to return before `apply_sets` ran, so
+    every ``--set`` given together with ``--preset``/``--job`` was silently dropped.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old = os.environ.get("MDPRINT_PRESETS")
+        self._old_locks = os.environ.get("MDPRINT_LOCKS")
+        os.environ["MDPRINT_PRESETS"] = str(Path(self._tmp.name) / "presets.json")
+        os.environ["MDPRINT_LOCKS"] = str(Path(self._tmp.name) / "locks.json")
+
+    def tearDown(self):
+        for key, old in (("MDPRINT_PRESETS", self._old),
+                         ("MDPRINT_LOCKS", self._old_locks)):
+            if old is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = old
+        self._tmp.cleanup()
+
+    def plan(self, *argv: str) -> tuple[int, str]:
+        return run_cli("plan", "example.md", *argv)
+
+    def job_file(self) -> Path:
+        path = Path(self._tmp.name) / "job.json"
+        presets.get_preset("a4-1sheet").save(path)
+        return path
+
+    def test_set_applies_on_top_of_a_preset(self):
+        code, out = self.plan("--preset", "a4-1sheet", "--set", "content.columns=3")
+        self.assertEqual(code, 0, out)
+        self.assertIn("(3 columns)", out)
+
+    def test_set_applies_on_top_of_a_job_file(self):
+        code, out = self.plan("--job", str(self.job_file()), "--set", "content.columns=3")
+        self.assertEqual(code, 0, out)
+        self.assertIn("(3 columns)", out)
+
+    def test_an_explicit_flag_beats_set(self):
+        code, out = self.plan("--preset", "a4-1sheet", "--set", "content.columns=3",
+                              "--columns", "2")
+        self.assertEqual(code, 0, out)
+        self.assertIn("(2 columns)", out)
+
+    def test_an_explicit_flag_beats_set_on_a_job_file(self):
+        code, out = self.plan("--job", str(self.job_file()), "--set", "content.columns=3",
+                              "--columns", "2")
+        self.assertEqual(code, 0, out)
+        self.assertIn("(2 columns)", out)
+
+    def test_a_typo_still_suggests_the_near_miss_with_a_preset(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.plan("--preset", "a4-1sheet", "--set", "content.table_rule=cols")
+        self.assertIn("content.table_rules", str(caught.exception))
+
+    def test_a_typo_still_suggests_the_near_miss_with_a_job_file(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.plan("--job", str(self.job_file()), "--set", "content.table_rule=cols")
+        self.assertIn("content.table_rules", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,46 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.29.1
+
+The three defects the bleed work surfaced, fixed and measured.
+
+### Bleed was silently skipped in `pages` mode
+`build_file`'s fast path copies the logical PDF straight through when the plan needs no imposition, so
+a bleed or crop-mark job in pages mode produced an unbled sheet with no warning. It now stands aside
+when the sheet will grow. Measured on A4, bleed 3 mm + `crop_marks=full`: MediaBox
+`[0 0 594.960 841.920]` (defaults, no TrimBox key) vs `[0 0 612.283 858.898]` with TrimBox
+`[8.504 8.504 603.779 850.394]` — exactly 210x297 mm of trim inside 216x303 mm of media — and 12 extra
+mark paths. A SHA-256 of page boxes + text + path counts now differs between the two builds; before
+the fix they were **identical** (`68afee6f…`).
+A trap worth recording: `any(impose.bleed_settings(job))` is wrong because the `"off"` style string is
+truthy — the helper's third return value is the grown margin, and that is what the condition tests.
+`test_combine` and `test_page_labels` caught the wrong version.
+
+### `check` clipped in trim coordinates on a grown media box
+Each planned cell rect is now offset by the same margin `marks.grow` applies, so `mdprint check` on a
+bled booklet reports **PASS — 1 cell correct, 15 blank, 0 deviating** where it previously said
+`FAIL — DEVIATIONS (1)`, reading `planned 5 found '1'`. With no bleed the inset is 0, so non-bled
+measurements are unchanged.
+
+### `--set` was silently ignored with `--preset` or `--job`
+`job_from_args` returned before `apply_sets` ran, so `--preset x --set sheet.bleed_mm=3` built without
+the set — which is how this was found. Sets now apply to the loaded preset or job before the explicit
+flags are layered on, giving the documented precedence **defaults < preset < job file < `--set` <
+explicit flag**. Six tests cover both routes, the flag-wins case, and the near-miss suggestion for a
+typo; on the pristine tree four of the six fail, so they are genuine guards. `serve` never used
+`job_from_args` and the TUI/GUI set rows individually, so no other front end had the bug.
+
+### Verified
+ruff clean; audit clean on all five checks; `tests.test_cli`, `tests.test_bleed_marks` and
+`tests.test_check` 80 tests OK; mypy **258** in 28 files on a clean run. Full suite 1063 tests, 16F/2E/3S
+— the same pre-existing Tk-environment failures, no new ones.
+
+### Known gap, not fixed here
+`plan --json` and `lint` say nothing about bleed or crop marks (`planinfo.py` and `lint.py` do not
+mention them), so a plan cannot warn that a job is about to print without bleed. That is the next
+small thing.
+
 ## 1.29.0
 
 Bleed, crop marks, creep, and a print preflight — the four things a print shop checks that this

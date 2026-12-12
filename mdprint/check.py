@@ -196,6 +196,13 @@ def verify_cells(job: Job, geom, print_pdf: str | Path, reader_pdf: str | Path,
     """
     reader = fitz.open(str(reader_pdf))
     sheets = fitz.open(str(print_pdf))
+    # A bled or crop-marked sheet grows around the trim: its media box starts at (0, 0), the
+    # trim starts `inset` in, and `marks.grow` translates the content stream by exactly that
+    # inset.  A clip rect built from the plan's cell (trim coordinates) would therefore
+    # measure a region `inset` off on such a sheet, so each planned cell is moved out by the
+    # same inset before it is read.  The inset is 0 for a default job, which keeps every
+    # measurement there unchanged.
+    _, _, inset = impose.bleed_settings(job)
     rows: list[CellCheck] = []
     try:
         index = 0
@@ -208,6 +215,9 @@ def verify_cells(job: Job, geom, print_pdf: str | Path, reader_pdf: str | Path,
                 for r, line in enumerate(face):
                     for c, number in enumerate(line):
                         rect = impose._cell_rect(geom, face_index, r, c, job)
+                        if inset:
+                            rect = fitz.Rect(rect.x0 + inset, rect.y0 + inset,
+                                             rect.x1 + inset, rect.y1 + inset)
                         found = norm(page.get_text("text", clip=rect))
                         # a slot is blank when the plan leaves it empty *or* when it
                         # points past the reading PDF (padding for the duplex pairing)

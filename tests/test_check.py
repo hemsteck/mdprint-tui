@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from mdprint import check, geometry, impose, overlay, presets, render
+from mdprint import check, geometry, impose, marks, overlay, presets, render
 from mdprint.spec import Job
 from mdprint.styles import get_style
 
@@ -193,6 +193,88 @@ class VerifyCellsTest(unittest.TestCase):
         self.assertEqual(sum(1 for r in rows if r.verdict == "FAIL"), 1)
 
 
+class VerifyCellsBleedTest(unittest.TestCase):
+    """A bled sheet is measured in the media box it actually has.
+
+    `marks.grow` enlarges the media box by the margin and translates the content with it, so a
+    clip rect in trim coordinates lands one margin off: every cell of a bled sheet read as a
+    deviation before this test existed.  The reader text sits in the bottom band the wrong clip
+    cuts away, which makes the failure unambiguous rather than a matter of margins.
+    """
+
+    bleed = 10.0
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.job = presets.get_preset("nup-4-handout")
+        self.job.sheet.bleed_mm = self.bleed
+        self.job.sheet.crop_marks = "off"
+        self.job.validate()
+        self.geom = geometry.resolve(self.job, STYLE)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def bled_sheet(self):
+        """(plan, sheet pdf, reader pdf): the plan imposed by hand into a grown A4 sheet."""
+        cell_w = self.geom.sheet_w_mm / self.geom.cols
+        cell_h = self.geom.sheet_h_mm / self.geom.rows
+        reader = self.dir / "reader.pdf"
+        doc = fitz.open()
+        try:
+            for number in (1, 2):
+                page = doc.new_page(width=cell_w * PT_PER_MM, height=cell_h * PT_PER_MM)
+                page.insert_text((10, cell_h * PT_PER_MM - 14),
+                                 f"SEITENANFANG Nummer {number}", fontsize=9)
+            doc.save(reader)
+        finally:
+            doc.close()
+
+        plan = impose.build_plan(4, self.geom, self.job)
+        bleed_pt, _, margin_pt = impose.bleed_settings(self.job)
+        src = fitz.open(str(reader))
+        sheet = self.dir / "sheet.pdf"
+        doc = fitz.open()
+        try:
+            for plan_sheet in plan.sheets[:1]:
+                for face_index, face in enumerate(plan_sheet.faces):
+                    page = doc.new_page(width=self.geom.sheet_w_mm * PT_PER_MM,
+                                        height=self.geom.sheet_h_mm * PT_PER_MM)
+                    for r, line in enumerate(face):
+                        for c, number in enumerate(line):
+                            if not number or number - 1 >= src.page_count:
+                                continue
+                            rect = impose._cell_rect(self.geom, face_index, r, c, self.job)
+                            page.show_pdf_page(rect, src, number - 1)
+                    marks.grow(doc, page, margin_pt=margin_pt, bleed_pt=bleed_pt)
+            doc.save(sheet)
+        finally:
+            doc.close()
+            src.close()
+        return plan, sheet, reader
+
+    def test_the_sheet_really_grew_around_the_trim(self):
+        _, sheet, _ = self.bled_sheet()
+        doc = fitz.open(str(sheet))
+        try:
+            page = doc[0]
+            self.assertAlmostEqual(page.mediabox.width,
+                                   self.geom.sheet_w_mm * PT_PER_MM
+                                   + 2 * self.bleed * PT_PER_MM, places=2)
+            self.assertAlmostEqual(page.trimbox.x0, self.bleed * PT_PER_MM, places=2)
+        finally:
+            doc.close()
+
+    def test_the_cells_are_read_in_media_coordinates(self):
+        plan, sheet, reader = self.bled_sheet()
+        rows = check.verify_cells(self.job, self.geom, sheet, reader, plan)
+        self.assertEqual(sum(1 for r in rows if r.verdict.startswith("match")), 2,
+                         [(c.row, c.col, c.verdict, c.found) for c in rows])
+        self.assertEqual(sum(1 for r in rows if r.verdict == "FAIL"), 0,
+                         [(c.row, c.col, c.verdict, c.found) for c in rows])
+
+
 class ReportTest(unittest.TestCase):
     def make(self, **kw) -> check.CheckReport:
         report = check.CheckReport(source="beispiel.md", overlay="all",
@@ -374,6 +456,21 @@ class CheckRunTest(unittest.TestCase):
             self.assertNotIn(tuple(round(c, 2) for c in overlay.CELL_COLOUR), colours,
                              "level 'area' must not draw cell outlines")
             self.assertIn(tuple(round(c, 2) for c in overlay.AREA_COLOUR), colours)
+        finally:
+            doc.close()
+
+    def test_a_bled_job_passes_the_imposition_proof(self):
+        """The clip rects follow the grown media box; without that every cell deviated."""
+        job = self.job()
+        job.sheet.bleed_mm = 3.0
+        job.sheet.crop_marks = "full"
+        report = check.run(job, self.SAMPLE, out_dir=self.dir / "bled")
+        self.assertTrue(report.passed, check.report_text(report))
+        self.assertEqual(report.bad, 0, check.report_text(report))
+        self.assertGreaterEqual(report.ok, 1)
+        doc = fitz.open(report.files["print"])
+        try:
+            self.assertAlmostEqual(doc[0].trimbox.x0, 3.0 * PT_PER_MM, places=2)
         finally:
             doc.close()
 

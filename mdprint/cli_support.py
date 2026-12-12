@@ -96,10 +96,18 @@ def apply_job_overrides(job: Job, args) -> Job:
 
 
 def job_from_args(args) -> Job:
-    """Build a Job from the CLI arguments, or from --job/--preset plus overrides."""
+    """Build a Job from the CLI arguments, or from --job/--preset plus overrides.
+
+    The layers, lowest first: defaults < a --preset < a --job file < ``--set`` < an
+    explicit flag.  With a preset or a job file the sets are applied to that base before the
+    'replay' flags are, so a ``--set`` overrides what the recipe said while a flag on the same
+    key still wins.  (Without either, the flags build the job and ``--set`` is applied last.)
+    """
     if getattr(args, "preset", "") and not args.job:
         from . import presets as store
-        job = apply_job_overrides(store.get_preset(args.preset), args)
+        job = store.get_preset(args.preset)
+        apply_sets(job, getattr(args, "sets", None))   # --set beats what the preset says
+        apply_job_overrides(job, args)      # …and an explicit flag beats --set
         job.inputs = [str(x) for x in args.inputs]
         if args.style:                      # empty default → keep the preset style
             job.css.style_id = args.style
@@ -109,7 +117,9 @@ def job_from_args(args) -> Job:
             job.output_dir = args.out
         return job
     if args.job:
-        job = apply_job_overrides(Job.load(args.job), args)
+        job = Job.load(args.job)
+        apply_sets(job, getattr(args, "sets", None))   # --set beats what the job file says
+        apply_job_overrides(job, args)      # …and an explicit flag beats --set
         if args.inputs:
             job.inputs = [str(x) for x in args.inputs]
         if args.style:                      # empty default → keep the saved style

@@ -342,7 +342,16 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             md, stats.get("frontmatter"), mode=job.mode, style=style.id)
         if entries:
             say("outline", f"{len(entries)} bookmarks")
-        if job.mode == "pages" and plan.padded == pages and not plan.cut_lines:
+        # Copying the logical PDF is the only way the links and page labels survive untouched
+        # — but it is only equivalent to an imposition while the sheet is *not* grown.  A
+        # bleed or crop marks need room outside the trim, and only `render_plan` grows the
+        # media box and moves the content out with it (`marks.grow`); copying would silently
+        # ship an unbled, unmarked sheet.  The margin (third value, in pt) is what the media
+        # box grows by: it is 0 for a default job, and the style string next to it is truthy
+        # even when it says "off", so the margin — not `any(...)` — is the test.
+        _, _, grown_by = impose.bleed_settings(job)
+        if (job.mode == "pages" and plan.padded == pages and not plan.cut_lines
+                and not grown_by):
             print_pdf.write_bytes(Path(logical).read_bytes())   # links preserved
             pdfops.apply_outline(print_pdf, entries, metadata=pdf_meta)
             result_sheets = plan.sheet_count
