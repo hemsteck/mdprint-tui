@@ -27,6 +27,15 @@ MARKS = ("none", "corners", "crosses")
 #: PDF page labels (/PageLabels).  "off" leaves every existing job's output exactly as it
 #: was; "frontmatter" labels the pages before the body i, ii, iii and restarts the body at 1.
 PAGE_LABELS = ("off", "frontmatter")
+#: Crop marks drawn in the margin *outside* the trim box.  "off" (the default) changes no
+#: existing job's output; "corner" is four L-marks at the page corners, "full" adds a register
+#: tick at each edge midpoint.  They need a margin: the sheet grows by the bleed, or by 3 mm
+#: when the bleed is smaller than a mark needs (see mdprint.marks).
+CROP_MARKS = ("off", "corner", "full")
+#: how far the sheet may grow beyond the paper for a bleed, in mm
+BLEED_MAX_MM = 10.0
+#: booklet creep is a nudge, not a re-layout: the innermost leaf moves at most this far
+CREEP_MAX_MM = 5.0
 
 
 def _f(value, default=None):
@@ -249,6 +258,9 @@ class SheetSpec:
     paper_thickness_mm: float = 0.0     # one sheet, for the spine estimate and creep
     creep_mm: float = 0.0               # booklet creep: shift of the innermost leaf (mm);
                                         # 0 + a thickness derives it from the leaf count
+    bleed_mm: float = 0.0               # printer's bleed: the media box grows by this much on
+                                        # every side, the trim box stays the paper size
+    crop_marks: str = "off"             # CROP_MARKS: marks outside the trim box
     signature_pages: int = 0            # booklet: pages per folded signature (0 = one)
     pad_to_even: bool = True            # blank page so duplex pairs stay aligned
     guides: str = "style"               # GUIDES
@@ -380,6 +392,12 @@ class Job:
             raise ValueError("flip must be 'short' or 'long'")
         if self.sheet.page_labels not in PAGE_LABELS:
             raise ValueError(f"page_labels must be one of {PAGE_LABELS}")
+        if self.sheet.crop_marks not in CROP_MARKS:
+            raise ValueError(f"crop_marks must be one of {CROP_MARKS}")
+        if not 0.0 <= float(self.sheet.bleed_mm or 0.0) <= BLEED_MAX_MM:
+            raise ValueError(f"bleed must be between 0 and {BLEED_MAX_MM:g} mm")
+        if not 0.0 <= float(self.sheet.creep_mm or 0.0) <= CREEP_MAX_MM:
+            raise ValueError(f"creep must be between 0 and {CREEP_MAX_MM:g} mm")
         if c.body_size_pt is not None and not (2.0 <= c.body_size_pt <= 24.0):
             raise ValueError("body size must be between 2 and 24 pt")
         if self.sheet.pages_per_sheet is not None and self.sheet.pages_per_sheet < 1:
@@ -404,6 +422,9 @@ class Job:
             warn.append("cut guides make sense for folded sheet modes")
         if self.mode == "zine" and self.sheet.duplex:
             warn.append(f"{self.mode} prints single-sided; duplex ignored")
+        if float(self.sheet.creep_mm or 0.0) and self.mode != "booklet":
+            warn.append("creep compensation only applies to booklets — a zine is a single "
+                        "sheet, so there are no nested leaves whose depth could accumulate")
         migrated = self.__dict__.get("_migrated_mode")
         if migrated:
             extra = (" the sheet was turned to landscape (the fold needs 4 columns x 2"

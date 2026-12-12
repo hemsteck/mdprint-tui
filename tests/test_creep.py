@@ -134,5 +134,133 @@ class CreepRenderTest(unittest.TestCase):
         return None
 
 
+class CreepValidationTest(unittest.TestCase):
+    def test_the_range_is_zero_to_five_millimetres(self):
+        for value in (0.0, 0.5, 5.0):
+            with self.subTest(value=value):
+                _job("a7-booklet-a4", creep_mm=value).validate()
+
+    def test_a_value_outside_the_range_is_refused(self):
+        for value in (-0.1, 5.5):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    _job("a7-booklet-a4", creep_mm=value).validate()
+
+    def test_only_a_booklet_has_leaves_to_compensate(self):
+        """A zine is one sheet; a nup is a grid.  Neither has a nested signature."""
+        job = presets.default_job()
+        job.mode = "nup"
+        job.sheet.pages_per_sheet = 4
+        job.sheet.creep_mm = 2.0
+        geom = geometry.resolve(job, get_style(job.css.style_id or None))
+        plan = impose.build_plan(8, geom, job)
+        self.assertEqual(plan.creep, {})
+        self.assertTrue(any("creep" in warning for warning in job.validate()))
+
+
+class CreepAccumulatesTest(unittest.TestCase):
+    """The offset of every printed sheet, measured from the finished PDF.
+
+    `a5-booklet-a4` is the clean case for this: one leaf per printed face, so each printed
+    sheet is exactly one leaf of the signature and its shift can be read off the page.
+    """
+
+    preset = "a5-booklet-a4"
+    pages = 16
+    creep = 2.0
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.plain_job = _job(cls.preset)
+        cls.creep_job = _job(cls.preset, creep_mm=cls.creep)
+        cls.plain_plan, cls.geom = _plan(cls.plain_job, cls.pages)
+        creep_plan, _geom = _plan(cls.creep_job, cls.pages)
+        cls.creep_plan = creep_plan
+        cls.src = _source(Path(cls.tmp.name) / "src.pdf", cls.geom, cls.pages)
+        cls.plain_pdf = Path(cls.tmp.name) / "plain.pdf"
+        cls.creep_pdf = Path(cls.tmp.name) / "creep.pdf"
+        impose.render_plan(cls.plain_plan, cls.src, cls.plain_pdf, cls.plain_job)
+        impose.render_plan(cls.creep_plan, cls.src, cls.creep_pdf, cls.creep_job)
+        cls.before = cls._positions(cls.plain_pdf)
+        cls.after = cls._positions(cls.creep_pdf)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    @staticmethod
+    def _positions(pdf) -> dict:
+        """{logical page: (printed page index, x, y)} for every page in the sheet."""
+        found = {}
+        doc = fitz.open(str(pdf))
+        try:
+            for index, page in enumerate(doc):
+                for word in page.get_text("words"):
+                    if word[4].startswith("PAGE") and word[4][4:].isdigit():
+                        found[int(word[4][4:])] = (index, word[0], word[1])
+        finally:
+            doc.close()
+        return found
+
+    def sheet_offsets(self):
+        """{sheet index: [(delta x in pt, x in pt), …]} — one entry per page on that sheet."""
+        out: dict[int, list] = {}
+        for number, (index, _x, _y) in self.before.items():
+            sheet, _face = impose.face_index_for_page(self.plain_plan, index)
+            out.setdefault(sheet, []).append((self.after[number][1] - self.before[number][1],
+                                              self.before[number][1]))
+        return out
+
+    def test_every_page_is_still_on_the_sheet(self):
+        self.assertEqual(len(self.before), self.pages)
+        self.assertEqual(len(self.after), self.pages)
+
+    def test_the_outermost_sheet_does_not_move(self):
+        offsets = self.sheet_offsets()
+        self.assertEqual(sorted(offsets), [0, 1, 2, 3])
+        for delta, _x in offsets[0]:
+            self.assertAlmostEqual(delta, 0.0, delta=1e-6,
+                                   msg="the sheet on the outside of the signature is untouched")
+
+    def test_the_offset_grows_sheet_by_sheet_towards_the_inside(self):
+        offsets = self.sheet_offsets()
+        sheets = sorted(offsets)
+        measured = [max(abs(delta) for delta, _x in offsets[sheet]) for sheet in sheets]
+        leaves = len(sheets)
+        for position, sheet in enumerate(sheets):
+            expected = self.creep * position / (leaves - 1) * PT_PER_MM
+            with self.subTest(sheet=sheet):
+                self.assertAlmostEqual(
+                    measured[position], expected, delta=0.03,
+                    msg=f"sheet {sheet + 1} of {leaves}: measured {measured[position]:.2f} pt, "
+                        f"expected {expected:.2f} pt")
+        self.assertEqual(measured, sorted(measured), "the shift must not jump backwards")
+
+    def test_every_page_moves_towards_the_spine(self):
+        middle = self.geom.sheet_w_mm * PT_PER_MM / 2
+        for sheet, entries in self.sheet_offsets().items():
+            for delta, x in entries:
+                with self.subTest(sheet=sheet, x=round(x, 1)):
+                    if x + 1.0 < middle:
+                        self.assertGreater(delta, -1e-6, "a left-hand page moves right")
+                    else:
+                        self.assertLess(delta, 1e-6, "a right-hand page moves left")
+
+    def test_both_faces_of_a_sheet_carry_the_same_offset(self):
+        for sheet in self.creep_plan.sheets:
+            per_face = []
+            for face in sheet.faces:
+                numbers = [n for row in face for n in row if n]
+                per_face.append(max(abs(self.after[n][1] - self.before[n][1])
+                                    for n in numbers))
+            with self.subTest(sheet=sheet.index):
+                self.assertEqual(len(per_face), len(sheet.faces))
+                self.assertAlmostEqual(max(per_face), min(per_face), delta=1e-6,
+                                       msg=f"sheet {sheet.index + 1}: faces differ {per_face}")
+                if sheet.index == 0:
+                    self.assertAlmostEqual(per_face[0], 0.0, delta=1e-6)
+
+
 if __name__ == "__main__":
     unittest.main()

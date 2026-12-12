@@ -17,6 +17,7 @@ from .cli_commands import (
     cmd_lint,
     cmd_locks,
     cmd_plan,
+    cmd_preflight,
     cmd_preset_delete,
     cmd_preset_diff,
     cmd_preset_export,
@@ -72,6 +73,7 @@ __all__ = [
     "cmd_lint",
     "cmd_locks",
     "cmd_plan",
+    "cmd_preflight",
     "cmd_preset_delete",
     "cmd_preset_diff",
     "cmd_preset_export",
@@ -326,6 +328,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_diff.add_argument("pdfs", nargs=2, metavar=("A", "B"), help="the two PDFs to compare")
     p_diff.add_argument("--json", action="store_true", help="machine-readable output")
     p_diff.set_defaults(func=cmd_diff)
+
+    p_pre = sub.add_parser("preflight", help="check a finished PDF before it goes to the "
+                                            "printer: are the fonts embedded, are the images "
+                                            "sharp enough (exit 1 on a hard defect)")
+    p_pre.add_argument("pdf", help="the finished PDF (the file you would send to the printer)")
+    p_pre.add_argument("--json", action="store_true", help="machine-readable output")
+    p_pre.add_argument("--fail-on-warning", action="store_true",
+                       help="exit code 1 on warnings too (a soft image, a PDF standard face)")
+    p_pre.set_defaults(func=cmd_preflight)
 
     p_lint = sub.add_parser("lint", help="flag structure problems a reader will hit "
                                          "(exit non-zero on an error-class finding)")

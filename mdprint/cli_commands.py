@@ -623,6 +623,29 @@ def cmd_diff(args) -> int:
     return 0 if result["identical"] else 1
 
 
+def cmd_preflight(args) -> int:
+    """Read a finished PDF and report what a print shop would reject it for.
+
+    Exit 0 when the file has no hard defect, 1 when it has one (an image below 100 dpi, a font
+    with no program at all), 2 when the PDF cannot be read at all — the same ladder `diff`
+    uses, so a script can tell "fine" from "rejected" from "not a PDF".
+    """
+    from . import preflight
+    report = preflight.read(args.pdf)
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2, ensure_ascii=False))
+    elif not report.error:
+        print(preflight.report_text(report), end="")
+    if report.error:
+        print(f"cannot read {args.pdf}: {report.error}", file=sys.stderr)
+        return 2
+    if report.defects:
+        return 1
+    if getattr(args, "fail_on_warning", False) and report.warnings:
+        return 1
+    return 0
+
+
 def cmd_printlog(args) -> int:
     """Read the print-run log back: the builds and the actual prints, oldest first."""
     from . import printlog

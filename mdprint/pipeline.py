@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cssbuild, geometry, impose, mdrender, overlay, pdfops, printlog, render
+from . import cssbuild, geometry, impose, mdrender, overlay, pdfops, preflight, printlog, render
 from .geometry import Geometry
 from .keys import stable_digest
 from .spec import Job
@@ -367,6 +367,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     pdfops.normalise_ids(print_pdf)
     if reader_pdf:
         pdfops.normalise_ids(reader_pdf)
+    warnings.extend(preflight_warnings(job, style, geom, print_pdf))
 
     files: dict[str, str] = {}
     if emit_extras:
@@ -476,6 +477,29 @@ def sidenote_warnings(job: Job, geom: Geometry) -> list[str]:
         return [f"a {width:.0f}mm sidenote in a {column:.0f}mm column leaves the text beside it "
                 f"only {column - width:.0f}mm wide — narrow the note or the column gap"]
     return []
+
+
+def preflight_warnings(job: Job, style: Style, geom: Geometry, pdf: str | Path) -> list[str]:
+    """Font embedding and image resolution, read back from the PDF that was just written.
+
+    The finished file is the only place these two facts exist: the renderer has already
+    decided which faces it could embed, and the imposition has scaled every page into its
+    cell — so the resolution a RIP will use is the one in *this* PDF, not in the source image.
+    Reading it back costs one open and one walk over the pages, against a render that took
+    a browser start.
+
+    It must never fail a build.  Only PyMuPDF's own read errors are caught — a bug in the
+    preflight itself must stay visible — and the warning then says the PDF could not be
+    checked, so nobody mistakes "no findings" for "verified clean".
+    """
+    try:
+        stacks = preflight.stacks_from_vars(cssbuild.effective_vars(job, style, geom),
+                                           style.id)
+        report = preflight.read(pdf, stacks=stacks)
+    except preflight.READ_ERRORS as exc:
+        return [f"preflight not possible (PyMuPDF error: {exc}) — font embedding and "
+                f"image resolution are unverified"]
+    return preflight.build_warnings(report)
 
 
 def font_warnings(job: Job, style: Style) -> list[str]:

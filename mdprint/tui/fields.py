@@ -82,6 +82,7 @@ GUIDE_CHOICES = ("style", "fold", "fold+cut", "frame", "crop", "none")
 MARK_CHOICES = ("none", "corners", "crosses")
 NUMBER_CHOICES = ("footer-center", "footer-outer", "header-outer", "off")
 PAGE_LABEL_CHOICES = ("off", "frontmatter")
+CROP_MARK_CHOICES = ("off", "corner", "full")
 RULE_CHOICES = ("style", "none", "hairline", "solid", "dashed")
 TRANSFORM_CHOICES = ("style", "none", "uppercase", "small-caps")
 MARKER_CHOICES = ("style", "disc", "square", "dash", "dot", "none")
@@ -111,6 +112,7 @@ NON_NULLABLE = {
     "sheet.gap_mm": 0.0,
     "sheet.paper_thickness_mm": 0.0,
     "sheet.creep_mm": 0.0,
+    "sheet.bleed_mm": 0.0,
     "sheet.signature_pages": 0,
     "sheet.page_offset": 1,
 }
@@ -169,10 +171,11 @@ FIELDS: tuple[Field, ...] = (
     _sheet_slider("sheet.paper_thickness_mm", "Paper thickness (mm)", 0, 0.6, 0.01, 0.0,
                   "one sheet — used for the spine estimate and to derive the booklet creep "
                   "(0.10 for 100 g/m², 0.13 for 120 g/m²)"),
-    _sheet_slider("sheet.creep_mm", "Creep (mm)", 0, 10, 0.1, 0.0,
-                  "booklet creep compensation: the innermost leaf is shifted this far "
-                  "toward the spine so a folded, untrimmed booklet lines up (empty + a "
-                  "paper thickness derives it from the leaf count)"),
+    _sheet_slider("sheet.creep_mm", "Creep (mm)", 0, 5, 0.1, 0.0,
+                  "booklet creep compensation: in a folded signature the inner sheets sit "
+                  "further from the fold, so each sheet's content is shifted toward the spine "
+                  "by a share that grows with its depth — 0 on the outermost sheet, this value "
+                  "on the innermost (empty + a paper thickness derives it from the leaf count)"),
     _sheet("sheet.signature_pages", "Signature (pages)", "int", (),
            "booklet only: split the document into signatures of this many pages, each "
            "folded and stapled on its own (empty = one signature; rounded up to whole sheets)"),
@@ -191,6 +194,16 @@ FIELDS: tuple[Field, ...] = (
            "frontmatter = label the pages before the first chapter i, ii, iii and restart the "
            "body at 1 (a reader's page 12 is the twelfth printed body page, and {page} in a "
            "running head follows the label); off by default, so no existing job's output changes"),
+    _sheet_slider("sheet.bleed_mm", "Bleed (mm)", 0, 10, 0.5, 0.0,
+                  "printer's bleed: the sheet (PDF media box) grows this far on every side "
+                  "while the trim box stays the paper size, so ink can run past the cut edge "
+                  "and the trimmed page has no white slivers — 0 keeps the sheet exactly the "
+                  "paper (off by default)"),
+    _sheet("sheet.crop_marks", "Trim marks", "enum", CROP_MARK_CHOICES,
+           "crop marks drawn outside the trim box, in the bleed margin: corner = four "
+           "L-marks, full = L-marks plus register ticks at the edge midpoints; they never "
+           "print inside the trimmed page. A bleed smaller than 3 mm still gets 3 mm of "
+           "margin, because a mark has to sit outside the trim (off by default)"),
     _fmt("sheet.running_head", "Running head", "Sheet", "text", (),
          "printed on every page, filled at the PDF stage where the page each chapter started "
          "on is known — tokens: {title} {chapter} {page} {pages} {mode} {style} {date}; an "

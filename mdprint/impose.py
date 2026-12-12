@@ -16,12 +16,13 @@ and generalises it: leaf k (0-based, outermost first) carries the front pair
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pymupdf as fitz
 
-from . import overlay, pdfops
+from . import marks, overlay, pdfops
 from .geometry import Geometry
 from .paper import PT_PER_MM
 
@@ -394,6 +395,43 @@ def _inject_links(page, src_page, rect, rotate: int) -> None:
 STYLE_CUT_MODES = ("zine", "pocketfold", "labels")
 
 
+def bleed_settings(job) -> tuple[float, str, float]:
+    """(bleed in pt, crop-mark style, margin in pt) for this job.
+
+    The margin is what the media box grows by on every side: the bleed, or more when the
+    marks need room outside the trim.  It is 0 for a default job, and every step that uses it
+    is skipped then — which is what keeps existing output unchanged.
+    """
+    bleed = max(0.0, float(getattr(job.sheet, "bleed_mm", 0.0) or 0.0))
+    style = str(getattr(job.sheet, "crop_marks", "off") or "off")
+    margin = marks.margin_mm(bleed, style)
+    return bleed * PT_PER_MM, style, margin * PT_PER_MM
+
+
+def _shift_annotations(doc, page, dx: float, dy: float) -> None:
+    """Move the page's annotation rectangles by ``dx``/``dy`` *PDF* points.
+
+    A link is an annotation: its ``/Rect`` is a PDF coordinate with the origin at the
+    bottom-left, so it does not follow the content stream's translation — without this a
+    bleed would leave every URI a margin away from the text it belongs to.  The same
+    translation is applied here, directly on the raw rectangles: no page-coordinate round
+    trip and no re-inserting the link.
+    """
+    kind, value = doc.xref_get_key(page.xref, "Annots")
+    if kind != "array" or not value:
+        return
+    for number in re.findall(r"(\d+)\s+0\s+R", value):
+        xref = int(number)
+        rect_kind, rect = doc.xref_get_key(xref, "Rect")
+        if rect_kind != "array" or not rect:
+            continue
+        nums = [float(n) for n in rect.strip("[]").split()]
+        if len(nums) != 4:
+            continue
+        doc.xref_set_key(xref, "Rect", "[%.4f %.4f %.4f %.4f]" % (
+            nums[0] + dx, nums[1] + dy, nums[2] + dx, nums[3] + dy))
+
+
 def resolve_style_guides(plan: Plan, geom: Geometry) -> str:
     """The `Guides=style` default for a plan: ``fold+cut``, ``fold`` or ``none``.
 
@@ -419,6 +457,8 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
     src = fitz.open(str(src_pdf))
     out = fitz.open()
     W, H = geom.sheet_w_mm * PT_PER_MM, geom.sheet_h_mm * PT_PER_MM
+    bleed_pt, crop_style, margin_pt = bleed_settings(job)
+    gap_pt, arm_pt = marks.gap_arm_pt(margin_pt)
     rotate_map = _slot_rotations(plan, job)
     if getattr(geom, "rotate_page", False) and plan.mode == "nup" and not rotate_map:
         # a portrait logical page turned onto a landscape cell: every cell holds it 90°
@@ -482,6 +522,16 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
                 rects = [_cell_rect(geom, face_index, r, c, job)
                          for r in range(geom.rows) for c in range(geom.cols)]
                 pdfops.draw_cell_marks(page, rects, job.sheet.marks)
+            if crop_style != "off":
+                # trim coordinates: the marks start at a negative offset and so cannot land
+                # inside the trimmed page
+                marks.draw_crop_marks(page, fitz.Rect(0, 0, W, H), crop_style,
+                                      gap_pt=gap_pt, arm_pt=arm_pt)
+            if margin_pt:
+                # the sheet grows around the trim; the content stream carries one translation,
+                # so cells, guides, marks and placed pages all move out with it
+                marks.grow(out, page, margin_pt=margin_pt, bleed_pt=bleed_pt)
+                _shift_annotations(out, page, margin_pt, margin_pt)
     flip = job.sheet.flip
     if geom.duplex and flip == "long" and geom.mode in ("pages", "nup"):
         # Back faces of a long-edge (side-bound) pack must carry a half-turn so the
@@ -675,4 +725,16 @@ def assembly_instructions(plan: Plan, job) -> str:
     if geom.duplex:
         edge = "short sheet edge" if job.sheet.flip == "short" else "long sheet edge"
         out += ["", f"Printer: duplex, flip on the {edge}."]
+    bleed = float(getattr(job.sheet, "bleed_mm", 0.0) or 0.0)
+    crop_style = str(getattr(job.sheet, "crop_marks", "off") or "off")
+    if bleed or crop_style != "off":
+        page_size = f"{geom.sheet_w_mm:.0f}x{geom.sheet_h_mm:.0f} mm"
+        if bleed:
+            out += [f"Bleed: {bleed:g} mm on every side – the finished page (trim) is "
+                    f"{page_size}, cut it out after printing."]
+        if crop_style != "off":
+            shape = ("four corner L-marks" if crop_style == "corner"
+                     else "corner L-marks plus ticks at the edge midpoints")
+            out += [f"Marks: {shape}, outside the trim box – they never print inside the "
+                    f"finished page."]
     return "\n".join(out)

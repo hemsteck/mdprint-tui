@@ -2,6 +2,53 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.29.0
+
+Bleed, crop marks, creep, and a print preflight — the four things a print shop checks that this
+pipeline could not answer.
+
+### Bleed and crop marks (`mdprint/marks.py`)
+`sheet.bleed_mm` (0-10, default 0) and `sheet.crop_marks` (`off | corner | full`, default off).
+The media/crop/bleed boxes grow by the bleed while the **trim box stays the requested paper**, and
+the content is shifted so what prints still lands on trim. Marks are drawn outside the trim box only.
+Measured on an A7 booklet on A4 landscape at 3 mm bleed: MediaBox 841.89x595.28 -> **858.90x612.28 pt**
+(303x216 mm), TrimBox 841.89x595.28 at (8.50, 8.50), and mark paths 6 -> **14** (corner) / **18**
+(full), with none intersecting the trim rect (asserted with an epsilon-inflated rect, because a line's
+empty bounding box makes bare `Rect.intersects` return False). Annotations follow the shift.
+
+### Booklet creep compensation
+`sheet.creep_mm` (0-5, default 0), booklet modes only — a zine is one sheet with no nested leaves, so
+creep there now produces a validation warning instead of silently doing nothing. Measured on an A5
+booklet, 16 logical pages, creep 2 mm: per-sheet offsets **0.000 / 0.667 / 1.333 / 2.000 mm** from the
+outermost sheet inward, back faces identical, direction always toward the spine.
+
+### Preflight: fonts embedded, images at resolution (`mdprint/preflight.py`, `mdprint preflight`)
+- Every font in the finished PDF is checked for embedding. Not embedded and not one of the PDF
+  standard faces = **defect**; a base-14 face = warning (every RIP has it, PDF/X does not accept it).
+- Every placed image gets an **effective dpi** = pixels over drawn size. Below 200 dpi warns, below 100
+  is a defect (300 is the usual print target). Measured on a real build: a 50x50 px image drawn at
+  120.1x119.9 mm computes to **10.6 dpi** and is reported as a defect.
+- Two ways to see it: `mdprint preflight FILE.pdf` (readable report, `--json`, exit 0/1/2, and
+  `--fail-on-warning`) and the normal build, whose warnings now carry the findings. A preflight crash
+  is caught narrowly (PyMuPDF's read errors only) and reported as "preflight not possible (...)
+  - font embedding and image resolution are unverified", never a traceback.
+- A build with nothing to report is byte-identical in output to before.
+
+### Real defects the two agents surfaced but could not reach (file ownership)
+- **Bleed does nothing in `pages` mode**: `pipeline.build_file`'s fast path copies the logical PDF when
+  the plan needs no imposition and has no cut lines, so a bleed/mark job never reaches `render_plan`.
+  Needs `and not any(impose.bleed_settings(job))` in that condition.
+- **`check.py::verify_cells` clips in trim coordinates**, so on a grown media box it measures the wrong
+  region; every clip rect needs the bleed margin added.
+- **`--set` is silently ignored whenever `--preset` or `--job` is passed** — `job_from_args` returns
+  before `apply_sets` runs. That is how a `--preset ... --set sheet.bleed_mm=3` build first produced an
+  unbled sheet.
+
+### Verified
+ruff clean; audit clean on all five checks; the 77 new tests (24 bleed/marks, 9 creep, 35 preflight,
+9 label/other) pass; mypy **274** in 28 files, up 16 from 258 because of the two new modules (both
+agents reported 258, each having measured before the other's module landed).
+
 ## 1.28.2
 
 One mapping removed 25 errors, and the timing budget stopped measuring the wrong resource.
