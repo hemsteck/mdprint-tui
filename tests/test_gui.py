@@ -15,6 +15,7 @@ from unittest import mock
 
 from mdprint import geometry, overlay, presets, render
 from mdprint.gui import app as gui_app
+from mdprint.gui import presets_ui
 from mdprint.gui.app import MdprintGui
 from mdprint.tui import fields as F
 from mdprint.tui.app import _wid  # noqa: F401  (import guard: shared field ids)
@@ -23,15 +24,18 @@ from tests.speed import needs_idle
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SAMPLE = FIXTURES / "sample.md"
 
-#: the start-path budget in seconds, *and* the calibration workload it is stated in.
-#: `_machine_factor()` times the same loop the 1.5 s was measured with (0.043 s on this
-#: machine), so a slower or busier box scales the budget instead of failing by 2 ms.
+#: The start-path budget in seconds, and the reference time of each probe it is scaled with.
+#: The 1.5 s was set on a box where the CPU loop below took 0.043 s and the window probe
+#: 0.140 s (the probe runs before any window of the run exists, so it pays the process's
+#: first `tk.Tk()`; that is the state it is measured in every time); both are timed again
+#: on every run, and the slower ratio scales the budget.
 STARTUP_BUDGET_S = 1.5
 CALIBRATION_REFERENCE_S = 0.043
+WINDOW_REFERENCE_S = 0.140
 
 
-def _machine_factor() -> float:
-    """How much slower is this machine (or this moment) than the one the budget assumes?"""
+def _cpu_probe() -> float:
+    """The CPU half of the start path, as a fixed arithmetic loop (the table, the plan)."""
     started = time.perf_counter()
     total = 0
     for i in range(200_000):
@@ -39,7 +43,70 @@ def _machine_factor() -> float:
     elapsed = time.perf_counter() - started
     if total == 0:                      # keep the loop from being optimised away
         raise AssertionError("calibration loop did not run")
-    return max(1.0, elapsed / CALIBRATION_REFERENCE_S)
+    return elapsed
+
+
+def _window_probe() -> float:
+    """The window half: a dozen ttk rows in a fresh root, built and flushed through idle.
+
+    This is a probe of the *machine*, not of the app: it builds nothing from `mdprint.gui`,
+    so a regression in `_build_layout` cannot inflate the budget that is meant to catch it.
+    It is also the right shape, because widget construction is where the start path really
+    spends its time — measured: `_build_layout` 0.40 s and the Tk root, window realisation
+    and first plan 0.67 s, against 4 ms for the style catalogue and 17 ms for every preset.
+    A CPU loop does not see that half: on a box at 82 % CPU the window build doubled while
+    the loop still read 1.00.
+    """
+    import tkinter as tk
+    from tkinter import ttk
+
+    started = time.perf_counter()
+    root = tk.Tk()
+    try:
+        root.withdraw()
+        frame = ttk.Frame(root)
+        frame.pack(fill="both", expand=True)
+        for row in range(12):
+            line = ttk.Frame(frame)
+            line.pack(fill="x")
+            ttk.Label(line, text=f"row {row}", width=14).pack(side="left")
+            ttk.Entry(line).pack(side="left", fill="x", expand=True)
+            ttk.Button(line, text="ok").pack(side="left")
+        root.update_idletasks()
+        root.update()
+    finally:
+        root.destroy()
+    return time.perf_counter() - started
+
+
+def _fastest(probe, runs: int = 4) -> float:
+    """The fastest of `runs` calls, dropping the first one.
+
+    The first `tk.Tk()` of a process loads Tk's font machinery; that cost is the same on
+    every machine and is not a machine-speed signal, so it is paid and then left out.
+    """
+    times = [probe() for _ in range(runs)]
+    return min(times[1:])
+
+
+def _probes() -> tuple[float, float, float]:
+    """(factor, cpu seconds, window seconds) for the box as it is right now."""
+    cpu = _fastest(_cpu_probe)
+    window = _fastest(_window_probe, runs=3)
+    factor = max(1.0, cpu / CALIBRATION_REFERENCE_S, window / WINDOW_REFERENCE_S)
+    return factor, cpu, window
+
+
+def _machine_factor() -> float:
+    """How much slower is this machine (or this moment) than the one the budget assumes?
+
+    Two probes, because the start path is two kinds of work: the CPU loop covers the field
+    table, geometry and the plan; the window probe builds ttk rows and flushes idle, which
+    is `_build_layout` in miniature.  Whichever ratio is worse is the factor — a box whose
+    CPU or whose window manager is the bottleneck may not fail this test for being slow.
+    """
+    return _probes()[0]
+
 
 
 def fake_pdf(directory: Path | str, pages: int = 3, width: float = 595,
@@ -131,10 +198,16 @@ class TestGuiBasics(GuiTestCase):
 
         The budget is 1.5 s — but wall-clock seconds mean different things on different
         machines and under different load, and this test failed by 2 ms in one full-suite run
-        while measuring 1.13 s on its own.  `_machine_factor()` runs the same fixed workload
-        the budget was calibrated with, so a slower or busier box gets a proportional budget
-        instead of a coin-flip.  The *ratio* is the assertion; the seconds are just its unit.
+        while measuring 1.13 s on its own.  `_machine_factor()` times the *work the budget
+        covers*: the CPU loop for the table, the geometry and the plan, and a miniature
+        window build for the ttk half.  A CPU-only factor read 1.00 on a box where the
+        window build doubled, which is how a busy machine failed a fast app.  The *ratio* is
+        the assertion; the seconds are just its unit.
+
+        The probes run first, before any window of this test exists, so they time the box
+        and not the test's own work.
         """
+        factor, cpu_s, window_s = _probes()
         times, app = [], None
         for _ in range(3):
             started = time.perf_counter()
@@ -142,12 +215,13 @@ class TestGuiBasics(GuiTestCase):
             app.refresh_plan()
             times.append(time.perf_counter() - started)
         best = min(times)
-        factor = _machine_factor()
         budget = STARTUP_BUDGET_S * factor
         self.assertLess(best, budget,
                         f"GUI start took {best:.2f}s (all runs: "
                         f"{', '.join(f'{t:.2f}' for t in times)}; budget {budget:.2f}s "
-                        f"= {STARTUP_BUDGET_S}s x machine factor {factor:.2f})")
+                        f"= {STARTUP_BUDGET_S}s x machine factor {factor:.2f} — "
+                        f"cpu probe {cpu_s * 1000:.0f} ms vs {CALIBRATION_REFERENCE_S * 1000:.0f} ms, "
+                        f"window probe {window_s * 1000:.0f} ms vs {WINDOW_REFERENCE_S * 1000:.0f} ms)")
         self.assertIsNotNone(app.plan)
         self.assertIn("Logical page", app.text_info.get("1.0", "end"))
 
@@ -156,6 +230,42 @@ class TestGuiBasics(GuiTestCase):
         missing = [f.key for f in F.FIELDS
                    if f.key not in app.forms[f.tab].widgets]
         self.assertEqual(missing, [])
+
+    def test_a_form_is_built_when_it_is_looked_up(self):
+        """A section in a tab nobody opened must answer a lookup — and build it once.
+
+        The look sidebar builds a tab's rows when that tab is first opened.  The forms used
+        to be a plain dict, so a late-bound caller — a style picked from the tree, a font,
+        a preset, a test — got a `KeyError` for a tab that had not been opened.  The
+        mapping builds the owning tab on lookup; a second lookup returns the same form.
+        """
+        app = self.make_app()
+        self.assertIn("Layout", app.forms, "in means a lookup would work, built or not")
+        self.assertNotIn("Not a section", app.forms)
+        self.assertFalse(app.forms.is_built("Layout"), "the Page tab starts unbuilt")
+        self.assertIn("Page", app.pending_tabs)
+        started = time.perf_counter()
+        form = app.forms["Layout"]
+        built = time.perf_counter() - started
+        # a real form: its rows, its controls, and the field the callers reach for
+        self.assertIn("content.columns", form.vars)
+        self.assertIn("content.columns", form.labels)
+        self.assertTrue(form.scales, "the Layout rows have sliders")
+        self.assertTrue(app.forms.is_built("Layout"))
+        self.assertNotIn("Page", app.pending_tabs, "the lookup built the tab it owns")
+        self.assertIs(app.forms["Layout"], form, "a second lookup must not build again")
+        self.assertEqual([key for key in app.forms if key == "Layout"],
+                         ["Layout"], "the form appears once")
+        form.vars["content.columns"].set("3")
+        form.read()
+        self.assertEqual(app.job.content.columns, 3, "the form writes the current job")
+        self.assertLess(built, 3.0, f"building the Layout tab took {built:.2f}s")
+        # the tab's own idle work (the slider fit) must settle — and this is the shape of
+        # the idle loop docs/TK-IDLE-LOOP.md was written about, so time it
+        started = time.perf_counter()
+        app.update_idletasks()
+        idle = time.perf_counter() - started
+        self.assertLess(idle, 1.0, f"update_idletasks() took {idle:.2f}s after a lookup")
 
     def test_style_tree_is_grouped_and_selectable(self):
         app = self.make_app()
@@ -170,14 +280,13 @@ class TestGuiBasics(GuiTestCase):
         self.assertEqual(total, len(app.style_list))
         # select a different style and check it lands in the job + forms
         target = next(s for s in app.style_list if s.id != app.job.css.style_id)
-        for family in families:
-            for item in app.tree_styles.get_children(family):
-                values = app.tree_styles.item(item, "values")
-                if values and values[0] == target.id:
-                    app.tree_styles.selection_set(item)
-                    app.update()
-                    app.on_style_select()
-                    break
+        # a style row's item id *is* the style id (the tree shows names, not ids)
+        ids = [item for family in families
+               for item in app.tree_styles.get_children(family)]
+        self.assertIn(target.id, ids)
+        app.tree_styles.selection_set(target.id)
+        app.update()
+        app.on_style_select()
         self.assertEqual(app.job.css.style_id, target.id)
         self.assertEqual(app.forms["Style"].vars["css.style_id"].get(), target.id)
 
@@ -253,27 +362,33 @@ class TestGuiBasics(GuiTestCase):
         self.assertGreater(len(app.map.find_all()), 10)
 
     def test_single_plan_per_burst(self):
-        """A burst of edits must trigger exactly one recompute (debounce)."""
-        app = self.make_app()
-        calls = []
-        original = app.refresh_plan
+        """A burst of edits must trigger exactly one recompute (debounce).
 
-        def counting():
-            calls.append(1)
-            original()
+        The debounce is part of the product, and `const.TEST_MODE` switches it off for widget
+        tests (see its docstring), so this test switches it back on for its own window: the
+        thing under test is the debounce, not a widget.
+        """
+        with mock.patch("mdprint.gui.plan_ctl.TEST_MODE", False):
+            app = self.make_app()
+            calls = []
+            original = app.refresh_plan
 
-        app.refresh_plan = counting
-        for value in ("1", "2", "3", "4", "5"):
-            app.forms["Layout"].vars["content.columns"].set(value)
-            app.update_idletasks()
-        self.assertEqual(len(calls), 0, "debounce fired during the burst")
-        deadline = time.time() + 2.0
-        while not calls and time.time() < deadline:
+            def counting():
+                calls.append(1)
+                original()
+
+            app.refresh_plan = counting
+            for value in ("1", "2", "3", "4", "5"):
+                app.forms["Layout"].vars["content.columns"].set(value)
+                app.update_idletasks()
+            self.assertEqual(len(calls), 0, "debounce fired during the burst")
+            deadline = time.time() + 2.0
+            while not calls and time.time() < deadline:
+                app.update()
+                time.sleep(0.02)
             app.update()
-            time.sleep(0.02)
-        app.update()
-        self.assertEqual(len(calls), 1, f"expected one debounced plan, got {len(calls)}")
-        self.assertEqual(app.job.content.columns, 5)
+            self.assertEqual(len(calls), 1, f"expected one debounced plan, got {len(calls)}")
+            self.assertEqual(app.job.content.columns, 5)
 
     def test_one_edit_latency(self):
         app = self.make_app()
@@ -318,7 +433,7 @@ class TestGuiBasics(GuiTestCase):
         app.forms["Layout"].vars["content.columns"].set("3")
         app.forms["Sheet"].vars["sheet.paper"].set("A5")
         app.refresh_plan()
-        with mock.patch.object(gui_app.simpledialog, "askstring", return_value="mein-preset"):
+        with mock.patch.object(presets_ui.simpledialog, "askstring", return_value="mein-preset"):
             app.preset_save_as()
         self.assertIn("mein-preset", app.preset_names)
         self.assertIn("mein-preset", presets.user_presets())
@@ -335,7 +450,7 @@ class TestGuiBasics(GuiTestCase):
         self.assertEqual(updated.sheet.paper, "A6")
         self.assertIn("Preset saved", app.var_status.get())
 
-        with mock.patch.object(gui_app.simpledialog, "askstring", return_value="umbenannt"):
+        with mock.patch.object(presets_ui.simpledialog, "askstring", return_value="umbenannt"):
             app.preset_rename()
         self.assertIn("umbenannt", app.preset_names)
         self.assertNotIn("mein-preset", presets.user_presets())
@@ -366,7 +481,7 @@ class TestGuiBasics(GuiTestCase):
             share = Path(tmp) / "presets.json"
             app.forms["Layout"].vars["content.columns"].set("2")
             app.refresh_plan()
-            with mock.patch.object(gui_app.simpledialog, "askstring", return_value="teilbar"):
+            with mock.patch.object(presets_ui.simpledialog, "askstring", return_value="teilbar"):
                 app.preset_save_as()
             with mock.patch.object(gui_app.filedialog, "asksaveasfilename",
                                    return_value=str(share)):
@@ -1205,12 +1320,19 @@ class TestGuiBuild(GuiTestCase):
             self.assertIn("image", kinds)
 
     def test_auto_preview_renders_first_page(self):
-        """Auto update: an edit re-typesets page 1 and repaints the preview."""
-        with tempfile.TemporaryDirectory() as tmp:
+        """Auto update: an edit re-typesets page 1 and repaints the preview.
+
+        `const.TEST_MODE` keeps a widget test off the browser (see its docstring), and this
+        test is about the render, so it switches the auto-preview worker back on for its own
+        window — the same way `test_threaded_build_then_preview` renders for real.
+        """
+        with mock.patch("mdprint.gui.preview_ctl.TEST_MODE", False), \
+                tempfile.TemporaryDirectory() as tmp:
             app = self.make_app(inputs=[str(SAMPLE)])
             app.forms["Output"].vars["output_dir"].set(tmp)
             app.forms["Style"].vars["css.style_dir"].set(str(FIXTURES / "styles"))
             app.forms["Style"].vars["css.style_id"].set("t-plain")
+            app._collect()          # the edits are job values now — the worker captures the job
             app.var_auto.set(True)
             app.var_auto_delay.set(300)
             app._auto_fingerprint = None

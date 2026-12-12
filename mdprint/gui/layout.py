@@ -14,6 +14,7 @@ from .. import overlay, pipeline, presets
 from ..spec import MODES
 from ..tui import fields as F
 from . import theme
+from ._state import GuiState
 from .const import DEFAULT_AUTO_DELAY_MS, TEST_MODE
 from .widgets import (
     LEVEL_TEXT,
@@ -36,8 +37,10 @@ from .widgets import (
 #: and readout (119 px of chrome), a scale you can actually drag, the pin column and the grey
 #: "value in force" note — while the print-set-up sidebar holds the sheet map; they never
 #: needed the same number.  A canvas narrower than LOOK_PANE_MIN_W clamps every scale to its
-#: 60 px floor (see the slider layout test).
-LOOK_PANE_MIN_W = 460          # a full slider row: label column + 119 chrome + 120 scale + pin
+#: 60 px floor (see the slider layout test).  Measured on the widest form (Layout): label
+#: column 163, chrome 119, pin 14, "value in force" note 51 — 347 px before the slider, so
+#: the old 460 left it 109 px, under the 120 px floor.  512 keeps a 160 px slider there.
+LOOK_PANE_MIN_W = 512
 OUTPUT_PANE_MIN_W = 300        # the sheet map plus its one-line plan summary
 
 #: The main row's three panes and their stretch weights, centre : look : output.  A resize
@@ -51,7 +54,7 @@ PANE_WEIGHTS = (5, 4, 3)
 LOOK_MAX_SHARE = 0.45
 
 
-class LayoutMixin:
+class LayoutMixin(GuiState):
     def _build_menu(self) -> None:
         menu = tk.Menu(self)
         file_menu = tk.Menu(menu, tearoff=False)
@@ -746,7 +749,34 @@ class LayoutMixin:
         except tk.TclError:
             pass                     # the tab is gone; nothing to build
 
-    def _build_tab(self, tab_name: str) -> None:
+    # ---- the forms mapping -------------------------------------------------------------
+    def has_form_section(self, section: str) -> bool:
+        """Is `section` a settings section this window has (or can build) a form for?"""
+        return section in F.SECTIONS
+
+    def build_form_section(self, section: str) -> None:
+        """Build the look tab that owns `section`, if that tab is still pending.
+
+        `FormMap.__getitem__` calls this when a lookup arrives for a section whose tab was
+        never opened — a style picked from the tree, a font chosen in the picker, a preset,
+        a test.  Building the tab is the same work opening it does, and `_build_tab` pops
+        `pending_tabs` first, so a second call (or a lookup of another section in the same
+        tab) builds nothing.  Output sections have no pending tab: they are built with the
+        window.
+
+        A lookup is not an edit, so the build does not replan: a caller that is halfway
+        through changing the job (a style picked from the tree) must not have the *old*
+        widget values collected back over its change.  The new rows still get the values
+        in force.
+        """
+        if not getattr(self, "pending_tabs", None):
+            return                   # the layout is not built yet, or every tab already is
+        for tab_name, sections in F.SECTION_TABS:
+            if section in sections:
+                self._build_tab(tab_name, replan=False)
+                return
+
+    def _build_tab(self, tab_name: str, *, replan: bool = True) -> None:
         """Build one settings tab, the first time it is opened.
 
         The sidebar is 118 rows of label + control; building every one of them at launch
@@ -754,6 +784,9 @@ class LayoutMixin:
         *current* job when it is built, so a lazily built tab is correct by construction —
         and anything that walks every tab (the layout test, a theme change) still sees every
         field, because opening it builds it.
+
+        `replan=False` is the lookup path (`build_form_section`): a lookup must not collect
+        the widgets back into the job, because its caller may be halfway through a change.
         """
         sections = self.pending_tabs.pop(tab_name, None)
         if not sections:
@@ -771,5 +804,10 @@ class LayoutMixin:
         if getattr(self, "_ready", False):
             # a tab opened after launch: show the real values in force.  During construction
             # the start path has its own refresh, and half the window does not exist yet.
-            self.refresh_plan()
+            if replan:
+                self.refresh_plan()
+            # `refresh_plan`'s variable pass is fingerprint-guarded, and a new tab does not
+            # move the fingerprint, so the rows just built would stay blank: force the pass
+            # so the sliders rest at (and the hints name) the values actually in force.
+            self._refresh_vars(force=True)
 

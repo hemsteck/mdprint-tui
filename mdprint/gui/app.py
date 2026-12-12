@@ -70,6 +70,7 @@ from .const import (
     SPREAD_CHARS,
     TEST_MODE,
 )
+from .formmap import FormMap
 from .inputs_ctl import InputsMixin
 from .layout import LayoutMixin
 from .look_ctl import LookMixin
@@ -171,7 +172,9 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
         self._plan_info: dict | None = None
         self.last_results: list[pipeline.BuildResult] = []
         self.preset_names: list[str] = []
-        self.forms: dict = {}                     # filled by `_build_left`
+        #: section -> `FormMap` field; the live tabs build on demand, so this is the
+        #: mapping that builds a section's tab when it is looked up (see formmap.py)
+        self.forms: FormMap = FormMap(self)       # output tabs now, look tabs on demand
         self._vars_fingerprint = None
         self._last_preset: str | None = None
         self._plan_timer: str | None = None

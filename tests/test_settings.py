@@ -1260,18 +1260,21 @@ class SliderWidgetTest(GuiTestCase):
         """The risk of building tabs on demand: a late form must not edit a stale copy."""
         app = self.make_app()
         self.assertIn("Blocks", app.pending_tabs, "the Blocks tab starts unbuilt")
-        self.assertNotIn("Code", app.forms)
+        # `in` answers "would a lookup work?" (the mapping builds on lookup), so the
+        # "is it already there?" predicate has its own name
+        self.assertFalse(app.forms.is_built("Code"), "the Blocks tab starts unbuilt")
         app.notebook_format.select(app.sidebars["Blocks"])     # the user opens it
         app.update()
-        self.assertIn("Code", app.forms)
+        self.assertTrue(app.forms.is_built("Code"))
         self.assertNotIn("Blocks", app.pending_tabs)
         form = app.forms["Code"]
         before = app.job.content.tab_size
         form.vars["content.tab_size"].set(str((before or 4) + 2))   # edit in the new tab
         form.read()
         self.assertEqual(app.job.content.tab_size, (before or 4) + 2)
-        self.assertIn("mdp-code-size", form.effective) or None
-        # and it shows the values in force, not empty boxes
+        # and it shows the values in force, not empty boxes: the variable pass had already
+        # run when the tab was built, so the build must force it for the new rows
+        self.assertIn("content.code_scale", form.effective)
         self.assertTrue(any(form.labels), "the new tab has rows")
         # switching tabs does not rebuild (or duplicate) anything
         app.notebook_format.select(app.sidebars["Type"])

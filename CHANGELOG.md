@@ -2,6 +2,49 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.28.2
+
+One mapping removed 25 errors, and the timing budget stopped measuring the wrong resource.
+
+### The 25 KeyErrors were one bug
+Making the settings tabs lazy was a deliberate startup win; `app.forms` stayed a **plain dict** that
+only gains a key when its tab is built, so any late-bound read hit a missing key. New
+`gui/formmap.py` -- a `MutableMapping` whose `__getitem__` asks the layout to build the owning tab by
+the same path as opening it, and whose `_build_tab` pops `pending_tabs` first so a second lookup is a
+dict hit. Iteration, `len` and the value views see **only built** forms, so filters and state
+collection don't build 120 rows; `in` means "would a lookup work", with `is_built(section)` as the
+explicit "already built" predicate instead of a lying `__contains__`; and a lookup does **not** replan,
+so a mid-change caller isn't overwritten by `_collect()`.
+
+Measured at app level with the Style tab never opened: build **54 ms** with 4 real rows, second read
+**1-2 us** returning the same object, one key in iteration, and `update_idletasks()` **60.9 / 63.9 ms**
+followed by **0.2 ms** on the next cycle -- it settles, no ratchet, which is exactly the idle-loop
+danger this repo has been bitten by.
+
+### What the KeyError had been hiding
+- Two latent test bugs: the style tree read `item()["values"]` although the ids live in the iid, and a
+  late-tab `effective` assertion named a CSS variable where a field key belonged.
+- Two preset tests patched `gui_app.simpledialog` -- **never imported there**, so those patches had
+  never done anything.
+- `LOOK_PANE_MIN_W` 460 -> **512**: with late tabs finally showing their effective values, a slider
+  measured 109 px, under the 120 px floor.
+- `LayoutMixin` now inherits `GuiState` like every other mixin: **mypy 401 -> 258**.
+
+### The timing budget now measures the right resource
+My I/O hypothesis was **wrong** and the measurements said so: `_build_layout` 396 ms, Tk root +
+realisation + first plan 674 ms, presets 17 ms, styles 4 ms -- **Tk-dominated**. The machine factor
+therefore takes the worse of a CPU loop and a **12-row ttk window build** flushed through idle
+(best-of-N, first call dropped as Tk warm-up). Proven both ways: an injected `sleep(0.8)` in
+`_build_layout` makes the test **fail** (2.05 s against 1.62 s), and with 7 CPU hogs on 8 cores the
+window probe yields factor 1.56 / budget 2.34 s, so a 1.68 s start **passes** -- where the old
+CPU-only factor read 1.0 and would have failed it. A timing test that cannot fail is decoration.
+
+### Suite
+**981 / 18F / 29E / 3S -> 982 / 17F / 2E / 3S.** Twenty-nine bad ids removed (the 25 KeyErrors, the two
+latent test bugs, the two dead `simpledialog` targets); the 19 remaining are pre-existing and unrelated.
+One new id is a **flake**, not a regression: `test_reproducible ... become_identical` (PDF `/ID`
+nondeterminism), which passes when its module runs alone.
+
 ## 1.28.1
 
 A test that only asked whether five CSS variables were declared found a feature that did nothing.
