@@ -18,7 +18,7 @@ import pymupdf as fitz
 
 from mdprint import pipeline, presets
 from mdprint.gui import app as gui_app
-from mdprint.gui import widgets
+from mdprint.gui import preview_ctl, widgets
 from tests.test_gui import SAMPLE, GuiTestCase, fake_pdf
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,7 +61,8 @@ class PreviewBudgetTest(unittest.TestCase):
             return Path("preview.pdf")
 
         with mock.patch.object(gui_app, "get_style", lambda *a, **k: object()), \
-                mock.patch.object(pipeline, "render_first_sheet", fake_render):
+                mock.patch.object(pipeline, "render_first_sheet", fake_render), \
+                mock.patch.object(preview_ctl, "TEST_MODE", False):
             gui_app.MdprintGui._auto_preview_worker(stub, presets.default_job(), "a.md", "")
         self.assertEqual(seen.get("char_limit"), gui_app.AUTO_PREVIEW_CHARS)
         kind, payload = stub.sent[0]
@@ -158,6 +159,14 @@ class RasterCacheTest(GuiTestCase):
 
 
 class DetachedSampleTest(GuiTestCase):
+    def setUp(self):
+        super().setUp()
+        # TEST_MODE short-circuits `_request_sample` so a widget test never starts a
+        # browser; these tests stand in a fake PDF for the renderer and opt back in.
+        patcher = mock.patch.object(preview_ctl, "TEST_MODE", False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _drain(self, app, seconds: float = 4.0) -> None:
         """Pump the app until the sample worker has delivered its result."""
         deadline = time.time() + seconds
