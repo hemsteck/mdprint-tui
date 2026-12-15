@@ -130,16 +130,22 @@ class PreviewMixin(GuiState):
             return
         if not live:
             return
-        # the live pane wants the *logical* page at 1:1 — a second render, which is why
-        # it is gated on the pane being visible
+        # the live pane wants the *logical* page at 1:1.  The sheet render above already
+        # produced the logical document as `sheet_<stamp>_raw.pdf`, so page 1 comes from it
+        # for a few ms instead of a second browser render.  A spread needs three pages and
+        # may need more source than the sheet's 9 000 chars, so it keeps its own render.
         try:
-            # a spread needs the facing page too: one more page than it shows, and therefore
-            # enough source to *reach* page 3 — a 3000-character sample often cannot, and the
-            # spread would quietly fall back to a single page
-            page = pipeline.render_first_page(
-                job, source, style=style,
-                char_limit=SPREAD_CHARS if spread else SAMPLE_CHARS,
-                pages=3 if spread else 1)
+            page = None
+            if not spread:
+                page = pipeline.sheet_first_pages(pdf, 1)
+            if page is None:
+                # a spread needs the facing page too: one more page than it shows, and
+                # therefore enough source to *reach* page 3 — a 3000-character sample often
+                # cannot, and the spread would quietly fall back to a single page
+                page = pipeline.render_first_page(
+                    job, source, style=style,
+                    char_limit=SPREAD_CHARS if spread else SAMPLE_CHARS,
+                    pages=3 if spread else 1)
             shown, note = str(page), "logical page 1"
             if spread:
                 composed = spreadlib.build_spread_pdf(

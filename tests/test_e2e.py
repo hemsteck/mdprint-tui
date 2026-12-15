@@ -227,6 +227,47 @@ class TestPreviewRenderIsOnePage(unittest.TestCase):
 
 
 @unittest.skipUnless(have_renderer(), "no Chromium/Edge or WeasyPrint available")
+class TestSheetRawReuse(unittest.TestCase):
+    """A: the 1:1 page comes from the sheet render's raw PDF, not a second render."""
+
+    def _raster(self, pdf: Path) -> tuple[bytes, tuple]:
+        doc = fitz.open(str(pdf))
+        try:
+            pix = doc[0].get_pixmap(dpi=96)
+            return pix.samples, (round(doc[0].rect.width, 2), round(doc[0].rect.height, 2))
+        finally:
+            doc.close()
+
+    def test_page_one_from_the_sheet_raw_is_pixel_identical(self):
+        with tempfile.TemporaryDirectory(prefix="mdprint_sheetraw_") as tmp:
+            root = Path(tmp)
+            job = job_for("pages", paper="A4")
+            sheet = pipeline.render_first_sheet(job, SAMPLE, char_limit=9000,
+                                                cache_dir=root / "sheet")
+            raw = sheet.with_name(sheet.stem + "_raw.pdf")
+            self.assertTrue(raw.is_file(), "the raw logical document must be kept")
+            derived = pipeline.sheet_first_pages(sheet, 1)
+            self.assertIsNotNone(derived)
+            dedicated = pipeline.render_first_page(job, SAMPLE, char_limit=3000, pages=1,
+                                                   cache_dir=root / "page")
+            self.assertEqual(self._raster(derived), self._raster(dedicated),
+                             "page 1 from the sheet raw must equal the dedicated render")
+            self.assertEqual(pipeline.sheet_first_pages(sheet, 1), derived,
+                             "the derived page is cached")
+
+    def test_no_raw_or_too_few_pages_falls_back(self):
+        with tempfile.TemporaryDirectory(prefix="mdprint_sheetraw_") as tmp:
+            root = Path(tmp)
+            job = job_for("pages", paper="A4")
+            sheet = pipeline.render_first_sheet(job, SAMPLE, char_limit=9000,
+                                                cache_dir=root / "sheet")
+            self.assertIsNone(pipeline.sheet_first_pages(root / "missing.pdf", 1),
+                              "no raw PDF -> the caller falls back to render_first_page")
+            self.assertIsNone(pipeline.sheet_first_pages(sheet, 99),
+                              "a spread needing more pages than the raw has falls back too")
+
+
+@unittest.skipUnless(have_renderer(), "no Chromium/Edge or WeasyPrint available")
 class TestPageCount(unittest.TestCase):
     """The plan needs the real length: count it once, then trust the cache."""
 

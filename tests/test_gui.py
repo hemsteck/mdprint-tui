@@ -1308,7 +1308,8 @@ class TestGuiBuild(GuiTestCase):
             self.assertEqual(app.preview.page_count, 1)
             self.assertEqual(app.preview.index, 0)
             self.assertTrue(app.preview.canvas.find_all(), "no image item on the canvas")
-            self.assertTrue(list(app.scratch.glob(f"preview_{Path(app.preview.pdf).stem}_*.png")))
+            self.assertTrue(any(str(app.preview.pdf) in key for key in app.preview._images),
+                            "the decoded page must be in the pane's in-memory image cache")
             app.preview.step(1)                  # single-page document wraps around
             self.assertEqual(app.preview.index, 0)
             self.assertRegex(app.preview.label_info.cget("text"), r"^Page \d+ / \d+")

@@ -56,11 +56,11 @@ What the numbers say:
 
 ## Priority and order (revised by the measurements)
 
-| # | Item | Measured win | Risk | Do |
+| # | Item | Measured win | Risk | Status |
 |---|---|---|---|---|
-| A | Page 1 from the sheet render's raw PDF (keep raw; no second render) | ~265 ms when both panes live | medium: prove pixel identity first | 1st |
+| A | Page 1 from the sheet render's raw PDF (keep raw; no second render) | 269–279 ms → 3.1–3.6 ms | medium: prove pixel identity first | **done in 1.32.0** (pixel-identity test) |
 | 1 | Fold page count into auto-preview; for long docs use one full render (option b) | 300–350 ms per edit | medium | 2nd |
-| F | PPM bytes → `tk.PhotoImage(data=…)` instead of PNG file save + decode | ~25 ms @96, ~200 ms @300 per page | low–medium (memory, 26 MB @300) | 3rd |
+| F | PPM bytes → `tk.PhotoImage(data=…)` instead of PNG file save + decode | @96 41 → 17 ms; @300 232 → 146 ms; cached 0.5 ms | low–medium (memory, 26 MB @300) | **done in 1.32.0** (photo LRU bounded by 96 MB) |
 | B | Share one typeset per edit across sheet/page/sample/count | 10–18 ms per extra call | low | with 1 |
 | C | One settle path instead of staggered timers | avoids obsolete renders blocking the warm browser | medium | with 1 |
 | 2 | Content-stamped rasters | 30–250 ms per revisited unchanged page (falls further once F lands) | medium | after F |

@@ -143,8 +143,83 @@ class RasterCacheTest(GuiTestCase):
             app.preview._pages_scope_changed()
             app.preview.index = 0
             app.preview._prefetch_neighbour()
-            expected = app.scratch / f"preview_{pdf.stem}_1_{app.preview._last_dpi}.png"
-            self.assertTrue(expected.is_file(), "paging forward should find a raster ready")
+            dpi = app.preview._last_dpi
+            keys = list(app.preview._images)
+            self.assertTrue(any(key.endswith(f"|1|{dpi}") for key in keys),
+                            f"paging forward should find the next page's photo ready: {keys}")
+            self.assertFalse(list(app.scratch.glob(f"preview_{pdf.stem}_*.png")),
+                             "rasters are kept in memory now, not as PNG files")
+
+    def test_the_photo_cache_is_bounded_by_bytes_as_well_as_count(self):
+        """A 300-dpi A4 page is ~35 MB as a Tk photo: six of them would be >200 MB."""
+        import pymupdf as fitz
+
+        app = self.make_app()
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / "big.pdf"
+            doc = fitz.open()
+            page = doc.new_page(width=200, height=200)
+            page.insert_text((20, 40), "x")
+            doc.save(str(pdf))
+            doc.close()
+            app.preview.set_sources(pdf, None)
+            doc = fitz.open(str(pdf))
+            try:
+                app.preview.IMAGE_CACHE_BYTES = 1          # every photo alone exceeds it
+                app.preview._page_photo(doc, 0, 40)
+                self.assertEqual(len(app.preview._images), 1,
+                                 "the byte budget must still keep the page on screen")
+                app.preview.IMAGE_CACHE_BYTES = 96 * 1024 * 1024
+            finally:
+                doc.close()
+
+    def test_the_auto_worker_takes_page_one_from_the_sheet_raw_pdf(self):
+        """The live pane must not pay a second render when the sheet raw PDF exists."""
+        import pymupdf as fitz
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self.make_app()
+            folder = Path(tmp)
+            sheet = folder / "sheet_probe.pdf"
+            raw = folder / "sheet_probe_raw.pdf"
+            doc = fitz.open()
+            for number in range(1, 3):
+                pg = doc.new_page(width=595.28, height=841.89)
+                pg.insert_text((60, 90), f"logical {number}")
+            doc.save(str(raw))
+            doc.close()
+            sheet.write_bytes(raw.read_bytes())          # only the path matters here
+            calls: list[str] = []
+
+            def fake_sheet(job, source, **kwargs):
+                calls.append("sheet")
+                return sheet
+
+            def no_page_render(*args, **kwargs):
+                calls.append("page")
+                raise AssertionError("the second render must not be used when raw exists")
+
+            app.job.inputs = [str(SAMPLE)]
+            from mdprint import pipeline as pipeline_mod
+            with mock.patch.object(pipeline_mod, "render_first_sheet", fake_sheet), \
+                    mock.patch.object(pipeline_mod, "render_first_page", no_page_render), \
+                    mock.patch.object(preview_ctl, "TEST_MODE", False):
+                app._auto_preview_worker(app.job, str(SAMPLE), "", live=True, spread=False)
+            queued = []
+            while not app._queue.empty():
+                queued.append(app._queue.get_nowait())
+            kinds = [kind for kind, _payload in queued]
+            self.assertIn("auto_sample", kinds, queued)
+            self.assertEqual(calls, ["sheet"], "only the sheet render may run")
+            sample = next(payload for kind, payload in queued if kind == "auto_sample")
+            shown = Path(sample[0])
+            self.assertTrue(shown.is_file())
+            derived = fitz.open(str(shown))
+            try:
+                self.assertEqual(derived.page_count, 1)
+                self.assertIn("logical 1", derived[0].get_text())
+            finally:
+                derived.close()
 
     def test_the_pane_does_not_hold_the_pdf_open(self):
         """An open handle locks the file on Windows: rebuilds and deletes would fail."""

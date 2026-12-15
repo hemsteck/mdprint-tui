@@ -42,6 +42,61 @@ ruff clean; audit clean on all five checks; `tests.test_cli`, `tests.test_bleed_
 mention them), so a plan cannot warn that a job is about to print without bleed. That is the next
 small thing.
 
+## 1.32.0
+
+Two preview-pipeline wins chosen from `tools/preview_probe.py` measurements (A and F in
+`docs/PLAN-PREVIEW-PERF.md`).
+
+### A — the live 1:1 pane takes page 1 from the sheet render's raw PDF
+`render_first_sheet` wrote the full logical document to `sheet_<stamp>_raw.pdf`, imposed
+page 1 into `sheet_<stamp>.pdf` and then deleted the raw file.  The auto-preview worker
+then paid a **second browser render** (`render_first_page`) for the live pane's page 1.
+The raw PDF is kept now, and `pipeline.sheet_first_pages(sheet_pdf, pages)` extracts the
+first pages from it (`sheet_<stamp>_first1.pdf`) and returns None when the raw file is
+missing or too short — the worker then falls back to `render_first_page` (spread still
+uses its own render, because a spread needs three pages and 24 000 chars of source).
+
+Measured with `tools/preview_probe.py --runs 3` (warm browser, best of 3, ms):
+
+| step | before (probe, 1.31.0) | after (probe, 1.32.0) |
+|---|---:|---:|
+| page 1 for the live pane | 269–279 (second browser render) | 3.1–3.6 (raw-PDF extract) |
+| sheet render (cold cache) | 324–347 | 260–298 |
+
+Guard: `tests.test_e2e.TestSheetRawReuse` — page 1 from the sheet raw is pixel-identical
+to the dedicated `render_first_page` render at 96 dpi (pixmap samples and page size), the
+derived PDF is cached, and a missing raw or too few pages returns None.
+`tests.test_preview_handling` — the auto-preview worker calls only `render_first_sheet`
+when the raw file exists and never calls `render_first_page`.
+
+### F — the pane rasterises in memory as PPM instead of decoding PNG files
+`PdfPreview._raster` saved a PNG per page and `_image_for` re-decoded it into a Tk
+`PhotoImage`.  The probe showed that the PNG step — not rasterising — was the cost:
+`get_pixmap` 2–8 ms, PNG save 20–29 ms @96 dpi and **182–212 ms @300 dpi**, PNG decode
+another 20–21 ms.  `_page_photo` now takes the pixmap bytes as PPM and builds the photo with
+`PhotoImage(data=…)`; no PNG file is written.  The LRU is bounded by count (6) **and bytes**
+(96 MB): a 300-dpi A4 photo is ~35 MB, so six of them would have been 210 MB; the budget
+keeps at least the page on screen.
+
+| step (pages40 fixture) | PNG path (1.31.0) | PPM path (1.32.0) |
+|---|---:|---:|
+| one photo @96 dpi, cold | ~41 (20.4 save + 20.2 decode) | **17.2** (`_page_photo`) |
+| one photo @300 dpi, cold | ~232 (212.2 save + 20.2 decode) | **145.6** |
+| same photo again (cached) | ~20 decode | **0.5** |
+
+Note: the @300 PPM path still spends ~145 ms in Tk's decode of a 26 MB buffer; that is the
+remaining cost, not the raster (6 ms).
+
+Guards: `tests.test_preview_handling` — neighbour prefetch lands in the in-memory photo
+cache (and writes no PNG), the byte budget evicts large photos while keeping one.
+`tests.test_gui.TestGuiBuild.test_threaded_build_then_preview` checks the photo cache
+instead of PNG files on disk.
+
+### Verified
+ruff clean; `mdprint audit` clean; `tests.test_preview_handling` 18 OK; `test_e2e`
+`TestSheetRawReuse`/`TestPreviewRenderIsOnePage`/`TestPageCount` OK; `test_settings.LivePaneTest`
+and the two preview GUI build tests OK (34 tests in that run, 1 skipped).
+
 ## 1.31.0
 
 The remaining roadmap findings R1, R2 and R4–R9 — combined documents keep their PDFs and

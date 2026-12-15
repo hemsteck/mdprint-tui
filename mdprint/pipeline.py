@@ -723,11 +723,48 @@ def render_first_sheet(job: Job, md: str | Path, *, style: Style | None = None,
         plan = impose.build_plan(pages, geom, job)
         impose.render_plan(plan, raw, pdf_path, job)
         _trim_pdf(pdf_path, 1)
-        try:
-            raw.unlink()
-        except OSError:
-            pass                     # a stale scratch sheet is not worth failing the preview
+        # The raw PDF is kept: it IS the logical document this render produced, and the 1:1
+        # live pane takes page 1 from it (see `sheet_first_pages`) instead of paying a
+        # second browser render for the same page.  Cache pruning owns it like any other
+        # scratch file.
     return pdf_path
+
+
+def sheet_first_pages(sheet_pdf: str | Path, pages: int = 1) -> Path | None:
+    """The first logical ``pages`` from a first-sheet render's raw PDF, or None.
+
+    ``render_first_sheet`` rendered the truncated document into ``sheet_<stamp>_raw.pdf``
+    before imposing the sheet.  That raw file *is* the logical document, so the 1:1 pane
+    can take page 1 from it in a few milliseconds instead of paying a second browser render.
+    Returns None when the raw PDF is absent (an older cache entry, a caller that mocked the
+    sheet path) or has fewer than ``pages`` pages — the caller then falls back to
+    ``render_first_page`` with its own character budget.
+    """
+    sheet = Path(sheet_pdf)
+    raw = sheet.with_name(sheet.stem + "_raw.pdf")
+    if not raw.is_file():
+        return None
+    target = sheet.with_name(f"{sheet.stem}_first{pages}.pdf")
+    if target.is_file():
+        return target
+    try:
+        import pymupdf as fitz
+    except ImportError:
+        return None
+    try:
+        doc = fitz.open(str(raw))
+    except Exception:
+        return None
+    try:
+        if doc.page_count < pages:
+            return None
+        doc.select(list(range(pages)))
+        doc.save(str(target))
+    except Exception:
+        return None
+    finally:
+        doc.close()
+    return target if target.is_file() else None
 
 
 def _trim_pdf(pdf: Path, pages: int) -> None:

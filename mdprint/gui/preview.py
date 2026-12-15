@@ -13,7 +13,7 @@ from pathlib import Path
 from tkinter import ttk
 
 from .. import impose, overlay
-from . import theme
+from . import raster_cache, theme
 from .widgets import LEVEL_TEXT, LEVEL_TOKEN
 
 
@@ -35,8 +35,12 @@ class PdfPreview(ttk.Frame):
     #: (and a fresh cache file) for every pixel of width, and nothing is ever reused
     DPI_STEP = 12
     #: decoded page images kept in memory — zooming and paging back and forth stays instant,
-    #: and Tk does not re-read the PNG from disk for a view it has already drawn
+    #: and Tk does not re-decode a raster it has already drawn
     IMAGE_CACHE = 6
+    #: …and how large those decoded photos may be in total.  A 300-dpi A4 page is ~35 MB as
+    #: a Tk photo, so the count alone allowed >200 MB; the byte budget keeps only a couple
+    #: of large pages (never fewer than the one on screen) while small rasters keep all six.
+    IMAGE_CACHE_BYTES = 96 * 1024 * 1024
 
     def __init__(self, master, scratch: Path, on_pdf_guides=None, on_sample=None,
                  on_print=None, sample_mode: bool = False, **kw):
@@ -635,33 +639,23 @@ class PdfPreview(ttk.Frame):
         step = max(1, int(self.DPI_STEP))
         return max(step, (max(1, int(dpi)) // step) * step)
 
-    def _raster(self, doc, index: int, dpi: int) -> tuple[Path, int, int]:
-        page = doc[index]
-        out = self.scratch / f"preview_{self.pdf.stem}_{index}_{dpi}.png"
-        if not out.exists() or out.stat().st_mtime < self.pdf.stat().st_mtime:
-            page.get_pixmap(dpi=dpi).save(out)
-        return out, int(page.rect.width / 72 * dpi + 0.5), int(page.rect.height / 72 * dpi + 0.5)
+    def _remember_image(self, key: str, image: tk.PhotoImage) -> None:
+        """Insert into the decoded-image LRU, bounded by count AND by bytes."""
+        raster_cache.remember(self._images, key, image,
+                              max_items=self.IMAGE_CACHE,
+                              max_bytes=self.IMAGE_CACHE_BYTES)
+
+    def _page_photo(self, doc, index: int, dpi: int) -> tuple[tk.PhotoImage, int, int]:
+        """The page as a Tk photo, rasterised in memory as PPM — no PNG file round trip."""
+        return raster_cache.page_photo(self._images, self.pdf, doc, index, dpi,
+                                       max_items=self.IMAGE_CACHE,
+                                       max_bytes=self.IMAGE_CACHE_BYTES)
 
     def _image_for(self, path: Path) -> tk.PhotoImage:
-        """A decoded page image, reused while the raster file is unchanged.
-
-        Tk re-reads and re-decodes the PNG for every paint; keeping the last few images makes
-        zooming and paging back and forth instant.  The key carries the file's mtime, so a
-        re-rendered page can never be served stale.
-        """
-        try:
-            key = f"{path}|{path.stat().st_mtime_ns}"
-        except OSError:
-            key = str(path)
-        cached = self._images.get(key)
-        if cached is not None:
-            self._images.move_to_end(key)
-            return cached
-        image = tk.PhotoImage(file=str(path))
-        self._images[key] = image
-        while len(self._images) > self.IMAGE_CACHE:
-            self._images.popitem(last=False)      # the oldest is never in the current paint
-        return image
+        """A decoded image from a file, reused while the file is unchanged."""
+        return raster_cache.image_from_file(self._images, path,
+                                            max_items=self.IMAGE_CACHE,
+                                            max_bytes=self.IMAGE_CACHE_BYTES)
 
     def _prefetch_neighbour(self) -> None:
         """Raster the next page in idle time so paging only has to blit it."""
@@ -675,7 +669,7 @@ class PdfPreview(ttk.Frame):
         doc = None
         try:
             doc = self._open_document()
-            self._raster(doc, target, self._last_dpi)
+            self._page_photo(doc, target, self._last_dpi)
         except Exception:
             pass                                  # a prefetch must never surface as an error
         finally:
@@ -718,7 +712,7 @@ class PdfPreview(ttk.Frame):
             else:                                 # real size on screen — exact, no snapping
                 dpi = max(20, min(400, int(96 * factor)))
             self._last_dpi = dpi
-            rasters = [self._raster(doc, i, dpi) for i in indices]
+            rasters = [self._page_photo(doc, i, dpi) for i in indices]
             page_w, page_h = rasters[0][1], rasters[0][2]
         finally:
             doc.close()
@@ -741,8 +735,7 @@ class PdfPreview(ttk.Frame):
                 self.canvas.create_rectangle(left - 5, top - 5, left + block_w + 5,
                                              top + block_h + 5,
                                              outline="#6a6a6a", dash=(2, 3))
-            for n, (path, w, h) in enumerate(rasters):
-                image = self._image_for(path)
+            for n, (image, w, h) in enumerate(rasters):
                 self._photos.append(image)
                 x = left + n * (page_w + gap)
                 self.canvas.create_image(x, top, image=image, anchor="nw")
@@ -753,8 +746,7 @@ class PdfPreview(ttk.Frame):
                                       page_index=indices[n])
             self.canvas.configure(scrollregion=(0, 0, width, height))
         else:
-            for n, (path, w, h) in enumerate(rasters):
-                image = self._image_for(path)
+            for n, (image, w, h) in enumerate(rasters):
                 self._photos.append(image)
                 x = n * (page_w + gap)
                 self.canvas.create_image(x, 0, image=image, anchor="nw")

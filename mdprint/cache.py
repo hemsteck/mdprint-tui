@@ -1,10 +1,12 @@
 """Cache housekeeping for the scratch folder mdprint fills.
 
 Everything expensive-but-reproducible lands in one scratch directory: style samples
-(``swatch_*.png/pdf``), preview documents (``preview_*.html/pdf``), the preview pane's
-rasters (``preview_<stem>_<page>_<dpi>.png``) and one browser profile per run
-(``warm-profile-<pid>/``).  Without a policy that grows forever — a first survey found
-201 MB and 3310 style samples, because the sample key covers every typographic setting.
+(``swatch_*.png/pdf``), preview documents (``preview_*.html/pdf``), first-sheet renders
+(``sheet_*.html/pdf`` plus the kept ``sheet_*_raw.pdf``), legacy raster PNGs from older
+versions (``preview_<stem>_<page>_<dpi>.png`` — the pane now keeps rasters in memory as PPM
+photos) and one browser profile per run (``warm-profile-<pid>/``).  Without a policy that
+grows forever — a first survey found 201 MB and 3310 style samples, because the sample key
+covers every typographic setting.
 
 Policy: keep the newest files, drop by age until the folder fits a budget, and never
 touch anything younger than a grace period (it may be open in a worker).

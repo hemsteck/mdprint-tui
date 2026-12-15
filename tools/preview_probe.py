@@ -156,9 +156,57 @@ def probe_fixture(md: Path, tmp: Path, runs: int) -> dict:
         target = tmp / f"first-{md.stem}.pdf"
         out["page_first_from_pdf_ms"] = _measure(lambda: _first_page(logical, target))
     out.update(probe_rasters(raster_pdf, tmp, runs))
+    out.update(probe_pane_photo(raster_pdf, runs))
 
     out["browser"] = warmbrowser.stats()
     return out
+
+
+def probe_pane_photo(pdf: Path, runs: int) -> dict:
+    """After F: the pane's own in-memory PPM raster (cold photo, then cached photo)."""
+    try:
+        import tkinter as tk
+
+        import pymupdf as fitz
+
+        from mdprint.gui.preview import PdfPreview
+    except Exception:
+        return {}
+    values: dict = {}
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except Exception:
+        return {}
+    try:
+        pane = PdfPreview(root, pdf.parent)
+        pane.pack()
+        root.update_idletasks()
+        pane.set_sources(pdf, None)
+        for dpi in (96, 300):
+            cold = []
+            for _ in range(runs):
+                pane._images.clear()
+                doc = fitz.open(str(pdf))
+                try:
+                    started = time.perf_counter()
+                    pane._page_photo(doc, 0, dpi)
+                    cold.append((time.perf_counter() - started) * 1000.0)
+                finally:
+                    doc.close()
+            values[f"pane_photo_{dpi}_cold_ms"] = min(cold)
+            doc = fitz.open(str(pdf))
+            try:
+                values[f"pane_photo_{dpi}_cached_ms"] = _measure(
+                    lambda: pane._page_photo(doc, 0, dpi))
+            finally:
+                doc.close()
+        values["pane_photo_cache_entries"] = len(pane._images)
+    except Exception as exc:                      # report, never fail the probe
+        values["pane_photo_error"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        root.destroy()
+    return values
 
 
 def _measure(fn) -> float:
@@ -275,6 +323,11 @@ def print_report(results: list[dict]) -> None:
         ("tk_decode_ppm_96_ms", "tk PhotoImage decode PPM"),
         ("raster_all_96_ms", "raster all pages @96"),
         ("raster_all_96_per_page_ms", "  per page @96"),
+        ("pane_photo_96_cold_ms", "pane photo @96 (cold)"),
+        ("pane_photo_96_cached_ms", "pane photo @96 (cached)"),
+        ("pane_photo_300_cold_ms", "pane photo @300 (cold)"),
+        ("pane_photo_300_cached_ms", "pane photo @300 (cached)"),
+        ("pane_photo_error", "pane photo error"),
     ]
     for result in results:
         print(f"\n=== {result['file']} · {result['bytes']:,} bytes · style {result['style']}")
