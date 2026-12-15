@@ -29,14 +29,14 @@ class PresetStoreTest(unittest.TestCase):
         self._tmp.cleanup()
 
     # ------------------------------------------------------------------ defaults
-    def test_default_job_is_a4_two_columns(self):
-        """A fresh session is DIN A4 with two text columns, single-sided."""
+    def test_default_job_is_a4_four_columns(self):
+        """A fresh session is DIN A4 with four text columns, single-sided."""
         job = presets.default_job()
         self.assertEqual(job.mode, "pages")
         self.assertEqual(job.sheet.paper, "A4")
         self.assertEqual(job.sheet.pages_per_sheet, 1)
         self.assertFalse(job.sheet.duplex, "single-sided by default")
-        self.assertEqual(job.content.columns, 2, "two columns by default")
+        self.assertEqual(job.content.columns, 4, "four columns by default")
         from mdprint import geometry
         from mdprint.styles import get_style
         geom = geometry.resolve(job, get_style(None))
@@ -84,13 +84,13 @@ class PresetStoreTest(unittest.TestCase):
         self.assertNotIn("a4-3column", output)
 
     def test_an_output_preset_leaves_the_look_alone(self):
-        job = presets.default_job()                     # A4, 2 columns
+        job = presets.default_job()                     # A4, 4 columns
         job.css.style_id = "13-zine-punk"
         job.content.leading = 1.42
         merged = presets.apply_to_job(job, presets.get_preset("a7-booklet-a4"))
         self.assertEqual(merged.mode, "booklet")
         self.assertEqual(merged.sheet.pages_per_sheet, 16)
-        self.assertEqual(merged.content.columns, 2, "the look must survive")
+        self.assertEqual(merged.content.columns, 4, "the look must survive")
         self.assertEqual(merged.content.leading, 1.42)
         self.assertEqual(merged.css.style_id, "13-zine-punk")
 
@@ -204,9 +204,11 @@ class PresetStoreTest(unittest.TestCase):
         presets.save_preset("a4-1sheet", job)        # same name as a built-in
         self.assertEqual(presets.get_preset("a4-1sheet").sheet.paper, "A3")
         self.assertEqual(presets.get_preset("a4-1sheet").content.columns, 5)
-        # deleting the shadow restores the built-in definition
+        # deleting the shadow restores the built-in definition: a print set-up preset
+        # carries no columns at all (the default look supplies the 4 columns)
         presets.delete_preset("a4-1sheet")
-        self.assertEqual(presets.get_preset("a4-1sheet").content.columns, 1)
+        self.assertEqual(presets.get_preset("a4-1sheet").content.columns, 0,
+                         "an output preset never sets the look")
         self.assertEqual(presets.get_preset("a4-1sheet").sheet.paper, "A4")
 
     def test_builtin_cannot_be_deleted(self):

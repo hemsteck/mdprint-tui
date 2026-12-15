@@ -52,11 +52,11 @@
   --mdp-column-rule-style: solid;
 
   /* ---- vertical rhythm --------------------------------------------------- */
-  --mdp-para-gap: 0.22mm;        /* space between paragraphs */
+  --mdp-para-gap: 0.8mm;         /* space between paragraphs */
   --mdp-first-indent: 0mm;       /* first-line indent (0 → block paragraphs) */
-  --mdp-block-gap: 0.3mm;        /* gap around block elements (table, pre) */
-  --mdp-heading-gap-above: 0.34mm;
-  --mdp-heading-gap-below: 0.18mm;
+  --mdp-block-gap: 0.9mm;        /* gap around block elements (table, pre) */
+  --mdp-heading-gap-above: 1.2mm;
+  --mdp-heading-gap-below: 0.6mm;
   --mdp-heading-leading: 1.07;
   --mdp-heading-weight: 750;
   --mdp-heading-font: inherit;
@@ -90,7 +90,7 @@
   --mdp-list-size: 1em;           /* list text size (multiplier of the body size) */
   --mdp-list-indent: 1.8mm;
   --mdp-list-step: 1.45mm;
-  --mdp-list-gap: 0.07mm;
+  --mdp-list-gap: 0.35mm;
   --mdp-marker-color: var(--mdp-ink-2);
   --mdp-marker-size: 0.85em;
   --mdp-marker-char: disc;        /* disc | square | "–" | "·" */
@@ -103,20 +103,20 @@
   --mdp-inline-code-size: 0.84em;
   --mdp-code-bg: #f7f7f7;
   --mdp-code-ink: var(--mdp-ink);
-  --mdp-code-pad: 0.12mm 0.2mm 0.12mm 0.24mm;
-  --mdp-code-margin: 0.18mm 0 0.24mm;
+  --mdp-code-pad: 0.8mm 1.2mm;
+  --mdp-code-margin: 0.6mm 0 0.8mm;
   --mdp-code-border-left: 0.48pt solid var(--mdp-ink-3);
   --mdp-code-border: 0;
   --mdp-code-radius: 0;
   --mdp-inline-code-bg: #f1f1f1;
-  --mdp-inline-code-pad: 0.04mm 0.08mm;
+  --mdp-inline-code-pad: 0.15mm 0.45mm;
   --mdp-code-wide-bg: #f2f2f2;
   --mdp-code-wide-border-left: 0.65pt solid var(--mdp-ink-2);
 
   /* ---- tables ------------------------------------------------------------ */
   --mdp-table-size: 0.88em;
   --mdp-table-layout: fixed;      /* fixed | auto */
-  --mdp-cell-pad: 0.12mm 0.13mm;
+  --mdp-cell-pad: 0.55mm 0.9mm;
   --mdp-cell-rule: 0.2pt solid #cccccc;
   --mdp-head-bg: #ededed;
   --mdp-head-rule: 0.25pt solid var(--mdp-ink-3);
@@ -130,7 +130,7 @@
 
   /* ---- blockquotes & callouts -------------------------------------------- */
   --mdp-quote-size: 1em;
-  --mdp-quote-pad: 0.12mm 0.25mm 0.12mm 0.6mm;
+  --mdp-quote-pad: 0.8mm 1.0mm 0.8mm 1.5mm;
   --mdp-quote-bg: #f7f7f7;
   --mdp-quote-border: 0.6pt solid var(--mdp-ink-2);
   --mdp-quote-ink: var(--mdp-ink);
@@ -142,7 +142,7 @@
   --mdp-hr-width: 0.22pt;
   --mdp-hr-color: var(--mdp-rule);
   --mdp-hr-style: solid;
-  --mdp-hr-gap: 0.3mm;
+  --mdp-hr-gap: 1.0mm;
   --mdp-img-radius: 0;
   --mdp-img-border: 0;
   --mdp-title-size: 1.5em;

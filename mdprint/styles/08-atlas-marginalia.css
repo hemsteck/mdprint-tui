@@ -2,7 +2,7 @@
    Annotated atlas: a two-zone page -- a narrow tinted notes rail on the left,
    a wide justified serif text column on the right, sans sub-heads. */
 :root{
-  --mdp-body-font:"Linux Libertine","Cambria",serif;
+  --mdp-body-font:"Linux Libertine O","Linux Libertine","Cambria",serif;
   --mdp-heading-font:"Inter","Corbel",sans-serif;
   --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
   --mdp-body-size:5.2pt; --mdp-body-weight:400; --mdp-leading:1.24;

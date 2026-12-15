@@ -18,8 +18,8 @@ python -m mdprint styles                  # catalogue
 python -m mdprint doctor                  # environment check
 ```
 
-**Default output: DIN A4, two text columns, one page per sheet, single-sided** (mode
-`pages`, style catalogue default). `--mode`, a preset or the mode picker changes that;
+**Default output: DIN A4, four text columns, one page per sheet, single-sided** (mode
+`pages`, format preset `a4-4column`, style catalogue default). `--mode`, a preset or the mode picker changes that;
 every default lives in a preset you can edit (see *Presets*).
 
 ## Print set-up from presets, fonts, and current-work ergonomics
@@ -42,7 +42,7 @@ every default lives in a preset you can edit (see *Presets*).
 
 | mode | result | typical settings |
 |:--|:--|:--|
-| `pages` | plain document, N content columns, one logical page per sheet face | A4 portrait, 2–4 columns |
+| `pages` | plain document, N content columns, one logical page per sheet face | A4 portrait, 1–6 columns |
 | `nup` | N logical pages per sheet, reading order, duplex aware | 4-up handout, 2/4/6/8/9/16 |
 | `booklet` | saddle-stitch signature, nested over all sheets | A7 on A4 (16/sheet), A6, A5, A4 on A3 |
 | `zine` | one-sheet 8-page mini zine, single-sided, one cut — **this is the PocketMod** | A4 landscape |
@@ -64,32 +64,38 @@ multi-sheet booklets (the first printed sheet is the outermost).
 GUI layout (every border is a draggable sash):
 
 ```
-┌ Inputs ────────────────┬ Page preview (full sheet) ──────┬ Look (tabs) ───────────────┬ Output ─────────────┐
-│ Output mode            │  ◀ Page 1/1 ▶  Sheet/ (s)       │  Type │ Page │ Blocks │   │ Live type (1:1)     │
-│ Presets · print set-up │  Reading pages  Zoom:           │  Style │ Document │ Vars  │  the logical page   │
-│ Presets · look         │  Fit / Width / Real / %         │  ───────────────────────   │  at 1:1, live while │
-│ Style gallery          │  all pages ▢  Guides ▢          │  Body text · Headings ·    │  you edit (optional)│
-│ Style list (one column)├─────────────────────────────────┤  Paragraphs · Layout ·     ├─────────────────────┤
-│ the style in force,    │ Geometry                        │  Scaling · Lists · Code ·  │ Imposition plan (1) │
-│ id · base pt · usage   │                                 │  Tables · Quotes · Colour  │ Sheet · Output      │
-│                        │                                 │                            │                     │
-└────────────────────────┴─────────────────────────────────┴────────────────────────────┴─────────────────────┘
-Log                                                     Plan · Preview · Build · Type sample…
+┌ Live type (1:1) ──┬ Inputs ──────────────┬ Print sheet preview (all inputs combined) ─┬ Look (tabs) ──────────────┬ Output ───────────┐
+│ the logical page  │ Output mode          │  ◀ Page 1/N ▶  Sheet/ (s)                   │  Type │ Page │ Blocks │   │ Imposition plan   │
+│ at real size,     │ Presets · print setup│  Reading pages  Zoom:                       │  Style │ Document │ Vars  │  Sheet · Output   │
+│ live while you    │ Presets · look       │  Fit / Width / Real / %                     │  ───────────────────────   │                   │
+│ edit (on by       │ Style gallery        │  all pages ▢  Guides ▢                      │  Body text · Headings ·    │  Geometry         │
+│ default)          │ Style list           ├─────────────────────────────────────────────┤  Paragraphs · Layout ·     │                   │
+│                   │                      │ Geometry                                    │  Scaling · Lists · Code ·  │                   │
+└───────────────────┴──────────────────────┴─────────────────────────────────────────────┴────────────────────────────┴───────────────────┘
+Log                                                  Plan · Preview · Build · Type sample…
 ```
+
+**Two separate previews, on purpose:**
+
+* **Print sheet preview** (centre) — the *full imposed print sheet of all input files
+  combined*, built with the real build path and cached by content + settings in
+  `.cache/full_preview/` (the current preview plus two spares stay).  This is the complete
+  publication: change a setting or type a character and the debounce rebuilds it once.
+* **Live type (1:1)** — its **own left sidebar pane**: the logical page (columns applied,
+  *no* imposition) at real size, default zoom *Real (4K 27″)*.  Page 1 is cut from the
+  full preview's reader PDF, so it costs no second browser render.  Toggle it with the tick
+  in its header or *View ▸ Live type pane*.
 
 The right-hand **Look** column is a notebook: *Type* (Body text, Headings, Paragraphs), *Page*
 (Layout, Scaling), *Blocks* (Lists, Code, Tables, Quotes & figures), *Style* (Style, Colour),
-*Document* (Document, CSS) and *Variables* (the `--mdp-*` table). **A tab builds when it is
-opened** — the sidebar is 118 rows of widgets, and building them all at launch cost a third of
-the start path for tabs most sessions never open.
+*Document* (Document, CSS) and *Variables* (the `--mdp-*` table, with **Name · Setting ·
+Value · From** columns). **A tab builds when it is opened** — the sidebar is 118 rows of
+widgets, and building them all at launch cost a third of the start path for tabs most
+sessions never open.
 
-**Live type (1:1)** sits at the top of the output column, above the imposition plan: the
-**logical page at real size** (default zoom *Real (4K 27″)* — the pixel density of a 27" 4K
-screen), so the type you are tuning can be judged at the size it will print while the centre
-pane keeps showing the imposed sheet. Toggle it with the tick in its header or
-*View ▸ Live type pane*; it rides the auto-preview's debounce and only renders while it is
-visible — a second browser render per edit (≈+0.35 s), which is why it is a switch of its own;
-*Pop out* hands the same view to the detached window, whose *Redraw* is instant.
+*presets never mix*: the look presets (columns, body size) and the print set-up presets
+(paper, imposition, output) live in two lists and apply through `kind`; choosing one half
+never overwrites the other.  The default is `a4-4column` with A4.
 
 The window is split along exactly one line: **everything that shapes the look** (style,
 columns, type, text area, scaling, document, CSS plus the CSS variables) lives in the tabbed

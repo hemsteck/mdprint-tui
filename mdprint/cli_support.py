@@ -144,7 +144,11 @@ def job_from_args(args) -> Job:
     """
     if getattr(args, "preset", "") and not args.job:
         from . import presets as store
-        job = store.get_preset(args.preset)
+        # a preset is either a print set-up or a look: apply it by its kind onto the
+        # default job so the other half (the default 4-column look, or the default A4
+        # sheet) is never touched by picking one
+        chosen = store.get_preset(args.preset)
+        job = store.apply_to_job(store.default_job(), chosen)
         apply_sets(job, getattr(args, "sets", None))   # --set beats what the preset says
         apply_job_overrides(job, args)      # …and an explicit flag beats --set
         job.inputs = [str(x) for x in args.inputs]

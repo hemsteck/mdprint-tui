@@ -537,18 +537,21 @@ class LivePaneTest(GuiTestCase):
             os.environ["MDPRINT_GUI_SETTINGS"] = str(Path(tmp) / "gui.json")
             self.addCleanup(self._restore_gui_settings, old)
             app = self.make_app()
-            self.assertFalse(app._live_active(), "it starts switched off")
-            self.assertFalse(app.live_pane.winfo_manager(), "hidden means unmapped")
-            app.set_live_pane(True)
+            self.assertTrue(app._live_active(), "the live sidebar is on by default")
             self.assertTrue(app.live.sample_mode, "it is a type render, not the sheet")
+            app.set_live_pane(False)
+            self.assertNotIn(str(app.live_pane), app.main_split.panes(),
+                             "hidden means it is no longer a pane")
+            app.set_live_pane(True)
             # `make_app` withdraws the window; a withdrawn toplevel never maps its children
             app.deiconify()
             app.update()
             self.assertTrue(app.live_pane.winfo_ismapped())
-            # it sits at the top of the output column, directly above the imposition plan
-            self.assertIs(app.live_pane.master, app.mapbox.master)
-            self.assertLess(app.live_pane.winfo_y(), app.mapbox.winfo_y(),
-                            "live type goes above the imposition plan")
+            # it is its OWN sidebar pane: leftmost pane of the split, a separate
+            # paned window from the imposition plan (never sharing a sidebar with it)
+            self.assertIs(app.live_pane.master, app.main_split)
+            self.assertEqual(str(app.main_split.panes()[0]), str(app.live_pane),
+                             "live type is the leftmost sidebar")
             self.assertEqual(app.live.var_zoom.get(), "Real (4K 27″)",
                              "1:1 at a 27 inch 4K pixel density by default")
             self.assertTrue(app._live_active())
@@ -583,12 +586,14 @@ class LivePaneTest(GuiTestCase):
             asked["pages"] = pages
             return Path(logical)
 
-        sheet = mock.MagicMock(return_value=logical)
+        from mdprint import preview_build
+        info = preview_build.FullPreview(logical, logical, 3, 1, False, out)
         with mock.patch.object(gui_app.pipeline, "render_first_page", fake_render), \
-                mock.patch.object(gui_app.pipeline, "render_first_sheet", sheet), \
+                mock.patch.object(preview_build, "render_full_preview", return_value=info), \
                 mock.patch.object(preview_ctl, "TEST_MODE", False):
             app._auto_preview_worker(app.job, str(SAMPLE), "", live=True, spread=True)
-        self.assertEqual(asked["pages"], 3, "a spread needs the facing page: one more")
+        # the full preview already holds the reader PDF: the spread is cut from it
+        self.assertIsNone(asked.get("pages"), "no extra truncated render needed")
         queued = []
         while not app._queue.empty():
             queued.append(app._queue.get_nowait())
@@ -663,12 +668,12 @@ class LivePaneTest(GuiTestCase):
         app = self.make_app()
         app.set_live_pane(True)
         app.set_live_pane(False)
-        self.assertFalse(app.live_pane.winfo_manager())
+        self.assertNotIn(str(app.live_pane), app.main_split.panes())
         self.assertFalse(app._live_active())
         app._live_pdf("/does/not/exist.pdf", 0.1)      # must be a no-op, not a crash
         app.set_live_pane(True)
-        # the live pane sits in the output column (a pane of main_split) above the plan
-        self.assertIn(str(app.live_pane.master), app.main_split.panes())
+        # the live pane is its own sidebar pane in the main split
+        self.assertIn(str(app.live_pane), app.main_split.panes())
         self.assertTrue(app._live_active())
 
     def test_the_tick_and_the_menu_stay_in_step(self):
@@ -683,14 +688,19 @@ class LivePaneTest(GuiTestCase):
 
     def test_the_worker_only_renders_the_page_while_the_pane_is_live(self):
         app = self.make_app()
-        sheet = mock.MagicMock(return_value=Path(app.scratch) / "sheet.pdf")
         page = mock.MagicMock(return_value=Path(app.scratch) / "page.pdf")
-        with mock.patch.object(gui_app.pipeline, "render_first_sheet", sheet), \
-                mock.patch.object(gui_app.pipeline, "render_first_page", page), \
+        from mdprint import preview_build
+        work = Path(app.scratch)
+        sheet = work / "printpreview.pdf"
+        reader = work / "printpreview_Leseseiten.pdf"
+        info = preview_build.FullPreview(sheet, reader, 2, 1, False, work)
+        with mock.patch.object(gui_app.pipeline, "render_first_page", page), \
+                mock.patch.object(preview_build, "render_full_preview", return_value=info), \
+                mock.patch.object(preview_build, "first_pages_pdf", return_value=None), \
+                mock.patch.object(gui_app.pipeline, "sheet_first_pages", return_value=None), \
                 mock.patch.object(preview_ctl, "TEST_MODE", False):
             app._auto_preview_worker(app.job, str(SAMPLE), "", False)
             self.assertEqual(page.call_count, 0, "a hidden pane must cost nothing")
-            self.assertEqual(sheet.call_count, 1)
             app._auto_preview_worker(app.job, str(SAMPLE), "", True)
             self.assertEqual(page.call_count, 1, "a live pane gets the logical page")
             self.assertEqual(page.call_args.kwargs.get("pages"), 1)
@@ -794,6 +804,7 @@ class HighlightTest(unittest.TestCase):
         """Highlighting must not touch the auto-fit columns: the class list stays the same."""
         source = "# T\n\n```python\n" + "x = 1  # " + "L" * 200 + "\n```\n"
         job = _job()
+        job.content.code_wrap = False          # wrapping is the default; sizing is the fallback
         style = get_style(job.css.style_id or None)
         geom = geometry.resolve(job, style)
         markup, _raw, stats = mdrender.build_html(source, geom, style, job, 9.0)

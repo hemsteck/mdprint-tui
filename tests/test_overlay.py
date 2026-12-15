@@ -46,8 +46,8 @@ class GuideGeometryTest(unittest.TestCase):
         self.assertAlmostEqual(box.area[2], geom.page_w_mm - mr, places=3)
         self.assertAlmostEqual(box.area[3], geom.page_h_mm - mb, places=3)
         self.assertFalse(box.rotated)
-        # the default job is two columns, so a rule sits between them
-        self.assertEqual(len(box.rules), 1, "two columns get one rule")
+        # the default job is four columns, so three rules sit between them
+        self.assertEqual(len(box.rules), 3, "four columns get three rules")
         single_job = presets.apply_to_job(presets.default_job(),
                                           presets.get_preset("a4-1seite"))
         single_job.content.columns = 1

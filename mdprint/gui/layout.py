@@ -180,7 +180,7 @@ class LayoutMixin(GuiState):
         self._build_left(left)
         self._build_right(right)
 
-        self.log.write("mdprint ready — default: DIN A4, two columns.", "dim")
+        self.log.write("mdprint ready — default: DIN A4, four columns.", "dim")
         # A window probes the renderer on construction.  In test mode that probe is what makes
         # a suite of Tk windows hang (a cold browser start per window, for a fact no widget
         # test asserts), so the log says so instead of waiting for it.
@@ -222,23 +222,20 @@ class LayoutMixin(GuiState):
         self._split_job = self.after_idle(self._place_sashes)
 
     def _place_sashes(self) -> None:
-        """Size the three panes: weighted share, but the look pane keeps what it asked for.
+        """Size the panes: weighted share, but the look pane keeps what it asked for.
 
-        Tk allocates `pane = requested + (row − Σrequested) ÷ Σweights × weight`: with a wide
-        enough row every pane gets its request, but when the row is over-subscribed the panes
-        take the shortfall back *by weight*, and the look sidebar — a slider row's worth of
-        controls — ends up at a 60 px scale.  So the look pane here keeps `max(weight share,
-        its own request)`, and the centre and output divide what is left in their weight ratio
-        (5 : 3); that ratio is the same 5 : 4 : 3 whenever the request is not the binding one,
-        so this agrees with a plain resize.  A very narrow row caps the look pane so the
-        preview and the map stay on screen.
+        Three panes (centre 5 : look 4 : output 3), or four when the live-type sidebar is
+        shown (live 2 : centre 5 : look 4 : output 3).  The look sidebar keeps
+        ``max(weight share, its own request)`` so a slider row never collapses to 60 px;
+        the centre and output share the rest in their weight ratio.  A very narrow row caps
+        the look pane so the preview and the map stay on screen.
         """
         self._split_job = None
         book = getattr(self, "main_split", None)
         if book is None or self._sash_user_moved:
             return
         panes = book.panes()
-        if len(panes) != len(PANE_WEIGHTS):
+        if len(panes) not in (3, 4):
             return                       # the panes are still being added
         try:
             available = book.winfo_width()
@@ -246,21 +243,26 @@ class LayoutMixin(GuiState):
             return
         if available <= 1:
             return                       # not realised yet: the next Configure places them
+        live = len(panes) == 4
+        weights = (2, 5, 4, 3) if live else (5, 4, 3)
+        centre_index, look_index, out_index = (1, 2, 3) if live else (0, 1, 2)
         box = getattr(self, "sidebar_box", None)
         want = box.winfo_reqwidth() if box is not None else 0
-        total = sum(PANE_WEIGHTS)
-        share = available * PANE_WEIGHTS[1] / total
-        look = min(max(share, want), available * LOOK_MAX_SHARE)
-        rest = max(1.0, available - look)
-        others = PANE_WEIGHTS[0] + PANE_WEIGHTS[2]
-        centre = rest * PANE_WEIGHTS[0] / others
-        first = round(centre)
-        second = round(centre + look)
+        total = sum(weights)
+        look = min(max(available * weights[look_index] / total, want),
+                   available * LOOK_MAX_SHARE)
+        live_w = available * weights[0] / total if live else 0.0
+        rest = max(1.0, available - look - live_w)
+        centre = rest * weights[centre_index] / (weights[centre_index] + weights[out_index])
+        output = rest - centre
+        widths = ([live_w, centre, look, output] if live
+                  else [centre, look, output])
         try:
-            if book.sashpos(0) != first:
-                book.sashpos(0, first)
-            if book.sashpos(1) != second:
-                book.sashpos(1, second)
+            pos = 0.0
+            for index, width in enumerate(widths[:-1]):
+                pos += width
+                if book.sashpos(index) != round(pos):
+                    book.sashpos(index, round(pos))
         except tk.TclError:
             return                       # teardown: the panes are already gone
 
@@ -471,14 +473,15 @@ class LayoutMixin(GuiState):
         # the auto-preview but only renders while it is on screen and ticked — a second
         # browser render per edit is worth watching (≈+0.35 s), not paying for blind.
         settings = theme.load_settings()
-        self._live_shown = bool(settings.get("live_pane", False))
+        self._live_shown = bool(settings.get("live_pane", True))
 
         # ---- centre: page preview on top, geometry readout beneath it
         centre = ttk.Frame(main_split)
         centre_col = ttk.PanedWindow(centre, orient="vertical")
         centre_col.pack(fill="both", expand=True)
 
-        prevbox = ttk.LabelFrame(centre_col, text="Page preview", padding=4)
+        prevbox = ttk.LabelFrame(centre_col, text="Print sheet preview (all inputs combined)",
+                                 padding=4)
         head = ttk.Frame(prevbox)
         head.pack(fill="x")
         self.var_auto = tk.BooleanVar(value=True)
@@ -559,12 +562,17 @@ class LayoutMixin(GuiState):
                      style="TCombobox").pack(side="right")
         ttk.Button(head, text="Reload", width=7,
                    command=lambda: self._refresh_vars(force=True)).pack(side="right")
-        self.tree_vars = ttk.Treeview(side, columns=("value", "source"), show="headings",
-                                      height=18, selectmode="browse")
+        self.tree_vars = ttk.Treeview(
+            side, columns=("name", "setting", "value", "source"), show="headings",
+            height=18, selectmode="browse")
+        self.tree_vars.heading("name", text="Name")
+        self.tree_vars.heading("setting", text="Setting")
         self.tree_vars.heading("value", text="Value")
         self.tree_vars.heading("source", text="From")
-        self.tree_vars.column("value", width=140, anchor="w")
-        self.tree_vars.column("source", width=64, anchor="w")
+        self.tree_vars.column("name", width=128, minwidth=90, anchor="w", stretch=True)
+        self.tree_vars.column("setting", width=92, minwidth=60, anchor="w", stretch=True)
+        self.tree_vars.column("value", width=82, minwidth=50, anchor="w")
+        self.tree_vars.column("source", width=52, minwidth=40, anchor="w")
         self.tree_vars.tag_configure("setting", foreground="#134e8e")
         self.tree_vars.tag_configure("font-missing", foreground="#8a5a00")
         self.tree_vars.tag_configure("style", foreground="#111111")
@@ -579,16 +587,17 @@ class LayoutMixin(GuiState):
         # top; the print set-up tabs fill the rest.
         out_side = ttk.Frame(main_split)
 
-        # ---- live type, on top of the imposition plan (an output pane, not a fifth column)
-        # A 1:1 square of the logical page: the same sheet you will fold, at real size, so
-        # the type can be judged while the centre pane keeps showing the imposed sheet.
-        live_side = ttk.LabelFrame(out_side, text="Live type (1:1)", padding=2)
+        # ---- live type: its OWN sidebar pane (strictly separate from imposition and
+        # from the output settings).  A 1:1 logical page with the document's text columns,
+        # at real size, cached and refreshed when any setting changes; the centre pane
+        # keeps showing the imposed print sheets of the full combined document.
+        live_side = ttk.LabelFrame(main_split, text="Live type (1:1)", padding=2)
         self.live_pane = live_side
         live_head = ttk.Frame(live_side)
         live_head.pack(fill="x")
-        # off by default: it is a second browser render per edit (~+0.35 s) and should be a
-        # decision.  Switch it on once (the tick, or View > Live type pane) and it stays on.
-        self.var_live = tk.BooleanVar(value=bool(settings.get("live_pane", False)))
+        # on by default: one full preview render feeds both panes now, the logical page is
+        # extracted from the reader PDF for a few ms, so there is no second browser render.
+        self.var_live = tk.BooleanVar(value=bool(settings.get("live_pane", True)))
         ttk.Checkbutton(live_head, text="Live", variable=self.var_live,
                         command=self.set_live_pane).pack(side="left")
         Tooltip(live_head.winfo_children()[-1],
@@ -662,7 +671,7 @@ class LayoutMixin(GuiState):
         main_split.add(css_box, weight=4)
         main_split.add(out_side, weight=3)
         if self._live_shown:
-            live_side.pack(fill="both", expand=False, before=mapbox)
+            main_split.insert(0, live_side, weight=2)     # its own left sidebar
 
         # ---------------------------------------------------------- log
         bottom = ttk.Frame(split)

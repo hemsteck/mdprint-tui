@@ -20,7 +20,6 @@ from ..styles import get_style
 from . import theme
 from ._state import GuiState
 from .const import (
-    AUTO_PREVIEW_CHARS,
     DEFAULT_AUTO_DELAY_MS,
     SAMPLE_CHARS,
     SPREAD_CHARS,
@@ -40,8 +39,8 @@ class PreviewMixin(GuiState):
     # ------------------------------------------------------------------ auto preview
     def _auto_toggled(self) -> None:
         if self.var_auto.get():
-            self.log.write("Auto-preview on: after every change the first "
-                           "page is re-set and drawn into the preview pane.")
+            self.log.write("Auto-preview on: after every change the full "
+                           "print sheet is re-built and drawn into the preview pane.")
             self._auto_fingerprint = None
             self._maybe_auto_preview()
         else:
@@ -102,7 +101,8 @@ class PreviewMixin(GuiState):
         self._auto_running = True
         self.var_status.set("Auto-preview…")
         job = presets.capture(self.job)              # snapshot for the worker thread
-        source = self.job.inputs[0]
+        job.inputs = list(self.job.inputs)           # capture() drops session fields; the
+        source = self.job.inputs[0]                  # full preview needs every input
         style_dir = self.job.css.style_dir
         live = self._live_active()                   # read the tick on the main thread
         spread = live and bool(self.var_spread.get())  # … and the spread tick with it
@@ -118,30 +118,31 @@ class PreviewMixin(GuiState):
             self._queue.put(("auto_skip", "test mode"))
             return
         started = time.perf_counter()
+        from .. import preview_build
         try:
             style = get_style(job.css.style_id or None, style_dir or None)
-            # the auto preview shows the FULL PRINT SHEET (imposed), not a bare
-            # logical page — what you see is what goes on paper
-            pdf = pipeline.render_first_sheet(job, source, style=style,
-                                              char_limit=AUTO_PREVIEW_CHARS)
+            # The main preview is the FULL PRINT SHEET of all inputs combined: the real
+            # build path, cached by content + settings, never a truncated first-file sheet.
+            info = preview_build.render_full_preview(job, style=style)
+            pdf = info.print_pdf
             self._queue.put(("auto", (str(pdf), time.perf_counter() - started)))
         except Exception as exc:
             self._queue.put(("auto_error", str(exc)))
             return
         if not live:
             return
-        # the live pane wants the *logical* page at 1:1.  The sheet render above already
-        # produced the logical document as `sheet_<stamp>_raw.pdf`, so page 1 comes from it
-        # for a few ms instead of a second browser render.  A spread needs three pages and
-        # may need more source than the sheet's 9 000 chars, so it keeps its own render.
+        # The live 1:1 pane is strictly the LOGICAL page (columns applied, no imposition):
+        # page 1 comes from the reader PDF this full preview already produced.
         try:
             page = None
-            if not spread:
+            if info.reader_pdf is not None:
+                # the full preview already has every logical page
+                page = preview_build.first_pages_pdf(info.reader_pdf, 3 if spread else 1)
+            if page is None and not spread:
                 page = pipeline.sheet_first_pages(pdf, 1)
             if page is None:
-                # a spread needs the facing page too: one more page than it shows, and
-                # therefore enough source to *reach* page 3 — a 3000-character sample often
-                # cannot, and the spread would quietly fall back to a single page
+                # a spread needing pages the full preview lacks, or a preview without a
+                # reader PDF: that path keeps its own small truncated render
                 page = pipeline.render_first_page(
                     job, source, style=style,
                     char_limit=SPREAD_CHARS if spread else SAMPLE_CHARS,
@@ -196,13 +197,15 @@ class PreviewMixin(GuiState):
         was = self._live_shown
         self._live_shown = shown
         self.var_live.set(shown)
-        pane, box = getattr(self, "live_pane", None), getattr(self, "mapbox", None)
-        if pane is not None and box is not None:
+        pane = getattr(self, "live_pane", None)
+        split = getattr(self, "main_split", None)
+        if pane is not None and split is not None:
             try:
-                if pane.winfo_manager():
-                    pane.pack_forget()
-                if shown:
-                    pane.pack(fill="both", expand=False, before=box)
+                managed = str(pane) in set(split.panes())
+                if shown and not managed:
+                    split.insert(0, pane, weight=2)      # own sidebar, left of the preview
+                elif not shown and managed:
+                    split.forget(pane)
             except tk.TclError as exc:
                 self.log.write(f"Live pane: {exc}", "warn")
         theme.save_settings({"live_pane": shown})

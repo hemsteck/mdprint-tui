@@ -155,7 +155,7 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
                 self.geometry(saved_geom)
             except tk.TclError:
                 pass                      # the remembered geometry is unusable; the default stands
-        self.job: Job = presets.default_job()      # DIN A4, two columns
+        self.job: Job = presets.default_job()      # DIN A4, four columns
         #: derived state lives here, not on the job: a page count the window guessed
         #: or counted is a property of this sitting, and a preset must never carry it
         self.session: Session = Session()
@@ -203,7 +203,7 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
         self._sample_window = None               # detached, live type sample (Toplevel)
         #: the left live pane: shown/ticked state (the menu reads it before the layout
         #: exists, so it is seeded here from the same gui.json the pane reads)
-        self._live_shown = bool(theme.load_settings().get("live_pane", False))
+        self._live_shown = bool(theme.load_settings().get("live_pane", True))
         # scratch for preview bitmaps, style samples and the warm browser profile
         self.scratch = cachelib.cache_dir()
         self.scratch.mkdir(parents=True, exist_ok=True)
@@ -540,7 +540,7 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
         messagebox.showinfo(
             "mdprint",
             "mdprint — Markdown to print-ready PDFs.\n\n"
-            "Default: DIN A4, two columns. Modes: pages · booklet · nup · zine · "
+            "Default: DIN A4, four columns. Modes: pages · booklet · nup · zine · "
             "pocketfold.\n"
             "16 styles with rendered samples and a gallery (Ctrl+G), full CSS control, "
             "imposition included.\n"

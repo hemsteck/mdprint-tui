@@ -109,7 +109,7 @@ def heading() -> dict:
 
 
 def default_job() -> Job:
-    """A fresh session: the default output set-up plus the default look (A4, 2 columns)."""
+    """A fresh session: A4, one sheet per page, 4 text columns (default look preset)."""
     from .spec import DEFAULT_FORMAT_PRESET, DEFAULT_OUTPUT_PRESET, preset
     base = preset(DEFAULT_OUTPUT_PRESET)
     return apply_to_job(base, preset(DEFAULT_FORMAT_PRESET), kind="format")

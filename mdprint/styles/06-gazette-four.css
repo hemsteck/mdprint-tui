@@ -2,7 +2,7 @@
    Broadsheet gazette: serif body in four ruled columns on A4 portrait, huge
    serif masthead, sans uppercase section heads, one red spot colour. */
 :root{
-  --mdp-body-font:"Linux Libertine","Georgia",serif;
+  --mdp-body-font:"Linux Libertine O","Linux Libertine","Georgia",serif;
   --mdp-heading-font:"Inter","Trebuchet MS",sans-serif;
   --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
   --mdp-body-size:4.4pt; --mdp-body-weight:400; --mdp-leading:1.14;

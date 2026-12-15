@@ -108,7 +108,7 @@ class GuiReworkTest(unittest.TestCase):
                 for i in self.app.tree_vars.get_children()}
         self.assertNotIn("font-missing", tags.get("--mdp-body-font", ""),
                          "an installed fallback is what the style designed for")
-        self.app.job.content.body_font = '"Inter", "No Such Face", sans-serif'
+        self.app.job.content.body_font = '"No Such Face One", "No Such Face Two", sans-serif'
         self.app._refresh_vars(force=True)
         tags = {self.app.tree_vars.item(i, "text"): str(self.app.tree_vars.item(i, "tags"))
                 for i in self.app.tree_vars.get_children()}

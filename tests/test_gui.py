@@ -316,26 +316,26 @@ class TestGuiBasics(GuiTestCase):
         prev = app.preview.canvas
         self.assertGreaterEqual(prev.winfo_reqheight(), 400, "preview pane too small")
         self.assertGreaterEqual(prev.winfo_reqwidth(), 400)
-        # structural layout check: the preview is the FIRST (leftmost) pane of the main row —
-        # the CSS sidebar (tabs) and the output sidebar follow it.  The live type pane is not
-        # a fourth column any more: it lives at the top of the output sidebar, above the
-        # imposition plan, so the sheet you fold and the sheet at real size are together.
-        prevbox = app.preview.master                # Page preview LabelFrame
+        # structural layout check: the live 1:1 sidebar is its OWN leftmost pane; the imposed
+        # print-sheet preview is second; the CSS sidebar (tabs) and the output sidebar follow.
+        prevbox = app.preview.master                # Print sheet preview LabelFrame
         mapbox = app.map.master                     # Imposition plan LabelFrame
         centre_col = prevbox.master                 # vertical: preview + geometry
         centre = centre_col.master                  # the centre column frame
-        main_split = centre.master                  # horizontal: centre | css | output
+        main_split = centre.master                  # horizontal: live | centre | css | output
         self.assertIn("aned", main_split.winfo_class(), main_split)  # .Panedwindow
         panes = list(main_split.panes())
-        self.assertEqual(panes.index(str(centre)), 0, "preview must be leftmost")
-        self.assertEqual(len(panes), 3, "centre preview + two sidebars")
+        self.assertEqual(len(panes), 4, "live sidebar + preview + two sidebars")
+        self.assertEqual(panes.index(str(centre)), 1, "preview sits right of live type")
+        self.assertEqual(str(panes[0]), str(app.live_pane),
+                         "the live 1:1 type is the leftmost sidebar")
         self.assertIs(mapbox.master.master, app.main_split,
                       "the output sidebar is a pane of the main row")
-        self.assertIs(app.live_pane.master, mapbox.master,
-                      "the live pane shares the output column with the plan")
+        self.assertIs(app.live_pane.master, app.main_split,
+                      "the live pane is a pane of the main row, not inside output")
         # ... the CSS and output sidebars to its right, and the map inside the
         # output sidebar (not a sibling of the preview)
-        rest = [p for p in panes if p != str(centre)]
+        rest = panes[2:]
         self.assertEqual(len(rest), 2, "two sidebars to the right of the preview")
         self.assertEqual(str(mapbox.master), rest[1],
                          "the imposition plan lives at the top of the output sidebar")
@@ -419,7 +419,9 @@ class TestGuiBasics(GuiTestCase):
         self.assertEqual(app.job.sheet.paper, store.sheet.paper)
         self.assertEqual(app.job.sheet.orientation, store.sheet.orientation)
         self.assertEqual(app.job.sheet.page_numbers, store.sheet.page_numbers)
-        self.assertEqual(app.job.content.columns, store.content.columns)
+        # an output/print set-up preset never carries the look: the 4-column default stays
+        self.assertEqual(store.content.columns, 0)
+        self.assertEqual(app.job.content.columns, 4)
         # the form shows the loaded values, so they can be edited further
         self.assertEqual(app.forms["Sheet"].vars["sheet.paper"].get(),
                          store.sheet.paper)
@@ -996,7 +998,8 @@ class TestGuiBasics(GuiTestCase):
         kinds = [app.preview.canvas.type(i) for i in app.preview.canvas.find_all()]
         # per cell: the cell outline plus the type area inside it
         self.assertEqual(kinds.count("rectangle"), geom.cols * geom.rows * 2)
-        self.assertEqual(kinds.count("line"), geom.cols * geom.rows)   # 2 columns per cell
+        rules = max(1, app.job.content.columns - 1)      # column rules inside each cell
+        self.assertEqual(kinds.count("line"), geom.cols * geom.rows * rules)
         note = app.preview.label_guides.cget("text")
         self.assertIn("4×2 cells", note)
         self.assertIn("sheet", note)

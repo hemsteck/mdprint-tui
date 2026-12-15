@@ -2,8 +2,8 @@
    Academic journal: serif body 2-up and justified, small-caps section heads,
    generous leading, booktabs tables, first-line paragraph indents. */
 :root{
-  --mdp-body-font:"Linux Libertine","Cambria",serif;
-  --mdp-heading-font:"Linux Libertine","Cambria",serif;
+  --mdp-body-font:"Linux Libertine O","Linux Libertine","Cambria",serif;
+  --mdp-heading-font:"Linux Libertine O","Linux Libertine","Cambria",serif;
   --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
   --mdp-body-size:5.4pt; --mdp-body-weight:400; --mdp-leading:1.3;
   --mdp-text-align:justify; --mdp-hyphens:auto;

@@ -104,7 +104,7 @@ NON_NULLABLE = {
     "content.quote_scale": 1.0,
     "content.image_scale": 1.0,
     "content.first_line_indent_mm": 0.0,
-    "content.code_min_pt": 1.6,
+    "content.code_min_pt": 3.0,
     "content.code_font_ratio": 0.60,
     "content.tab_size": 4,
     "content.scale_exponent": 0.25,
@@ -358,7 +358,7 @@ FIELDS: tuple[Field, ...] = (
          "a chapter starts on a fresh page — a sensible default for long texts"),
 
     # ----------------------------------------------- format · Paragraphs
-    _slider("content.para_gap_mm", "Paragraph spacing (mm)", "Paragraphs", 0, 5, 0.02, 0.22,
+    _slider("content.para_gap_mm", "Paragraph spacing (mm)", "Paragraphs", 0, 5, 0.02, 0.8,
             "space between two paragraphs — empty = the style's value",
             var="--mdp-para-gap"),
     _slider("content.first_line_indent_mm", "First-line indent (mm)", "Paragraphs",
@@ -423,7 +423,7 @@ FIELDS: tuple[Field, ...] = (
          "lines to mark in every block, e.g. 3,5-7 — a fence's own {3,5-7} wins over this"),
     _fmt("content.code_caption", "Captions from the fence", "Code", "bool", (),
          "a fence written ```python title=\"listing 1\" gets that as a caption underneath"),
-    _slider("content.code_min_pt", "Code minimum (pt)", "Code", 1, 6, 0.1, 1.6,
+    _slider("content.code_min_pt", "Code minimum (pt)", "Code", 1, 6, 0.1, 3.0,
             "shrinking never goes below this size"),
     _slider("content.code_font_ratio", "Character width (em)", "Code", 0.4, 0.8, 0.01, 0.60,
             "advance width of the monospace font — Consolas/Cascadia ≈ 0.60"),
@@ -434,7 +434,7 @@ FIELDS: tuple[Field, ...] = (
            "empty = the style's value; transparent for none"),
     _fmt("content.code_border", "Code border", "Code", "enum", BORDER_CHOICES,
          "style = what the style defines · none · left bar · full frame"),
-    _slider("content.code_pad_mm", "Code padding (mm)", "Code", 0, 4, 0.01, 0.12,
+    _slider("content.code_pad_mm", "Code padding (mm)", "Code", 0, 4, 0.01, 0.8,
             "space between the code and its frame, all four sides — empty = the style's "
             "value", var="--mdp-code-pad"),
     _fmt("content.code_pad", "Padding T,R,B,L", "Code", "text", (),
@@ -447,7 +447,7 @@ FIELDS: tuple[Field, ...] = (
     _fmt("content.table_banding", "Row banding", "Tables", "enum",
          ("off", "shade", "accent"),
          "zebra rows: off · shade = a grey tint · accent = a tint of the style's accent"),
-    _slider("content.cell_pad_mm", "Cell padding (mm)", "Tables", 0, 3, 0.01, 0.12,
+    _slider("content.cell_pad_mm", "Cell padding (mm)", "Tables", 0, 3, 0.01, 0.6,
             "padding inside every cell, all four sides — empty = the style's value",
             var="--mdp-cell-pad"),
     _fmt("content.cell_pad", "Padding T,R,B,L", "Tables", "text", (),
@@ -504,7 +504,7 @@ FIELDS: tuple[Field, ...] = (
             "multiplier on block-quote type"),
     _slider("content.image_scale", "Image width ×", "Quotes & figures", 0.2, 1.0, 0.05, 1.0,
             "maximum width of images", var="--mdp-img-scale"),
-    _slider("content.quote_pad_mm", "Quote padding (mm)", "Quotes & figures", 0, 4, 0.01, 0.12,
+    _slider("content.quote_pad_mm", "Quote padding (mm)", "Quotes & figures", 0, 4, 0.01, 0.8,
             "space between a quote's text and its rule, all four sides — empty = the style's "
             "value", var="--mdp-quote-pad"),
     _fmt("content.quote_pad", "Padding T,R,B,L", "Quotes & figures", "text", (),

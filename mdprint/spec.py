@@ -95,7 +95,9 @@ class ContentSpec:
     quote_scale: float = 1.0
     image_scale: float = 1.0
 
-    para_gap_mm: float | None = None
+    #: generous defaults: these beat each style's own tight values unless the user
+    #: clears the field or sets another one ("more padding everywhere, small gaps")
+    para_gap_mm: float | None = 0.8
     heading_gap_mm: float | None = None
     list_indent_mm: float | None = None
     list_step_mm: float | None = None
@@ -113,9 +115,9 @@ class ContentSpec:
     smart_quotes: bool = False
 
     code_autofit: bool = True           # shrink overlong code lines to fit
-    code_min_pt: float = 1.6
+    code_min_pt: float = 3.0            # shrinking never goes below this size
     code_font_ratio: float = 0.60       # monospace advance width in em
-    code_wrap: bool = False
+    code_wrap: bool = True              # wrap long code lines by default
     tab_size: int = 4
     auto_scale: bool = True             # scale type with the logical page size
     scale_exponent: float = 0.25        # f = (page area / reference area) ** exponent
@@ -207,12 +209,12 @@ class ContentSpec:
     code_line_numbers: bool = False     # number the lines of a code block
     code_highlight: str = ""            # e.g. "3,5-7" — those lines get the highlighter's mark
     code_caption: bool = True           # a fence's title="…" becomes a caption under the block
-    code_pad_mm: float | None = None    # --mdp-code-pad, all sides
+    code_pad_mm: float | None = 0.8     # --mdp-code-pad, all sides
     code_pad: str = ""                  # --mdp-code-pad, "T,R,B,L" in mm (wins)
 
     # ---- tables ------------------------------------------------------------
     cell_pad: str = ""                  # --mdp-cell-pad, "T,R,B,L" in mm (wins)
-    cell_pad_mm: float | None = None    # --mdp-cell-pad, all sides
+    cell_pad_mm: float | None = 0.6     # --mdp-cell-pad, all sides
     head_bg: str = ""                   # --mdp-head-bg
     table_layout: str = "style"         # style|fixed|auto
     keep_tables_together: bool = False  # no table is split across a page
@@ -221,9 +223,9 @@ class ContentSpec:
     table_caption: str = "above"        # above|below|off — where a "Table:" caption sits
 
     # ---- boxes around blocks (quotes, figures, rules) ----------------------
-    quote_pad_mm: float | None = None   # --mdp-quote-pad, all sides
+    quote_pad_mm: float | None = 0.8    # --mdp-quote-pad, all sides
     quote_pad: str = ""                 # --mdp-quote-pad, "T,R,B,L" in mm (wins)
-    block_gap_mm: float | None = None   # --mdp-block-gap: space around a block
+    block_gap_mm: float | None = 0.9    # --mdp-block-gap: space around a block
 
     # ---- document ----------------------------------------------------------
     chapter_breaks: bool = False        # every h1 starts a new page
@@ -459,52 +461,53 @@ PRESET_KIND: dict[str, str] = {}
 DEFAULT_OUTPUT_PRESET = "a4-1sheet"
 #: legacy names that must keep resolving (old CLI flags, stored jobs, scripts)
 PRESET_ALIASES = {"a4-1seite": "a4-1sheet"}
-DEFAULT_FORMAT_PRESET = "a4-2column"
+DEFAULT_FORMAT_PRESET = "a4-4column"
 
 
 def _register(name: str, job: Job, kind: str = "output") -> None:
+    """Register one built-in preset, strictly one kind of settings.
+
+    An **output** preset carries mode/paper/imposition/marks only and an empty look;
+    a **format** preset carries typography/columns/CSS only and no sheet or mode.  So a
+    print set-up can never quietly change the columns and a look can never change the
+    paper — the two lists in the GUI and `apply_to_job(kind=…)` enforce the same split.
+    """
+    if kind == "output":
+        job.content = ContentSpec()
+        job.css = CssSpec()
+        job.style_id = ""
+    elif kind == "format":
+        job.sheet = SheetSpec()
+        job.mode = "pages"
     MODE_PRESETS[name] = job
     PRESET_KIND[name] = kind
 
 
+# ---- print set-up presets (imposition only — no columns, no typography) ---------------
 _register("a4-1sheet", Job(mode="pages",
     sheet=SheetSpec(paper="A4", orientation="portrait", pages_per_sheet=1,
                     duplex=False, guides="none", marks="none",
-                    page_numbers="footer-center"),
-    content=ContentSpec(columns=1)))
+                    page_numbers="footer-center")))
 
 _register("a7-booklet-a4", Job(mode="booklet",
     sheet=SheetSpec(paper="A4", orientation="landscape", pages_per_sheet=16,
-                    duplex=True, flip="short", guides="fold"),
-    content=ContentSpec(columns=2)))
+                    duplex=True, flip="short", guides="fold")))
 
 _register("a6-booklet-a4", Job(mode="booklet",
     sheet=SheetSpec(paper="A4", orientation="auto", pages_per_sheet=8,
-                    duplex=True, flip="short", guides="fold"),
-    content=ContentSpec(columns=2)))
+                    duplex=True, flip="short", guides="fold")))
 
 _register("a5-booklet-a4", Job(mode="booklet",
     sheet=SheetSpec(paper="A4", orientation="landscape", pages_per_sheet=4,
-                    duplex=True, flip="short", guides="fold"),
-    content=ContentSpec(columns=2)))
-
-_register("a4-3column", Job(mode="pages",
-    sheet=SheetSpec(paper="A4", orientation="portrait", duplex=False),
-    content=ContentSpec(columns=3, body_size_pt=6.0)), kind="format")
-
-_register("a4-2column", Job(mode="pages",
-    sheet=SheetSpec(paper="A4", orientation="portrait", duplex=False),
-    content=ContentSpec(columns=2, body_size_pt=7.5)), kind="format")
+                    duplex=True, flip="short", guides="fold")))
 
 _register("nup-4-handout", Job(mode="nup",
     sheet=SheetSpec(paper="A4", orientation="auto", pages_per_sheet=4, duplex=False,
-                    flip="long", guides="frame"),
-    content=ContentSpec(columns=1)))
+                    flip="long", guides="frame")))
 
 _register("zine-a4", Job(mode="zine",
     sheet=SheetSpec(paper="A4", orientation="landscape", duplex=False, guides="fold+cut",
-                    page_numbers="off"),
-    content=ContentSpec(columns=1, body_size_pt=6.5)))
+                    page_numbers="off")))
 
 # PocketMod: no own mode — the PocketMod is this zine fold (one sheet, one cut, 8
 # pages).  An old job/preset that still says `pocketmod` is loaded as `zine`
@@ -512,8 +515,14 @@ _register("zine-a4", Job(mode="zine",
 
 _register("pocketfold-a4", Job(mode="pocketfold",
     sheet=SheetSpec(paper="A4", orientation="landscape", duplex=False,
-                    guides="fold", page_numbers="off"),
-    content=ContentSpec(columns=1, body_size_pt=6.5)))
+                    guides="fold", page_numbers="off")))
+
+# ---- look presets (typography/columns only — no sheet, no mode) ------------------------
+_register("a4-4column", Job(content=ContentSpec(columns=4, body_size_pt=7.5)), kind="format")
+
+_register("a4-3column", Job(content=ContentSpec(columns=3, body_size_pt=6.0)), kind="format")
+
+_register("a4-2column", Job(content=ContentSpec(columns=2, body_size_pt=7.5)), kind="format")
 
 
 def preset_names() -> list[str]:

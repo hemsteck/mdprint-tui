@@ -3,8 +3,8 @@
    leading and a sepia accent -- built for A7/A6 reading, never dense. */
 :root{
   --mdp-paper:#fffdf8;
-  --mdp-body-font:"Linux Libertine","Georgia",serif;
-  --mdp-heading-font:"Linux Libertine","Georgia",serif;
+  --mdp-body-font:"Linux Libertine O","Linux Libertine","Georgia",serif;
+  --mdp-heading-font:"Linux Libertine O","Linux Libertine","Georgia",serif;
   --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
   --mdp-body-size:7.2pt; --mdp-body-weight:400; --mdp-leading:1.5;
   --mdp-text-align:left; --mdp-hyphens:auto;

@@ -182,7 +182,8 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
                    help="build all input files as ONE document (each file starts "
                         "on a new page)")
 
-    p.add_argument("--columns", type=int, default=0, help="text columns (0 = style default)")
+    p.add_argument("--columns", type=int, default=4,
+                   help="text columns (default 4; 0 = style default)")
     p.add_argument("--set", dest="sets", action=_RecordAppend, default=None,
                    metavar="KEY=VALUE",
                    help="set any setting by the name the field table uses, e.g. "

@@ -52,19 +52,26 @@ class PreviewBudgetTest(unittest.TestCase):
         self.assertGreater(gui_app.AUTO_PREVIEW_CHARS, 4200,
                            "a 4 200-character slice left the first sheet half empty")
 
-    def test_the_auto_worker_passes_the_character_budget(self):
+    def test_the_auto_worker_shows_the_full_combined_print_sheet(self):
+        """The main preview is the FULL print sheet of ALL inputs: a full preview build,
+        cached by content + settings — not a truncated render of the first file."""
+        from mdprint import preview_build
+
         stub = _WorkerStub()
         seen: dict = {}
+        captured = presets.capture(presets.default_job())
+        captured.inputs = ["a.md", "b.md"]
 
-        def fake_render(job, source, **kwargs):
+        def fake_full(job, **kwargs):
+            seen["job"] = job
             seen.update(kwargs)
-            return Path("preview.pdf")
+            return preview_build.FullPreview(Path("preview.pdf"), None, 3, 1, False, Path("."))
 
         with mock.patch.object(gui_app, "get_style", lambda *a, **k: object()), \
-                mock.patch.object(pipeline, "render_first_sheet", fake_render), \
+                mock.patch.object(preview_build, "render_full_preview", fake_full), \
                 mock.patch.object(preview_ctl, "TEST_MODE", False):
-            gui_app.MdprintGui._auto_preview_worker(stub, presets.default_job(), "a.md", "")
-        self.assertEqual(seen.get("char_limit"), gui_app.AUTO_PREVIEW_CHARS)
+            gui_app.MdprintGui._auto_preview_worker(stub, captured, "a.md", "")
+        self.assertEqual(len(seen["job"].inputs), 2, "all inputs go into the preview")
         kind, payload = stub.sent[0]
         self.assertEqual(kind, "auto")
         self.assertEqual(payload[0], "preview.pdf")
@@ -173,36 +180,38 @@ class RasterCacheTest(GuiTestCase):
             finally:
                 doc.close()
 
-    def test_the_auto_worker_takes_page_one_from_the_sheet_raw_pdf(self):
-        """The live pane must not pay a second render when the sheet raw PDF exists."""
+    def test_the_auto_worker_takes_page_one_from_the_reader_pdf(self):
+        """The live pane must not pay a second render: the full preview already
+        produced the logical reader PDF, so page 1 comes straight out of it."""
         import pymupdf as fitz
 
         with tempfile.TemporaryDirectory() as tmp:
             app = self.make_app()
             folder = Path(tmp)
-            sheet = folder / "sheet_probe.pdf"
-            raw = folder / "sheet_probe_raw.pdf"
+            sheet = folder / "printpreview.pdf"
+            reader = folder / "printpreview_Leseseiten.pdf"
             doc = fitz.open()
             for number in range(1, 3):
                 pg = doc.new_page(width=595.28, height=841.89)
                 pg.insert_text((60, 90), f"logical {number}")
-            doc.save(str(raw))
+            doc.save(str(reader))
             doc.close()
-            sheet.write_bytes(raw.read_bytes())          # only the path matters here
+            sheet.write_bytes(reader.read_bytes())          # only the path matters here
             calls: list[str] = []
 
-            def fake_sheet(job, source, **kwargs):
-                calls.append("sheet")
-                return sheet
+            from mdprint import preview_build
+
+            def fake_full(job, **kwargs):
+                calls.append("full")
+                return preview_build.FullPreview(sheet, reader, 2, 1, False, folder)
 
             def no_page_render(*args, **kwargs):
                 calls.append("page")
-                raise AssertionError("the second render must not be used when raw exists")
+                raise AssertionError("a second browser render must not run")
 
             app.job.inputs = [str(SAMPLE)]
-            from mdprint import pipeline as pipeline_mod
-            with mock.patch.object(pipeline_mod, "render_first_sheet", fake_sheet), \
-                    mock.patch.object(pipeline_mod, "render_first_page", no_page_render), \
+            with mock.patch.object(preview_build, "render_full_preview", fake_full), \
+                    mock.patch.object(pipeline, "render_first_page", no_page_render), \
                     mock.patch.object(preview_ctl, "TEST_MODE", False):
                 app._auto_preview_worker(app.job, str(SAMPLE), "", live=True, spread=False)
             queued = []
@@ -210,7 +219,7 @@ class RasterCacheTest(GuiTestCase):
                 queued.append(app._queue.get_nowait())
             kinds = [kind for kind, _payload in queued]
             self.assertIn("auto_sample", kinds, queued)
-            self.assertEqual(calls, ["sheet"], "only the sheet render may run")
+            self.assertEqual(calls, ["full"], "only the full preview may run")
             sample = next(payload for kind, payload in queued if kind == "auto_sample")
             shown = Path(sample[0])
             self.assertTrue(shown.is_file())

@@ -2,8 +2,8 @@
    IEEE conference look: roman serif body 2-up and justified, uppercase
    numbered-style section heads, booktabs rules, dense 5pt measure. */
 :root{
-  --mdp-body-font:"Linux Libertine","Times New Roman",serif;
-  --mdp-heading-font:"Linux Libertine","Times New Roman",serif;
+  --mdp-body-font:"Linux Libertine O","Linux Libertine","Times New Roman",serif;
+  --mdp-heading-font:"Linux Libertine O","Linux Libertine","Times New Roman",serif;
   --mdp-mono-font:"Cascadia Mono","Consolas",monospace;
   --mdp-body-size:5pt; --mdp-body-weight:400; --mdp-leading:1.07;
   --mdp-text-align:justify; --mdp-hyphens:auto;

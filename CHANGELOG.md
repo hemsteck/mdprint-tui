@@ -2,6 +2,68 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## 1.33.0
+
+Imposition and 1:1 type separated, presets never mixed, A4 + 4 columns as the default,
+a full combined print-sheet preview, and the missing style fonts installed.
+
+### Imposition vs 1:1 type — two previews, two places
+* **Live type (1:1)** is now its **own left sidebar pane** of the main split (not a box in
+  the output column): the *logical* page at 1:1, columns applied, no imposition. On by
+  default; `View ▸ Live type pane` still toggles it. Its page 1 is cut from the full
+  preview's reader PDF (`preview_build.first_pages_pdf`), so it costs no second browser
+  render.
+* **Print sheet preview** (centre) is the **full imposed sheet of ALL input files
+  combined** — `mdprint/preview_build.py::render_full_preview` merges every input, builds
+  with the real `pipeline.build_file` path and caches under `.cache/full_preview/<key>/`
+  keyed by the job JSON, style id, and every input's size+mtime. Counts come from a
+  `preview.json` sidecar; old preview folders are pruned to the current one plus two
+  spares. `pages` mode has no reader copy, so its print PDF is the logical block too.
+  Measured warm rebuild: ~0.45 s; cache hit 6 ms.
+
+### Presets and defaults strictly separated
+* `a4-4column` is a **format/look** preset (`ContentSpec(columns=4, body_size_pt=7.5)`);
+  `DEFAULT_FORMAT_PRESET = "a4-4column"`, `--columns` defaults to 4, `default_job()` is
+  A4 · 4 columns · one page per sheet · single-sided.
+* Print set-up presets carry **no columns** (0 = “look decides”); `apply_to_job(job,
+  preset, kind=…)` copies only the preset's own part, so an output preset never touches
+  the look and a look preset never touches paper/imposition. The GUI preset lists and the
+  CLI `--preset` use the same kind-aware path.
+
+### Style fonts installed
+Per-user installed and verified in Chromium: **Inter** (400/700), **Source Sans 3**
+(400/700), **Go Mono** (400/700), **Noto Sans Display Condensed** (400/700, typographic
+nameIDs 16/17 stripped so DirectWrite matches the GDI family), **Linux Libertine O**
+(OTF converted with otf2ttf → TTF; the OTF copy conflicted and was removed).
+`mdprint audit`: **17/17 first faces installed**. Style stacks now name
+`"Linux Libertine O"` first (fallback `"Linux Libertine"` kept).
+
+### CSS variables table
+Now shows **Name · Setting · Value · From** (`Setting` = the field label behind the
+variable, blank for computed variables), plus the `font-missing` flag.
+
+### Typographic defaults
+`code_min_pt` 3.0, **code wraps by default** (`code_wrap=True`), and more room
+everywhere: paragraph gap 0.8 mm, block gap 0.9 mm, heading gaps 1.2/0.6 mm, code padding
+0.8/1.2 mm, cell padding 0.55/0.9 mm, quote padding 0.8/1.0/0.8/1.5 mm, list gap 0.35 mm,
+hr gap 1.0 mm.
+
+### Verified
+ruff clean; `mdprint audit` clean with **17/17 first faces installed**; style 01 embeds
+`LinLibertineO`; targeted suites (`test_overlay`, `test_settings`, `test_preview_handling`,
+`test_preview_build`, `test_presets`, `test_combine`, `test_e2e.TestSheetRawReuse`) 179
+tests OK (1 skipped); `test_cli`, `test_fields`, `test_rework`, `test_cli_precedence` 80
+OK. The remaining four `test_gui` failures plus the PIL `_imaging.dll` error reproduce
+identically on `b3890da` (pre-existing Tk/test environment debt, not regressions).
+
+### Why the app felt slow
+Warm profile: the old auto-preview paid a sheet render (~300 ms) **plus** a second
+browser render for the live pane (~270 ms) **plus** a separate page-count render (~325 ms)
+per edit, and PNG encode/decode per page. Now one full build feeds both panes (page 1 is a
+3–14 ms PDF cut from the reader), counts come from the preview metadata, rasters are PPM
+in memory, and unchanged content/settings cost ~6 ms. First cold render includes browser
+startup (~4–5 s); the app prewarms.
+
 ## 1.29.1
 
 The three defects the bleed work surfaced, fixed and measured.

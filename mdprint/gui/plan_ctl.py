@@ -277,6 +277,7 @@ class PlanMixin(GuiState):
         # font rows whose first choice is not installed are flagged, so a style that
         # would silently fall back (Inter here → Segoe UI) shows the real face
         from .. import fonts as fontlib
+        field_by_var = {f.var: f for f in F.FIELDS if f.var}
         for name, value, source in rows:
             counts[source] = counts.get(source, 0) + 1
             tags = source
@@ -287,7 +288,10 @@ class PlanMixin(GuiState):
                            .replace("-", " ")))
             if missing:
                 tags = (source, "font-missing")
-            self.tree_vars.insert("", "end", text=name, values=(value, source),
+            field = field_by_var.get(name)
+            setting = field.label if field is not None else ""
+            self.tree_vars.insert("", "end", text=name,
+                                  values=(name, setting, value, source),
                                   tags=(tags,))
         if rows:
             self.label_vars.configure(text=(
