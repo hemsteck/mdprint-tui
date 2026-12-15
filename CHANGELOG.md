@@ -126,7 +126,15 @@ prints both lists — a red rectangle replaced by a blue one on page 2 is pinned
 ruff clean (`mdprint` + `tests`); `mdprint audit` exit 0, no big-module finding
 (`merge.py` keeps `pipeline.py` at 811 lines); browser-free gate + combine/cli/plan/pdfdiff/
 watch/bleed modules 336 tests OK (2 skipped); settings/check/serve/serve-print/bundle/
-printlog/preflight 200 tests OK (1 skipped).
+printlog/preflight 200 tests OK (1 skipped); `tests.test_preview_handling` 16 OK after its
+worker/sample tests opt out of `TEST_MODE` (they stand in a fake PDF for the renderer, as
+the live-pane tests already did).
+
+**Pre-existing, not from this change** (reproduced on `b3890da` in a clean worktree):
+`tests.test_gui` has 4 failures — the mode-change sheet-map/guide tests and two page-count
+tests, all relying on the debounced plan that `TEST_MODE` switches off — plus one ERROR
+importing `PIL.Image` (the bundled interpreter cannot load `_imaging.dll` here).  These are
+the remaining display/Tk class from R9's follow-up, not regressions of 1.31.0.
 
 ## 1.30.0
 
