@@ -9,16 +9,65 @@ existing tools where possible (`tools/preview_speed.py`, `tools/count_trace.py`)
 new probe that times one auto-preview end to end. Do not change a cache key or a render path
 without a before/after measurement on the same machine and document.
 
-## Priority and order
+## Measured first — `tools/preview_probe.py`
 
-| # | Item | Expected win | Risk | Do |
+Run: `./.venv/Scripts/python.exe tools/preview_probe.py --runs 3` (Windows, project `.venv`,
+Python 3.14.9, warm browser, best of 3, milliseconds).  Fixtures: `small.md` (765 bytes,
+1 page) and `pages40.md` (23.4 kB, 40 pages forced with pagebreak fences), style
+`09-swiss-minimal`, A4.
+
+| Step | small | pages40 |
+|---|---:|---:|
+| CSS build (`build_css`) | 1.3 | 1.3 |
+| Markdown → HTML (`mdrender.build_html`) | 1.3 | 18.0 |
+| typeset at 9 000 chars (`_typeset_html`) | 2.9 | 10.1 |
+| typeset whole document | 2.7 | 18.3 |
+| **sheet render, cold cache (warm browser)** | **347** | **324** |
+| **page render, cold cache** | **269** | **279** |
+| **count render, cold cache** | **324** | **346** |
+| sheet / page / count cache hit | 7.0 / 5.6 / 11.7 | 12.6 / 7.3 / 33.0 |
+| page 1 extracted from an existing logical PDF | 3.3 | 13.5 |
+| `get_pixmap` 1 page @96 dpi | 2.1 | 1.7 |
+| `get_pixmap` 1 page @300 dpi | 7.8 | 7.6 |
+| PNG save @96 dpi | 29.1 | 26.5 |
+| **PNG save @300 dpi** | **246.5** | **196.1** |
+| PPM bytes (`tobytes("ppm")`) @96 / @300 dpi | 3.3 / 28.9 | 1.9 / 23.5 |
+| Tk `PhotoImage` decode PNG / PPM @96 dpi | 22.0 / 12.8 | 21.6 / 13.3 |
+| `get_pixmap` all 40 pages @96 dpi (no encode) | — | 62.7 (1.6/page) |
+
+What the numbers say:
+
+* **Browser renders dominate**: 269–347 ms per render, every time.  Everything else
+  (typeset, CSS, PDF page extraction) is 1–25 ms.
+* **The count render costs a full preview render** (324–346 ms).  Folding it is real.
+* **Candidate A is the largest single win**: page 1 out of an already-rendered logical PDF
+  costs 3–14 ms vs 269–279 ms for the second render.  Item 5 (concurrent renders) would be
+  solving a problem A removes.
+* **The raster bottleneck is PNG, not rasterising**: `get_pixmap` is 2–8 ms; PNG save is
+  27–29 ms at 96 dpi and 196–247 ms at 300 dpi; PNG decode is another 22 ms.  About 89 % of
+  a 300-dpi repaint is PNG encoding.  Raw PPM bytes cut encode to 2–29 ms and decode to
+  ~13 ms, at the price of a 26 MB 300-dpi buffer (keep only the visible pages/prefetch).
+* CSS caching (item 6) buys ~1 ms; it is not a priority on its own.
+* Sharing one typeset (candidate B) saves 10–18 ms per extra typeset — small but free.
+* A full logical-document render (count-style, 324–346 ms) replacing sheet + count
+  (324 + 346 ms) for documents above the 9 000-char budget is a net ~300 ms win per edit at
+  the cost of a slightly slower first paint — option (b) of item 1 now looks better than
+  keeping the separate count render.
+
+## Priority and order (revised by the measurements)
+
+| # | Item | Measured win | Risk | Do |
 |---|---|---|---|---|
-| 1 | Fold page count into auto-preview | one full render per edit removed (only for documents ≤ `AUTO_PREVIEW_CHARS`; see caveat) | medium | first, with the truncation caveat explicit |
-| 2 | Content-stamped rasters | ~40 ms per unchanged page per repaint ("all pages" mode) | medium | second; independent of 1 |
-| 6 | CSS cache per (style, geometry) | < 10 ms per typeset, zero behaviour change | low | third, cheap win |
-| 3 | Progressive painting | visible latency of an edit drops; total unchanged | medium | fourth; needs a clean cancel story |
-| 5 | Concurrent sample + sheet renders | wall-clock when both panes live; only if measurements show serialisation matters | high | fifth, spike first |
-| 4 | Screenshot instead of PDF for the 1:1 sample | ~100 ms | high (forks the render path) | last, or never |
+| A | Page 1 from the sheet render's raw PDF (keep raw; no second render) | ~265 ms when both panes live | medium: prove pixel identity first | 1st |
+| 1 | Fold page count into auto-preview; for long docs use one full render (option b) | 300–350 ms per edit | medium | 2nd |
+| F | PPM bytes → `tk.PhotoImage(data=…)` instead of PNG file save + decode | ~25 ms @96, ~200 ms @300 per page | low–medium (memory, 26 MB @300) | 3rd |
+| B | Share one typeset per edit across sheet/page/sample/count | 10–18 ms per extra call | low | with 1 |
+| C | One settle path instead of staggered timers | avoids obsolete renders blocking the warm browser | medium | with 1 |
+| 2 | Content-stamped rasters | 30–250 ms per revisited unchanged page (falls further once F lands) | medium | after F |
+| 3 | Progressive painting | first paint sooner; with F the sharp pass is ~30 ms, so this may be unnecessary | medium | re-measure after F |
+| 4 | Screenshot instead of PDF for the 1:1 sample | up to ~270 ms (a third of a page render) but forks the render path | high | last, opt-in |
+| 5 | Concurrent sample + sheet renders | ~0 once A lands | high | drop unless A is rejected |
+| 6 | CSS cache per (style, geometry) | ~1 ms | low | drop as a standalone item |
 
 ---
 
