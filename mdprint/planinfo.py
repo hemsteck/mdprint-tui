@@ -73,6 +73,7 @@ def plan_dict(job, style, geom, pages: int, *, pages_source: str, plan=None,
         "font_notes": pipeline.font_warnings(job, style),
         "built_pdf": built_pdf,
         "error": error,
+        "trim_mm": [round(geom.sheet_w_mm, 1), round(geom.sheet_h_mm, 1)],
     }
 
 

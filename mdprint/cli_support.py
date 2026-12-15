@@ -16,6 +16,39 @@ from .geometry import resolve as resolve_geometry
 from .spec import ContentSpec, CssSpec, Job, SheetSpec
 
 
+OVERRIDES: frozenset[str] = frozenset({
+    "mode", "style", "style_dir", "paper", "orientation",
+    "pages_per_sheet", "rows", "cols", "duplex", "auto_rotate",
+    "flip", "gap_mm", "paper_thickness", "creep", "signature",
+    "guides", "marks", "guides_overlay", "page_numbers", "page_offset",
+    "watermark", "cover_page", "reader_pdf", "combine",
+    "columns", "column_gap", "column_rule", "body_size", "leading",
+    "weight", "font", "mono_font", "lang", "flavor", "vault_dir",
+    "font_dir", "margin", "margins", "scale", "no_auto_scale",
+    "scale_exponent", "heading_scale", "code_scale", "inline_code_scale",
+    "table_scale", "list_scale", "quote_scale", "image_scale",
+    "para_gap", "heading_gap", "list_indent", "first_indent",
+    "justify", "hyphenate", "code_autofit", "code_wrap", "highlight",
+    "highlight_theme", "tab_size", "heading_decoration", "toc",
+    "toc_pages", "footnotes", "numbering", "drop_caps", "figure_captions",
+    "widows", "orphans", "small_caps", "letter_spacing", "table_banding",
+    "table_spacing", "table_wrap", "title_block", "frontmatter", "boxes",
+    "css_var", "css", "css_file", "no_style_css", "no_base_css",
+    "renderer", "out", "suffix", "keep_html",
+})
+_supplied_dests: set[str] = set()
+
+
+def _reset_supplied() -> None:
+    """Clear the presence-tracking set before each parse."""
+    _supplied_dests.clear()
+
+
+def supplied(args, dest: str) -> bool:
+    """Return True if *dest* was explicitly supplied on the command line."""
+    return dest in _supplied_dests
+
+
 def apply_job_overrides(job: Job, args) -> Job:
     """Apply the 'tweak on replay' flags when --job provided the base job."""
     c = job.content
@@ -23,7 +56,7 @@ def apply_job_overrides(job: Job, args) -> Job:
         c.body_size_pt = float(args.body_size)
     if args.scale:
         c.scale_override = float(args.scale)
-    if args.columns:
+    if supplied(args, "columns"):
         c.columns = int(args.columns)
     if args.column_gap is not None:
         c.column_gap_mm = float(args.column_gap)
@@ -87,6 +120,12 @@ def apply_job_overrides(job: Job, args) -> Job:
         job.sheet.page_numbers = args.page_numbers
     if args.watermark:
         job.sheet.watermark = args.watermark
+    if supplied(args, "paper"):
+        job.sheet.paper = args.paper
+    if supplied(args, "orientation") and args.orientation != "auto":
+        job.sheet.orientation = args.orientation
+    if supplied(args, "renderer") and args.renderer != "auto":
+        job.renderer = args.renderer
     if args.suffix:
         job.name_suffix = args.suffix
     job.open_after = bool(args.open_after)     # replays stay quiet unless --open
@@ -101,7 +140,8 @@ def job_from_args(args) -> Job:
     The layers, lowest first: defaults < a --preset < a --job file < ``--set`` < an
     explicit flag.  With a preset or a job file the sets are applied to that base before the
     'replay' flags are, so a ``--set`` overrides what the recipe said while a flag on the same
-    key still wins.  (Without either, the flags build the job and ``--set`` is applied last.)
+    key still wins.  the job file wins over a simultaneous preset.  (Without either, the flags
+    build the job and ``--set`` is applied last.)
     """
     if getattr(args, "preset", "") and not args.job:
         from . import presets as store
@@ -111,6 +151,7 @@ def job_from_args(args) -> Job:
         job.inputs = [str(x) for x in args.inputs]
         if args.style:                      # empty default → keep the preset style
             job.css.style_id = args.style
+            job.style_id = args.style
         if args.mode:
             job.mode = args.mode
         if args.out:
@@ -124,6 +165,7 @@ def job_from_args(args) -> Job:
             job.inputs = [str(x) for x in args.inputs]
         if args.style:                      # empty default → keep the saved style
             job.css.style_id = args.style
+            job.style_id = args.style
         if args.mode:                       # None = keep the saved mode
             job.mode = args.mode
         if args.out:
@@ -193,6 +235,7 @@ def job_from_args(args) -> Job:
                combine=bool(getattr(args, "combine", False)),
                keep_html=args.keep_html, renderer=args.renderer)
     apply_sets(job, getattr(args, "sets", None))
+    apply_job_overrides(job, args)
     return job
 
 

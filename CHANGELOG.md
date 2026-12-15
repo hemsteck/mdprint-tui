@@ -42,6 +42,40 @@ ruff clean; audit clean on all five checks; `tests.test_cli`, `tests.test_bleed_
 mention them), so a plan cannot warn that a job is about to print without bleed. That is the next
 small thing.
 
+## 1.30.0
+
+R3: an explicit flag beats the base it is applied to — on every base, not on some. The test
+suite `tests/test_cli_precedence.py` pins the matrix and the completeness of the one conversion
+table that drives it.
+
+### Presence tracking for flags
+
+The parser now records which dests the user actually typed (`cli_support.OVERRIDES` lists every
+build-flag dest that maps to a job field; `cli_support.supplied(args, dest)` answers the question).
+Custom argparse actions (`_RecordStoreTrue`, `_RecordStoreFalse`, `_RecordStore`, `_RecordAppend`)
+record presence on every parse; `_add_build_options` auto-applies `_RecordStore` to any argument
+that does not specify an action, so new flags are recorded without extra bookkeeping.
+
+### The replay branches apply every flag, not a subset
+
+`apply_job_overrides` used to handle a subset of flags and checked them with truthiness, so a flag
+whose value was 0 or False was silently dropped. It now handles every flag in `OVERRIDES` and uses
+`supplied` to decide, so `--columns 0` and `--no-hyphenate` behave as explicit flags. The defaults
+branch calls `apply_job_overrides` after `apply_sets`, matching the preset and job branches, so a
+`--set` is beaten by an explicit flag on all three bases.
+
+### Dashboard, not a doc
+
+`planinfo.plan_dict` now includes `trim_mm` (the sheet's width and height in mm, rounded), so a
+client that renders the plan can show the trim size. The `--job` help text mentions that a preset is
+ignored when `--job` is also given, and `job_from_args`'s docstring states the rule in those words.
+
+### Verified
+
+ruff clean; audit clean on all five checks; `tests.test_cli_precedence` 14 tests OK; `tests.test_cli`
+21 tests OK; `tests.test_check` 30 tests OK; `tests.test_preflight` 35 tests OK. Full suite unchanged
+from 1.29.1's 16F/2E/3S (pre-existing Tk-environment failures, no new ones).
+
 ## 1.29.0
 
 Bleed, crop marks, creep, and a print preflight — the four things a print shop checks that this
