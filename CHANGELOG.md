@@ -42,6 +42,92 @@ ruff clean; audit clean on all five checks; `tests.test_cli`, `tests.test_bleed_
 mention them), so a plan cannot warn that a job is about to print without bleed. That is the next
 small thing.
 
+## 1.31.0
+
+The remaining roadmap findings R1, R2 and R4–R9 — combined documents keep their PDFs and
+pictures, print intent is checked before dispatch, scripts get a clean JSON stream, and the
+stale Tk tests are fixed rather than excused.
+
+### R1 — a combined build wrote its PDFs into the deleted merge scratch
+`build_job`'s combine branch merged into a `TemporaryDirectory` and let `build_file` take its
+output directory from `md.parent` — the scratch dir, removed on return.  The build reported
+success with two logical pages and every advertised path (`print_pdf`, `job_path`,
+`css_path`, `source`) was gone.  `build_file(..., outdir=)` now takes the destination
+explicitly; `build_job` resolves it **before** entering the scratch dir (first input's folder
+when no `--out`, an explicit `--out` untouched).  `BuildResult.source` is the first chapter
+and a new `sources` list carries all chapters in order; the saved job already held the
+original `inputs`.
+
+### R2 — merged chapters lost their relative images
+The merged Markdown lives in scratch, so `![red](pic.png)` resolved against scratch and
+became a broken 14×16 icon while the build exited 0 with an empty asset list.  New
+`mdprint/merge.py` resolves each chapter's local targets against **that chapter's** folder
+before joining: inline images, `<img src>`, reference definitions and `![[image.png]]`
+embeds.  Targets become root-relative URL paths (`/C:/…`, percent-quoted) — the two obvious
+spellings both fail silently (`C:/…` is read as scheme `c:`; `file:///…` is rejected by the
+markdown-it link validator).  A reference label a later chapter redefines is renamed
+`label~N` in that chapter so it cannot inherit the first chapter's picture; a missing local
+image warns `name: image not found: ref`.  `resolve_assets` strips the leading `/` before a
+Windows drive letter, so `result.assets` lists both `pic.png` files again.  The bundle
+README now lists every input in its rebuild command, and a combined bundle extracted
+elsewhere — originals deleted — rebuilds both chapters and both pictures.
+
+### R4 — print capabilities and media fit are checked before anything is sent
+* `printout.CAPABILITIES` states what each backend controls.  The Windows shell print verb
+  cannot choose a printer or a copy count: such a request now raises an actionable refusal
+  for the dry run and the real dispatch alike, with zero calls to the OS verb.  A plain
+  default-printer hand-off still works and is reported honestly (`paper: printer default`,
+  `scaled: None`); the report carries `capabilities`.  `serve`'s `/print` shares the policy
+  and turns the refusal into a 500 with the message.
+* A finished PDF whose page is larger than the chosen stock (e.g. 216×303 mm from 3 mm bleed
+  + trim marks on A4) is refused in `print_job_results` before the backend — dry run and
+  execution agree.  The message names both sizes and offers larger stock at 100 % or an
+  export without bleed/marks; mdprint does not scale.
+* `plan_dict` gains `media_mm`, `bleed_mm`, `crop_marks` (alongside `trim_mm`) and a warning
+  when the sheet outgrows the paper, closing the known gap noted in 1.29.1.
+
+### R5 — JSON output contains prose
+`build`/`print`/`check --json` now reserve stdout for one JSON document; progress, the human
+summary, warnings, proof and bundle notes all go to stderr.  `print --json` emits a
+versioned report `{version: 1, dry_run, builds, dispatch}` instead of silently changing the
+build array.
+
+### R6 — partial batches hid the failed input
+Every failed result is now named on stderr with its reason (`missing.md: FAILED — …`) even
+under `--quiet` and in JSON mode, while successful inputs keep their PDFs and the exit code
+stays 1.  `print` dispatches nothing when any input failed to build.
+
+### R7 — bounded watch reports success on failure
+`watch --iterations N` returns the status of the last attempt (an exception, a `SystemExit`
+or a non-zero build status all count); a failure followed by a recovery returns 0.  An
+unbounded watch still survives errors and returns 0 on Ctrl+C.
+
+### R8 — diff overstated what it checked
+`pdfdiff.compare` adds `scope.checked`, `scope.not_checked` and `scope.raster` to the JSON
+(legacy keys kept).  The human report now says *no differences in checked properties* and
+prints both lists — a red rectangle replaced by a blue one on page 2 is pinned by a test as
+"identical" structurally, so the wording can no longer be read as visual approval.
+
+### R9 — settings tests: stale assertions and display-only failures
+* `sheet.running_head*` rows belonged to the format group while sitting in the output
+  `Sheet` tab; they are output fields now (presets already treated `sheet` as output).
+* The binding test wrote the virtual `content.margin_mm` directly (slots → AttributeError);
+  it now goes through `fields.set_value` and checks the resolved margins too.
+* Two further obsolete assertions: `widows`/`orphans` defaults are `None` ("the style
+  decides") — asserted via `effective_vars`; `effective_values` reports every row now, not
+  only variable-backed sliders.
+* The LivePane/ScrollFrame tests were written for an older Tk/layout: `make_app` withdraws
+  the window (`winfo_ismapped` is 0 until `deiconify()`), `TEST_MODE` short-circuits the
+  worker, the sync timer is 30 ms (not `after_idle`), and the live pane lives in the output
+  column rather than as pane 0.  The readability audit now exempts the two non-paper inks
+  (white glyph on the changed badge, the search wash) by exact fragment with a reason.
+
+### Verified
+ruff clean (`mdprint` + `tests`); `mdprint audit` exit 0, no big-module finding
+(`merge.py` keeps `pipeline.py` at 811 lines); browser-free gate + combine/cli/plan/pdfdiff/
+watch/bleed modules 336 tests OK (2 skipped); settings/check/serve/serve-print/bundle/
+printlog/preflight 200 tests OK (1 skipped).
+
 ## 1.30.0
 
 R3: an explicit flag beats the base it is applied to — on every base, not on some. The test

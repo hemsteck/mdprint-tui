@@ -471,6 +471,15 @@ writes one control sheet for the whole thing.  Inside a single document a
 ` ```pagebreak ` fence forces a page break the same way.  Without `--combine`, every
 input keeps getting its own PDF.
 
+Combined builds are safe to run without `--out`: the PDFs and the saved job go to the
+**first input's folder** (an explicit `--out` is still honoured).  Each chapter's relative
+image links are resolved against that chapter's own folder *before* merging — including
+`![[image.png]]` embeds and reference-style `[label]: pic.png` definitions — so two files
+named `pic.png` in different folders stay two different pictures; a missing image is
+reported as a warning naming the chapter and the reference.  A bundle (`--bundle out.zip`)
+carries every chapter, its images and the job, and its `README.txt` lists every input in the
+rebuild command.
+
 ## PDF extras: bookmarks and metadata
 
 Every build writes an **outline (bookmarks)** and document **metadata**:
@@ -596,6 +605,23 @@ Markdown is never modified.  Both PDFs carry metadata from your front matter and
 (bookmarks): the reading-order PDF lists the headings, the imposed one lists the printed
 faces with the chapters nested underneath (see *PDF extras*).
 
+## Machine-readable output — `--json`
+
+* `build --json` (and `check`, `plan`, `serve`) reserve **stdout for exactly one JSON
+  document**.  Progress, warnings, proof/bundle notes and the human summary go to stderr,
+  with or without `--quiet`.  Parse `stdout` in one call; no slicing.
+* A failed input in a batch is never silent: its row may have an empty `print_pdf` and an
+  `ERROR:` warning in the JSON, and stderr always names it (`missing.md: FAILED — …`), even
+  under `--quiet`.  The exit code is `1`; the other inputs still produce their PDFs.
+  `print` with any failed input sends **nothing** to the printer and says so.
+* `mdprint diff A.pdf B.pdf` is a **structural** check (page count, page sizes, embedded
+  fonts, page-1 vector drawing count, extracted text).  Its JSON carries `scope.checked` and
+  `scope.not_checked`; exit 0 means "no differences in checked properties", not "visually
+  identical" — a red rectangle replaced by a blue one on page 2 passes this check.
+* `mdprint watch --iterations N` returns the status of the **last attempt** (0 = the final
+  build succeeded); an unbounded watch keeps going after a failed build and returns 0 on
+  Ctrl+C.
+
 ## Control sheet — `mdprint check`
 
 One command to sign a print job off before it goes to the printer:
@@ -664,6 +690,21 @@ add its own booklet mode.  Where **SumatraPDF** is installed those settings are 
 command line (`-print-settings "1x,100%,paper=A4"` with `-print-to-default` / `-print-to NAME`);
 otherwise the system print verb is used and the log states exactly what it could not guarantee.
 In the window it is the action bar's **Print…** button, *File ▸ Print…* or **Ctrl+Shift+P**.
+
+What the backends can actually control is checked before anything is sent:
+
+* the Windows shell print verb cannot choose a **printer** or a **copy count** — a request
+  with `--printer` or `--copies > 1` is refused with an actionable message (install
+  SumatraPDF or print manually); a plain hand-off to the default printer is still allowed,
+  and reported as "printer default / printer's own scale" rather than claiming 100 %.  The
+  same policy covers `mdprint serve`'s `/print`.
+* if the finished PDF page is **larger than the chosen stock** (a bleed or trim marks grew it,
+  e.g. 216×303 mm on A4), the print is refused for both `--show` and a real dispatch: mdprint
+  will not scale it to fit.  Print on larger stock at 100 % or export without bleed/marks.
+  `mdprint plan --json` reports `trim_mm`, `media_mm`, `bleed_mm` and `crop_marks`, and its
+  warnings say so too.
+* `mdprint print --json` writes a versioned report: `{ "version": 1, "dry_run": false,
+  "builds": […], "dispatch": […] }` — the build array keeps its old shape.
 
 ## Reproducible output
 

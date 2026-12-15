@@ -129,11 +129,32 @@ class PrintAfterBuildTest(unittest.TestCase):
         self.assertEqual(json.loads(body.decode("utf-8"))["status"], "exit 0")
 
     def test_dry_run_previews_the_command_without_printing(self):
-        status, body = _get(self.base, "/print?dry=1")
+        fake = {"tool": "sumatrapdf", "paper": "A4", "printer": "Test Printer",
+                "command": ["SumatraPDF.exe", "-print-to", "Test Printer", "-silent",
+                            "-print-settings", "1x,100%,paper=A4", "x.pdf"],
+                "scaled": False, "dry_run": True,
+                "capabilities": {"printer": True, "copies": True, "paper": True,
+                                 "scale": True}}
+        with mock.patch("mdprint.printout.print_pdf", return_value=fake):
+            status, body = _get(self.base, "/print?dry=1")
         self.assertEqual(status, 200)
         payload = json.loads(body.decode("utf-8"))
         self.assertTrue(payload["ok"], payload)
         self.assertIn("dry run", payload["status"])
+        self.assertIn("100%", payload["results"][0]["command"])
+
+    def test_a_named_printer_is_refused_by_the_shell_backend_here(self):
+        """R4's policy is shared with serve: no SumatraPDF, no named printer."""
+        from mdprint import printout
+
+        if printout.find_sumatra() is not None:
+            self.skipTest("SumatraPDF is installed — the request is representable")
+        status, body = _get(self.base, "/print?dry=1")
+        self.assertEqual(status, 500)
+        payload = json.loads(body.decode("utf-8"))
+        self.assertFalse(payload["ok"])
+        self.assertIn("cannot choose a printer", payload["error"])
+        self.assertNotIn("Traceback", body.decode("utf-8"))
 
 
 class ServePrintCliTest(unittest.TestCase):

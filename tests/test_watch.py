@@ -112,7 +112,7 @@ class WatchLoopTest(unittest.TestCase):
             code, out = self._watch("--iterations", "2")
         finally:
             worker.join()
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1, "a failed last attempt fails the bounded run")
         self.assertEqual(len(self.calls), 2, "a failed build must not end the watch")
         self.assertIn("renderer exploded", out)
 
@@ -133,9 +133,44 @@ class WatchLoopTest(unittest.TestCase):
             code, out = self._watch("--iterations", "2")
         finally:
             worker.join()
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1, "a SystemExit failure is a failed last attempt")
         self.assertEqual(len(self.calls), 2)
         self.assertIn("no pages to impose", out)
+
+    def test_a_nonzero_build_status_is_the_bounded_runs_status(self):
+        def partial(args) -> int:
+            self.calls.append(len(self.calls) + 1)
+            return 2
+
+        cli_commands.cmd_build = partial
+        code, _out = self._watch("--iterations", "1")
+        self.assertEqual(code, 2, "the build's own return value is the outcome")
+
+    def test_failure_followed_by_recovery_returns_the_last_attempt(self):
+        state = {"n": 0}
+
+        def flaky(args) -> int:
+            self.calls.append(len(self.calls) + 1)
+            state["n"] += 1
+            if state["n"] == 1:
+                raise RuntimeError("first attempt fails")
+            return 0
+
+        cli_commands.cmd_build = flaky
+
+        def touch():
+            time.sleep(0.3)
+            self.md.write_text("# hello\n\nafter recovery\n", encoding="utf-8")
+
+        worker = threading.Thread(target=touch)
+        worker.start()
+        try:
+            code, out = self._watch("--iterations", "2")
+        finally:
+            worker.join()
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(code, 0, "the last attempt succeeded, so the run did too")
+        self.assertIn("first attempt fails", out)
 
     def test_the_interval_has_a_floor(self):
         args = _args("watch", str(self.md), "--interval", "0")

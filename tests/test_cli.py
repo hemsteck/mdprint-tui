@@ -249,5 +249,62 @@ class SetLayerTest(unittest.TestCase):
         self.assertIn("content.table_rules", str(caught.exception))
 
 
+class OutputContractTest(unittest.TestCase):
+    """R5/R6: JSON stdout is exactly one document; a failed input is never silent."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.md = self.dir / "a.md"
+        self.md.write_text("# Title\n\nSome words for the page.\n", encoding="utf-8")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def run_split(self, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def common(self, *extra: str) -> list[str]:
+        return ["build", str(self.md), "--style", "t-plain",
+                "--style-dir", str(FIXTURES / "styles"), "--paper", "A4",
+                "--mode", "pages", "--columns", "1",
+                "--out", str(self.dir / "out"), *extra]
+
+    @unittest.skipUnless(render_ok(), "no Chromium/Edge for rendering")
+    def test_build_json_is_one_document(self):
+        for extra in (("--json",), ("--json", "--quiet"),
+                      ("--json", "--proof", "--bundle", str(self.dir / "b.zip"))):
+            with self.subTest(extra=extra):
+                code, out, err = self.run_split(*self.common(*extra))
+                self.assertEqual(code, 0, err)
+                payload = json.loads(out)          # no slicing: stdout is one JSON document
+                self.assertIsInstance(payload, list)
+                self.assertTrue(payload[0]["print_pdf"])
+                self.assertTrue(Path(payload[0]["print_pdf"]).is_file())
+
+    @unittest.skipUnless(render_ok(), "no Chromium/Edge for rendering")
+    def test_mixed_batch_names_failed_source(self):
+        missing = self.dir / "missing.md"
+        argv = ["build", str(self.md), str(missing), "--style", "t-plain",
+                "--style-dir", str(FIXTURES / "styles"), "--paper", "A4",
+                "--mode", "pages", "--columns", "1", "--quiet", "--json",
+                "--out", str(self.dir / "out2")]
+        code, out, err = self.run_split(*argv)
+        self.assertEqual(code, 1)
+        self.assertIn("missing.md", err)
+        self.assertIn("FAILED", err)
+        payload = json.loads(out)
+        self.assertEqual(len(payload), 2)
+        ok = [p for p in payload if p["print_pdf"]]
+        bad = [p for p in payload if not p["print_pdf"]]
+        self.assertEqual(len(ok), 1)
+        self.assertTrue(Path(ok[0]["print_pdf"]).is_file())
+        self.assertIn("missing.md", bad[0]["source"])
+        self.assertTrue(any("ERROR" in w for w in bad[0]["warnings"]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,23 @@ status: final
 
 # mdprint 1.29.1 — engineering audit and roadmap
 
+**Status: every finding below is fixed** — R3 in 1.30.0, R1, R2 and R4–R9 in 1.31.0.  The
+sections that follow are the record of what was wrong at `ac28cb2`; they are kept so the
+next session does not re-derive the defects, not as an open backlog.
+
+| ID | Fixed in | What landed | Guards |
+|---|---|---|---|
+| R1 | 1.31.0 | `build_file(..., outdir=)`; combined destination resolved before the scratch dir (first input's folder when no `--out`); `result.source`/`result.sources` are the chapters, never `gesamt.md` | `tests.test_combine` `test_combined_outputs_survive_without_out`, `test_cli_combined_build_without_out_leaves_its_pdf_after_exit` |
+| R2 | 1.31.0 | new `mdprint/merge.py`: per-chapter resolution of inline images, `<img src>`, reference definitions and `![[image.png]]` embeds to quoted root-relative file URLs; colliding reference labels renamed per chapter; missing images warn with chapter and reference; bundle README lists every input | `tests.test_combine` `test_chapter_local_images_keep_identity`, `test_an_obsidian_image_embed_resolves_in_its_own_chapter`, `test_a_missing_chapter_image_names_its_chapter_and_reference`, `test_combined_bundle_rebuilds_away_from_the_originals` |
+| R3 | 1.30.0 | flag presence tracking, one override conversion table, `plan_dict.trim_mm` | `tests.test_cli_precedence` |
+| R4 | 1.31.0 | `printout.CAPABILITIES` + `_shell_refusal` (shell refuses printer/copies, same decision for dry run and dispatch), `printout.stock_mismatch` refusal in `print_job_results` (also for `serve`), honest shell report wording, `plan_dict.media_mm`/`bleed_mm`/`crop_marks` + plan warning when the sheet outgrows the paper | `tests.test_printout` `ShellRefusalTest`, `StockFitTest`; `tests.test_serve_print` refusal case |
+| R5 | 1.31.0 | `build`/`print`/`check --json`: stdout is one JSON document, all human text to stderr; `print --json` is a versioned `{version, dry_run, builds, dispatch}` report | `tests.test_cli.OutputContractTest.test_build_json_is_one_document` |
+| R6 | 1.31.0 | failed inputs named with reason on stderr even under `--quiet` and in JSON mode; `print` dispatches nothing if any input failed | `tests.test_cli.OutputContractTest.test_mixed_batch_names_failed_source` |
+| R7 | 1.31.0 | bounded `watch` returns the last attempt's status (exception, `SystemExit`, non-zero build); unbounded still returns 0 on Ctrl+C | `tests.test_watch.WatchLoopTest` (status + recovery tests) |
+| R8 | 1.31.0 | `pdfdiff.compare` adds `scope.checked`/`scope.not_checked`/`raster`; human report says "no differences in checked properties" and names the limits | `tests.test_pdfdiff` colour-only fixture + scope assertions |
+| R9 | 1.31.0 | running-head rows moved to the output group (`_sheet`); binding test writes the virtual margin through `fields.set_value`; stale `widows == 3` and `effective_values` assertions rewritten against `effective_vars`; LivePane tests deiconify / opt out of `TEST_MODE` / read the current layout; scrollregion test pumps the 30 ms timer; readability audit exempts the badge glyph and search wash | `tests.test_settings` (module green) |
+
+
 **Fix combined documents before expanding the print options.** The same two-file build can return success with no surviving PDF, or leave a readable PDF that is missing its source image. These are separate failures. A test that counts pages will miss both.
 
 This review describes commit `ac28cb2` on `master`. It leaves the [historical analysis](ANALYSIS-AND-ROADMAP.md) intact; that document tracks status through 1.11.0. The [feature backlog](MISSING-FEATURES-1.29.1.md) covers new workflows rather than corrections to existing behavior. All changes below are proposed, not implemented. Paths and line numbers refer to the repository root at the reviewed commit.

@@ -427,9 +427,11 @@ def run(job: Job, md: str | Path, *, level: str | None = None, out_dir: str | Pa
 
     merged = tempfile.TemporaryDirectory(prefix="mdprint_merge_",
                                          ignore_cleanup_errors=True)
+    merge_notes: list[str] = []
     try:
         if check_job.combine and len(check_job.inputs) > 1:
-            md_path = pipeline.merged_markdown(check_job, Path(merged.name) / "gesamt.md")
+            md_path = pipeline.merged_markdown(check_job, Path(merged.name) / "gesamt.md",
+                                               notes=merge_notes)
             base = pipeline.combined_base(check_job, check_job.inputs[0], style)
         else:
             md_path = Path(md)
@@ -455,7 +457,7 @@ def run(job: Job, md: str | Path, *, level: str | None = None, out_dir: str | Pa
         "blank_slots": result.blank_slots,
         "seconds": round(result.seconds, 2),
     })
-    report_obj.warnings = list(result.warnings)
+    report_obj.warnings = list(result.warnings) + list(merge_notes)
     # a style/job whose first-choice font is not installed would silently fall back —
     # say so at sign-off, using the effective stacks the build would have rendered
     from . import cssbuild as cssbuild_mod

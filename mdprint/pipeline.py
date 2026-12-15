@@ -11,6 +11,7 @@ from pathlib import Path
 from . import cssbuild, geometry, impose, mdrender, overlay, pdfops, preflight, printlog, render
 from .geometry import Geometry
 from .keys import stable_digest
+from .merge import PAGEBREAK_FENCE, merged_markdown  # noqa: F401  (re-exported)
 from .spec import Job
 from .styles import Style, get_style
 
@@ -45,6 +46,9 @@ class BuildResult:
     warnings: list[str] = field(default_factory=list)
     #: every image the Markdown referenced, resolved to a file on disk (for `--bundle`)
     assets: list[str] = field(default_factory=list)
+    #: the durable originals that produced this PDF (a combined build: every chapter, in
+    #: order; a plain build: the one input) — never the temporary merged file
+    sources: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return self.__dict__.copy()
@@ -151,10 +155,10 @@ def resolve_assets(html_text: str, base: Path) -> list[str]:
             continue
         if low.startswith("file:"):
             src = unquote(urlparse(src).path)
-            if re.match(r"^/[A-Za-z]:", src):     # windows file URL: "/C:/…" → "C:/…"
-                src = src[1:]
         else:
             src = unquote(src)
+        if re.match(r"^/[A-Za-z]:", src):     # a URL path on Windows: "/C:/…" → "C:/…"
+            src = src[1:]
         path = Path(src)
         if not path.is_absolute():
             path = base / path
@@ -194,8 +198,15 @@ _default_pages_per_sheet = default_pages_per_sheet   # backwards compatible alia
 
 
 def build_file(job: Job, md: str | Path, *, style: Style | None = None,
-               progress=None, emit_extras: bool = True, base: str | None = None) -> BuildResult:
-    """Build one Markdown file into PDF(s).  Raises on hard errors."""
+               progress=None, emit_extras: bool = True, base: str | None = None,
+               outdir: str | Path | None = None) -> BuildResult:
+    """Build one Markdown file into PDF(s).  Raises on hard errors.
+
+    ``outdir`` is an explicit destination for the artifacts.  It exists so a caller that
+    renders from a temporary file (the combined build, whose merged Markdown lives in a
+    scratch dir that is deleted on return) can still write the finished PDFs into a durable
+    folder — the output directory is resolved *before* the scratch dir is entered.
+    """
     started = time.time()
     md = Path(md).expanduser()
     if not md.is_file():
@@ -232,7 +243,8 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     html_text, stats = typeset()
     say("render", f"{len(source):,} characters Markdown → {len(html_text):,} characters HTML")
 
-    outdir = _outdir(job, md)
+    outdir = Path(outdir).expanduser() if outdir is not None else _outdir(job, md)
+    outdir.mkdir(parents=True, exist_ok=True)
     suffix = f"_{job.name_suffix}" if job.name_suffix else ""
     base = base or f"{md.stem}{suffix}_{job.mode}_{style.id}"
     print_pdf = _unique(outdir / f"{base}.pdf")
@@ -417,6 +429,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
                   "cell": [round(geom.cell_w_mm, 3), round(geom.cell_h_mm, 3)]},
         warnings=warnings + geom.notes + sidenote_warnings(job, geom),
         assets=resolve_assets(html_text, md.resolve().parent),
+        sources=[str(md)],
     )
     result.instructions = instructions
     if job.open_after:
@@ -431,30 +444,6 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     except OSError as exc:
         print(f"mdprint: warning: print-run log not written ({exc})", file=sys.stderr)
     return result
-
-
-PAGEBREAK_FENCE = "\n\n```pagebreak\n```\n\n"     # the sanctioned page break in markdown
-
-
-def merged_markdown(job: Job, target: str | Path) -> Path:
-    """Concatenate every input into one markdown file, in `job.inputs` order.
-
-    The first file keeps its front matter (it becomes the document's title block and
-    PDF metadata); every later file's front matter is dropped so no second title block
-    appears mid-document.  Files are separated by a ```pagebreak fence, so each one
-    starts on a fresh logical page.  Returns the path of the merged file.
-    """
-    from .mdrender import split_frontmatter
-    target = Path(target)
-    parts: list[str] = []
-    for index, item in enumerate(job.inputs):
-        text = Path(item).expanduser().read_text(encoding="utf-8-sig")
-        if index and split_frontmatter(text)[0]:
-            # keep the body only; the first file provides the document's front matter
-            text = split_frontmatter(text)[1]
-        parts.append(text.strip("\n"))
-    target.write_text(PAGEBREAK_FENCE.join(parts) + "\n", encoding="utf-8")
-    return target
 
 
 def combined_base(job: Job, first: str | Path, style: Style) -> str:
@@ -549,16 +538,31 @@ def build_job(job: Job, *, progress=None, emit_extras: bool = True,
     results: list[BuildResult] = []
     errors: list[tuple[str, Exception]] = []
     if job.combine and len(job.inputs) > 1:
+        # Resolve the destination BEFORE the scratch dir exists: the merged input lives in
+        # a TemporaryDirectory that is deleted on return, and `_outdir` would otherwise point
+        # into it — the build reported success and left no PDF behind (R1).  Without an
+        # explicit output the first real input's folder is the destination.
+        first = Path(str(job.inputs[0])).expanduser()
+        dest = Path(str(job.output_dir)).expanduser() if job.output_dir else first.parent
+        sources = [str(Path(str(item)).expanduser()) for item in job.inputs]
         try:
             with tempfile.TemporaryDirectory(prefix="mdprint_merge_",
                                              ignore_cleanup_errors=True) as tmp:
-                merged = merged_markdown(job, Path(tmp) / "gesamt.md")
+                merge_notes: list[str] = []
+                merged = merged_markdown(job, Path(tmp) / "gesamt.md", notes=merge_notes)
                 if progress:
                     progress("combine",
                              f"{len(job.inputs)} files → {Path(merged).name}")
-                results.append(build_file(job, merged, style=style, progress=progress,
-                                          emit_extras=emit_extras,
-                                          base=combined_base(job, job.inputs[0], style)))
+                result = build_file(job, merged, style=style, progress=progress,
+                                    emit_extras=emit_extras,
+                                    base=combined_base(job, job.inputs[0], style),
+                                    outdir=dest)
+                # durable provenance: the chapters, not the deleted scratch file
+                result.source = sources[0]
+                result.sources = sources
+                for note in merge_notes:
+                    result.warnings.append(note)
+                results.append(result)
         except Exception as exc:
             errors.append((str(job.inputs[0]), exc))
     else:

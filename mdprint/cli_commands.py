@@ -168,38 +168,52 @@ def cmd_build(args) -> int:
     job = job_from_args(args)
     if not job.inputs:
         raise SystemExit("Please specify at least one Markdown file.")
+    # In JSON mode stdout carries exactly ONE document (the result array); every human
+    # line — progress, the summary, warnings, bundle notes — goes to stderr instead.
+    human = sys.stderr if args.json else sys.stdout
     if args.save_job:
         job.save(args.save_job)
-        print(f"Job saved: {args.save_job}")
+        print(f"Job saved: {args.save_job}", file=human)
 
     def progress(stage: str, detail: str = ""):
         if not args.quiet:
-            print(f"  [{stage:9}] {detail}")
+            print(f"  [{stage:9}] {detail}", file=human)
 
     style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
     results = pipeline.build_job(job, progress=progress, style=style)
     errors = [r for r in results if not r.print_pdf]
     for r in results:
         if r.print_pdf:
-            print(f"\n{Path(r.source).name}: {r.summary()}")
+            print(f"\n{Path(r.source).name}: {r.summary()}", file=human)
             for w in r.warnings:
-                print(f"  ! {w}")
+                print(f"  ! {w}", file=human)
+        else:
+            # a failed input is named with its reason, even under --quiet and in JSON mode:
+            # a batch that hides its failure reads like a batch that had nothing to do
+            reason = "; ".join(str(w) for w in r.warnings if w) or "build failed"
+            print(f"\n{Path(r.source).name}: FAILED — {reason}", file=sys.stderr)
     if getattr(args, "proof", False):
-        _write_proof_sheets(job, results, style, quiet=args.quiet)
+        _write_proof_sheets(job, results, style, quiet=args.quiet, stream=human)
     if getattr(args, "bundle", ""):
         from . import bundle as bundle_mod
         info = bundle_mod.build_bundle(args.bundle, job, results, style=style)
-        print(f"\nBundle: {info['path']}")
-        print(f"  {info['size']:,} bytes · {len(info['members'])} member(s)")
+        print(f"\nBundle: {info['path']}", file=human)
+        print(f"  {info['size']:,} bytes · {len(info['members'])} member(s)", file=human)
         for name in info["members"]:
-            print(f"    {name}")
+            print(f"    {name}", file=human)
     if args.json:
         print(json.dumps([r.as_dict() for r in results], indent=2, ensure_ascii=False))
     return 1 if errors else 0
 
 
 def cmd_watch(args) -> int:
-    """Rebuild whenever an input file changes — the edit loop."""
+    """Rebuild whenever an input file changes — the edit loop.
+
+    A bounded run (`--iterations N`) returns the status of the **last attempt**: 0 when the
+    final build succeeded, non-zero when it failed (an exception, a `SystemExit`, or a build
+    that returned non-zero).  An unbounded run keeps watching after a failed build and returns
+    0 on Ctrl+C.  The errors of earlier attempts never decide the exit code.
+    """
     import time
 
     job = job_from_args(args)
@@ -215,6 +229,7 @@ def cmd_watch(args) -> int:
           + (f", stopping after {limit} build(s)" if limit else " — Ctrl+C to stop"))
     seen: dict[str, tuple[int, int] | None] = {}
     builds = 0
+    last_status = 0
     try:
         while True:
             state = _input_state(paths)
@@ -223,18 +238,22 @@ def cmd_watch(args) -> int:
                 builds += 1
                 print(f"\n--- build {builds} — {time.strftime('%H:%M:%S')} ---")
                 try:
-                    cmd_build(args)
+                    result = cmd_build(args)
+                    last_status = int(result or 0)
                 except SystemExit as exc:           # a bad job must not end the watch
-                    if exc.code not in (0, None):
+                    last_status = 1 if exc.code not in (0, None) else 0
+                    if last_status:
                         print(f"  ! build stopped: {exc}", file=sys.stderr)
                 except Exception as exc:            # noqa: BLE001 - keep watching
+                    last_status = 1
                     print(f"  ! build failed: {type(exc).__name__}: {exc}", file=sys.stderr)
             if limit and builds >= limit:
                 break
             time.sleep(interval)
     except KeyboardInterrupt:
         print("\nStopped.")
-    return 0
+        return 0
+    return last_status
 
 
 def cmd_print(args) -> int:
@@ -243,32 +262,49 @@ def cmd_print(args) -> int:
     if not job.inputs:
         raise SystemExit("Please specify at least one Markdown file.")
 
+    human = sys.stderr if args.json else sys.stdout
+
     def progress(stage: str, detail: str = ""):
         if not args.quiet:
-            print(f"  [{stage:9}] {detail}")
+            print(f"  [{stage:9}] {detail}", file=human)
 
     style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
     results = pipeline.build_job(job, progress=progress, style=style)
     errors = [r for r in results if not r.print_pdf]
+    for r in errors:
+        reason = "; ".join(str(w) for w in r.warnings if w) or "build failed"
+        print(f"\n{Path(r.source).name}: FAILED — {reason}", file=sys.stderr)
     if getattr(args, "proof", False):
-        _write_proof_sheets(job, results, style, quiet=args.quiet)
-    reports = print_job_results(job, results, printer=args.printer,
-                                copies=args.copies, dry_run=args.show)
+        _write_proof_sheets(job, results, style, quiet=args.quiet, stream=human)
+    reports: list[dict] = []
+    if errors:
+        # partial-dispatch policy: nothing is sent when any input failed to build — a print
+        # of "the ones that worked" is not something the user asked for
+        print(f"\n  ! {len(errors)} of {len(results)} input(s) failed — nothing was sent "
+              f"to the printer", file=sys.stderr)
+    else:
+        reports = print_job_results(job, results, printer=args.printer,
+                                    copies=args.copies, dry_run=args.show)
     for report in reports:
         if not report["ok"]:
-            print(f"  ! {report['message']}")
+            print(f"  ! {report['message']}", file=sys.stderr)
             errors.append(report)
             continue
         if report["dry_run"]:
-            print(f"  would print ({report['tool']}): {report['command']}")
+            print(f"  would print ({report['tool']}): {report['command']}", file=human)
             continue
-        print(f"  sent to the printer ({report['tool']}, paper {report['paper']}, 100 %): "
-              f"{report['pdf']}")
         if report["tool"] == "shell":
-            print("  ! the system print verb cannot fix scale/paper — set the printer to "
-                  "actual size / DIN A4 / no booklet mode")
+            print(f"  handed to the system print verb: {report['pdf']}", file=human)
+            print("  ! the system print verb cannot control printer, copies, paper or scale — "
+                  "set the printer to actual size / DIN A4 / no booklet mode", file=sys.stderr)
+        else:
+            print(f"  sent to the printer ({report['tool']}, paper {report['paper']}, "
+                  f"100 %): {report['pdf']}", file=human)
     if args.json:
-        print(json.dumps([r.as_dict() for r in results], indent=2, ensure_ascii=False))
+        # versioned report: builds and dispatch are separate arrays, and `dry_run` is explicit
+        payload = {"version": 1, "dry_run": bool(args.show),
+                   "builds": [r.as_dict() for r in results], "dispatch": reports}
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
     return 1 if errors else 0
 
 
@@ -279,9 +315,11 @@ def cmd_check(args) -> int:
     if not job.inputs:
         raise SystemExit("Please specify at least one Markdown file.")
 
+    human = sys.stderr if args.json else sys.stdout
+
     def progress(stage: str, detail: str = ""):
         if not args.quiet:
-            print(f"  [{stage:9}] {detail}")
+            print(f"  [{stage:9}] {detail}", file=human)
 
     style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
     sources = list(job.inputs)
@@ -295,8 +333,8 @@ def cmd_check(args) -> int:
                               report=not args.no_report, style=style, progress=progress,
                               fail_on_warning=bool(getattr(args, "fail_on_warning", False)))
         reports.append(report)
-        print()
-        print(checkmod.report_text(report))
+        print(file=human)
+        print(checkmod.report_text(report), file=human)
     if args.json:
         payload = reports[0].as_dict() if len(reports) == 1 else [r.as_dict() for r in reports]
         print(json.dumps(payload, indent=2, ensure_ascii=False))

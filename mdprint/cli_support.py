@@ -15,7 +15,6 @@ from pathlib import Path
 from .geometry import resolve as resolve_geometry
 from .spec import ContentSpec, CssSpec, Job, SheetSpec
 
-
 OVERRIDES: frozenset[str] = frozenset({
     "mode", "style", "style_dir", "paper", "orientation",
     "pages_per_sheet", "rows", "cols", "duplex", "auto_rotate",
@@ -310,10 +309,12 @@ def apply_sets(job, pairs, session=None) -> None:
         setattr(target, leaf, checked)
 
 
-def _write_proof_sheets(job, results, style, *, quiet: bool = False) -> list[Path]:
+def _write_proof_sheets(job, results, style, *, quiet: bool = False,
+                        stream=None) -> list[Path]:
     """Write a proof sheet per built document (the sheet a print shop asks for)."""
     from . import proof as proof_mod
 
+    human = stream if stream is not None else sys.stdout
     written: list[Path] = []
     for result in results:
         if not result.print_pdf:
@@ -328,10 +329,10 @@ def _write_proof_sheets(job, results, style, *, quiet: bool = False) -> list[Pat
                 sheets=int(getattr(result, "sheets", 0) or 0))
             written.append(path)
             if not quiet:
-                print(f"  proof sheet: {path.name}")
+                print(f"  proof sheet: {path.name}", file=human)
         except Exception as exc:                      # never fail a build over the proof
             if not quiet:
-                print(f"  proof sheet failed: {exc}")
+                print(f"  proof sheet failed: {exc}", file=human)
     return written
 
 
@@ -367,11 +368,17 @@ def _print_report(name: str, info: dict, printer: str | None, paper: str) -> dic
             status = "handed to the system print verb"
         else:
             status = "sent"
-        message = (f"sent to the printer ({tool}, paper {info.get('paper', paper)}, 100 %): "
-                   f"{name}")
+        if tool == "shell":
+            # honest: the shell verb cannot keep paper, scale, copies or a chosen printer
+            message = (f"handed to the system print verb (default printer, the printer's own "
+                       f"scale — set actual size / no booklet mode): {name}")
+        else:
+            message = (f"sent to the printer ({tool}, paper {info.get('paper', paper)}, 100 %): "
+                       f"{name}")
     return {"ok": True, "pdf": name, "tool": tool,
             "printer": info.get("printer") or (printer or ""),
             "paper": info.get("paper", paper), "command": command,
+            "capabilities": dict(info.get("capabilities") or {}),
             "dry_run": bool(info.get("dry_run")), "status": status, "message": message}
 
 
@@ -391,6 +398,15 @@ def print_job_results(job, results, *, printer: str | None = None, copies: int =
         if not getattr(r, "print_pdf", ""):
             continue
         name = Path(r.print_pdf).name
+        mismatch = printout.stock_mismatch(r.print_pdf, job.sheet.paper)
+        if mismatch is not None:
+            # decided here, before the backend — a dry run and a real print agree
+            reports.append({"ok": False, "pdf": name, "tool": "", "printer": printer or "",
+                            "paper": job.sheet.paper, "command": "",
+                            "capabilities": {}, "dry_run": bool(dry_run),
+                            "status": "refused: media does not fit the stock",
+                            "message": f"print refused for {name}: {mismatch}"})
+            continue
         try:
             info = printout.print_pdf(r.print_pdf, paper=job.sheet.paper,
                                       copies=max(1, int(copies or 1)),
@@ -577,9 +593,17 @@ def _print_diff_report(result: dict) -> None:
     row("page-1 drawings", str(a["drawings_page1"]), str(b["drawings_page1"]),
         a["drawings_page1"] == b["drawings_page1"])
     print()
+    scope = result.get("scope") or {}
+    if scope.get("checked"):
+        print(f"  checked: {', '.join(scope['checked'])}")
+    if scope.get("not_checked"):
+        print(f"  not checked: {', '.join(scope['not_checked'])}")
+    print()
 
     if result["identical"]:
-        print("  result: identical")
+        print("  result: no differences in checked properties")
+        print("  (this is a structural check, not a visual one — a colour or image change "
+              "can still be there)")
         return
     page = result["first_differing_page"]
     if page:

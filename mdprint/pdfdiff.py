@@ -145,8 +145,20 @@ def _first_differing_page(a: PdfInfo, b: PdfInfo) -> int:
     return 0
 
 
+#: What the structural comparison actually looks at — and what it therefore cannot promise.
+SCOPE_CHECKED = ("page count", "page sizes", "embedded fonts",
+                 "page-1 vector drawing count", "extracted text")
+SCOPE_NOT_CHECKED = ("vector colours/shapes beyond the page-1 drawing count",
+                     "image content", "element positions")
+
+
 def compare(a: PdfInfo, b: PdfInfo) -> dict:
-    """Compare two summaries into a report a human or a script can read."""
+    """Compare two summaries into a report a human or a script can read.
+
+    ``identical`` keeps its legacy meaning for exit codes: *no differences in the checked
+    properties*.  It is not a visual comparison — a red rectangle replaced by a blue one on
+    page 2 is "identical" here — so ``scope`` names what was and was not looked at.
+    """
     differences: list[str] = []
     if a.pages != b.pages:
         differences.append(f"page count: {a.pages} vs {b.pages}")
@@ -180,4 +192,6 @@ def compare(a: PdfInfo, b: PdfInfo) -> dict:
         "first_differing_page": page,
         "first_differing_line": first_line,
         "diff": diff_text,
+        "scope": {"checked": list(SCOPE_CHECKED), "not_checked": list(SCOPE_NOT_CHECKED),
+                  "raster": False},
     }

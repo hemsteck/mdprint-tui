@@ -15,11 +15,36 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import impose, pipeline
+from . import impose, marks, pipeline
 
 
 def _plural(count: int) -> str:
     return "" if count == 1 else "s"
+
+
+def media_mm(job, geom) -> tuple[float, float]:
+    """The printed sheet size in mm: the paper, grown by bleed/trim marks like `marks.grow`."""
+    margin = marks.margin_mm(getattr(job.sheet, "bleed_mm", 0.0) or 0.0,
+                             getattr(job.sheet, "crop_marks", "off") or "off")
+    return round(geom.sheet_w_mm + 2 * margin, 1), round(geom.sheet_h_mm + 2 * margin, 1)
+
+
+def bleed_notes(job, geom) -> list[str]:
+    """Say when the sheet has grown past the chosen paper — before a print is attempted."""
+    margin = marks.margin_mm(getattr(job.sheet, "bleed_mm", 0.0) or 0.0,
+                             getattr(job.sheet, "crop_marks", "off") or "off")
+    if margin <= 0:
+        return []
+    w, h = media_mm(job, geom)
+    bleed = float(getattr(job.sheet, "bleed_mm", 0.0) or 0.0)
+    style = str(getattr(job.sheet, "crop_marks", "off") or "off")
+    why = f"bleed {bleed:g} mm" if bleed else "trim marks"
+    if style != "off" and bleed:
+        why += f" + trim marks ({style})"
+    return [f"the sheet grows to {w:.0f}x{h:.0f} mm for {why}, larger than the "
+            f"{job.sheet.paper} paper ({geom.sheet_w_mm:.0f}x{geom.sheet_h_mm:.0f} mm) — "
+            "print on larger stock at 100 % (mdprint refuses to scale it to fit) or export "
+            "without bleed/marks"]
 
 
 def plan_warnings(job, style, geom) -> list[str]:
@@ -28,9 +53,12 @@ def plan_warnings(job, style, geom) -> list[str]:
     Font stacks that resolve to nothing installed (`pipeline.font_warnings`) and a sidenote
     wider than the column it floats in (`pipeline.sidenote_warnings`) are both failures the
     page shows and the console does not — so the plan carries them, not just the build.
+    A sheet grown by bleed or trim marks past the paper is the third: a plan that does not
+    mention it silently sends the user to a printer that can only scale it.
     """
     warnings = list(pipeline.font_warnings(job, style))
     warnings += list(pipeline.sidenote_warnings(job, geom))
+    warnings += bleed_notes(job, geom)
     return warnings
 
 
@@ -54,6 +82,7 @@ def plan_dict(job, style, geom, pages: int, *, pages_source: str, plan=None,
     """
     if plan is None:
         plan = build_plan(job, geom, pages)
+    media = media_mm(job, geom)
     return {
         "file": [Path(item).name for item in job.inputs],
         "mode": job.mode,
@@ -74,6 +103,9 @@ def plan_dict(job, style, geom, pages: int, *, pages_source: str, plan=None,
         "built_pdf": built_pdf,
         "error": error,
         "trim_mm": [round(geom.sheet_w_mm, 1), round(geom.sheet_h_mm, 1)],
+        "media_mm": [media[0], media[1]],
+        "bleed_mm": round(max(0.0, float(getattr(job.sheet, "bleed_mm", 0.0) or 0.0)), 2),
+        "crop_marks": str(getattr(job.sheet, "crop_marks", "off") or "off"),
     }
 
 

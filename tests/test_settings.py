@@ -35,7 +35,7 @@ from mdprint import (
 from mdprint import spread as spreadlib
 from mdprint.colour import contrast_ratio
 from mdprint.gui import app as gui_app
-from mdprint.gui import theme, widgets
+from mdprint.gui import preview_ctl, theme, widgets
 from mdprint.gui.widgets import FormGrid
 from mdprint.paper import PT_PER_MM
 from mdprint.styles import get_style
@@ -437,12 +437,26 @@ class EffectiveValueTest(unittest.TestCase):
         self.assertEqual(values["content.columns"], "4")
 
     def test_only_sliders_with_a_variable_are_reported(self):
+        """Every row reports the value in force: a CSS variable, or the spec default.
+
+        A row without a variable cannot ask the stylesheet, so it shows the spec default —
+        an empty box otherwise looks identical whether the style says 18 mm or 24 mm.
+        """
         job = _job()
         style = get_style(job.css.style_id or None)
-        values = F.effective_values(job, style, geometry.resolve(job, style))
-        for key in values:
-            self.assertTrue(F.FIELDS_BY_KEY[key].var, key)
-        self.assertNotIn("content.headings_scale", values)   # a per-level ladder: no value
+        geom = geometry.resolve(job, style)
+        values = F.effective_values(job, style, geom)
+        reported = {name: value for name, value, _source
+                    in cssbuild.css_variables(job, style, geom)}
+        for key, value in values.items():
+            field = F.FIELDS_BY_KEY[key]
+            with self.subTest(key=key):
+                if field.var:
+                    self.assertEqual(value, str(reported[field.var]))
+                else:
+                    self.assertEqual(value, str(F.spec_default(key)))
+        self.assertIn("content.headings_scale", values,
+                      "the per-level ladder's total is a real default, not a variable")
 
 
 class TocTitleTest(unittest.TestCase):
@@ -479,7 +493,12 @@ class TocTitleTest(unittest.TestCase):
 
 class ScrollFrameTest(GuiTestCase):
     def test_the_scrollregion_is_set_on_the_next_idle_cycle(self):
-        """Rows added in bulk must not pay a canvas configure per row."""
+        """Rows added in bulk must not pay a canvas configure per row.
+
+        The sync is coalesced on a short timer (30 ms, `_on_inner`) rather than `after_idle`,
+        so the test pumps real time until the timer fires instead of one idle pass.
+        """
+        import time as _time
         import tkinter as tk
 
         app = self.make_app()
@@ -487,8 +506,14 @@ class ScrollFrameTest(GuiTestCase):
         frame.canvas.configure(scrollregion=(0, 0, 0, 0))
         row = tk.Frame(frame.inner, height=40)
         row.pack(fill="x")
-        app.update_idletasks()                 # the coalesced sync runs here
-        box = [float(v) for v in frame.canvas.cget("scrollregion").split()]
+        deadline = _time.time() + 1.0
+        box = [0.0, 0.0, 0.0, 0.0]
+        while _time.time() < deadline:
+            app.update()
+            box = [float(v) for v in frame.canvas.cget("scrollregion").split()]
+            if box[3] > 0 and box[2] - box[0] > 0:
+                break
+            _time.sleep(0.01)
         self.assertGreater(box[3], 0, "the scrollregion never caught up with the rows")
         self.assertGreater(box[2] - box[0], 0)
         row.destroy()
@@ -516,6 +541,9 @@ class LivePaneTest(GuiTestCase):
             self.assertFalse(app.live_pane.winfo_manager(), "hidden means unmapped")
             app.set_live_pane(True)
             self.assertTrue(app.live.sample_mode, "it is a type render, not the sheet")
+            # `make_app` withdraws the window; a withdrawn toplevel never maps its children
+            app.deiconify()
+            app.update()
             self.assertTrue(app.live_pane.winfo_ismapped())
             # it sits at the top of the output column, directly above the imposition plan
             self.assertIs(app.live_pane.master, app.mapbox.master)
@@ -555,10 +583,17 @@ class LivePaneTest(GuiTestCase):
             asked["pages"] = pages
             return Path(logical)
 
-        with mock.patch.object(gui_app.pipeline, "render_first_page", fake_render):
+        sheet = mock.MagicMock(return_value=logical)
+        with mock.patch.object(gui_app.pipeline, "render_first_page", fake_render), \
+                mock.patch.object(gui_app.pipeline, "render_first_sheet", sheet), \
+                mock.patch.object(preview_ctl, "TEST_MODE", False):
             app._auto_preview_worker(app.job, str(SAMPLE), "", live=True, spread=True)
         self.assertEqual(asked["pages"], 3, "a spread needs the facing page: one more")
-        kind, payload = app._queue.get_nowait()
+        queued = []
+        while not app._queue.empty():
+            queued.append(app._queue.get_nowait())
+        kind, payload = next(((k, p) for k, p in queued if k == "auto_sample"),
+                             ("", None))
         self.assertEqual(kind, "auto_sample")
         pdf, _seconds, note = payload
         self.assertIn("2 | 3", note, "the pane says which pair it is")
@@ -632,7 +667,8 @@ class LivePaneTest(GuiTestCase):
         self.assertFalse(app._live_active())
         app._live_pdf("/does/not/exist.pdf", 0.1)      # must be a no-op, not a crash
         app.set_live_pane(True)
-        self.assertEqual(str(app.live_pane), app.main_split.panes()[0])
+        # the live pane sits in the output column (a pane of main_split) above the plan
+        self.assertIn(str(app.live_pane.master), app.main_split.panes())
         self.assertTrue(app._live_active())
 
     def test_the_tick_and_the_menu_stay_in_step(self):
@@ -650,7 +686,8 @@ class LivePaneTest(GuiTestCase):
         sheet = mock.MagicMock(return_value=Path(app.scratch) / "sheet.pdf")
         page = mock.MagicMock(return_value=Path(app.scratch) / "page.pdf")
         with mock.patch.object(gui_app.pipeline, "render_first_sheet", sheet), \
-                mock.patch.object(gui_app.pipeline, "render_first_page", page):
+                mock.patch.object(gui_app.pipeline, "render_first_page", page), \
+                mock.patch.object(preview_ctl, "TEST_MODE", False):
             app._auto_preview_worker(app.job, str(SAMPLE), "", False)
             self.assertEqual(page.call_count, 0, "a hidden pane must cost nothing")
             self.assertEqual(sheet.call_count, 1)
@@ -707,7 +744,6 @@ class ContractTest(unittest.TestCase):
         """
         import dataclasses
 
-        from mdprint import spec
 
         names = {f.name for f in dataclasses.fields(spec.SheetSpec)}
         self.assertNotIn("gutter_mm", names)
@@ -821,10 +857,15 @@ class PrintQualityTest(unittest.TestCase):
         self.assertAlmostEqual((right + give) + (left - give), right + left, places=3)
 
     def test_binding_never_eats_the_whole_margin(self):
-        self.job.content.margin_mm = 4.0
-        self.job.content.margins_mm = None
+        # `content.margin_mm` is a *virtual* key (a view over `margins_mm`): the shared
+        # accessor is the only writer that works — assigning the attribute raises because
+        # the spec is slots=True.
+        F.set_value(self.job, "content.margin_mm", 4.0)
+        self.assertEqual(self.job.content.margins_mm, [4.0, 4.0, 4.0, 4.0])
         self.job.content.binding_mm = 40.0
-        css = cssbuild.at_page_rule(geometry.resolve(self.job, self.style))
+        geom = geometry.resolve(self.job, self.style)
+        self.assertTrue(all(m > 0.0 for m in geom.margins), geom.margins)
+        css = cssbuild.at_page_rule(geom)
         self.assertIn("@page :left", css)
         mirrored = [line for line in css.splitlines() if line.startswith("@page :")]
         self.assertEqual(len(mirrored), 2)
@@ -846,10 +887,19 @@ class PrintQualityTest(unittest.TestCase):
         self.assertIn("h1, h2, h3", cssbuild.behaviour_rules(self.job))
 
     def test_the_new_defaults_are_the_printed_ones(self):
-        """Three lines at a page break, not two: the first rule in every print-CSS guide."""
-        job = spec.Job() if hasattr(spec, "Job") else None
-        self.assertEqual(job.content.widows if job else presets.default_job().content.widows, 3)
-        self.assertEqual(presets.default_job().content.orphans, 3)
+        """Three lines at a page break, not two: the first rule in every print-CSS guide.
+
+        The job keeps `None` ("the style decides"), so the number that prints is the one
+        `effective_vars` resolves and the base stylesheet declares — assert both, never the
+        spec attribute (a literal default there would override every style that chose its own).
+        """
+        job = presets.default_job()
+        self.assertIsNone(job.content.widows, "None = the stylesheet decides")
+        self.assertIsNone(job.content.orphans, "None = the stylesheet decides")
+        style = get_style(None)
+        table = cssbuild.effective_vars(job, style, geometry.resolve(job, style))
+        self.assertEqual(str(table.get("--mdp-widows")), "3")
+        self.assertEqual(str(table.get("--mdp-orphans")), "3")
         base = (Path(__file__).resolve().parents[1] / "mdprint" / "styles"
                 / "00_base.css").read_text(encoding="utf-8")
         self.assertIn("--mdp-widows: 3", base)
@@ -1020,6 +1070,13 @@ class ReadabilityAuditTest(GuiTestCase):
     MINIMUM = 4.0
     #: inks that are *meant* to be faint, with the reason (the audit fails on anything else)
     ALLOWED = {"#cfcfcf": "the pin mark — the user asked for it to be almost invisible"}
+    #: literals that are not ink *on paper*: (file, line fragment) → why it is exempt.
+    ALLOWED_SPOTS = {
+        ("preview.py", 'text="≠", fill="#ffffff"'):
+            "white glyph on the #b45309 changed-badge polygon, not on paper",
+        ("preview.py", 'fill="#fde68a", stipple="gray50"'):
+            "a translucent search-highlight wash over the page, not text ink",
+    }
     GUI_DIR = Path(__file__).resolve().parents[1] / "mdprint" / "gui"
 
     @classmethod
@@ -1052,6 +1109,9 @@ class ReadabilityAuditTest(GuiTestCase):
                     checked += 1
                     ink = literal.lower()
                     if ink in self.ALLOWED:
+                        continue
+                    if any(name == path.name and fragment in line
+                           for name, fragment in self.ALLOWED_SPOTS):
                         continue
                     ratio = min(contrast_ratio(ink, bg) for bg in paper.values())
                     if ratio < self.MINIMUM:

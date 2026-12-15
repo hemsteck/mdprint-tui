@@ -74,6 +74,36 @@ class PdfDiffModuleTest(unittest.TestCase):
         self.assertTrue(result["identical"])
         self.assertEqual(result["differences"], [])
         self.assertEqual(result["first_differing_page"], 0)
+        # the result is scoped: the JSON names what was checked and what was not
+        self.assertIn("page count", result["scope"]["checked"])
+        self.assertIn("extracted text", result["scope"]["checked"])
+        self.assertTrue(any("colours" in item for item in result["scope"]["not_checked"]))
+        self.assertFalse(result["scope"]["raster"])
+
+    def test_a_colour_only_change_is_reported_identical_but_not_visually_equal(self):
+        """R8: red → blue on page 2 is outside the structural scope and must say so."""
+        import pymupdf
+        a = self.dir / "red.pdf"
+        b = self.dir / "blue.pdf"
+        for path, ink in ((a, (1, 0, 0)), (b, (0, 0, 1))):
+            doc = pymupdf.open()
+            doc.new_page(width=595.28, height=841.89)
+            page = doc.new_page(width=595.28, height=841.89)
+            page.insert_text((72, 72), "Page text 2")
+            page.draw_rect(pymupdf.Rect(72, 100, 200, 200), color=ink, fill=ink)
+            doc.save(str(path))
+            doc.close()
+        result = pdfdiff.compare(pdfdiff.read_pdf(a), pdfdiff.read_pdf(b))
+        self.assertTrue(result["identical"],
+                        "page 2 drawings are outside the checked properties")
+        self.assertEqual(result["drawings_page1"], [0, 0])
+        self.assertIn("page-1 vector drawing count", result["scope"]["checked"])
+        self.assertIn("vector colours/shapes beyond the page-1 drawing count",
+                      result["scope"]["not_checked"])
+        code, out = run_cli("diff", str(a), str(b))
+        self.assertEqual(code, 0)
+        self.assertIn("no differences in checked properties", out)
+        self.assertNotIn("result: identical", out)
 
     def test_text_difference_names_the_page_and_shows_a_diff(self):
         a = make_pdf(self.dir / "a.pdf", pages=2, text="Alpha")
@@ -113,7 +143,8 @@ class PdfDiffCliTest(unittest.TestCase):
         a = make_pdf(self.dir / "a.pdf", text="Same words here")
         code, out = run_cli("diff", str(a), str(a))
         self.assertEqual(code, 0)
-        self.assertIn("result: identical", out)
+        self.assertIn("no differences in checked properties", out)
+        self.assertIn("not checked", out, "the report must name the limits of the check")
 
     def test_exit_one_when_they_differ(self):
         a = make_pdf(self.dir / "a.pdf", text="Alpha")

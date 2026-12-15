@@ -204,15 +204,15 @@ FIELDS: tuple[Field, ...] = (
            "L-marks, full = L-marks plus register ticks at the edge midpoints; they never "
            "print inside the trimmed page. A bleed smaller than 3 mm still gets 3 mm of "
            "margin, because a mark has to sit outside the trim (off by default)"),
-    _fmt("sheet.running_head", "Running head", "Sheet", "text", (),
-         "printed on every page, filled at the PDF stage where the page each chapter started "
-         "on is known — tokens: {title} {chapter} {page} {pages} {mode} {style} {date}; an "
-         "unknown token stays as written, e.g. \"{chapter} · {page}/{pages}\""),
-    _fmt("sheet.running_head_position", "Head position", "Sheet", "enum",
-         ("off", "header-center", "header-outer", "footer-center", "footer-outer"),
-         "outer swaps sides on facing pages, the way a book does it"),
-    _fmt("sheet.running_head_rule", "Head rule", "Sheet", "bool", (),
-         "a hairline under a header (not under a footer)"),
+    _sheet("sheet.running_head", "Running head", "text", (),
+           "printed on every page, filled at the PDF stage where the page each chapter started "
+           "on is known — tokens: {title} {chapter} {page} {pages} {mode} {style} {date}; an "
+           "unknown token stays as written, e.g. \"{chapter} · {page}/{pages}\""),
+    _sheet("sheet.running_head_position", "Head position", "enum",
+           ("off", "header-center", "header-outer", "footer-center", "footer-outer"),
+           "outer swaps sides on facing pages, the way a book does it"),
+    _sheet("sheet.running_head_rule", "Head rule", "bool", (),
+           "a hairline under a header (not under a footer)"),
     _sheet("sheet.page_offset", "First number", "int", (),
            "number printed on the first page"),
     _sheet("sheet.pad_to_even", "Pad to even pages", "bool", (),

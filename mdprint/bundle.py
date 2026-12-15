@@ -30,13 +30,14 @@ Contents
 {manifest}
 Rebuild
 -------
-    mdprint build {first_input} --job {job_name}
+    mdprint build {input_args} --job {job_name}
 
 `{job_name}` records the mode, paper, style, typography and imposition settings of the
-build; `{css_name}` is the stylesheet that was actually used. If the style named in
-`{job_name}` is not in your catalogue, feed the built stylesheet in directly:
+build (including whether several inputs are combined into one document); `{css_name}` is
+the stylesheet that was actually used. If the style named in `{job_name}` is not in your
+catalogue, feed the built stylesheet in directly:
 
-    mdprint build {first_input} --job {job_name} --css-file {css_name}
+    mdprint build {input_args} --job {job_name} --css-file {css_name}
 
 The images keep the relative paths the Markdown links use, so keep this folder's layout
 intact when you extract it.
@@ -121,11 +122,10 @@ def build_bundle(zip_path, job, results, *, style=None) -> dict:
 
     manifest: list[str] = []
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        first_input = "inputs.md"
+        input_arcs: list[str] = []
         for path in inputs:
             arc = _relative(path, root) or _arc("inputs", path.name, used)
-            if not members:                       # the first input names the rebuild command
-                first_input = arc
+            input_arcs.append(arc)
             zf.write(path, add(arc))
             manifest.append(f"  {arc}")
         for path in assets:
@@ -142,8 +142,11 @@ def build_bundle(zip_path, job, results, *, style=None) -> dict:
         used.add(JOB_NAME)
         members.append(JOB_NAME)
         manifest.append(f"  {JOB_NAME}")
+        # every input, in order — a combined job needs all its chapters on the command line
+        input_args = " ".join(f'"{arc}"' if " " in arc else arc
+                              for arc in input_arcs) or "inputs.md"
         readme = README_TEMPLATE.format(manifest="\n".join(manifest) + "\n",
-                                        first_input=first_input, job_name=JOB_NAME,
+                                        input_args=input_args, job_name=JOB_NAME,
                                         css_name=CSS_NAME)
         zf.writestr(README_NAME, readme)
         members.insert(0, README_NAME)

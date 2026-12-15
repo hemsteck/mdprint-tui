@@ -59,6 +59,72 @@ def _lp_available() -> bool:
 
 BACKENDS = ("sumatrapdf", "shell", "lp")
 
+#: What each backend can actually control.  A `False` means the job request is not
+#: representable there and must be refused (or reported as an honest hand-off), never claimed.
+CAPABILITIES = {
+    "sumatrapdf": {"printer": True, "copies": True, "paper": True, "scale": True},
+    "lp": {"printer": True, "copies": True, "paper": True, "scale": True},
+    "shell": {"printer": False, "copies": False, "paper": False, "scale": False},
+}
+
+
+def stock_mismatch(pdf: str | Path, paper: str = "A4") -> str | None:
+    """A message when the PDF's page is larger than the named stock, else None.
+
+    A bleed or a trim mark grows the page beyond the paper (e.g. 216x303 mm on 210x297 mm
+    stock).  A printer driver asked for A4 would scale it to fit; the job wants 100 %, so
+    the honest answer is a refusal that names the size, not a silent shrink.
+    """
+    from .paper import PT_PER_MM
+    from .paper import paper as paper_lookup
+
+    try:
+        stock = paper_lookup(paper)
+    except ValueError:
+        return None
+    try:
+        import pymupdf as fitz
+
+        doc = fitz.open(str(pdf))
+        try:
+            if doc.page_count == 0:
+                return None
+            rect = doc[0].rect
+        finally:
+            doc.close()
+    except Exception:
+        return None
+    w_mm, h_mm = rect.width / PT_PER_MM, rect.height / PT_PER_MM
+    stock_w, stock_h = sorted((stock.w_mm, stock.h_mm), reverse=True)
+    page_w, page_h = sorted((w_mm, h_mm), reverse=True)
+    if page_w <= stock_w + 0.5 and page_h <= stock_h + 0.5:
+        return None
+    return (f"the PDF page is {w_mm:.0f}x{h_mm:.0f} mm (bled, or grown for trim marks) but "
+            f"{stock.name} stock is {stock.w_mm:.0f}x{stock.h_mm:.0f} mm — it cannot fit and "
+            "mdprint will not scale it; print on larger stock at 100 % or export the PDF "
+            "without bleed/marks")
+
+
+def capabilities(tool: str) -> dict:
+    """The guarantees a backend can keep (a copy: callers must not mutate the table)."""
+    return dict(CAPABILITIES.get(str(tool), {"printer": False, "copies": False,
+                                              "paper": False, "scale": False}))
+
+
+def _shell_refusal(printer: str | None, copies: int) -> str | None:
+    """Why the Windows shell verb cannot honour this request, or None when it can."""
+    wanted = []
+    if printer:
+        wanted.append(f"printer {printer!r}")
+    if int(copies or 1) > 1:
+        wanted.append(f"{int(copies)} copies")
+    if not wanted:
+        return None
+    return ("the Windows shell print verb cannot choose a printer or a copy count (asked "
+            f"for {' and '.join(wanted)}) — install SumatraPDF (recommended: it prints at "
+            "100 % on a fixed paper) or print the PDF manually with that printer, the copy "
+            "count and actual size")
+
 
 def available() -> dict:
     """Which print backends exist here (for enabling/disabling a UI action)."""
@@ -102,41 +168,53 @@ def print_pdf(pdf: str | Path, *, paper: str = "A4", copies: int = 1,
 
     command = print_command(pdf, paper=paper, copies=copies, printer=printer)
     if command is not None:
+        caps = capabilities("sumatrapdf")
         if dry_run:
             return {"tool": "sumatrapdf", "scaled": False, "paper": _paper_code(paper),
-                    "command": command, "printer": printer, "dry_run": True}
+                    "command": command, "printer": printer, "dry_run": True,
+                    "capabilities": caps}
         proc = subprocess.run(command, capture_output=True, text=True, errors="replace",
                               timeout=timeout)
         if proc.returncode != 0:
             raise RuntimeError(f"SumatraPDF failed (exit {proc.returncode}): "
                                f"{(proc.stderr or proc.stdout or '')[-400:]}")
         return {"tool": "sumatrapdf", "scaled": False, "paper": _paper_code(paper),
-                "command": command, "printer": printer, "dry_run": False}
+                "command": command, "printer": printer, "dry_run": False,
+                "capabilities": caps}
 
     if os.name == "nt":
+        refusal = _shell_refusal(printer, copies)
+        if refusal is not None:
+            # the same decision for a dry run and a real one — nothing reaches the OS verb
+            raise RuntimeError(refusal)
+        caps = capabilities("shell")
         if dry_run:
-            return {"tool": "shell", "scaled": None, "paper": _paper_code(paper),
-                    "command": ["<shell> print", str(pdf)], "printer": printer,
-                    "dry_run": True}
+            return {"tool": "shell", "scaled": None, "paper": "printer default",
+                    "command": ["<shell> print", str(pdf)], "printer": None,
+                    "dry_run": True, "capabilities": caps}
         os.startfile(str(pdf), "print")  # type: ignore[attr-defined]  # default printer, app defaults
         return {"tool": "shell", "scaled": None, "paper": "printer default",
-                "command": ["<shell> print", str(pdf)], "printer": printer, "dry_run": False}
+                "command": ["<shell> print", str(pdf)], "printer": None, "dry_run": False,
+                "capabilities": caps}
 
     if _lp_available():
         args = ["lp", "-o", "fit-to-page=false", "-n", str(max(1, int(copies))),
                 "-o", f"media={_paper_code(paper)}", str(pdf)]
         if printer:
             args[1:1] = ["-d", printer]
+        caps = capabilities("lp")
         if dry_run:
             return {"tool": "lp", "scaled": False, "paper": _paper_code(paper),
-                    "command": args, "printer": printer, "dry_run": True}
+                    "command": args, "printer": printer, "dry_run": True,
+                    "capabilities": caps}
         proc = subprocess.run(args, capture_output=True, text=True, errors="replace",
                               timeout=timeout)
         if proc.returncode != 0:
             raise RuntimeError(f"lp failed (exit {proc.returncode}): "
                                f"{(proc.stderr or '')[-400:]}")
         return {"tool": "lp", "scaled": False, "paper": _paper_code(paper),
-                "command": args, "printer": printer, "dry_run": False}
+                "command": args, "printer": printer, "dry_run": False,
+                "capabilities": caps}
 
     raise RuntimeError(
         "no print backend found — install SumatraPDF (recommended, it can print at "
