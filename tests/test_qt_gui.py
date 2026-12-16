@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mdprint import pipeline, presets, printout
+from mdprint.qt_gui.work import canonical
 
 
 def have_qt():
@@ -161,18 +162,18 @@ class TestQtWorkbench(unittest.TestCase):
         with patch.object(pipeline, "build_job", side_effect=fake_build) as run:
             window.build()
             self.wait_for(window._current)
-            self.assertEqual(run.call_args.args[0].inputs, [str(self.source), str(second)])
+            self.assertEqual(run.call_args.args[0].inputs, [canonical(self.source), canonical(second)])
             self.assertFalse(run.call_args.kwargs["emit_extras"])
             window.scope.setCurrentIndex(1)
             window.items.setCurrentRow(1)
             window.save_extras.setChecked(True)
             window.build()
             self.wait_for(window._current)
-            self.assertEqual(run.call_args.args[0].inputs, [str(second)])
+            self.assertEqual(run.call_args.args[0].inputs, [canonical(second)])
             self.assertTrue(run.call_args.kwargs["emit_extras"])
             window.build_all.trigger()
             self.wait_for(lambda: not window.active)
-            self.assertEqual(run.call_args.args[0].inputs, [str(self.source), str(second)])
+            self.assertEqual(run.call_args.args[0].inputs, [canonical(self.source), canonical(second)])
 
     def test_draft_only_opens_the_reading_pane(self):
         window = self.window

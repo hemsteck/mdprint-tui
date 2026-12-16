@@ -13,6 +13,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
   and side-by-side build comparison.
 - Use `--imposition` and `--format-preset` to apply the two preset groups independently.
 - Check the current PDF before confirming a print job.
+- Windows desktop fixes: source paths are canonicalised before revision matching, so
+  builds opened through an 8.3 temp path (`ADMINI~1`) no longer disappear with a KeyError;
+  PDF panes read the proof into memory, releasing the file lock so a rebuilt proof can
+  replace it and temp folders clean up; the primary button shows `Build & preview`
+  (escaped ampersand) and page/sheet/notice counts use singular forms.
 
 ## 1.33.0
 

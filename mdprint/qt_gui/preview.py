@@ -1,7 +1,17 @@
 """PDF navigation and the sheet map for the Qt workbench."""
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QModelIndex, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QBuffer,
+    QByteArray,
+    QIODevice,
+    QModelIndex,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfSearchModel
 from PySide6.QtPdfWidgets import QPdfView
@@ -33,6 +43,10 @@ class PdfPane(QWidget):
     def __init__(self):
         super().__init__()
         self.path = None
+        #: The PDF bytes live in a QBuffer, not an open file: QPdfDocument keeps the
+        #: file mapped until process exit on Windows, which locked rebuilt proofs
+        #: against replacement and left temp files undeletable.
+        self.buffer = None
         self.doc = QPdfDocument(self)
         self.view = QPdfView()
         self.view.setDocument(self.doc)
@@ -173,13 +187,27 @@ class PdfPane(QWidget):
         self.clear_issue()
         page = self.nav.currentPage() if keep_position else 0
         self.doc.close()
+        if self.buffer is not None:
+            self.buffer.close()
+            self.buffer.deleteLater()
+            self.buffer = None
         self.path = None
         if target:
-            error = self.doc.load(str(target))
-            if error == QPdfDocument.Error.None_:
-                self.path = target
+            try:
+                data = target.read_bytes()
+            except OSError as error:
+                self.status.setText(f"Could not open {target.name} · {error}")
             else:
-                self.status.setText(f"Could not open {target.name} · {error.name}")
+                buffer = QBuffer(self)
+                buffer.setData(QByteArray(data))
+                buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+                error = self.doc.load(buffer)
+                if error in (None, QPdfDocument.Error.None_):
+                    self.path = target
+                    self.buffer = buffer
+                else:
+                    buffer.deleteLater()
+                    self.status.setText(f"Could not open {target.name} · {error.name}")
         else:
             self.status.setText("Reading pages are unavailable for this output.")
         self.status.setVisible(self.path is None)

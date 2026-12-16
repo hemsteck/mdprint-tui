@@ -32,7 +32,7 @@ from .preflight_panel import PreflightPanel
 from .preview import PdfPane, SheetMap
 from .print_dialog import PrintConfirmation
 from .settings import SettingsPanel
-from .work import Finished, Request, Worker, draft, geometry_for
+from .work import Finished, Request, Worker, canonical, draft, geometry_for
 
 MARKDOWN_FILTER = "Documents (*.md *.markdown *.mdown *.mkd *.txt);;All files (*)"
 
@@ -61,6 +61,7 @@ class MainWindow(QMainWindow):
         self.presented_source = ""
         self.last_revision = None
         self.plan_geometry = None
+        job.inputs = [canonical(item) for item in job.inputs]
         self.settings = SettingsPanel(job)
         self.settings.job_changed.connect(self.refresh)
         self.settings.title.connect(self._report)
@@ -97,7 +98,7 @@ class MainWindow(QMainWindow):
         self.auto = QCheckBox("Auto draft")
         self.auto.setChecked(True)
         self.auto.toggled.connect(self.refresh)
-        self.build_button = QPushButton("Build & preview")
+        self.build_button = QPushButton("Build && preview")   # && renders a literal &
         self.build_button.setObjectName("primary")
         self.build_button.clicked.connect(self.build)
         self.print_button = QPushButton("Print…")
@@ -242,7 +243,7 @@ class MainWindow(QMainWindow):
 
     def add_paths(self, paths):
         for path in paths:
-            candidate = str(Path(path).expanduser().resolve())
+            candidate = canonical(path)
             if Path(candidate).is_file() and candidate not in self.job.inputs:
                 self.job.inputs.append(candidate)
         self._sync_inputs(max(0, self.items.currentRow()))
@@ -285,7 +286,7 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError, TypeError) as error:
             QMessageBox.warning(self, "Could not open job", str(error))
             return
-        job.inputs = [str(Path(item).expanduser().resolve()) for item in job.inputs]
+        job.inputs = [canonical(item) for item in job.inputs]
         self.settings.applied.clear()
         self.settings.bind_job(job)
         self._sync_inputs()
@@ -360,9 +361,9 @@ class MainWindow(QMainWindow):
         if self._can_reuse(current):
             build_label = "Show current proof"
         elif len(self.job.inputs) > 1 and not self.job.combine:
-            build_label = "Build selected & preview"
+            build_label = "Build selected && preview"
         else:
-            build_label = "Build & preview"
+            build_label = "Build && preview"
         self.build_button.setText(build_label)
         if self.settings.errors:
             self.doc_label.setText(f"{title} · correct highlighted settings")
@@ -432,8 +433,14 @@ class MainWindow(QMainWindow):
             trim = f"{geom.page_w_mm:.1f} × {geom.page_h_mm:.1f} mm panel trim"
             gap = f"{self.job.sheet.gap_mm or 0:g} mm gutter"
             self.map.note.setText(f"{stock} · {trim} · {gap}. Build to see page order.")
-        count = (f"{result.logical_pages} pages · {plan.sheet_count} sheets\n"
-                 f"{plan.blank_slots} blank slots" if result else "Build to measure pages and sheets")
+        if result:
+            def plural(number, word):
+                return f"{number} {word}{'' if number == 1 else 's'}"
+            count = (f"{plural(result.logical_pages, 'page')} · "
+                     f"{plural(plan.sheet_count, 'sheet')}\n"
+                     f"{plural(plan.blank_slots, 'blank slot')}")
+        else:
+            count = "Build to measure pages and sheets"
         self.summary.setText(f"{geom.sheet_paper} · {geom.cols} × {geom.rows} per side\n{count}")
         issues = self.preflight.show_findings(self.job, geom, result)
         self.preview.setTabText(3, f"Preflight ({issues})" if issues else "Preflight")
@@ -585,19 +592,23 @@ class MainWindow(QMainWindow):
                 outputs, warnings, failed = payload
                 for warning in warnings:
                     self.log.appendPlainText(warning)
-                built = {item.result.source: item for item in outputs}
+                built = {canonical(item.result.source): item for item in outputs}
                 for source, item in built.items():
                     if source in self.finished:
                         self.previous[source] = self.finished[source]
                     self.finished[source] = item
-                    self.finished_revisions[source] = request.result_revisions[source]
+                    known = request.result_revisions.get(source)
+                    if known is None:
+                        known = revision(request.job, source=source)
+                    self.finished_revisions[source] = known
                 if matches and self.source() in built:
                     self.preview.setCurrentWidget(self.sheet)
-                summary = f"Built {len(outputs)} PDF(s)" if matches else f"Saved {len(outputs)} earlier PDF(s)"
+                amount = f"{len(outputs)} PDF{'' if len(outputs) == 1 else 's'}"
+                summary = f"Built {amount}" if matches else f"Saved {amount} earlier"
                 if failed:
                     summary += f" · {failed} failed. See Build activity."
                 elif warnings:
-                    summary += f" · {len(warnings)} notices"
+                    summary += f" · {len(warnings)} notice{'' if len(warnings) == 1 else 's'}"
                 self._report(summary)
                 if print_after and matches and self.source() == request.source and self._current():
                     self.refresh()
