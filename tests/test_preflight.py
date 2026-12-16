@@ -297,6 +297,19 @@ class ReadImagesTest(unittest.TestCase):
         self.assertEqual(item.severity, "defect")
         self.assertIn("50\u00d750 px", preflight.image_line(item))
 
+    def test_rotated_image_reports_resolution_and_visible_region(self):
+        png = _png(self.folder / "wide.png", 100, 50)
+        path = self.folder / "rotated.pdf"
+        with fitz.open() as pdf:
+            page = pdf.new_page(width=200, height=300)
+            page.insert_image(fitz.Rect(20, 40, 60, 120), filename=str(png), rotate=90)
+            page.set_rotation(90)
+            pdf.save(path)
+        placement, = preflight.read(path).soft
+        self.assertAlmostEqual(placement.dpi, 90)
+        for actual, expected in zip(placement.region, (0.6, 0.1, 80 / 300, 0.2)):
+            self.assertAlmostEqual(actual, expected)
+
 
 # --------------------------------------------------------------------------- reporting
 class ReportTextTest(unittest.TestCase):

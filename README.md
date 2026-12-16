@@ -49,14 +49,17 @@ See [packaging instructions](docs/PORTABLE-EXE.md) and
    **Show all settings** for more controls. Right-click a setting for its effective
    value and source. Dimensions such as `3mm` or `0.3cm` are accepted. Invalid values
    stay highlighted beside their controls, and the last valid PDF stays visible.
-3. **Build & preview** (Ctrl+B) saves the print PDF and opens the exact proof. Before
+3. **Build & preview** (Ctrl+B) saves the print PDF and opens the exact proof.
+   The same action opens an already-current proof immediately. Use **Rebuild & preview**
+   (Ctrl+Shift+B) to render again. Before
    a build, Auto draft shows sample reading pages after a pause. The plan gets page
    and sheet counts from the exact PDF. Ctrl+R refreshes the draft.
 4. **Inspect the proof.** Use PDF search, bookmarks, thumbnails, and the linked sheet
-   map. Select a preflight issue to open its PDF face or setting. **Compare builds**
+   map. Select a preflight issue to open its PDF face or setting. For a low-resolution
+   image, the sheet sidebar highlights its position. **Compare builds**
    opens the two most recent proofs with linked page and zoom controls.
-5. **Print** confirms printer, copies, physical stock, actual size, and the job's duplex
-   edge. For a stale proof, rebuild before confirming. When direct print is unavailable,
+5. **Print** confirms printer, copies, physical stock, actual size, duplex edge, and the
+   number of sheets required. For a stale proof, rebuild before confirming. When direct print is unavailable,
    open the saved PDF and apply those settings manually.
 
 The Build menu can save CSS, job JSON, and assembly instructions with the next build.

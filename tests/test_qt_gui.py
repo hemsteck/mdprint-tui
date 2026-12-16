@@ -203,6 +203,56 @@ class TestQtWorkbench(unittest.TestCase):
         window.preflight.items.itemClicked.emit(first)
         self.assertEqual(window.sheet.nav.currentPage(), 1)
 
+    def test_image_issue_shows_highlight_in_the_sheet_sidebar(self):
+        import pymupdf
+
+        from mdprint import preflight
+
+        pdf = self.root / "image.pdf"
+        pixels = pymupdf.Pixmap(pymupdf.csRGB, 10, 10, b"\x00\x40\xf0" * 100, False)
+        with pymupdf.open() as doc:
+            doc.new_page()
+            doc.new_page().insert_image(pymupdf.Rect(20, 50, 180, 210), pixmap=pixels)
+            doc.save(pdf)
+        original = pdf.read_bytes()
+        window = self.window
+        result = pipeline.BuildResult(str(self.source), "pages", "", "", str(pdf), logical_pages=2,
+                                      proof_report=preflight.read(pdf))
+        with patch.object(pipeline, "build_job", return_value=[result]):
+            window.build()
+            self.wait_for(window._current)
+        issue = window.preflight.items.item(0)
+        self.assertTrue(issue.text().startswith("Image"))
+        window.preflight.items.itemClicked.emit(issue)
+        self.assertEqual(window.sheet.nav.currentPage(), 1)
+        self.assertIs(window.sheet.sidebar.currentWidget(), window.sheet.issue)
+        self.assertFalse(window.sheet.issue.pixmap().isNull())
+        self.assertEqual(pdf.read_bytes(), original)
+        window.sheet.jump(0)
+        self.assertEqual(window.sheet.sidebar.indexOf(window.sheet.issue), -1)
+
+    def test_current_proof_is_reused_and_explicit_rebuild_still_works(self):
+        result = self.fake_build()
+        window = self.window
+        with patch.object(pipeline, "build_job", return_value=[result]) as build:
+            self.assertEqual(window.build_button.text(), "Show current proof")
+            window.build()
+            self.assertIn(result.print_pdf.split(os.sep)[-1], window.status.text())
+            build.assert_not_called()
+            window.rebuild.trigger()
+            self.wait_for(lambda: not window.active)
+            build.assert_called_once()
+
+    def test_print_confirmation_updates_sheet_count_for_copies(self):
+        from mdprint.qt_gui.print_dialog import PrintConfirmation
+
+        job = presets.default_job()
+        job.sheet.duplex = True
+        dialog = PrintConfirmation(self.window, self.pdf("print", 3), job)
+        self.assertEqual(dialog.paper_use.text(), "2 sheets")
+        dialog.copies.setValue(3)
+        self.assertEqual(dialog.paper_use.text(), "6 sheets (2 per copy)")
+
     def test_comparison_links_pages_and_zoom(self):
         from PySide6.QtWidgets import QSplitter
 

@@ -61,6 +61,23 @@ class PrintConfirmation(QDialog):
             media = []
             read_error = f"Could not verify the PDF size. {error}"
 
+        if media:
+            faces_per_sheet = 1 if sides == "one-sided" else 2
+            sheets = (len(media) + faces_per_sheet - 1) // faces_per_sheet
+            self.paper_use = QLabel()
+            form.insertRow(4, "Paper use", self.paper_use)
+
+            def update_paper_use():
+                copies = self.copies.value()
+                suffix = "sheet" if sheets * copies == 1 else "sheets"
+                label = f"{sheets * copies} {suffix}"
+                if copies > 1:
+                    label += f" ({sheets} per copy)"
+                self.paper_use.setText(label)
+
+            self.copies.valueChanged.connect(update_paper_use)
+            update_paper_use()
+
         def verify_stock():
             mismatch = printout.oversized_faces(media, self.paper.currentText())
             error = read_error or (mismatch[0][1] if mismatch else "")

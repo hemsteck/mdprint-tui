@@ -1,7 +1,8 @@
 """PDF navigation and the sheet map for the Qt workbench."""
 from pathlib import Path
 
-from PySide6.QtCore import QModelIndex, QPointF, QSize, Qt, Signal
+from PySide6.QtCore import QModelIndex, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfSearchModel
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import (
@@ -56,6 +57,10 @@ class PdfPane(QWidget):
         results.setModel(self.search)
         results.clicked.connect(lambda index: self.open_match(index.row()))
         self.sidebar = QTabWidget()
+        self.issue = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
+        self.issue.setAccessibleName("Highlighted image on the proof sheet")
+        self.issue_face = None
+        self.issue_sidebar_open = False
         self.sidebar.setMinimumWidth(140)
         for widget, title in ((thumbs, "Pages"), (outline, "Outline"), (results, "Matches")):
             self.sidebar.addTab(widget, title)
@@ -73,7 +78,7 @@ class PdfPane(QWidget):
         zoom = self.zoom = QComboBox()
         zoom.addItems(["Fit page", "Fit width", "100%", "150%", "200%"])
         zoom.currentIndexChanged.connect(self.set_zoom)
-        browse = QToolButton()
+        browse = self.browse = QToolButton()
         browse.setText("Pages")
         browse.setCheckable(True)
         browse.toggled.connect(self.sidebar.setVisible)
@@ -114,11 +119,47 @@ class PdfPane(QWidget):
         blocked = self.page.blockSignals(True)
         self.page.setValue(page + 1)
         self.page.blockSignals(blocked)
+        if self.issue_face is not None and page != self.issue_face:
+            self.clear_issue()
+
+    def show_issue(self, page, region, text):
+        size = self.doc.pagePointSize(page)
+        if size.isEmpty():
+            return
+        size = size.toSize().scaled(220, 280, Qt.AspectRatioMode.KeepAspectRatio)
+        thumbnail = self.doc.render(page, size)
+        if thumbnail.isNull():
+            return
+        x, y, w, h = region
+        bounds = QRectF(x * size.width(), y * size.height(), w * size.width(), h * size.height())
+        painter = QPainter(thumbnail)
+        painter.setBrush(QColor(246, 145, 44, 80))
+        painter.setPen(QPen(QColor("#9a4900"), 2))
+        painter.drawRect(bounds)
+        painter.end()
+        self.issue.setPixmap(QPixmap.fromImage(thumbnail))
+        self.issue.setToolTip(text)
+        self.issue_face = page
+        if self.sidebar.indexOf(self.issue) < 0:
+            self.issue_sidebar_open = self.browse.isChecked()
+            self.sidebar.addTab(self.issue, "Image")
+        self.sidebar.setCurrentWidget(self.issue)
+        self.browse.setChecked(True)
+
+    def clear_issue(self):
+        index = self.sidebar.indexOf(self.issue)
+        if index < 0:
+            return
+        self.issue_face = None
+        self.issue.clear()
+        self.sidebar.removeTab(index)
+        self.browse.setChecked(self.issue_sidebar_open)
 
     def open(self, path, *, keep_position=True):
         target = Path(path) if path else None
         if target == self.path:
             return
+        self.clear_issue()
         page = self.nav.currentPage() if keep_position else 0
         self.doc.close()
         self.path = None

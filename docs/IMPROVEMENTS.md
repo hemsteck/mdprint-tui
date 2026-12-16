@@ -6,8 +6,8 @@ Items marked **Implemented** are available in the desktop app. The remaining ite
 
 1. **Flag stale previews.** Implemented. When a file or setting changes, mark the displayed PDF as out of date until the next successful build.
 2. **Confirm the print target.** Implemented. Show the PDF name, printer, paper, copies and scaling in one dialog before sending a job.
-3. **Show preflight findings beside the preview.** Click a warning to open the affected page and highlight its location.
-4. **Estimate paper use.** Show physical sheets, blank backs and totals for the requested number of copies.
+3. **Show preflight findings beside the preview.** Implemented. Open the affected face or setting. Image findings highlight the affected region in the sheet sidebar.
+4. **Estimate paper use.** The print dialog shows physical sheets per copy and the total for the requested copies. Separate reporting of blank backs remains proposed.
 5. **Calibrate duplex alignment.** Print a two-sided test pattern, then save measured horizontal and vertical offsets per printer.
 6. **Check printable margins.** Compare the imposed cells and trim marks with the selected printer’s printable area.
 

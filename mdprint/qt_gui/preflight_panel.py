@@ -13,6 +13,7 @@ class Finding:
     text: str
     face: int | None = None
     field: str = "mode"
+    region: tuple[float, float, float, float] | None = None
 
 
 def findings(job, geometry, result):
@@ -27,7 +28,8 @@ def findings(job, geometry, result):
             rows.append(Finding("Font", preflight.font_line(face),
                                 face.pages[0] - 1 if face.pages else None, "content.body_font"))
         for image in report.soft:
-            rows.append(Finding("Image", preflight.image_line(image), image.page - 1))
+            rows.append(Finding("Image", preflight.image_line(image), image.page - 1,
+                                region=image.region))
         for note in result.font_notes:
             if note.startswith("headings"):
                 field = "content.heading_font"
@@ -46,9 +48,9 @@ def findings(job, geometry, result):
 
 
 class PreflightPanel(QWidget):
-    def __init__(self, jump_to_face, focus_field):
+    def __init__(self, open_finding, focus_field):
         super().__init__()
-        self.jump_to_face = jump_to_face
+        self.open_finding = open_finding
         self.focus_field = focus_field
         self.status = QLabel("Build & preview to inspect the print PDF.", wordWrap=True)
         self.items = QListWidget(wordWrap=True)
@@ -74,6 +76,6 @@ class PreflightPanel(QWidget):
     def _activate(self, item):
         finding = item.data(Qt.ItemDataRole.UserRole)
         if finding.face is not None:
-            self.jump_to_face(finding.face)
+            self.open_finding(finding)
         else:
             self.focus_field(finding.field)

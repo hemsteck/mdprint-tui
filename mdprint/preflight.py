@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from math import hypot
 from pathlib import Path
 
 import pymupdf as fitz
@@ -245,6 +246,7 @@ class Placement:
     w_mm: float
     h_mm: float
     dpi: float
+    region: tuple[float, float, float, float] | None = None  # Fractions of the visible face
 
     @property
     def severity(self) -> str:
@@ -341,7 +343,7 @@ def _font_row(doc: fitz.Document, rows: dict, entry, page_no: int) -> None:
         row["embedded"] = is_embedded(doc, xref, kind)
 
 
-def _placement(table: dict, info: dict, page_no: int) -> None:
+def _placement(table: dict, info: dict, page: fitz.Page) -> None:
     """Fold one `page.get_image_info()` entry into the per-(page, image) table.
 
     The same image can be drawn several times on a page; the sharpness that matters is the
@@ -353,15 +355,26 @@ def _placement(table: dict, info: dict, page_no: int) -> None:
     bbox = tuple(info.get("bbox") or ())
     if width_px <= 0 or height_px <= 0 or len(bbox) < 4:
         return
-    w_pt = abs(float(bbox[2]) - float(bbox[0]))
-    h_pt = abs(float(bbox[3]) - float(bbox[1]))
+    transform = info.get("transform")
+    if transform:
+        a, b, c, d, _, _ = transform
+        w_pt, h_pt = hypot(a, b), hypot(c, d)
+    else:
+        w_pt, h_pt = abs(bbox[2] - bbox[0]), abs(bbox[3] - bbox[1])
     if w_pt <= 0 or h_pt <= 0:
         return
     value = round(min(dpi(width_px, w_pt), dpi(height_px, h_pt)), 1)
-    item = Placement(page=page_no, xref=int(info.get("xref") or 0),
+    visible = page.rect
+    bounds = (fitz.Rect(bbox) * page.rotation_matrix) & visible
+    region = None if bounds.is_empty else (
+        (bounds.x0 - visible.x0) / visible.width, (bounds.y0 - visible.y0) / visible.height,
+        bounds.width / visible.width, bounds.height / visible.height,
+    )
+    item = Placement(page=page.number + 1, xref=int(info.get("xref") or 0),
                      width_px=width_px, height_px=height_px,
-                     w_mm=w_pt / PT_PER_MM, h_mm=h_pt / PT_PER_MM, dpi=value)
-    key = (page_no, item.xref)
+                     w_mm=w_pt / PT_PER_MM, h_mm=h_pt / PT_PER_MM, dpi=value,
+                     region=region)
+    key = (item.page, item.xref or bbox)
     current = table.get(key)
     if current is None or item.dpi < current.dpi:
         table[key] = item
@@ -378,7 +391,7 @@ def _collect(doc: fitz.Document, report: Report, stacks: Sequence[Stack]) -> Non
         for entry in page.get_fonts(full=True):
             _font_row(doc, rows, entry, index + 1)
         for info in page.get_image_info(xrefs=True):
-            _placement(placements, info, index + 1)
+            _placement(placements, info, page)
     report.faces = [
         Face(name=str(row["name"]), kind=str(row["kind"]),
              embedded=bool(row["embedded"]), pages=tuple(sorted(row["pages"])),

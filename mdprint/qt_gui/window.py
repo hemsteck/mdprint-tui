@@ -80,7 +80,7 @@ class MainWindow(QMainWindow):
         self.map.reader_requested.connect(self._open_reader)
         self.map.sheet_requested.connect(self._open_sheet)
         self.preview = QTabWidget()
-        self.preflight = PreflightPanel(self._open_sheet, self.settings.focus_field)
+        self.preflight = PreflightPanel(self._open_finding, self.settings.focus_field)
         for widget, title in ((self.sheet, "Sheet PDF"), (self.reader, "Reading PDF"),
                               (self.map, "Sheet map"), (self.preflight, "Preflight")):
             self.preview.addTab(widget, title)
@@ -182,16 +182,19 @@ class MainWindow(QMainWindow):
                 (file_menu, "Open job…", "Ctrl+Shift+O", self.open_job),
                 (file_menu, "Save job…", "Ctrl+S", self.save_job),
                 (file_menu, "Print…", "Ctrl+P", self.print_current),
-                (build_menu, "Build & preview", "Ctrl+B", self.build),
+                (build_menu, "Build or show proof", "Ctrl+B", self.build),
                 (build_menu, "Refresh draft", "Ctrl+R", self._start_draft),
                 (view_menu, "Find in preview", "Ctrl+F", self.find_in_pdf)):
             action = QAction(label, self)
             action.setShortcut(QKeySequence(key))
             action.triggered.connect(callback)
             menu.addAction(action)
+        self.rebuild = build_menu.addAction("Rebuild & preview", lambda: self._start_build())
+        self.rebuild.setShortcut(QKeySequence("Ctrl+Shift+B"))
         self.build_all = build_menu.addAction("Build all separate PDFs", lambda: self._start_build(all_files=True))
         self.save_extras = build_menu.addAction("Save CSS, job and assembly instructions with build")
         self.save_extras.setCheckable(True)
+        self.save_extras.toggled.connect(self.refresh)
 
     def _set_scope(self):
         separate_or_combined = bool(self.scope.currentData())
@@ -327,11 +330,17 @@ class MainWindow(QMainWindow):
         current = self._current()
         self.compare_button.setEnabled(bool(current and source in self.previous))
         self.print_button.setText("Print…" if current or not self.sheet.path else "Rebuild and print…")
-        self.build_button.setText("Build selected & preview"
-                                  if len(self.job.inputs) > 1 and not self.job.combine else "Build & preview")
+        if self._can_reuse(current):
+            build_label = "Show current proof"
+        elif len(self.job.inputs) > 1 and not self.job.combine:
+            build_label = "Build selected & preview"
+        else:
+            build_label = "Build & preview"
+        self.build_button.setText(build_label)
         if self.settings.errors:
             self.doc_label.setText(f"{title} · correct highlighted settings")
             self.build_button.setEnabled(False)
+            self.rebuild.setEnabled(False)
             self.build_all.setEnabled(False)
             self.print_button.setEnabled(False)
             return
@@ -353,6 +362,7 @@ class MainWindow(QMainWindow):
         self._update_plan(current, source)
         blocked = not source or self.plan_geometry is None or bool({"build", "print"} & self.active)
         self.build_button.setEnabled(not blocked)
+        self.rebuild.setEnabled(not blocked)
         self.build_all.setEnabled(not blocked and not self.job.combine and len(self.job.inputs) > 1)
         self.print_button.setEnabled(not blocked)
         self.preview.setTabEnabled(1, bool(self.reader.path) or not current)
@@ -429,8 +439,17 @@ class MainWindow(QMainWindow):
         self.reader.jump(page)
 
     def _open_sheet(self, page):
+        self.sheet.clear_issue()
         self.preview.setCurrentWidget(self.sheet)
         self.sheet.jump(page)
+
+    def _open_finding(self, finding):
+        if not self._current():
+            self.refresh()
+            return
+        self._open_sheet(finding.face)
+        if finding.region:
+            self.sheet.show_issue(finding.face, finding.region, finding.text)
 
     def find_in_pdf(self):
         widget = self.preview.currentWidget()
@@ -447,7 +466,24 @@ class MainWindow(QMainWindow):
         self.worker.start("draft", request, draft)
 
     def build(self):
+        current = self._current()
+        if self._can_reuse(current) and not {"build", "print"} & self.active:
+            self.refresh()
+            self.preview.setCurrentWidget(self.sheet)
+            self._report(f"Current proof · {Path(current.result.print_pdf).name}")
+            return
         self._start_build()
+
+    def _can_reuse(self, current):
+        if not current:
+            return False
+        result = current.result
+        extras = [result.css_path, result.job_path, result.instructions_path]
+        if self.job.keep_html:
+            extras.append(result.html_path)
+        if self.save_extras.isChecked() or self.job.keep_html:
+            return all(path and Path(path).is_file() for path in extras)
+        return True
 
     def _start_build(self, print_after=False, all_files=False):
         if self.settings.errors or self.plan_geometry is None or {"build", "print"} & self.active:
@@ -468,10 +504,12 @@ class MainWindow(QMainWindow):
         request.job.open_after = False
         results = pipeline.build_job(request.job, emit_extras=extras, proof_dir=Path(self.proofs.name),
                                      progress=lambda step, detail: self.worker.progress.emit(f"{step} · {detail}"))
-        return [Finished.capture(result) for result in results if result.print_pdf], [
+        outputs = [Finished.capture(result) for result in results if result.print_pdf]
+        warnings = [
             f"{Path(result.source).name} · {warning}"
             for result in results for warning in result.warnings
         ]
+        return outputs, warnings, len(results) - len(outputs)
 
     @Slot(str, object, object, str)
     def _work_finished(self, action, request, payload, error):
@@ -500,7 +538,7 @@ class MainWindow(QMainWindow):
             if error:
                 self._report(f"Build failed · {error}")
             else:
-                outputs, warnings = payload
+                outputs, warnings, failed = payload
                 for warning in warnings:
                     self.log.appendPlainText(warning)
                 if matches:
@@ -511,8 +549,12 @@ class MainWindow(QMainWindow):
                     self.finished.update(built)
                     self.finished_revision = request.revision
                     self.preview.setCurrentWidget(self.sheet)
-                self._report(f"Built {len(outputs)} PDF(s) · {len(warnings)} notices"
-                             if matches else f"Saved {len(outputs)} PDF(s) from an earlier revision")
+                summary = f"Built {len(outputs)} PDF(s)" if matches else f"Saved {len(outputs)} earlier PDF(s)"
+                if failed:
+                    summary += f" · {failed} failed. See Build activity."
+                elif warnings:
+                    summary += f" · {len(warnings)} notices"
+                self._report(summary)
                 if print_after and matches and self.source() == request.source and self._current():
                     self.refresh()
                     self.print_current()
