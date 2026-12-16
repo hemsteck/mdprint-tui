@@ -1,7 +1,6 @@
 """`mdprint serve` — the plan, the settings and a build, over HTTP, for a small screen.
 
-The GUI is desktop-only and the TUI needs a terminal, so neither is reachable from a phone or a
-handheld.  This is the third front end: one page of plain text (or JSON, for a script) that says
+The HTTP service provides one page of plain text (or JSON, for a script) that says
 what the current job would produce, lets a setting be changed from the URL, builds on request,
 and hands back the PDF.
 
@@ -10,7 +9,7 @@ Deliberately small and deliberately local:
 * it binds `127.0.0.1` unless told otherwise, and says so loudly when it does not;
 * the only file it ever serves is the PDF it built itself — the path comes from its own state,
   never from the request, so there is nothing to traverse;
-* every setting goes through the field table (`cli.apply_sets`), so an unknown name or a bad
+* every setting goes through the field table (`overrides.apply_sets`), so an unknown name or a bad
   value is a clear error rather than a silent difference between the web view and the CLI.
 """
 from __future__ import annotations
@@ -21,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import cli, geometry, pipeline, planinfo
+from . import geometry, overrides, pipeline, planinfo, printout
 from .session import Session
 from .styles import get_style
 
@@ -74,8 +73,9 @@ class JobServer:
 
     # ---- actions -----------------------------------------------------------------------
     def apply(self, pairs: list[str]) -> list[str]:
-        """`content.table_rules=cols` from the query string; raises SystemExit on a bad one."""
-        cli.apply_sets(self.job, pairs, self.session)
+        """`content.table_rules=cols` from the query string; raises ValueError on a bad one."""
+        with self.lock:
+            overrides.apply_sets(self.job, pairs, self.session)
         return pairs
 
     def build(self) -> dict:
@@ -129,9 +129,9 @@ class JobServer:
                              "error": "nothing built yet — GET /build first"}
             if not Path(self.last_result.print_pdf).is_file():
                 return 404, {"ok": False, "error": "the built PDF is gone — GET /build again"}
-            reports = cli.print_job_results(self.job, [self.last_result],
-                                            printer=self.printer, copies=self.copies,
-                                            dry_run=dry_run)
+            reports = printout.print_job_results(self.job, [self.last_result],
+                                                 printer=self.printer, copies=self.copies,
+                                                 dry_run=dry_run)
             failed = [r for r in reports if not r["ok"]]
             payload = {
                 "ok": not failed,
@@ -214,7 +214,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             try:
                 applied = self.jobs.apply(pairs)
-            except SystemExit as exc:                     # the field table's own message
+            except ValueError as exc:                     # the field table's own message
                 self._text(str(exc), 400)
                 return
             self._json({"ok": True, "applied": applied, "plan": self.jobs.plan()})

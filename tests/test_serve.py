@@ -104,6 +104,13 @@ class ServeTest(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("table_rules", body.decode("utf-8"))     # the near miss, not a traceback
 
+    def test_invalid_queries_leave_the_previous_settings_intact(self):
+        before = self.jobs.job.content.columns
+        for bad in ("sheet.paper=invalid", "content.columns=inf", "content.margins_explicit=2,3"):
+            with self.subTest(bad=bad):
+                self.get(f"/set?content.columns=5&{bad}", want_status=400)
+                self.assertEqual(self.jobs.job.content.columns, before)
+
     def test_set_with_nothing_to_set_says_so(self):
         status, body = self.get("/set", want_status=400)
         self.assertIn("nothing to set", body.decode("utf-8"))

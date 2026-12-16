@@ -1,7 +1,6 @@
 """Field definitions: every option, its widget type and where it lives in the UI.
 
-Keeping the option surface declarative means the TUI, the CLI flags and the job
-JSON stay in sync: a field is added once here and appears in the form.
+The GUI, command line and HTTP service share these settings and their conversions.
 
 Every field also declares its **group**, which is what a preset carries:
 
@@ -22,10 +21,10 @@ which is how the GUI can show the value actually in force.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
-from ..paper import PAPERS
-from ..spec import MODES  # noqa: F401  (re-exported: F.MODES is used by front ends)
+from .paper import PAPERS
+from .spec import ContentSpec, CssSpec, SheetSpec
 
 GROUPS = ("output", "format")
 #: sections shown as notebook tabs (output) and as sidebar blocks (format), in order
@@ -35,10 +34,7 @@ SECTIONS_FORMAT = ("Style", "Layout", "Body text", "Headings", "Paragraphs", "Li
                    "Document", "CSS")
 SECTIONS = SECTIONS_OUTPUT + SECTIONS_FORMAT
 
-#: GUI only: the format sections grouped into notebook tabs.  A 320 px sidebar cannot show
-#: 15 tab labels, and one long scroll hides everything below the fold; these are the same
-#: five groups the TUI's section list suggests, one tab each.  A test fails if a section
-#: belongs to no tab or to two, so a new section cannot go missing from the interface.
+#: Group the format sections into five notebook tabs.
 SECTION_TABS = (
     ("Type", ("Body text", "Headings", "Paragraphs")),
     ("Page", ("Layout", "Scaling")),
@@ -46,8 +42,6 @@ SECTION_TABS = (
     ("Style", ("Style", "Colour")),
     ("Document", ("Document", "CSS")),
 )
-#: every section in one tuple — the TUI still renders one tab per section
-TABS = SECTIONS
 
 
 @dataclass(frozen=True)
@@ -59,7 +53,6 @@ class Field:
     help: str = ""
     tab: str = "Sheet"
     width: int = 22
-    group: str = "output"
     lo: float = 0.0             # slider range (kind == "slider")
     hi: float = 1.0
     step: float = 0.05
@@ -67,14 +60,10 @@ class Field:
     var: str = ""               # the CSS variable the value feeds, when there is one
     integral: bool = False      # a slider that writes an int (columns, widows…)
 
-    def as_kwargs(self) -> dict:
-        out = {"kind": self.kind, "choices": list(self.choices), "help": self.help,
-               "label": self.label, "width": self.width}
-        if self.kind == "slider":
-            out.update({"lo": self.lo, "hi": self.hi, "step": self.step,
-                        "default": self.default, "var": self.var,
-                        "integral": self.integral})
-        return out
+    @property
+    def group(self) -> str:
+        from .preset_scope import owner
+        return owner(self.key)
 
 
 PAPER_CHOICES = tuple(sorted(PAPERS))
@@ -90,58 +79,30 @@ BORDER_CHOICES = ("style", "none", "left", "full")
 TABLE_LAYOUT_CHOICES = ("style", "fixed", "auto")
 HIGHLIGHT_CHOICES = ("auto", "tango", "friendly", "bw", "github-dark", "monokai", "native")
 
-#: Numeric spec fields that may **not** hold None: clearing such a box would write None and
-#: the next plan would fail on `int(None)`.  An empty box falls back to the value here — the
-#: spec's own default.  (A nullable field — body size, leading, body weight, the mm gaps —
-#: really does mean "the style decides" and stays empty.)
-NON_NULLABLE = {
-    "content.columns": 0,
-    "content.headings_scale": 1.0,
-    "content.code_scale": 1.0,
-    "content.inline_code_scale": 1.0,
-    "content.table_scale": 1.0,
-    "content.list_scale": 1.0,
-    "content.quote_scale": 1.0,
-    "content.image_scale": 1.0,
-    "content.first_line_indent_mm": 0.0,
-    "content.code_min_pt": 3.0,
-    "content.code_font_ratio": 0.60,
-    "content.tab_size": 4,
-    "content.scale_exponent": 0.25,
-    "content.span_min_table_cols": 2,
-    "sheet.gap_mm": 0.0,
-    "sheet.paper_thickness_mm": 0.0,
-    "sheet.creep_mm": 0.0,
-    "sheet.bleed_mm": 0.0,
-    "sheet.signature_pages": 0,
-    "sheet.page_offset": 1,
-}
-
-
 def _sheet(key, label, kind="text", choices=(), help="", width=22):
-    return Field(key, label, kind, choices, help, "Sheet", width, "output")
+    return Field(key, label, kind, choices, help, "Sheet", width)
 
 
 def _out(key, label, kind="text", choices=(), help="", width=22):
-    return Field(key, label, kind, choices, help, "Output", width, "output")
+    return Field(key, label, kind, choices, help, "Output", width)
 
 
 def _fmt(key, label, section, kind="text", choices=(), help="", width=22):
-    return Field(key, label, kind, choices, help, section, width, "format")
+    return Field(key, label, kind, choices, help, section, width)
 
 
 def _sheet_slider(key, label, lo, hi, step, default, help="", var="", integral=False):
-    return Field(key, label, "slider", (), help, "Sheet", 22, "output",
+    return Field(key, label, "slider", (), help, "Sheet", 22,
                  lo, hi, step, default, var, integral)
 
 
 def _slider(key, label, section, lo, hi, step, default, help="", var="", integral=False):
-    return Field(key, label, "slider", (), help, section, 22, "format",
+    return Field(key, label, "slider", (), help, section, 22,
                  lo, hi, step, default, var, integral)
 
 
 def _color(key, label, section, help=""):
-    return Field(key, label, "color", (), help, section, 22, "format")
+    return Field(key, label, "color", (), help, section, 22)
 
 
 FIELDS: tuple[Field, ...] = (
@@ -188,9 +149,9 @@ FIELDS: tuple[Field, ...] = (
            ("off", "area", "area+columns", "area+columns+cells", "all"),
            "off=nothing · area=margins · +columns=column rules · +cells=sheet cells · "
            "all=+mm rulers — for proofing, not for the final print"),
-    _sheet("sheet.page_numbers", "Page numbers", "enum", NUMBER_CHOICES,
+    _fmt("sheet.page_numbers", "Page numbers", "Document", "enum", NUMBER_CHOICES,
            "where the number sits on the sheet"),
-    _sheet("sheet.page_labels", "Page labels", "enum", PAGE_LABEL_CHOICES,
+    _fmt("sheet.page_labels", "Page labels", "Document", "enum", PAGE_LABEL_CHOICES,
            "frontmatter = label the pages before the first chapter i, ii, iii and restart the "
            "body at 1 (a reader's page 12 is the twelfth printed body page, and {page} in a "
            "running head follows the label); off by default, so no existing job's output changes"),
@@ -204,27 +165,27 @@ FIELDS: tuple[Field, ...] = (
            "L-marks, full = L-marks plus register ticks at the edge midpoints; they never "
            "print inside the trimmed page. A bleed smaller than 3 mm still gets 3 mm of "
            "margin, because a mark has to sit outside the trim (off by default)"),
-    _sheet("sheet.running_head", "Running head", "text", (),
-           "printed on every page, filled at the PDF stage where the page each chapter started "
-           "on is known — tokens: {title} {chapter} {page} {pages} {mode} {style} {date}; an "
-           "unknown token stays as written, e.g. \"{chapter} · {page}/{pages}\""),
-    _sheet("sheet.running_head_position", "Head position", "enum",
-           ("off", "header-center", "header-outer", "footer-center", "footer-outer"),
-           "outer swaps sides on facing pages, the way a book does it"),
-    _sheet("sheet.running_head_rule", "Head rule", "bool", (),
-           "a hairline under a header (not under a footer)"),
-    _sheet("sheet.page_offset", "First number", "int", (),
+    _fmt("sheet.running_head", "Running head", "Document", "text", (),
+         "printed on every page, filled at the PDF stage where the page each chapter started "
+         "on is known — tokens: {title} {chapter} {page} {pages} {mode} {style} {date}; an "
+         "unknown token stays as written, e.g. \"{chapter} · {page}/{pages}\""),
+    _fmt("sheet.running_head_position", "Head position", "Document", "enum",
+         ("off", "header-center", "header-outer", "footer-center", "footer-outer"),
+         "outer swaps sides on facing pages, the way a book does it"),
+    _fmt("sheet.running_head_rule", "Head rule", "Document", "bool", (),
+         "a hairline under a header (not under a footer)"),
+    _fmt("sheet.page_offset", "First number", "Document", "int", (),
            "number printed on the first page"),
     _sheet("sheet.pad_to_even", "Pad to even pages", "bool", (),
            "keeps front and back together when printing duplex"),
     _sheet_slider("sheet.sheet_margin_mm", "Printer inset (mm)", 0, 20, 0.5, 0.0,
                   "keep the placed page this far inside every cell: the edge a desktop "
                   "printer cannot reach. Trim marks stay on the real cell corner"),
-    _sheet("sheet.reader_pdf", "Also write a reading copy", "bool", (),
+    _out("sheet.reader_pdf", "Also write a reading copy", "bool", (),
            "logical pages in reading order, as NAME_Leseseiten.pdf"),
     _sheet("sheet.cover_page", "Blank cover page", "bool", (),
            "inserts one empty page before page 1 (the cover carries no page number)"),
-    _sheet("sheet.watermark", "Watermark", "text", (),
+    _fmt("sheet.watermark", "Watermark", "Document", "text", (),
            "e.g. DRAFT — printed diagonally across the page"),
     _sheet("sheet.pages_per_sheet_preview", "Preview page count", "int", (),
            "how many logical pages the plan assumes before a build; a background count "
@@ -247,16 +208,16 @@ FIELDS: tuple[Field, ...] = (
     # ------------------------------------------------------ format · Style
     _fmt("css.style_id", "Style", "Style", "text", (),
          "the selected style — pick one in the style list (Ctrl+G opens the gallery)"),
-    _fmt("css.style_dir", "Style folder", "Style", "path", (),
+    _out("css.style_dir", "Style folder", "path", (),
          "folder holding catalog.json and the *.css files"),
-    _fmt("css.font_dir", "Font folder", "Style", "path", (),
+    _out("css.font_dir", "Font folder", "path", (),
          ".ttf/.otf files in here are embedded as @font-face"),
     _fmt("content.boxes", "Boxes/shading", "Style", "bool", (),
          "off = purely typographic, no backgrounds"),
 
     # ----------------------------------------------------- format · Layout
     _slider("content.columns", "Text columns", "Layout", 0, 12, 1, 2,
-            "0 = the style's own default (1…12); a new job starts with 2 columns",
+            "0 = the style's own default (1…12); a new job starts with 4 columns",
             var="--mdp-columns", integral=True),
     _slider("content.column_gap_mm", "Column gap (mm)", "Layout", 0, 12, 0.1, 1.0,
             "space between two text columns", var="--mdp-column-gap"),
@@ -564,7 +525,7 @@ FIELDS: tuple[Field, ...] = (
          "an embedded image goes through the normal figure path; an embedded note is read "
          "and inlined (3 levels deep, cycles stopped); anything missing prints visibly as "
          "[embed: name] and is reported"),
-    _fmt("content.vault_dir", "Vault folder", "Document", "text", (),
+    _out("content.vault_dir", "Vault folder", "text", (),
          "where [[Note]] and ![[Note]] are looked for, besides the source file's own folder"),
     _fmt("content.footnote_marker", "Footnote marker", "Document", "enum",
          ("bracket", "super"),
@@ -584,7 +545,7 @@ FIELDS: tuple[Field, ...] = (
          "with no pair is left untouched and reported"),
 
     # --------------------------------------------------------- format · CSS
-    _fmt("css.extra_css_file", "CSS file", "CSS", "path", (),
+    _out("css.extra_css_file", "CSS file", "path", (),
          "loaded before the text box below"),
     _fmt("css.extra_css", "CSS overrides (text)", "CSS", "multiline", (),
          "wins last: override any --mdp-* variable or add your own rules here"),
@@ -597,14 +558,11 @@ FIELDS: tuple[Field, ...] = (
 FIELDS_BY_KEY = {f.key: f for f in FIELDS}
 SECTION_GROUP = {name: "output" for name in SECTIONS_OUTPUT}
 SECTION_GROUP.update({name: "format" for name in SECTIONS_FORMAT})
+SECTION_GROUP["Output"] = "job"
 
 
 def fields_of_section(section: str) -> list[Field]:
     return [f for f in FIELDS if f.tab == section]
-
-
-#: older callers ask by "tab"; a section is the same thing
-fields_of_tab = fields_of_section
 
 
 def fields_of_group(group: str) -> list[Field]:
@@ -616,21 +574,11 @@ def slider_fields(var_only: bool = False) -> list[Field]:
     return [f for f in FIELDS if f.kind == "slider" and (f.var or not var_only)]
 
 
-def effective_values(job, style, geom) -> dict[str, str]:
-    """The value each slider field is *in force* to have, read from the CSS variables.
-
-    A slider whose box is empty means "the style decides" — the box stays empty, and this
-    map is what lets a front end park the slider at the real value, name it in the hint and
-    offer it back through the ↺ button.  Only fields that feed a variable can be reported:
-    a multiplier on a per-level ladder (the heading scale) has no single value to read.
-
-    The values come from the variable table, not from the override map: the override map
-    only lists what the job *changed*, while the table resolves every variable to whatever
-    is in force — the style's declaration or the base stylesheet's default.
-    """
-    from .. import cssbuild  # here, so cssbuild never needs the UI table
+def effective_values(job, style, geom, rows=None) -> dict[str, str]:
+    """Resolve CSS values and spec defaults for the GUI’s unset-field hints."""
+    from . import cssbuild  # here, so cssbuild never needs the UI table
     reported = {name: value for name, value, _source in
-                cssbuild.css_variables(job, style, geom)}
+                (rows if rows is not None else cssbuild.css_variables(job, style, geom))}
     out: dict[str, str] = {}
     for field in FIELDS:
         if field.var and field.var in reported:
@@ -645,47 +593,13 @@ def effective_values(job, style, geom) -> dict[str, str]:
     return out
 
 
-def spec_default(key: str) -> str:
-    """The field's own default, read from the spec — what a *fresh* job starts from.
-
-    Read from `__init__`'s signature, because the spec classes use `__slots__`: `getattr` on the
-    *class* hands back the member descriptor (`<member 'paper' of 'SheetSpec' objects>`), not the
-    default.  Only `owner.leaf` keys answer; a virtual row (a view over two fields), a list-valued
-    default and a top-level job attribute all return "" rather than a guess, and a blank answer
-    means the front end simply shows nothing.
-    """
-    import inspect
-
-    if key in VIRTUAL_KEYS:
-        return ""
-    owner, _, leaf = key.partition(".")
-    if not leaf:
-        return ""
-    from .. import spec as spec_mod
-    holder = {"content": spec_mod.ContentSpec, "sheet": spec_mod.SheetSpec,
-              "css": spec_mod.CssSpec}.get(owner)
-    if holder is None:
-        return ""
-    try:
-        parameter = inspect.signature(holder.__init__).parameters.get(leaf)
-    except (TypeError, ValueError):                  # no introspectable __init__
-        return ""
-    if parameter is None or parameter.default is inspect.Parameter.empty:
-        return ""
-    value = parameter.default
-    if isinstance(value, (list, dict, tuple, set)) or value is None:
-        return ""
-    return str(value)
-
-
 def group_of(key: str) -> str:
-    """Which preset kind owns a field key (unknown keys count as output)."""
-    field = FIELDS_BY_KEY.get(key)
-    return field.group if field else "output"
+    from .preset_scope import owner
+    return owner(key)
 
 
 #: Keys that are a *view* over more than one spec field or over the sitting: there is no such
-#: attribute to write, so every writer — the GUI, the TUI and `--set` — must go through
+#: attribute to write, so every writer — the GUI, CLI and HTTP service — must go through
 #: `set_value`/`get_value` for these.  (`content.scale_mode` is `auto_scale` +
 #: `scale_override`; the two margin rows are one list; the preview page count is the session's,
 #: and the CLI bypassing this list is how `--set content.scale_mode=auto` came to raise
@@ -698,11 +612,30 @@ VIRTUAL_KEYS = (
 )
 
 
+# Only scalar defaults can be displayed or restored by a single form control.
+_DEFAULTS = {
+    f"{owner}.{item.name}": item.default
+    for owner, spec in (("content", ContentSpec), ("sheet", SheetSpec), ("css", CssSpec))
+    for item in fields(spec)
+    if isinstance(item.default, (str, bool, int, float))
+}
+NON_NULLABLE = {
+    row.key: _DEFAULTS[row.key]
+    for row in FIELDS
+    if row.kind in ("int", "float", "slider") and row.key in _DEFAULTS
+}
+
+
+def spec_default(key: str) -> str:
+    """Return a scalar spec default, leaving virtual and job-level rows blank."""
+    return str(_DEFAULTS.get(key, ""))
+
+
 def get_value(job, key: str, session=None):
     """Read a dotted job attribute, normalising the composite UI-only fields."""
     if key == "content.margin_mm":
         m = job.content.margins_mm
-        return m[0] if m and len(set(m)) == 1 else (m[0] if m else None)
+        return m[0] if m else None
     if key == "content.margins_explicit":
         m = job.content.margins_mm
         return "" if not m or len(set(m)) == 1 else ",".join(str(x) for x in m)
@@ -775,7 +708,7 @@ def set_value(job, key: str, raw, session=None) -> None:
         value = _as_float(raw)
     elif kind == "path":
         text = "" if raw is None else str(raw).strip()
-        value = text or None
+        value = text
     else:
         value = "" if raw is None else str(raw)
     if value is None and key in NON_NULLABLE:

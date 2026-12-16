@@ -14,10 +14,10 @@ sys.path.insert(0, str(ROOT))
 
 import tkinter as tk  # noqa: E402
 
+from mdprint import fields as F  # noqa: E402
 from mdprint import geometry, presets  # noqa: E402
 from mdprint.gui.widgets import FormGrid  # noqa: E402
 from mdprint.styles import get_style  # noqa: E402
-from mdprint.tui import fields as F  # noqa: E402
 
 
 class SpecDefaultTest(unittest.TestCase):

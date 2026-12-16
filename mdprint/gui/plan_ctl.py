@@ -7,19 +7,21 @@ as they did inside the one class (a move, not a rewrite).
 """
 from __future__ import annotations
 
+import copy
 import threading
 import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-from .. import cssbuild, geometry, impose, pipeline, planinfo, presets
+from .. import cssbuild, geometry, impose, pipeline, planinfo
+from .. import fields as F
 from ..planview import geometry_lines
 from ..spec import Job
 from ..styles import get_style
-from ..tui import fields as F
 from ._state import GuiState
 from .const import COUNT_DELAY_MS, COUNT_MAX_KB, DEBOUNCE_MS, HOW_TEXT, TEST_MODE
+from .workflow import dependencies, revision
 
 
 class PlanMixin(GuiState):
@@ -32,18 +34,38 @@ class PlanMixin(GuiState):
 
     def _pages_fingerprint(self) -> tuple:
         """Everything the logical page count depends on (so it is counted once)."""
-        job = self.job
-        source = Path(job.inputs[0]) if job.inputs else None
-        try:
-            stat = source.stat() if source else None
-            stamp = (stat.st_size, int(stat.st_mtime)) if stat is not None else None
-        except OSError:
-            stamp = None
-        return (str(source) if source else "", stamp, job.css.style_id,
-                job.css.style_dir, job.sheet.paper, job.sheet.orientation,
-                job.content.columns, job.content.body_size_pt, job.content.leading,
-                job.content.heading_decoration, job.content.auto_scale,
-                repr(sorted(job.content.variables.items())))
+        return revision(self.job)
+
+    def _watch_sources(self):
+        flow = self.workflow
+        flow.ticks += 1
+        if flow.ticks % 10 or not self.job.inputs or self._closing:
+            return
+        watched = dependencies(self.job)
+        if flow.watched != watched:
+            flow.watched = watched
+            try:
+                get_style(self.job.effective_style_id(), self.job.css.style_dir or None, refresh=True)
+            except (OSError, KeyError, ValueError) as exc:
+                self.var_freshness.set("Out of date · check the stylesheet")
+                self.log.write(str(exc), "warn")
+                return
+            self.refresh_plan()
+        elif flow.finished and self._valid() and not flow.current(self.job):
+            self.var_freshness.set("Out of date · rebuild before printing")
+
+    def _update_freshness(self):
+        if self._valid() and self.workflow.current(self.job):
+            target = Path(self.workflow.output[0])
+            if self.preview.print_pdf != target:
+                self.preview.set_sources(target, self._reader_sibling(target))
+            self.var_freshness.set("Final PDF · current")
+        elif self.workflow.finished or self.preview.print_pdf:
+            self.var_freshness.set("Out of date · rebuild before printing")
+        elif self.job.inputs:
+            self.var_freshness.set("Draft · build to see the final PDF")
+        else:
+            self.var_freshness.set("Add a document to start")
 
     def _maybe_count_pages(self) -> None:
         """Schedule a page count once the settings have settled.
@@ -52,7 +74,8 @@ class PlanMixin(GuiState):
         the sheet map could disagree with a build.  A count is a full render, so it waits
         for the debounce to settle, runs in a worker, and only for a changed fingerprint.
         """
-        if TEST_MODE or self._closing or not self.job.inputs:
+        # The full Tk draft already measures the publication on the same render.
+        if TEST_MODE or self._closing or not self.job.inputs or self._busy or self.var_auto.get():
             return
         if self._count_timer is not None:
             try:
@@ -65,16 +88,14 @@ class PlanMixin(GuiState):
         self._count_timer = None
         if (self._closing or self._counting or self._busy or not self.job.inputs):
             return
-        current = self.session.preview_pages
-        if self._counted_value is not None and current != self._counted_value:
-            self.session.pages_source = "typed by hand"        # the user typed a page count by hand
+        if self.session.pages_source == "typed by hand" or not self._valid():
             return
         fingerprint = self._pages_fingerprint()
         if fingerprint == self.session.pages_fingerprint:
             return
         self.session.pages_fingerprint = fingerprint
-        job = presets.capture(self.job)
-        source, style_dir = self.job.inputs[0], self.job.css.style_dir
+        job = copy.deepcopy(self.job)
+        source, style_dir = job.inputs[0 if job.combine else -1], job.css.style_dir
         self._counting = True
         threading.Thread(target=self._count_pages_worker,
                          args=(job, source, style_dir, fingerprint), daemon=True).start()
@@ -92,36 +113,43 @@ class PlanMixin(GuiState):
 
     def _pages_counted(self, pages: int, how: str, fingerprint: tuple) -> None:
         self._counting = False
+        if self.session.pages_source == "typed by hand":
+            return
+        if fingerprint != self._pages_fingerprint() or not self._valid():
+            self._maybe_count_pages()
+            return
+        if self.workflow.current(self.job):
+            return
         if how == "zu_gross":
             self.session.pages_source = f"estimated – over {COUNT_MAX_KB} kB"
             self.log.write(f"Page count: file over {COUNT_MAX_KB} kB – the plan stays "
                            f"estimated (“Build” knows the real number).", "dim")
             return
-        if not pages or fingerprint != self._pages_fingerprint():
+        if not pages:
             return                               # settings moved on; a new count follows
-        self.session.preview_pages = pages
-        self._counted_value = pages
-        self.session.pages_source = ("counted" if how == "gezaehlt"
-                              else "counted from cache")
-        # the field `sheet.pages_per_sheet_preview` writes the session's page count back, so
-        # _collect(), so the widget has to show the counted value too — otherwise the next
-        # plan would overwrite the count with the widget's old default
-        self.forms_refresh()
+        self._show_page_count(pages, "counted" if how == "gezaehlt" else "counted from cache")
         self.log.write(f"Page count: {pages} logical pages "
                        f"({HOW_TEXT.get(how, how)}).", "dim")
         self.refresh_plan()
 
+    def _show_page_count(self, pages: int, source: str) -> None:
+        """Synchronize just the page count, leaving other in-progress edits alone."""
+        self.session.note_pages(pages, source)
+        self.forms["Sheet"].vars["sheet.pages_per_sheet_preview"].set(str(self.session.preview_pages))
+
     def _schedule_plan(self, key: str = "", immediate: bool = False) -> None:
         """Debounce the expensive path so typing never waits for the preview.
         A non-empty key means an option edit — snapshot the pre-edit state first."""
-        if TEST_MODE:
+        if self._initializing or self._closing or self._applying_preset:
+            return
+        if key and key != "sheet.pages_per_sheet_preview":
+            self._cancel_auto_timer()
+            self.var_freshness.set("Out of date · rebuild before printing")
+        if not self._valid() or TEST_MODE:
             return
         if key:
             self._capture_state()
-        if self._closing:
-            return
         if immediate:
-            self._cancel_plan_timer()
             self.refresh_plan()
             return
         self._cancel_plan_timer()
@@ -136,7 +164,9 @@ class PlanMixin(GuiState):
             self._plan_timer = None
 
     def refresh_plan(self) -> None:
-        self._plan_timer = None
+        self._cancel_plan_timer()
+        if not self._valid():
+            return
         started = time.perf_counter()
         try:
             self._collect()
@@ -144,10 +174,12 @@ class PlanMixin(GuiState):
                                    self.job.css.style_dir or None)
             if not self.job.css.style_id:
                 self.job.css.style_id = self.style.id
+            self.job.style_id = self.job.css.style_id
+            self.workflow.watched = dependencies(self.job)
+            self._update_freshness()
+            self._update_comparison(collected=True)
             geom = geometry.resolve(self.job, self.style)
             pages = int(self.session.preview_pages or 8)
-            if self._counted_value is not None and pages != self._counted_value:
-                self.session.pages_source = "typed by hand"   # typed by hand, not counted
             plan = impose.build_plan(pages, geom, self.job)
             self.preview.set_geometry(geom, gap_mm=self.job.sheet.gap_mm or 0.0,
                                       rotations=impose.slot_rotations(plan, self.job),
@@ -164,7 +196,7 @@ class PlanMixin(GuiState):
             self.var_status.set(f"Plan in {(time.perf_counter() - started) * 1000:.1f} ms")
             for note in plan.notes:
                 self.log.write(note, "warn")
-            self._refresh_vars()
+            self._refresh_vars(geom_now=geom)
             self._maybe_auto_preview(geom)
             self._maybe_sample_refresh(geom)
             self._maybe_count_pages()
@@ -217,6 +249,8 @@ class PlanMixin(GuiState):
 
     def _set_plan_warnings(self, warnings: list[str]) -> None:
         """Rebuild the short warning list under the summary (capped; click for the rest)."""
+        if getattr(self, "_plan_warnings", None) == list(warnings):
+            return
         self._plan_warnings = list(warnings)
         for child in self.frm_plan_warnings.winfo_children():
             child.destroy()
@@ -238,7 +272,7 @@ class PlanMixin(GuiState):
             return
         messagebox.showinfo("Plan warnings", "\n\n".join(self._plan_warnings), parent=self)
 
-    def _refresh_vars(self, force: bool = False) -> None:
+    def _refresh_vars(self, force: bool = False, geom_now=None) -> None:
         """Fill the variable table: every value plus where it comes from.
 
         The table sits in the format sidebar and is always visible, so it is refreshed
@@ -253,7 +287,7 @@ class PlanMixin(GuiState):
             return
         self._vars_fingerprint = fingerprint
         try:
-            geom_now = geometry.resolve(self.job, self.style)
+            geom_now = geom_now or geometry.resolve(self.job, self.style)
             rows = cssbuild.css_variables(self.job, self.style, geom_now)
         except Exception:
             geom_now = None
@@ -262,7 +296,7 @@ class PlanMixin(GuiState):
             # tell the forms what each slider is *in force* to be: the box stays empty
             # ("the style decides"), the slider and the hint show the real value
             try:
-                effective = F.effective_values(self.job, self.style, geom_now)
+                effective = F.effective_values(self.job, self.style, geom_now, rows)
             except Exception:
                 effective = {}
             for form in getattr(self, "forms", {}).values():

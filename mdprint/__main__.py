@@ -1,4 +1,4 @@
-"""`python -m mdprint` entry point (defaults to the TUI when called bare)."""
+"""`python -m mdprint` entry point (opens the desktop GUI by default)."""
 from __future__ import annotations
 
 import sys

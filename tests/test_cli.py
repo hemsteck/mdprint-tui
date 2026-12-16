@@ -8,6 +8,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from mdprint import presets, render
 from mdprint.cli import main
@@ -24,6 +25,34 @@ def run_cli(*argv: str) -> tuple[int, str]:
     with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
         code = main(list(argv))
     return code, buffer.getvalue()
+
+
+class LaunchTest(unittest.TestCase):
+    def test_bare_launch_opens_the_desktop(self):
+        with mock.patch("mdprint.gui.run", return_value=0) as run:
+            self.assertEqual(main([]), 0)
+        run.assert_called_once_with(inputs=[], job_path=None, style_dir=None, theme_name=None)
+
+    def test_explicit_launch_passes_the_document_and_options(self):
+        with mock.patch("mdprint.gui.run", return_value=0) as run:
+            self.assertEqual(main(["gui", "note.md", "--job", "job.json",
+                                   "--theme", "dark", "--style-dir", "styles"]), 0)
+        run.assert_called_once_with(inputs=["note.md"], job_path="job.json",
+                                    style_dir="styles", theme_name="dark")
+
+    def test_no_display_gives_actionable_help(self):
+        import tkinter
+        with mock.patch("mdprint.gui.run", side_effect=tkinter.TclError("no display")):
+            code, message = run_cli()
+        self.assertEqual(code, 1)
+        self.assertIn("no display", message)
+        self.assertIn("mdprint --help", message)
+
+    def test_automation_never_opens_a_window(self):
+        with mock.patch("mdprint.gui.run") as run:
+            for command in (("--version",), ("plan", "note.md"), ("settings",)):
+                self.assertEqual(run_cli(*command)[0], 0)
+        run.assert_not_called()
 
 
 class CliTest(unittest.TestCase):
@@ -51,14 +80,14 @@ class CliTest(unittest.TestCase):
         self.assertIn("210.0", out)
         self.assertIn("pages", out)
 
-    def test_preset_flag_supplies_the_whole_recipe(self):
-        code, out = run_cli("plan", "example.md", "--preset", "a7-booklet-a4")
+    def test_imposition_flag_supplies_layout(self):
+        code, out = run_cli("plan", "example.md", "--imposition", "a7-booklet-a4")
         self.assertEqual(code, 0)
         self.assertIn("booklet", out)
         self.assertIn("74.25", out)           # A7 width in mm
 
     def test_preset_flag_with_override(self):
-        code, out = run_cli("plan", "example.md", "--preset", "a4-1sheet",
+        code, out = run_cli("plan", "example.md", "--imposition", "a4-1sheet",
                             "--columns", "3")
         self.assertEqual(code, 0)
         self.assertIn("3 columns", out)
@@ -81,33 +110,33 @@ class CliTest(unittest.TestCase):
 
     # ------------------------------------------------------------------ management
     def test_preset_save_from_options(self):
-        code, out = run_cli("preset-save", "cli-preset", "--columns", "3",
+        code, out = run_cli("preset-save", "cli-preset", "--kind", "style", "--columns", "3",
                             "--paper", "A5", "--body-size", "8.5")
         self.assertEqual(code, 0)
         self.assertIn("cli-preset", out)
         saved = presets.get_preset("cli-preset")
         self.assertEqual(saved.content.columns, 3)
         self.assertEqual(saved.content.body_size_pt, 8.5)
-        self.assertEqual(saved.sheet.paper, "A5")
+        self.assertEqual(saved.sheet.paper, "A4")
         self.assertEqual(saved.inputs, [])
 
     def test_guides_overlay_flag_reaches_the_job(self):
-        code, out = run_cli("preset-save", "overlay-probe", "--guides-overlay")
+        code, out = run_cli("preset-save", "overlay-probe", "--kind", "imposition", "--guides-overlay")
         self.assertEqual(code, 0)
         self.assertEqual(presets.get_preset("overlay-probe").sheet.guides_overlay,
                          "area+columns+cells", "no value -> the useful default level")
-        code, out = run_cli("preset-save", "overlay-all", "--guides-overlay", "all")
+        code, out = run_cli("preset-save", "overlay-all", "--kind", "imposition", "--guides-overlay", "all")
         self.assertEqual(code, 0)
         self.assertEqual(presets.get_preset("overlay-all").sheet.guides_overlay, "all")
-        code, out = run_cli("preset-save", "overlay-area", "--guides-overlay", "area")
+        code, out = run_cli("preset-save", "overlay-area", "--kind", "imposition", "--guides-overlay", "area")
         self.assertEqual(code, 0)
         self.assertEqual(presets.get_preset("overlay-area").sheet.guides_overlay, "area")
-        code, out = run_cli("preset-save", "plain-probe")
+        code, out = run_cli("preset-save", "plain-probe", "--kind", "imposition")
         self.assertEqual(code, 0)
         self.assertEqual(presets.get_preset("plain-probe").sheet.guides_overlay, "off")
 
     def test_preset_delete_and_protection(self):
-        run_cli("preset-save", "cli-preset")
+        run_cli("preset-save", "cli-preset", "--kind", "style")
         code, out = run_cli("preset-delete", "cli-preset")
         self.assertEqual(code, 0)
         self.assertNotIn("cli-preset", presets.user_presets())
@@ -116,7 +145,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("built-in preset", out)
 
     def test_preset_export_and_import(self):
-        run_cli("preset-save", "tour", "--columns", "2")
+        run_cli("preset-save", "tour", "--kind", "style", "--columns", "2")
         share = Path(self._tmp.name) / "share.json"
         code, out = run_cli("preset-export", str(share))
         self.assertEqual(code, 0)
@@ -127,8 +156,8 @@ class CliTest(unittest.TestCase):
         self.assertEqual(presets.get_preset("tour").content.columns, 2)
 
     def test_preset_export_selection(self):
-        run_cli("preset-save", "eins", "--columns", "1")
-        run_cli("preset-save", "zwei", "--columns", "2")
+        run_cli("preset-save", "eins", "--kind", "style", "--columns", "1")
+        run_cli("preset-save", "zwei", "--kind", "style", "--columns", "2")
         share = Path(self._tmp.name) / "one.json"
         run_cli("preset-export", str(share), "--name", "zwei")
         blob = json.loads(share.read_text(encoding="utf-8"))
@@ -189,7 +218,7 @@ class SetLayerTest(unittest.TestCase):
 
     The documented layers are defaults < preset < job file < ``--set`` < an explicit flag.
     The preset/job branches of `job_from_args` used to return before `apply_sets` ran, so
-    every ``--set`` given together with ``--preset``/``--job`` was silently dropped.
+    every ``--set`` given together with ``--imposition``/``--job`` was silently dropped.
     """
 
     def setUp(self):
@@ -217,7 +246,7 @@ class SetLayerTest(unittest.TestCase):
         return path
 
     def test_set_applies_on_top_of_a_preset(self):
-        code, out = self.plan("--preset", "a4-1sheet", "--set", "content.columns=3")
+        code, out = self.plan("--imposition", "a4-1sheet", "--set", "content.columns=3")
         self.assertEqual(code, 0, out)
         self.assertIn("(3 columns)", out)
 
@@ -227,7 +256,7 @@ class SetLayerTest(unittest.TestCase):
         self.assertIn("(3 columns)", out)
 
     def test_an_explicit_flag_beats_set(self):
-        code, out = self.plan("--preset", "a4-1sheet", "--set", "content.columns=3",
+        code, out = self.plan("--imposition", "a4-1sheet", "--set", "content.columns=3",
                               "--columns", "2")
         self.assertEqual(code, 0, out)
         self.assertIn("(2 columns)", out)
@@ -240,7 +269,7 @@ class SetLayerTest(unittest.TestCase):
 
     def test_a_typo_still_suggests_the_near_miss_with_a_preset(self):
         with self.assertRaises(SystemExit) as caught:
-            self.plan("--preset", "a4-1sheet", "--set", "content.table_rule=cols")
+            self.plan("--imposition", "a4-1sheet", "--set", "content.table_rule=cols")
         self.assertIn("content.table_rules", str(caught.exception))
 
     def test_a_typo_still_suggests_the_near_miss_with_a_job_file(self):

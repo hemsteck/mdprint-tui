@@ -76,7 +76,7 @@ class PrintLogTest(unittest.TestCase):
         job = presets.default_job()
         same = presets.default_job()
         self.assertEqual(printlog.settings_digest(job), printlog.settings_digest(same))
-        job.content.columns = 4
+        job.content.columns = 3
         self.assertNotEqual(printlog.settings_digest(job), printlog.settings_digest(same))
         # the session fields (input list, output folder) must not move the digest
         job2 = presets.default_job()

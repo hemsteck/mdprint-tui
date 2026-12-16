@@ -4,22 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mdprint"
-description = "Markdown to print-ready PDFs (booklet, A4 columns, zine/PocketMod) with a GUI, TUI and CLI"
+description = "Markdown to print-ready PDFs (booklet, A4 columns, zine/PocketMod) with a GUI and CLI"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
 keywords = ["markdown", "pdf", "imposition", "booklet", "zine", "pocketmod", "printing"]
 dynamic = ["version"]
 dependencies = [
-    "markdown-it-py>=3.0,<5",
+    "markdown-it-py[linkify]>=3.0,<5",
     "mdit-py-plugins>=0.4,<1",
     "PyMuPDF>=1.24,<2",
-    "textual>=1.0",
     "pygments>=2.16",
 ]
 
 [project.optional-dependencies]
 weasyprint = ["weasyprint>=62"]
+qt = ["PySide6-Pdf>=6.12.1.140,<7"]
 dev = ["ruff>=0.6", "mypy>=1.11"]
 
 [project.scripts]
@@ -29,7 +29,7 @@ mdprint = "mdprint.cli:main"
 version = { attr = "mdprint.__version__" }
 
 [tool.setuptools]
-packages = ["mdprint", "mdprint.gui", "mdprint.tui"]
+packages = ["mdprint", "mdprint.gui", "mdprint.qt_gui"]
 
 [tool.setuptools.package-data]
 mdprint = ["styles/*.css", "styles/*.json", "styles/*.md", "gui/*.png"]

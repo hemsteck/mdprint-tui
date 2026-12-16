@@ -2,6 +2,18 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## Unreleased
+
+- Running `mdprint` opens the desktop window. Use `mdprint --help` for command help.
+- Removed the Textual terminal interface. The CLI and optional HTTP service remain available.
+- Desktop builds use the same file-combining logic as scripted builds. Preview page counts
+  stay in the window session.
+
+- Added the optional PySide6 workbench with PDF search, sheet-to-reader navigation,
+  and side-by-side build comparison.
+- Use `--imposition` and `--format-preset` to apply the two preset groups independently.
+- Check the current PDF before confirming a print job.
+
 ## 1.33.0
 
 Imposition and 1:1 type separated, presets never mixed, A4 + 4 columns as the default,

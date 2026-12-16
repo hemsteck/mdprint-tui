@@ -2,7 +2,7 @@
 
 Five things the pane gained: a `page / total` navigator, search inside the rendered pages
 (Ctrl+F, hits drawn on the canvas, Escape clears), print-from-the-preview through the ONE
-shared path (`cli.print_job_results`), a changed-page mark since the previous build of the
+shared path (`printout.print_job_results`), a changed-page mark since the previous build of the
 same input (via `mdprint.pdfdiff`), and a visible label naming which of the three things is
 on screen — a type sample (no imposition), the imposed sheet, or the reading copy.
 
@@ -22,7 +22,7 @@ from unittest import mock
 
 import pymupdf as fitz
 
-from mdprint import cli, pipeline
+from mdprint import pipeline, printout
 from mdprint.gui.app import compare_builds
 from tests.test_gui import GuiTestCase
 
@@ -139,7 +139,7 @@ class SearchTest(GuiTestCase):
 
 
 class PrintFromPreviewTest(GuiTestCase):
-    """Print the sheet through `cli.print_job_results` — never the reading copy."""
+    """Print the sheet through `printout.print_job_results` — never the reading copy."""
 
     def test_print_is_routed_to_the_shared_path_with_the_print_pdf(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -151,9 +151,12 @@ class PrintFromPreviewTest(GuiTestCase):
             report = {"ok": True, "pdf": printer_pdf.name, "tool": "sumatrapdf",
                       "printer": "ACME LJ", "paper": "A4", "command": "x", "dry_run": False,
                       "status": "exit 0", "message": "sent"}
-            with mock.patch.object(cli, "print_job_results", return_value=[report]) as stub:
+            app.workflow.complete(app._collect(), app.last_results[-1].print_pdf)
+            with mock.patch("mdprint.gui.printing.PrintDialog") as dialog, \
+                    mock.patch.object(printout, "print_job_results", return_value=[report]) as stub:
+                dialog.return_value.result = ("ACME LJ", 2)
                 app.action_print_preview()
-            self.assertTrue(stub.called, "print must go through cli.print_job_results")
+            self.assertTrue(stub.called, "print must go through printout.print_job_results")
             sent = stub.call_args[0][1]                       # the results list it was given
             self.assertEqual(sent[0].print_pdf, str(printer_pdf))
             self.assertNotEqual(sent[0].print_pdf, str(reader_pdf))
@@ -162,7 +165,7 @@ class PrintFromPreviewTest(GuiTestCase):
 
     def test_nothing_built_says_so_and_prints_nothing(self):
         app = self.make_app()
-        with mock.patch.object(cli, "print_job_results") as stub:
+        with mock.patch.object(printout, "print_job_results") as stub:
             app.action_print_preview()
         stub.assert_not_called()
         self.assertEqual(app.var_status.get(), "nothing to print")
@@ -175,7 +178,10 @@ class PrintFromPreviewTest(GuiTestCase):
             report = {"ok": True, "pdf": "doc_pages.pdf", "tool": "shell", "printer": "",
                       "paper": "A4", "command": "y", "dry_run": False,
                       "status": "sent", "message": "sent"}
-            with mock.patch.object(cli, "print_job_results", return_value=[report]) as stub:
+            app.workflow.complete(app._collect(), app.last_results[-1].print_pdf)
+            with mock.patch("mdprint.gui.printing.PrintDialog") as dialog, \
+                    mock.patch.object(printout, "print_job_results", return_value=[report]) as stub:
+                dialog.return_value.result = ("ACME LJ", 2)
                 app.action_print()                            # the older Ctrl+Shift+P action
             self.assertTrue(stub.called, "the old print action must use the one print path")
 

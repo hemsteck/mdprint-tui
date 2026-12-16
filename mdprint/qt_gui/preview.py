@@ -1,0 +1,229 @@
+"""PDF navigation and the sheet map for the Qt workbench."""
+from pathlib import Path
+
+from PySide6.QtCore import QModelIndex, QPointF, QSize, Qt, Signal
+from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfSearchModel
+from PySide6.QtPdfWidgets import QPdfView
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListView,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QTabWidget,
+    QToolButton,
+    QTreeView,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+class PdfPane(QWidget):
+    """A PDF viewer that preserves view position during an in-place refresh."""
+
+    def __init__(self):
+        super().__init__()
+        self.path = None
+        self.doc = QPdfDocument(self)
+        self.view = QPdfView()
+        self.view.setDocument(self.doc)
+        self.view.setPageMode(QPdfView.PageMode.SinglePage)
+        self.view.setZoomMode(QPdfView.ZoomMode.FitInView)
+        self.nav = self.view.pageNavigator()
+        self.search = QPdfSearchModel(self)
+        self.search.setDocument(self.doc)
+        self.view.setSearchModel(self.search)
+        self.search_entry = QLineEdit(placeholderText="Find in PDF")
+        self.search_entry.setClearButtonEnabled(True)
+        self.search_entry.textChanged.connect(self.search.setSearchString)
+        self.search_entry.returnPressed.connect(self.next_match)
+
+        self.bookmarks = QPdfBookmarkModel(self)
+        self.bookmarks.setDocument(self.doc)
+        outline = QTreeView(headerHidden=True)
+        outline.setModel(self.bookmarks)
+        outline.clicked.connect(self.open_bookmark)
+        thumbs = QListView()
+        thumbs.setModel(self.doc.pageModel())
+        thumbs.setIconSize(QSize(100, 120))
+        thumbs.clicked.connect(lambda index: self.jump(index.row()))
+        results = QListView()
+        results.setModel(self.search)
+        results.clicked.connect(lambda index: self.open_match(index.row()))
+        self.sidebar = QTabWidget()
+        self.sidebar.setMinimumWidth(140)
+        for widget, title in ((thumbs, "Pages"), (outline, "Outline"), (results, "Matches")):
+            self.sidebar.addTab(widget, title)
+        self.sidebar.hide()
+        split = QSplitter()
+        split.addWidget(self.sidebar)
+        split.addWidget(self.view)
+        split.setStretchFactor(1, 1)
+
+        self.page = QSpinBox(minimum=1, maximum=1)
+        self.page.setAccessibleName("Page number")
+        self.page.valueChanged.connect(lambda value: self.jump(value - 1))
+        self.total = QLabel("/ 0")
+        self.nav.currentPageChanged.connect(self._page_changed)
+        zoom = self.zoom = QComboBox()
+        zoom.addItems(["Fit page", "Fit width", "100%", "150%", "200%"])
+        zoom.currentIndexChanged.connect(self.set_zoom)
+        browse = QToolButton()
+        browse.setText("Pages")
+        browse.setCheckable(True)
+        browse.toggled.connect(self.sidebar.setVisible)
+        go = QToolButton()
+        go.setText("Find next")
+        go.clicked.connect(self.next_match)
+        continuous = QCheckBox("Continuous")
+        continuous.toggled.connect(self._set_continuous)
+        self.bar = QHBoxLayout()
+        for control in (browse, self.page, self.total, zoom, continuous, self.search_entry, go):
+            self.bar.addWidget(control)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(self.bar)
+        self.status = QLabel("Build or open a document to see a PDF.")
+        layout.addWidget(self.status)
+        layout.addWidget(split, 1)
+
+    def add_action(self, label, callback):
+        button = QToolButton()
+        button.setText(label)
+        button.clicked.connect(callback)
+        self.bar.addWidget(button)
+
+    def _set_continuous(self, enabled):
+        mode = QPdfView.PageMode.MultiPage if enabled else QPdfView.PageMode.SinglePage
+        self.view.setPageMode(mode)
+
+    def set_zoom(self, index):
+        modes = (QPdfView.ZoomMode.FitInView, QPdfView.ZoomMode.FitToWidth)
+        if index < len(modes):
+            self.view.setZoomMode(modes[index])
+        else:
+            self.view.setZoomMode(QPdfView.ZoomMode.Custom)
+            self.view.setZoomFactor((1.0, 1.5, 2.0)[index - len(modes)])
+
+    def _page_changed(self, page):
+        blocked = self.page.blockSignals(True)
+        self.page.setValue(page + 1)
+        self.page.blockSignals(blocked)
+
+    def open(self, path, *, keep_position=True):
+        target = Path(path) if path else None
+        if target == self.path:
+            return
+        page = self.nav.currentPage() if keep_position else 0
+        self.doc.close()
+        self.path = None
+        if target:
+            error = self.doc.load(str(target))
+            if error == QPdfDocument.Error.None_:
+                self.path = target
+            else:
+                self.status.setText(f"Could not open {target.name} · {error.name}")
+        else:
+            self.status.setText("Reading pages are unavailable for this output.")
+        self.status.setVisible(self.path is None)
+        count = self.doc.pageCount()
+        blocked = self.page.blockSignals(True)
+        self.page.setMaximum(max(1, count))
+        self.page.setEnabled(bool(count))
+        self.page.blockSignals(blocked)
+        self.total.setText(f"/ {count}")
+        self.view.setEnabled(bool(count))
+        self.jump(page)
+
+    def jump(self, page, location=None):
+        if self.doc.pageCount():
+            self.nav.jump(max(0, min(page, self.doc.pageCount() - 1)),
+                          location or QPointF(), self.view.zoomFactor())
+            self._page_changed(self.nav.currentPage())
+
+    def open_bookmark(self, index):
+        role = QPdfBookmarkModel.Role
+        self.jump(index.data(role.Page), index.data(role.Location))
+
+    def open_match(self, row):
+        link = self.search.resultAtIndex(row)
+        self.view.setCurrentSearchResultIndex(row)
+        self.jump(link.page(), link.location())
+
+    def next_match(self):
+        count = self.search.rowCount(QModelIndex())
+        if count:
+            self.open_match((self.view.currentSearchResultIndex() + 1) % count)
+
+
+class SheetMap(QWidget):
+    """Navigate the shared imposition plan one face at a time."""
+
+    reader_requested = Signal(int)
+    sheet_requested = Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        self.faces = []
+        self.face = QComboBox()
+        self.face.currentIndexChanged.connect(self.show_face)
+        self.open_face = QPushButton("Open sheet PDF")
+        self.open_face.clicked.connect(lambda: self.sheet_requested.emit(self.face.currentIndex()))
+        toolbar = QHBoxLayout()
+        toolbar.addWidget(self.face, 1)
+        toolbar.addWidget(self.open_face)
+        self.note = QLabel("Add Markdown to see the sheet plan.")
+        self.note.setWordWrap(True)
+        self.cells = QGridLayout()
+        layout = QVBoxLayout(self)
+        layout.addLayout(toolbar)
+        layout.addWidget(self.note)
+        layout.addLayout(self.cells, 1)
+        self.set_plan(None)
+
+    def set_plan(self, plan, exact=False, reader=False, flip=""):
+        previous = self.face.currentIndex()
+        self.face.blockSignals(True)
+        self.face.clear()
+        self.faces = []
+        self.reader_available = reader and exact
+        self.open_face.setEnabled(bool(exact and plan))
+        if plan:
+            for index, sheet in enumerate(plan.sheets, 1):
+                for side, face in enumerate(sheet.faces):
+                    suffix = (" · Front" if side == 0 else " · Back") if plan.geom.duplex else ""
+                    self.face.addItem(f"Sheet {index}{suffix}")
+                    self.faces.append(face)
+        self.face.setEnabled(bool(self.faces))
+        self.face.setCurrentIndex(max(0, min(len(self.faces) - 1, previous)))
+        self.face.blockSignals(False)
+        if plan and exact:
+            edge = f" Flip on the {flip} edge." if plan.geom.duplex else ""
+            link = " Select a numbered cell to open its reading page." if reader else ""
+            self.note.setText(f"{plan.sheet_count} sheets · {plan.blank_slots} blank slots.{edge}{link}")
+        else:
+            self.note.setText("Estimated placement · build to verify the page order." if plan
+                              else "Add Markdown to see the sheet plan.")
+        self.show_face(self.face.currentIndex())
+
+    def show_face(self, index):
+        while item := self.cells.takeAt(0):
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        if not 0 <= index < len(self.faces):
+            return
+        for row, cells in enumerate(self.faces[index]):
+            self.cells.setRowStretch(row, 1)
+            for column, page in enumerate(cells):
+                self.cells.setColumnStretch(column, 1)
+                button = QPushButton(f"Page {page}" if page else "Blank")
+                button.setEnabled(bool(page and self.reader_available))
+                if page:
+                    button.clicked.connect(lambda _checked=False, p=page: self.reader_requested.emit(p - 1))
+                self.cells.addWidget(button, row, column, Qt.AlignmentFlag.AlignCenter)

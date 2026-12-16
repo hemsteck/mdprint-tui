@@ -1,22 +1,8 @@
 """R3: an explicit flag beats the base it is applied to — on every base, not on some.
 
-The documented layers are: the spec defaults < ``--preset`` < ``--job`` file < ``--set`` < an
-explicit flag.  Before this module existed the rule held only when the job came from nothing:
-a loaded job or a preset re-applied a *selected* set of flags, keyed on "the value differs from
-its default", and the paper flag was not one of them at all.  Measured, the same command line
-
-    --paper a5 --columns 3 --set content.columns=2
-
-gave A5 / 2 columns from a fresh start (``--set`` ran last), A4 / 3 from a job saved by the
-demo build (the paper flag was dropped) and A4 / 3 from ``--preset a7-booklet-a4``.
-
-What the fix changed is not which flags are special-cased but *where* presence comes from: the
-parser records the dests the user actually typed (`cli._mark_present_arguments`), so
-`job_from_args` selects a base once, applies ``--set`` to it, and then writes only the typed
-flags — one table (`cli_support.OVERRIDES`) for all three bases.  These tests pin the matrix,
-the inverse (an omitted flag must leave the stored value alone), zero as a real value, the
-untouched positionals, the three bases' agreement on the plan and on a reloaded job, and the
-completeness of that one table.
+The fixture changes the same setting through a saved job, scoped presets, --set,
+and an explicit flag. Tests cover precedence and make sure omitted flags leave
+the underlying recipe intact.
 """
 from __future__ import annotations
 
@@ -40,7 +26,7 @@ BASES = ("defaults", "job", "preset")
 #: the job), or that the shared step handles outside `OVERRIDES` (``--open`` is forced off on a
 #: replay by design, so it cannot be "only when supplied").  ``--browser`` names a renderer
 #: binary on *this* machine and is not part of the saved spec, so no stored job can lose it.
-NOT_A_SETTING = {"inputs", "sets", "job", "preset", "save_job", "json", "quiet", "proof",
+NOT_A_SETTING = {"inputs", "sets", "job", "imposition", "format_preset", "save_job", "json", "quiet", "proof",
                  "bundle", "func", "help", "browser"}
 HANDLED_ELSEWHERE = {"open_after"}
 
@@ -89,7 +75,7 @@ class PrecedenceTest(unittest.TestCase):
     def base_args(self, base: str) -> list[str]:
         return {"defaults": [],
                 "job": ["--job", str(self.a4_job)],
-                "preset": ["--preset", "a7-booklet-a4"]}[base]
+                "preset": ["--imposition", "a7-booklet-a4"]}[base]
 
     def parse(self, base: str = "defaults", *argv: str):
         return cli.build_parser().parse_args(
@@ -166,22 +152,21 @@ class PrecedenceTest(unittest.TestCase):
         self.assertEqual(job.content.variables.get("--mdp-rule"), "#00ff00")
 
     # ------------------------------------------------------------- one base, once
-    def test_a_job_file_replaces_a_simultaneous_preset(self):
-        """The documented decision: the job wins, the preset is ignored (not blended)."""
-        job = job_from_args(self.parse("defaults", "--preset", "a7-booklet-a4",
+    def test_a_scoped_preset_overlays_a_job_file(self):
+        job = job_from_args(self.parse("defaults", "--imposition", "a7-booklet-a4",
                                        "--job", str(self.a5_job)))
-        self.assertEqual(str(job.sheet.paper).upper(), "A5", "the job file's paper")
-        self.assertNotEqual(job.mode, "booklet", "the preset's mode must not leak in")
+        self.assertEqual(str(job.sheet.paper).upper(), "A4")
+        self.assertEqual(job.mode, "booklet")
+        self.assertEqual(job.content.columns, 2)
+        self.assertEqual(job.renderer, "weasyprint")
 
-    def test_the_job_over_preset_decision_is_written_down(self):
+    def test_the_job_and_preset_precedence_is_documented(self):
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer), self.assertRaises(SystemExit):
             cli.build_parser().parse_args(["build", "--help"])
         help_text = buffer.getvalue()
         self.assertIn("--job", help_text)
-        self.assertIn("preset is ignored", help_text)
-        docstring = job_from_args.__doc__ or ""
-        self.assertIn("the job file wins", docstring)
+        self.assertIn("before applying preset", help_text)
 
     def test_the_positional_inputs_still_replace_the_stored_ones(self):
         for base in BASES:

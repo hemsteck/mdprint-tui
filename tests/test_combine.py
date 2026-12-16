@@ -93,12 +93,12 @@ class MergeTest(unittest.TestCase):
         self.assertIn("Nachher", markup)
 
     def test_option_table_and_presets_carry_the_switch(self):
-        from mdprint.tui import fields as F
+        from mdprint import fields as F
         field = F.FIELDS_BY_KEY["combine"]
         self.assertEqual(field.kind, "bool")
         self.assertEqual(field.tab, "Output")
-        blob = presets.as_blob(presets.default_job())
-        self.assertIn("combine", blob, "presets must remember how inputs are built")
+        for group in ("output", "format"):
+            self.assertNotIn("combine", presets.as_blob(presets.default_job(), group))
         job = presets.get_preset("a4-1seite")
         self.assertFalse(job.combine)
 

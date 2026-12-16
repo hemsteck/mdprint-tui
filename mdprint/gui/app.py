@@ -16,12 +16,7 @@ in the one scrolling sidebar, together with the CSS variables — including the 
 style and no setting fills, which are shown with the base stylesheet's default.
 
 
-Why this exists next to the Textual TUI: the terminal front end must repaint the
-whole screen for every state change (431 widgets), which costs ~200 ms per
-keystroke over a terminal/remote link.  This window updates native widgets only,
-recomputes the plan at most every 150 ms while typing and renders previews in a
-worker thread, so editing stays instant.
-
+The window debounces edits and renders previews in a worker thread.
 
 Start:  python -m mdprint gui [file.md …]   or   mdprint.cmd  (no arguments)
 Keys:   Ctrl+B build · Ctrl+P plan · Ctrl+O open PDF · Ctrl+R refresh preview
@@ -77,8 +72,10 @@ from .look_ctl import LookMixin
 from .plan_ctl import PlanMixin
 from .presets_ui import PresetsMixin
 from .preview_ctl import PreviewMixin
+from .printing import PrintingMixin
 from .swatch_ctl import SwatchMixin
 from .widgets import LEVEL_TOKEN, StylePicker, TypeSampleWindow
+from .workflow import Workflow
 
 __all__ = [
     "MdprintGui",
@@ -103,20 +100,7 @@ __all__ = [
 ]
 
 
-# The timing, sizing and test-mode constants this window is tuned with live in `const.py`, so
-# that the mixins it is now made of (`layout.py`, `swatch_ctl.py`, `presets_ui.py`) share one
-# source of truth with it.  They used to be defined here *and* there for exactly one commit.
-# (TEST_MODE's docstring in `const.py` explains what a widget test skips, and why.)
-
-
-#: Set by `tests/__init__.py`.  A GUI test wants a window and nothing else: no warm-browser
-#: probe, no debounced plan, no page count, no style prewarm, no 1:1 type sample.  Those are
-#: exactly the things that made a suite of Tk windows in one process stall for two minutes in
-#: `GuiTestCase.setUp` — the harness waiting on work that was never about the code under test.
-#: (TEST_MODE comes from `const.py` — see its docstring for what a widget test skips.)
-
-
-class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
+class MdprintGui(PrintingMixin, BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, LayoutMixin, SwatchMixin, PresetsMixin, tk.Tk):
     """Main window."""
 
     def __init__(self, inputs: list[str] | None = None,
@@ -172,6 +156,8 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
         self._plan_info: dict | None = None
         self.last_results: list[pipeline.BuildResult] = []
         self.preset_names: list[str] = []
+        self._preset_group = "output"
+        self._applied: dict[str, str] = {}
         #: section -> `FormMap` field; the live tabs build on demand, so this is the
         #: mapping that builds a section's tab when it is looked up (see formmap.py)
         self.forms: FormMap = FormMap(self)       # output tabs now, look tabs on demand
@@ -181,6 +167,7 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
         self._pump_timer: str | None = None
         self._auto_timer: str | None = None
         self._queue: queue.Queue = queue.Queue()
+        self.workflow = Workflow()
         self._busy = False
         self._closing = False
         self._auto_running = False
@@ -195,7 +182,6 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
         self._prewarm_key: str | None = None
         self._counting = False
         self._count_timer: str | None = None
-        self._counted_value: int | None = None   # what the last count concluded
         self._filter_timer: str | None = None    # debounce for the style-list filter
         self._sample_running = False             # a 1:1 type sample is being rendered
         self._sample_pending = False             # a change arrived while it was rendering
@@ -203,7 +189,7 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
         self._sample_window = None               # detached, live type sample (Toplevel)
         #: the left live pane: shown/ticked state (the menu reads it before the layout
         #: exists, so it is seeded here from the same gui.json the pane reads)
-        self._live_shown = bool(theme.load_settings().get("live_pane", True))
+        self._live_shown = bool(saved_settings.get("live_pane", True))
         # scratch for preview bitmaps, style samples and the warm browser profile
         self.scratch = cachelib.cache_dir()
         self.scratch.mkdir(parents=True, exist_ok=True)
@@ -224,7 +210,8 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
             self.add_input(item)
         if job_path:
             self.load_job_path(job_path)
-        self._plan_timer = self.after(50, self.refresh_plan)   # tracked: cancels on destroy
+        self._cancel_plan_timer()
+        self._plan_timer = self.after_idle(self.refresh_plan)   # tracked: cancels on destroy
         self._pump_timer = self.after(POLL_MS, self._pump)
         self._refresh_lock_label()
         self._show_cached_swatch()
@@ -234,7 +221,8 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
         # „automatisch" brings the old follow-the-style behaviour back.
         self._prewarm_timer = None
         # the cache grows with every preview and sample: trim it in the background
-        threading.Thread(target=self._cache_prune_quiet, daemon=True).start()
+        if not TEST_MODE:
+            threading.Thread(target=self._cache_prune_quiet, daemon=True).start()
         self.protocol("WM_DELETE_WINDOW", self.destroy)
         self._restore_sidebar_state()
         if theme.current(self) == theme.DARK:
@@ -427,45 +415,6 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
         return candidate if candidate.is_file() else None
 
     # ------------------------------------------------------------------ files
-    def action_print(self) -> None:
-        """Print the built PDF — the same shared path the preview's Print button uses."""
-        self.action_print_preview()
-
-    def action_print_preview(self) -> None:
-        """Send the on-screen *print* PDF to a printer — through the ONE print path.
-
-        `cli.print_job_results`, which `mdprint print` and `serve`'s ``/print`` also use,
-        is the only print path in the project; this builds the sheet's result and hands it
-        over.  The reading copy is a reading order, not the imposed sheet, so it is never
-        what goes to the printer.  Nothing built means nothing is sent, and the log says so.
-        """
-        self._collect()
-        target = self._recent_pdf()
-        if target is None or not Path(target).is_file():
-            self.var_status.set("nothing to print")
-            self.log.write("Nothing to print — build first (Ctrl+B).", "warn")
-            return
-        from .. import cli
-        result = pipeline.BuildResult(
-            source=str(target), mode=self.job.mode,
-            style=self.job.css.style_id or "", style_name="", print_pdf=str(target))
-        try:
-            reports = cli.print_job_results(self.job, [result])
-        except Exception as exc:                 # a print must report, never raise
-            self.var_status.set("print failed")
-            self.log.write(f"Printing failed: {exc}", "err")
-            return
-        for report in reports or []:
-            if report.get("ok"):
-                name = report.get("printer") or "the system default printer"
-                self.var_status.set(f"sent to {name}")
-                self.log.write(f"Printed {report.get('pdf')} to {name} "
-                               f"({report.get('status', 'sent')}, "
-                               f"paper {report.get('paper')}, 100 %).", "ok")
-            else:
-                self.var_status.set("print failed")
-                self.log.write(report.get("message", "print failed"), "err")
-
     def action_open_pdf(self) -> None:
         target = self._recent_pdf()
         if target is None:
@@ -478,6 +427,8 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
             self.log.write(f"Opening failed: {exc}", "err")
 
     def action_save_job(self) -> None:
+        if not self._valid():
+            return
         self._collect()
         path = filedialog.asksaveasfilename(
             title="Save job", defaultextension=".job.json",
@@ -503,6 +454,7 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
         except Exception as exc:
             self.log.write(f"Job could not be loaded: {exc}", "err")
             return
+        self._applied.clear()
         self._bind_job(loaded)
         self.var_mode.set(self.job.mode)
         self.list_inputs.delete(0, "end")
@@ -517,6 +469,8 @@ class MdprintGui(BuildMixin, PreviewMixin, PlanMixin, LookMixin, InputsMixin, La
         self._schedule_plan(immediate=True)
 
     def action_show_css(self) -> None:
+        if not self._valid():
+            return
         self._collect()
         try:
             self.style = get_style(self.job.css.style_id or None,

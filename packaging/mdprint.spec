@@ -53,20 +53,15 @@ for _py in sorted((ROOT / "mdprint").rglob("*.py")):
     datas.append((str(_py), str(Path("mdprint") / "src" / _rel.parent)))
 
 # --- hidden imports ------------------------------------------------------------------
-# The front ends are imported lazily inside cli.py (and via mdprint.tui/__init__), so the
-# static analyser can miss them; collect them explicitly.  Textual pulls its own widgets
-# through a hook, but its submodules are cheap to name.
+# Tk is loaded lazily so headless automation does not require a display.
 hiddenimports = (
-    collect_submodules("mdprint.tui")
-    + collect_submodules("mdprint.gui")
-    + collect_submodules("textual")
-    + collect_submodules("textual.widgets")
-    + collect_submodules("rich")
+    collect_submodules("mdprint.gui")
     + [
         "pygments",
         "pygments.lexers",
         "pygments.formatters",
         "markdown_it",
+        "linkify_it",
         "markdown_it.rules_block",
         "markdown_it.rules_inline",
         "mdit_py_plugins",

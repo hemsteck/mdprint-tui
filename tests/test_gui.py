@@ -13,12 +13,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from mdprint import fields as F
 from mdprint import geometry, overlay, presets, render
 from mdprint.gui import app as gui_app
 from mdprint.gui import presets_ui
 from mdprint.gui.app import MdprintGui
-from mdprint.tui import fields as F
-from mdprint.tui.app import _wid  # noqa: F401  (import guard: shared field ids)
 from tests.speed import needs_idle
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -356,9 +355,11 @@ class TestGuiBasics(GuiTestCase):
         app = self.make_app()
         app.var_mode.set("booklet")
         app.on_mode_change()
+        app.refresh_plan()
         self.assertGreater(len(app.map.find_all()), 20)
         app.var_mode.set("zine")
         app.on_mode_change()
+        app.refresh_plan()
         self.assertGreater(len(app.map.find_all()), 10)
 
     def test_single_plan_per_burst(self):
@@ -409,8 +410,8 @@ class TestGuiBasics(GuiTestCase):
         self.assertEqual(app.job.mode, "nup")
         self.assertFalse(app.job.sheet.duplex)
 
-    def test_preset_apply_loads_every_value(self):
-        """A preset carries the whole recipe, not just mode + sheet."""
+    def test_imposition_keeps_format(self):
+        """Imposition leaves the current columns and page decorations intact."""
         app = self.make_app()
         store = presets.get_preset("a7-booklet-a4")
         app.preset_apply("a7-booklet-a4")
@@ -426,8 +427,7 @@ class TestGuiBasics(GuiTestCase):
         self.assertEqual(app.forms["Sheet"].vars["sheet.paper"].get(),
                          store.sheet.paper)
         self.assertEqual(app.forms["Layout"].vars["content.columns"].get(),
-                         str(store.content.columns) if store.content.columns
-                         else app.forms["Layout"].vars["content.columns"].get())
+                         "4")
 
     def test_preset_manager_crud(self):
         """Save as, update, rename and delete through the GUI handlers."""
@@ -439,7 +439,7 @@ class TestGuiBasics(GuiTestCase):
             app.preset_save_as()
         self.assertIn("mein-preset", app.preset_names)
         self.assertIn("mein-preset", presets.user_presets())
-        self.assertEqual(presets.get_preset("mein-preset").content.columns, 3)
+        self.assertEqual(presets.get_preset("mein-preset").content.columns, 0)
         self.assertEqual(presets.get_preset("mein-preset").sheet.paper, "A5")
 
         # change values, then write them back into the same preset
@@ -448,7 +448,7 @@ class TestGuiBasics(GuiTestCase):
         app.refresh_plan()
         app.preset_update("mein-preset")
         updated = presets.get_preset("mein-preset")
-        self.assertEqual(updated.content.columns, 1)
+        self.assertEqual(updated.content.columns, 0)
         self.assertEqual(updated.sheet.paper, "A6")
         self.assertIn("Preset saved", app.var_status.get())
 
@@ -469,7 +469,7 @@ class TestGuiBasics(GuiTestCase):
             app.preset_update("zine-a4")
         self.assertTrue(presets.is_builtin("zine-a4"))
         self.assertIn("zine-a4", presets.user_presets())
-        self.assertEqual(presets.get_preset("zine-a4").content.columns, 4)
+        self.assertEqual(presets.get_preset("zine-a4").content.columns, 0)
 
     def test_preset_update_on_builtin_can_be_cancelled(self):
         app = self.make_app()
@@ -480,6 +480,7 @@ class TestGuiBasics(GuiTestCase):
     def test_preset_import_export(self):
         app = self.make_app()
         with tempfile.TemporaryDirectory() as tmp:
+            app._on_preset_select("format")
             share = Path(tmp) / "presets.json"
             app.forms["Layout"].vars["content.columns"].set("2")
             app.refresh_plan()
@@ -575,6 +576,7 @@ class TestGuiBasics(GuiTestCase):
         app.refresh_plan()
         app.set_lock("content.columns")
         app.preset_apply("a7-booklet-a4")
+        app.preset_apply("a4-3column")
         # preset won for everything else …
         self.assertEqual(app.job.mode, "booklet")
         self.assertEqual(app.job.sheet.paper, "A4")
@@ -703,7 +705,7 @@ class TestGuiBasics(GuiTestCase):
     def test_counted_page_count_survives_the_form(self):
         """The count must not be clobbered by the form field that carries it.
 
-        `sheet.pages_per_sheet_preview` writes `_preview_pages` back on every `_collect()`,
+        `sheet.pages_per_sheet_preview` writes the session count back on every `_collect()`,
         so a counted value has to reach the widget as well — otherwise the next plan
         silently restores the field's old default.
         """
@@ -711,25 +713,24 @@ class TestGuiBasics(GuiTestCase):
         app.add_input(str(SAMPLE))
         app._pages_counted(7, "gezaehlt", app._pages_fingerprint())
         app.refresh_plan()
-        self.assertEqual(app.job.__dict__.get("_preview_pages"), 7)
+        self.assertNotIn("_preview_pages", vars(app.job))
+        self.assertEqual(app.session.preview_pages, 7)
         self.assertIn("Plan with 7 pages (counted)", app.text_info.get("1.0", "end"))
-        self.assertEqual(app._pages_source, "counted")
+        self.assertEqual(app.session.pages_source, "counted")
 
     def test_a_manual_page_count_is_not_overwritten(self):
-        from mdprint.tui import fields as F
         app = self.make_app()
         app.add_input(str(SAMPLE))
         app._pages_counted(7, "gezaehlt", app._pages_fingerprint())
         app.refresh_plan()
-        # as if typed into the field: job *and* widget carry the number
-        F.set_value(app.job, "sheet.pages_per_sheet_preview", 21)
-        app.forms_refresh()
+        app.forms["Sheet"].vars["sheet.pages_per_sheet_preview"].set("21")
+        app.refresh_plan()
         app._count_pages_now()                        # the automatic path again
         self.assertFalse(app._counting, "a manual value must stop the auto count")
         app.refresh_plan()
-        self.assertEqual(app.job.__dict__.get("_preview_pages"), 21,
+        self.assertEqual(app.session.preview_pages, 21,
                          "a hand-typed page count must win")
-        self.assertEqual(app._pages_source, "typed by hand")
+        self.assertEqual(app.session.pages_source, "typed by hand")
         self.assertIn("Plan with 21 pages (typed by hand)", app.text_info.get("1.0", "end"))
 
     def test_the_count_is_only_started_once_per_settings(self):
@@ -834,7 +835,7 @@ class TestGuiBasics(GuiTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             app = self.make_app(inputs=[str(SAMPLE)])
             app.forms["Output"].vars["output_dir"].set(tmp)
-            app.forms["Style"].vars["css.style_dir"].set(str(FIXTURES / "styles"))
+            app.forms["Output"].vars["css.style_dir"].set(str(FIXTURES / "styles"))
             app.forms["Style"].vars["css.style_id"].set("t-plain")
             app.var_mode.set("pages")
             app.on_mode_change()
@@ -1076,12 +1077,11 @@ class TestGuiBasics(GuiTestCase):
         self.assertEqual(app.job.sheet.guides_overlay, "all")
         self.assertEqual(app.forms["Sheet"].vars["sheet.guides_overlay"].get(), "all")
         self.assertIn("into the PDF (all)", app.log.text.get("1.0", "end"))
-        # the field name is part of the shared option table, so the TUI has it too
         self.assertIn("sheet.guides_overlay", F.FIELDS_BY_KEY)
         # a preset that carries a level syncs the dropdown back
         job = presets.default_job()
         job.sheet.guides_overlay = "area+columns"
-        presets.save_preset("mit-hilfslinien", job)
+        presets.save_preset("mit-hilfslinien", job, "output")
         app.preset_apply("mit-hilfslinien")
         self.assertEqual(app.preview.pdf_guides_level(), "area+columns")
         self.assertEqual(app.forms["Sheet"].vars["sheet.guides_overlay"].get(), "area+columns")
@@ -1194,8 +1194,8 @@ class TestGuiBasics(GuiTestCase):
             # job attribute would be overwritten by the next _collect())
             app.forms["Output"].vars["output_dir"].set(tmp)
             app.forms["Layout"].vars["content.columns"].set("1")
-            app.job.css.style_dir = str(FIXTURES / "styles")
-            app.job.css.style_id = "t-plain"
+            app.forms["Output"].vars["css.style_dir"].set(str(FIXTURES / "styles"))
+            app.forms["Style"].vars["css.style_id"].set("t-plain")
             app.style = None                 # let check.run resolve the fixture style
             app._collect()
             app.action_check()
@@ -1289,7 +1289,7 @@ class TestGuiBuild(GuiTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             app = self.make_app(inputs=[str(SAMPLE)])
             app.forms["Output"].vars["output_dir"].set(tmp)
-            app.forms["Style"].vars["css.style_dir"].set(str(FIXTURES / "styles"))
+            app.forms["Output"].vars["css.style_dir"].set(str(FIXTURES / "styles"))
             app.forms["Style"].vars["css.style_id"].set("t-plain")
             app.var_mode.set("pages")
             app.on_mode_change()
@@ -1334,7 +1334,7 @@ class TestGuiBuild(GuiTestCase):
                 tempfile.TemporaryDirectory() as tmp:
             app = self.make_app(inputs=[str(SAMPLE)])
             app.forms["Output"].vars["output_dir"].set(tmp)
-            app.forms["Style"].vars["css.style_dir"].set(str(FIXTURES / "styles"))
+            app.forms["Output"].vars["css.style_dir"].set(str(FIXTURES / "styles"))
             app.forms["Style"].vars["css.style_id"].set("t-plain")
             app._collect()          # the edits are job values now — the worker captures the job
             app.var_auto.set(True)
@@ -1366,6 +1366,23 @@ class BuildWorkerSnapshotTest(GuiTestCase):
     test is which job the worker sees, not what the renderer does with it.
     """
 
+    def test_combine_uses_the_inputs_at_the_time_of_the_click(self):
+        app = self.make_app(inputs=[str(SAMPLE)])
+        app.forms["Output"].vars["combine"].set(True)
+        with tempfile.TemporaryDirectory() as tmp:
+            second = Path(tmp) / "second.md"
+            second.write_text("# Second", encoding="utf-8")
+            app.add_input(str(second))
+            with mock.patch("mdprint.gui.build_ctl.threading.Thread") as thread:
+                app.action_build()
+            app.job.inputs.clear()
+            worker = thread.call_args.kwargs
+            with mock.patch.object(gui_app.pipeline, "build_file") as build:
+                worker["target"](*worker["args"])
+                build.assert_called_once()
+                self.assertEqual(build.call_args.args[0].inputs, [str(SAMPLE), str(second)])
+                self.assertIn("_gesamt_", build.call_args.kwargs["base"])
+
     def test_build_worker_keeps_inputs_and_output_dir(self):
         from mdprint import pipeline
         seen: dict = {}
@@ -1382,7 +1399,10 @@ class BuildWorkerSnapshotTest(GuiTestCase):
         app.forms["Output"].vars["output_dir"].set(str(FIXTURES))
         app._collect()
         with mock.patch.object(gui_app.pipeline, "build_file", fake_build):
-            app._build_worker()
+            with mock.patch("mdprint.gui.build_ctl.threading.Thread") as thread:
+                app.action_build()
+                worker = thread.call_args.kwargs
+                worker["target"](*worker["args"])
         self.assertEqual(seen.get("inputs"), [str(SAMPLE)],
                          "the worker lost the input list")
         self.assertEqual(seen.get("output"), str(FIXTURES),
@@ -1403,7 +1423,10 @@ class BuildWorkerSnapshotTest(GuiTestCase):
         app = self.make_app(inputs=[str(SAMPLE)])
         app._collect()
         with mock.patch.object(gui_app.pipeline, "build_file", fake_build):
-            app._build_worker()
+            with mock.patch("mdprint.gui.build_ctl.threading.Thread") as thread:
+                app.action_build()
+                worker = thread.call_args.kwargs
+                worker["target"](*worker["args"])
         self.assertIs(seen.get("same_object"), False,
                       "the build worker ran on the live job the UI keeps editing")
 
@@ -1425,6 +1448,7 @@ class TestGuiThemeRepaint(GuiTestCase):
         app = self.make_app()
         app.var_mode.set("booklet")
         app.on_mode_change()
+        app.refresh_plan()
         self.assertIsNotNone(app.map.plan, "the map must have drawn something")
 
         with mock.patch.object(theme, "remember"):   # never write the real preference

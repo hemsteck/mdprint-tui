@@ -57,6 +57,8 @@ def _run_with_watchdog(self, result=None):
         return _original_run(self, result)
     finally:
         watchdog.cancel()
+        # Release the callback and its test case on this thread before Tk teardown.
+        watchdog.join()
 
 
 _unittest.TestCase.run = _run_with_watchdog

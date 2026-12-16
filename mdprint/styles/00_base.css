@@ -3,7 +3,7 @@
    ----------------------------------------------------------------------------
    * No @page rule here: the generator injects an exact literal @page block
      (CSS variables are not allowed in @page descriptors by Chromium).
-   * All tunable geometry/typography is a --mdp-* custom property so the TUI can
+   * All tunable geometry/typography is a --mdp-* custom property so the GUI can
      override it without editing this file.
    * Selectable styles must only set variables in :root and add their own
      decoration rules.  See CONTRACT.md.

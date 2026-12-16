@@ -74,8 +74,8 @@ class GuiReworkTest(unittest.TestCase):
             time.sleep(0.01)
 
     # ---- item 2: preset strips on the Print set-up tabs
-    def test_each_print_tab_has_a_from_preset_strip(self):
-        self.assertEqual(list(self.app.preset_strips), ["Sheet", "Output"])
+    def test_only_the_imposition_tab_has_a_preset_strip(self):
+        self.assertEqual(list(self.app.preset_strips), ["Sheet"])
         for strip in self.app.preset_strips.values():
             self.assertTrue(strip.names, "the combobox lists the print set-up presets")
             self.assertFalse(strip.lbl.cget("text"))
@@ -86,6 +86,8 @@ class GuiReworkTest(unittest.TestCase):
         strip = self.app.preset_strips["Sheet"]
         strip.cmb.set("a4-1sheet")
         strip._picked()
+        self.assertEqual(self.app.job.sheet.paper, "A5")
+        self.app.preset_apply()
         self.pump()
         self.assertEqual(self.app.job.sheet.paper, "A4", "the applied preset wins")
         self.assertFalse(self.app.preset_strips["Sheet"].lbl.cget("text"),

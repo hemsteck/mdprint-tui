@@ -157,8 +157,8 @@ class OverlayLevelTest(unittest.TestCase):
         self.assertEqual(overlay.level("rulers+area"), "area+rulers")
 
     def test_choices_match_the_option_table(self):
-        """The GUI/TUI option list must offer exactly the levels the module knows."""
-        from mdprint.tui import fields as F
+        """The GUI option list must offer exactly the levels the module knows."""
+        from mdprint import fields as F
         field = F.FIELDS_BY_KEY["sheet.guides_overlay"]
         self.assertEqual(field.kind, "enum")
         self.assertEqual(tuple(field.choices), overlay.OVERLAY_CHOICES)

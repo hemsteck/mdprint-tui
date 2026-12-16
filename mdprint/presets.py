@@ -1,28 +1,12 @@
-"""Preset store: built-in presets plus editable user presets.
-
-A preset carries **one kind** of settings:
-
-``output``  the print set-up — mode, paper, imposition, marks, files
-``format``  the look — columns, typography, margins, CSS
-
-so an output preset and a format preset can be combined freely: pick "A7 booklet on A4"
-and independently any look.  ``both`` is accepted for presets written before the split
-(they are applied wholly, exactly as before).
-
-A preset never carries the machine-specific parts: the input file list and the output
-folder stay with the session.
-
-Built-in presets ship in :mod:`mdprint.spec` and are read-only; user presets live in
-``%LOCALAPPDATA%/mdprint/presets.json`` (or ``~/.mdprint/presets.json``) and may
-shadow a built-in of the same name.  The GUI can apply, update, rename, delete,
-import and export them.
-"""
+"""Read independent imposition and style recipes, including legacy mixed stores."""
 from __future__ import annotations
 
 import json
 import os
+import tempfile
 from pathlib import Path
 
+from .preset_scope import compose, entries, owner, project
 from .spec import (
     MODE_PRESETS,
     PRESET_ALIASES,
@@ -31,18 +15,8 @@ from .spec import (
     Job,
 )
 
-STORE_VERSION = 2
-# Fields a preset may carry at all.
-JOB_FIELDS = ("mode", "style_id", "content", "sheet", "css", "renderer", "keep_html",
-              "name_suffix", "combine")
-# Fields that stay with the session and are never taken from a preset.
+STORE_VERSION = 3
 SESSION_FIELDS = ("inputs", "output_dir", "open_after")
-# Which part of a job each kind owns (a preset of that kind only ever touches these).
-KIND_PARTS = {
-    "output": ("mode", "sheet", "renderer", "keep_html", "name_suffix", "combine"),
-    # `style_id` is the job-wide style fallback next to `css.style_id`: the look owns both
-    "format": ("content", "css", "style_id"),
-}
 #: how a preset marks its kind inside the store
 KIND_KEY = "kind"
 KIND_ATTR = "_preset_kind"
@@ -117,94 +91,78 @@ def default_job() -> Job:
 
 # --------------------------------------------------------------------------- kinds
 def kind_of(blob: dict | None = None, name: str = "", job: Job | None = None) -> str:
-    """The kind of a preset: declared first, then the built-in table, then inferred.
-
-    Legacy presets carry no marker; they are classified by what they contain, and a
-    preset that mixes both groups stays ``both`` (applied wholly, as before).
-    """
-    if isinstance(blob, dict):
-        declared = str(blob.get(KIND_KEY, "") or "").strip().lower()
-        if declared in PRESET_KINDS:
-            return declared
-    if name and name in PRESET_KIND:
-        return PRESET_KIND[name]
+    """Legacy unmarked entries are inferred from their actual fields, even for shadows."""
     if job is not None:
-        declared = str(job.__dict__.get(KIND_ATTR, "") or "").strip().lower()
-        if declared in PRESET_KINDS:
+        declared = getattr(job, KIND_ATTR, None)
+        if declared:
             return declared
-        blob = job.to_dict()
-    if not isinstance(blob, dict):
-        return "both"
-    carries_out = any(part in blob for part in KIND_PARTS["output"])
-    carries_fmt = any(part in blob for part in KIND_PARTS["format"])
-    if carries_out and carries_fmt:
-        return "both"
-    if carries_fmt:
-        return "format"
-    return "output" if carries_out else "both"
+    if blob is not None:
+        declared = blob.get(KIND_KEY)
+        if declared in (*PRESET_KINDS, "both"):
+            return declared
+        kinds = {owner(key) for key, _ in entries(blob)} - {"job"}
+        return kinds.pop() if len(kinds) == 1 else "both"
+    return PRESET_KIND.get(name, "both")
 
 
-def parts_for(kind: str | None) -> tuple[str, ...]:
-    """Job parts a kind may touch (empty = everything, i.e. a "both" preset)."""
-    return KIND_PARTS.get(str(kind or "").strip().lower(), ())
-
-
-# --------------------------------------------------------------------------- capture/apply
 def capture(job: Job, kind: str | None = None) -> Job:
-    """Copy of a job without the session fields — what a preset stores.
-
-    With a `kind`, only that group of settings is kept.
-    """
-    data = {k: v for k, v in job.to_dict().items() if k not in SESSION_FIELDS}
-    parts = parts_for(kind)
-    if parts:
-        data = {k: v for k, v in data.items() if k in parts}
+    """Snapshot for a worker or capture one side of a recipe."""
+    data = project(job, kind) if kind else job.to_dict()
+    for key in SESSION_FIELDS:
+        data.pop(key, None)
     copy = Job.from_dict(data)
-    copy.__dict__[KIND_ATTR] = kind or job.__dict__.get(KIND_ATTR) or kind_of(job=job)
+    if kind:
+        setattr(copy, KIND_ATTR, kind)
+        if hasattr(job, "_preset_fields"):
+            copy.__dict__["_preset_fields"] = frozenset(key for key, _ in entries(data))
     return copy
 
 
 def as_blob(job: Job, kind: str | None = None) -> dict:
-    """Serialisable preset body: session fields out, one kind's settings only.
-
-    The filter has to run on the *result*: a Job always carries every section (an
-    unfilled one simply has defaults), so dropping keys from the input dict would leave
-    the blob looking complete while the kind marker said "format".
-    """
-    effective = kind or job.__dict__.get(KIND_ATTR) or kind_of(job=job)
-    blob = {k: v for k, v in capture(job).to_dict().items() if k not in SESSION_FIELDS}
-    parts = parts_for(effective)
-    if parts:
-        blob = {k: v for k, v in blob.items() if k in parts}
-    blob[KIND_KEY] = effective
-    return blob
+    kind = kind or kind_of(job=job)
+    if kind == "both":
+        # Preserve the original mixed entry on unrelated saves and exports.
+        if "_legacy_blob" not in job.__dict__:
+            raise ValueError("Choose imposition or style for a working job")
+        return job.__dict__["_legacy_blob"]
+    return {**project(job, kind), KIND_KEY: kind}
 
 
-def apply_to_job(job: Job, preset: Job, kind: str | None = None) -> Job:
-    """Copy a preset into `job`; `kind` limits it to one group of settings.
+def apply_to_job(job: Job, preset: Job, kind: str | None = None, *, locks=()) -> Job:
+    declared = kind_of(job=preset)
+    if kind and declared not in ("both", kind):
+        raise ValueError(f"Expected {kind_text(kind)}, got {kind_text(declared)}")
+    return compose(job, preset, kind or declared, locks)[0]
 
-    Session fields (inputs, output folder, open-after) always stay with the job, and so
-    does the other group when a kind is given — that is what makes an output preset and
-    a format preset combinable.
-    """
-    keep = {k: getattr(job, k) for k in SESSION_FIELDS}
-    effective_kind = kind or preset.__dict__.get(KIND_ATTR) or kind_of(job=preset)
-    parts = parts_for(effective_kind)
-    if parts:
-        merged = job.to_dict()
-        source = preset.to_dict()
-        for part in parts:
-            if part in source:
-                merged[part] = source[part]
-        new = Job.from_dict(merged)
+
+def selected(job: Job, imposition: str = "", format_preset: str = "") -> Job:
+    for kind, name in (("output", imposition), ("format", format_preset)):
+        if name:
+            job = apply_to_job(job, get_preset(name), kind)
+    return job
+
+
+def _decode(data: dict) -> Job:
+    kind = kind_of(data)
+    job = Job.from_dict(data)
+    actual = dict(entries(job.to_dict()))
+    supplied = {key for key, _ in entries(data) if key in actual and owner(key) != "job"}
+    if kind in PRESET_KINDS:
+        # Some version 2 output recipes had headers and other formatting in their
+        # sheet fields. Retain the authored values in the style picker as well.
+        defaults = dict(entries(Job().to_dict()))
+        crossover = {key for key in supplied if owner(key) != kind
+                     and actual[key] != defaults[key]}
+        if crossover:
+            supplied = {key for key in supplied if owner(key) == kind} | crossover
+            kind = "both"
+    job.__dict__["_preset_fields"] = frozenset(supplied)
+    if kind == "both":
+        job.__dict__["_legacy_blob"] = data
     else:
-        new = Job.from_dict(preset.to_dict())
-    for k, v in keep.items():
-        setattr(new, k, v)
-    new.inputs = list(keep["inputs"] or [])
-    # NOTE: the preset kind is deliberately *not* copied onto the job — it describes a
-    # stored preset, and a working job that remembered it would mislabel the next save
-    return new
+        job = capture(job, kind)
+    setattr(job, KIND_ATTR, kind)
+    return job
 
 
 # --------------------------------------------------------------------------- store
@@ -218,14 +176,13 @@ def _read_store() -> dict[str, Job]:
         return {}
     entries = raw.get("presets", raw) if isinstance(raw, dict) else {}
     out: dict[str, Job] = {}
-    for name, data in (entries or {}).items():
+    for name, data in (entries.items() if isinstance(entries, dict) else ()):
         if isinstance(data, dict):
             try:
-                job = Job.from_dict(data)
+                job = _decode(data)
             except Exception as exc:            # a corrupt blob must not kill the store …
                 LAST_SKIPPED.append((str(name), str(exc)))
                 continue
-            job.__dict__[KIND_ATTR] = kind_of(data, name)
             out[name] = job
     return out
 
@@ -235,8 +192,19 @@ def _write_store(presets: dict[str, Job]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"version": STORE_VERSION,
                "presets": {name: as_blob(job) for name, job in presets.items()}}
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-                    encoding="utf-8")
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     prefix=".presets-", delete=False) as file:
+        pending = Path(file.name)
+        try:
+            file.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        except Exception:
+            file.close()
+            pending.unlink(missing_ok=True)
+            raise
+    try:
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
     return path
 
 
@@ -256,17 +224,16 @@ def builtin_presets() -> dict[str, Job]:
 def all_presets(kind: str | None = None) -> dict[str, Job]:
     """Built-ins first, user presets overriding by name; optionally one kind only.
 
-    A ``both`` preset (written before the split) shows up in every list, because it
-    really does set both groups.
+    A legacy mixed preset appears in both lists with the selected scope.
     """
     merged = builtin_presets()
     merged.update(_read_store())
     # a legacy alias resolves to its canonical name instead of showing as a duplicate
-    for alias, canonical in PRESET_ALIASES.items():
+    for alias in PRESET_ALIASES:
         merged.pop(alias, None)
     if kind:
         want = str(kind).strip().lower()
-        merged = {n: j for n, j in merged.items()
+        merged = {n: capture(j, want) for n, j in merged.items()
                   if kind_of(job=j, name=n) in (want, "both")}
     return dict(sorted(merged.items()))
 
@@ -293,6 +260,14 @@ def save_preset(name: str, job: Job, kind: str | None = None) -> Path:
     if not name:
         raise ValueError("preset name must not be empty")
     presets = user_presets()
+    kind = kind or kind_of(job=job)
+    if kind not in PRESET_KINDS:
+        raise ValueError("Choose imposition or style when saving a preset")
+    existing = kind_of(job=presets.get(name), name=name)
+    if name in presets and existing == "both":
+        raise ValueError("Use Save as with a new name to preserve this mixed preset")
+    if existing not in (kind, "both"):
+        raise ValueError("This name belongs to the other preset group")
     presets[name] = capture(job, kind)
     return _write_store(presets)
 
@@ -338,17 +313,18 @@ def import_presets(path: str | Path, *, overwrite: bool = True) -> list[str]:
     entries = data.get("presets", data) if isinstance(data, dict) else {}
     presets = user_presets()
     touched: list[str] = []
-    for name, blob in (entries or {}).items():
+    if not isinstance(entries, dict):
+        raise ValueError("Expected a mapping of preset names to settings")
+    for name, blob in entries.items():
         if not isinstance(blob, dict):
             continue
         if name in presets and not overwrite:
             continue
         try:
-            job = Job.from_dict(blob)
+            job = _decode(blob)
         except Exception as exc:                # … but it must not vanish without a word
             LAST_SKIPPED.append((str(name), str(exc)))
             continue
-        job.__dict__[KIND_ATTR] = kind_of(blob, name)
         presets[name] = job
         touched.append(name)
     if touched:
@@ -375,6 +351,5 @@ def describe(name: str, preset: Job) -> str:
     if kind == "format":
         return (f"{columns_text(content.columns):15} {origin:8} "
                 f"{kind_text(kind):11} style {preset.css.style_id or 'catalogue default'}")
-    return (f"{preset.mode:10} {sheet.paper.upper():5} {sheet.orientation:9} "
-            f"{columns_text(content.columns):15}"
-            f"{', duplex' if sheet.duplex else ''} · {origin} · {kind_text(kind)}")
+    return (f"{preset.mode:10} {sheet.paper.upper():5} {sheet.orientation:9}"
+            f"{' · duplex' if sheet.duplex else ''} · {origin} · {kind_text(kind)}")

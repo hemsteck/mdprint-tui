@@ -1,7 +1,7 @@
 """The option surface: grouping, the new CSS/layout settings, and the sliders.
 
-Three things must hold for a setting to be real: it exists in the field table (so both front
-ends and the CLI show it), it round-trips through the widget value into the job, and it
+Three things must hold for a setting to be real: it exists in the field table (so the desktop,
+CLI and HTTP service share it), it round-trips through the widget value into the job, and it
 reaches the stylesheet as a variable.  None of the three is checked by a screenshot.
 """
 from __future__ import annotations
@@ -32,6 +32,7 @@ from mdprint import (
     proof,
     spec,
 )
+from mdprint import fields as F
 from mdprint import spread as spreadlib
 from mdprint.colour import contrast_ratio
 from mdprint.gui import app as gui_app
@@ -39,7 +40,6 @@ from mdprint.gui import preview_ctl, theme, widgets
 from mdprint.gui.widgets import FormGrid
 from mdprint.paper import PT_PER_MM
 from mdprint.styles import get_style
-from mdprint.tui import fields as F
 from tests.speed import slow
 from tests.test_gui import SAMPLE, GuiTestCase
 
@@ -79,7 +79,8 @@ class GroupingTest(unittest.TestCase):
     def test_a_field_lives_in_exactly_one_section(self):
         for field in F.FIELDS:
             self.assertIn(field.tab, F.SECTIONS, field.key)
-            self.assertEqual(field.group, F.SECTION_GROUP[field.tab], field.key)
+            self.assertIn(field.group, ("format", "output", "job"), field.key)
+            self.assertIn(field, F.fields_of_section(field.tab))
 
     def test_the_look_settings_are_grouped_by_element(self):
         """The knob for an element sits with that element, not in one flat "Scaling" list."""
@@ -597,7 +598,7 @@ class LivePaneTest(GuiTestCase):
         queued = []
         while not app._queue.empty():
             queued.append(app._queue.get_nowait())
-        kind, payload = next(((k, p) for k, p in queued if k == "auto_sample"),
+        kind, payload = next(((k, p) for k, p, *_ in queued if k == "auto_sample"),
                              ("", None))
         self.assertEqual(kind, "auto_sample")
         pdf, _seconds, note = payload
@@ -1102,6 +1103,11 @@ class ReadabilityAuditTest(GuiTestCase):
                     and "dark" in node.name):
                 lines.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
         return lines
+
+    def test_change_badge_is_readable_against_its_fill(self):
+        from mdprint.gui.preview import CHANGE_INK, CHANGE_MARKER, SEARCH_SHADE
+        self.assertGreaterEqual(contrast_ratio(CHANGE_INK, CHANGE_MARKER), self.MINIMUM)
+        self.assertGreaterEqual(contrast_ratio("#000000", SEARCH_SHADE), self.MINIMUM)
 
     def test_no_light_ink_is_unreadable_on_paper(self):
         """Every ink literal outside the dark-theme block clears MINIMUM on white or the log."""

@@ -23,10 +23,10 @@ sys.path.insert(0, str(ROOT))
 
 import tkinter as tk  # noqa: E402
 
+from mdprint import fields as F  # noqa: E402
 from mdprint import presets  # noqa: E402
 from mdprint.gui.app import MdprintGui  # noqa: E402
 from mdprint.gui.widgets import FormGrid  # noqa: E402
-from mdprint.tui import fields as F  # noqa: E402
 from tests.test_gui import GuiTestCase  # noqa: E402
 
 _APP = None
@@ -146,7 +146,7 @@ class FormFilterTest(FilterTestCase):
         self.assertEqual(self.visible(), {"content.body_size_pt"})
 
     def test_a_word_from_the_help_finds_its_row(self):
-        key = F.fields_of_tab(self.section)[0].key
+        key = F.fields_of_section(self.section)[0].key
         word = re.findall(r"[a-z]{6,}", self.form.hints[key])[0]
         shown, _total = self.form.filter_rows(word)
         self.assertGreaterEqual(shown, 1)

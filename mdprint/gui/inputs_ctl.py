@@ -11,7 +11,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 from .. import cache as cachelib
-from .. import pipeline, presets
+from .. import presets
 from ..spec import Job
 from ._state import GuiState
 
@@ -53,43 +53,60 @@ class InputsMixin(GuiState):
             self.log.write(f"added: {p.name}")
             self._schedule_plan(immediate=True)
 
-
-
     def remove_inputs(self) -> None:
-        for index in sorted(self.list_inputs.curselection(), reverse=True):
+        selected = self.list_inputs.curselection()
+        for index in reversed(selected):
             del self.job.inputs[index]
             self.list_inputs.delete(index)
+        if selected:
+            self._schedule_plan(immediate=True)
 
     # ------------------------------------------------------------------ modes
     def on_mode_change(self) -> None:
+        if not self._valid():
+            self.var_mode.set(self.job.mode)
+            return
         self._collect()
         self.job.mode = self.var_mode.get()
         self.apply_mode_defaults()
 
     def apply_mode_defaults(self) -> None:
-        """Switching the mode loads the matching preset completely."""
+        """Mode changes replace only the physical layout."""
         preset_name = {
             "pages": "a4-1sheet", "booklet": "a7-booklet-a4", "nup": "nup-4-handout",
             "zine": "zine-a4", "pocketfold": "pocketfold-a4",
         }.get(self.job.mode)
         if not preset_name:
+            self._schedule_plan(immediate=True)
             return
-        chosen = presets.get_preset(preset_name)
-        locked = self._locked_text()
-        self.job = self._bind_job(presets.apply_to_job(self.job, chosen))
-        self.job.mode = self.var_mode.get()
-        self.job.sheet.pages_per_sheet = pipeline.default_pages_per_sheet(self.job)
-        self.forms_refresh()
-        kept = self._apply_locks(locked)
-        self._last_preset = preset_name
-        self._refresh_presets(select=preset_name)
-        self._maybe_refresh_swatch(self.current_style_id())
-        if kept:
-            self.log.write(f"kept pinned: {', '.join(kept)}", "warn")
-        self._schedule_plan(immediate=True)
+        self.preset_apply(preset_name, "output")
 
-    # ------------------------------------------------------------------ form
+    def _valid(self):
+        for form in self.forms.values():
+            if form.errors:
+                key, error = next(iter(form.errors.items()))
+                self.var_status.set(f"{key} · {error}")
+                return False
+        return True
+
+    def explain_setting(self, key):
+        from ..fields import FIELDS_BY_KEY
+        from ..setting_info import explain
+        if not self._valid():
+            return
+        field = FIELDS_BY_KEY[key]
+        name = self._applied.get(field.group, "") if key not in self.locks else ""
+        try:
+            value, layer, _ = explain(self._collect(), key, name, self.session)
+        except Exception as exc:
+            messagebox.showerror(field.label, str(exc), parent=self.winfo_toplevel())
+            return
+        messagebox.showinfo(field.label, f"{key}\n\nValue in force   {value}\n"
+                            f"Decided by   {layer}\n\n{field.help}", parent=self.winfo_toplevel())
+
     def _collect(self) -> Job:
+        if not self._valid():
+            return self.job
         for form in self.forms.values():
             form.read()
         self.job.mode = self.var_mode.get()
@@ -127,12 +144,13 @@ class InputsMixin(GuiState):
     # ------------------------------------------------------------------ locks
     def _on_lock_changed(self, key: str, locked: bool) -> None:
         """A field was pinned/released: sync every tab, persist, report."""
-        merged: set[str] = set()
-        for form in self.forms.values():
-            merged |= form.locks
-        self.locks = merged
+        if locked:
+            self.locks.add(key)
+        else:
+            self.locks.discard(key)
         for form in self.forms.values():
             form.set_locks(self.locks)
+        self._update_comparison()
         presets.save_locks(self.locks)
         self._refresh_lock_label()
         self.log.write(("[pin] " if locked else "[released] ") + key +
@@ -161,26 +179,11 @@ class InputsMixin(GuiState):
         self.locks = set()
         for form in self.forms.values():
             form.set_locks(self.locks)
+        self._update_comparison()
         presets.save_locks(self.locks)
         self._refresh_lock_label()
         self.log.write("All locks released — presets overwrite every value again.",
                        "warn")
-
-    def _locked_text(self) -> dict[str, str]:
-        """Raw text of all pinned fields, taken from the widgets as shown."""
-        text: dict[str, str] = {}
-        for form in self.forms.values():
-            text.update(form.lock_text())
-        return text
-
-    def _apply_locks(self, text: dict[str, str]) -> list[str]:
-        """Put pinned values back after a preset was applied. Returns the keys."""
-        if not text:
-            return []
-        for form in self.forms.values():
-            form.set_text(text)
-        self._collect()
-        return sorted(text)
 
     # ------------------------------------------------------------------ cache
     def _cache_prune_quiet(self) -> None:

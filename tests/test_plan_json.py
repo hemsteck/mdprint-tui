@@ -1,10 +1,10 @@
-"""The plan in every front end — `plan --json`, the served `/plan.json`, the GUI summary line
-and the TUI one-liner — all produced by one implementation (`mdprint.planinfo`).
+"""The plan in every front end — `plan --json`, the served `/plan.json`, and the GUI
+summary line — all produced by one implementation (`mdprint.planinfo`).
 
 The point of the plan is that it needs no render: seeing how many sheets, which cells, how
 many blank slots and, above all, which warnings a setting would cause must not cost seconds
 of Chromium.  These tests pin that: the CLI and `serve` share one dict shape, the plan carries
-the same warnings a build would report, and the GUI/TUI show the one-line summary under the map.
+the same warnings a build would report, and the GUI shows the one-line summary under the map.
 """
 from __future__ import annotations
 
@@ -197,35 +197,6 @@ class GuiPlanSummaryTest(_EnvMixin):
         self.assertTrue(labels, "the warnings must be visible under the summary")
         text = " ".join(str(lbl.cget("text")) for lbl in labels)
         self.assertIn(MISSING, text)
-
-
-# --------------------------------------------------------------------------- the TUI
-def _have_textual() -> bool:
-    try:
-        import textual  # noqa: F401
-        return True
-    except Exception:
-        return False
-
-
-@unittest.skipUnless(_have_textual(), "textual not installed")
-class TuiPlanSummaryTest(_EnvMixin, unittest.IsolatedAsyncioTestCase):
-    async def test_the_map_carries_the_one_liner(self):
-        from mdprint.tui.app import MdprintApp
-        app = MdprintApp(inputs=[str(SAMPLE)])
-        async with app.run_test(size=(200, 60)) as pilot:
-            await pilot.pause()
-            self.assertRegex(app.summary_text, f"^{SUMMARY_RE}$")
-            self.assertIn(app.summary_text, app.map_text)
-
-    async def test_a_bad_font_is_listed_with_the_map(self):
-        from mdprint.tui.app import MdprintApp, _wid
-        app = MdprintApp(inputs=[str(SAMPLE)])
-        async with app.run_test(size=(200, 60)) as pilot:
-            await pilot.pause()
-            app.query_one("#" + _wid("content.body_font")).value = MISSING
-            await pilot.pause(0.4)             # let the debounced replan fire
-            self.assertIn(MISSING, app.map_text)
 
 
 if __name__ == "__main__":

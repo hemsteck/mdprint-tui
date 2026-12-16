@@ -1,0 +1,404 @@
+"""Generate searchable Qt settings from the shared field table."""
+from pathlib import Path
+
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QCompleter,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import fields, presets
+from ..preset_scope import compose
+from ..setting_info import explain
+from ..spec import MODES, Job
+from ..styles import load_styles
+from ..validation import parse_entry
+
+GROUPS = {"output": "Imposition", "format": "Style", "job": "Output"}
+COMMON = frozenset("""
+mode sheet.paper sheet.orientation sheet.pages_per_sheet sheet.duplex sheet.flip
+sheet.guides sheet.bleed_mm sheet.crop_marks content.columns content.body_size_pt
+content.margin_mm css.style_id content.leading sheet.page_numbers sheet.running_head
+output_dir renderer combine name_suffix sheet.reader_pdf
+""".split())
+MODE_LAYOUTS = {"pages": "a4-1sheet", "booklet": "a7-booklet-a4", "nup": "nup-4-handout",
+                "zine": "zine-a4", "pocketfold": "pocketfold-a4"}
+MODE = fields.Field("mode", "Layout mode", "enum", MODES, "How pages are placed on sheets.")
+
+
+class SettingRow(QWidget):
+    changed = Signal(str, object)
+    pin_changed = Signal(str, bool)
+    explain_requested = Signal(str)
+
+    def __init__(self, field):
+        super().__init__()
+        self.field = field
+        self.setToolTip(field.help)
+        field_name = QLabel(field.label)
+        field_name.setWordWrap(True)
+        self.pin = QToolButton()
+        self.pin.setText("Pin")
+        self.pin.setCheckable(True)
+        self.pin.setAccessibleName(f"Pin {field.label}")
+        self.pin.setToolTip("Keep this value when applying a preset")
+        self.pin.toggled.connect(lambda checked: self.pin_changed.emit(field.key, checked))
+        self.pin.setVisible(field.group != "job")
+        path = None
+        self.control: QCheckBox | QLineEdit | QComboBox | QPlainTextEdit
+        if field.kind == "bool":
+            self.control = QCheckBox()
+            self.control.toggled.connect(self._edited)
+        elif field.kind == "enum":
+            self.control = QComboBox()
+            self.control.addItems([str(choice) for choice in field.choices])
+            self.control.currentTextChanged.connect(self._edited)
+        elif field.kind == "multiline":
+            text = self.control = QPlainTextEdit()
+            text.setMaximumHeight(95)
+            text.textChanged.connect(lambda: self._edited(text.toPlainText()))
+        else:
+            self.control = QLineEdit()
+            self.control.textChanged.connect(self._edited)
+            if field.kind == "path":
+                path = QToolButton()
+                path.setText("…")
+                path.setAccessibleName(f"Browse for {field.label}")
+                path.clicked.connect(self._browse)
+        self.control.setAccessibleName(field.label)
+        self.control.setToolTip(field.help)
+        self.control.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.control.customContextMenuRequested.connect(self._menu)
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.control, 1)
+        if path:
+            row.addWidget(path)
+        row.addWidget(self.pin)
+        self.error = QLabel()
+        self.error.setObjectName("fieldError")
+        self.error.setWordWrap(True)
+        self.error.hide()
+        layout = QFormLayout(self)
+        layout.setContentsMargins(0, 2, 0, 2)
+        layout.addRow(field_name, holder)
+        layout.addRow(self.error)
+        field_name.setBuddy(self.control)
+
+    def _menu(self, pos):
+        menu = (self.control.createStandardContextMenu()
+                if isinstance(self.control, (QLineEdit, QPlainTextEdit)) else QMenu(self))
+        action = menu.addAction("Explain setting")
+        action.triggered.connect(lambda: self.explain_requested.emit(self.field.key))
+        menu.exec(self.control.mapToGlobal(pos))
+        menu.deleteLater()
+
+    def _browse(self):
+        if not isinstance(self.control, QLineEdit):
+            return
+        if self.field.key in {"css.extra_css_file"}:
+            value, _ = QFileDialog.getOpenFileName(self, self.field.label, self.control.text())
+        else:
+            value = QFileDialog.getExistingDirectory(self, self.field.label, self.control.text())
+        if value:
+            self.control.setText(value)
+
+    def _edited(self, value):
+        self.changed.emit(self.field.key, value)
+
+    def set_value(self, value, pinned):
+        text = "" if value is None else str(value)
+        with QSignalBlocker(self.control), QSignalBlocker(self.pin):
+            if isinstance(self.control, QCheckBox):
+                self.control.setChecked(bool(value))
+            elif isinstance(self.control, QComboBox):
+                if self.control.findText(text) == -1:
+                    self.control.addItem(text)
+                self.control.setCurrentText(text)
+            elif isinstance(self.control, QPlainTextEdit):
+                self.control.setPlainText(text)
+            else:
+                self.control.setText(text)
+            self.pin.setChecked(pinned)
+        self.set_error("")
+
+    def set_error(self, error):
+        self.error.setText(error)
+        self.error.setVisible(bool(error))
+        self.control.setProperty("invalid", bool(error))
+        self.control.style().unpolish(self.control)
+        self.control.style().polish(self.control)
+
+
+class SettingsPanel(QWidget):
+    job_changed = Signal()
+    title = Signal(str)
+
+    def __init__(self, job):
+        super().__init__()
+        self.job = job
+        self.locks = presets.load_locks()
+        self.style_dir = None
+        self.applied = {}
+        self.errors = {}
+        self.rows = {}
+        self.pickers = {}
+        self.summaries = {}
+        search = QLineEdit(placeholderText="Find a setting across all tabs")
+        search.setClearButtonEnabled(True)
+        search.textChanged.connect(self._filter)
+        self.search = search
+        self.advanced = QCheckBox("Show all settings")
+        self.advanced.toggled.connect(self._filter)
+        self.tabs = QTabWidget()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(search)
+        layout.addWidget(self.advanced)
+        layout.addWidget(self.tabs, 1)
+        for group, name in GROUPS.items():
+            body = QVBoxLayout()
+            tab = QWidget()
+            tab.setLayout(body)
+            if group != "job":
+                self._preset_picker(body, group)
+            frame = QWidget()
+            form = QVBoxLayout(frame)
+            form.setContentsMargins(8, 2, 8, 6)
+            for field in (MODE, *fields.FIELDS):
+                if field.group != group or field.key == "sheet.pages_per_sheet_preview":
+                    continue
+                row = SettingRow(field)
+                self.rows[field.key] = row
+                row.changed.connect(self._edit)
+                row.pin_changed.connect(self._pin)
+                row.explain_requested.connect(self._explain)
+                form.addWidget(row)
+            form.addStretch(1)
+            scroll = QScrollArea(widgetResizable=True)
+            scroll.setWidget(frame)
+            body.addWidget(scroll, 1)
+            self.tabs.addTab(tab, name)
+        self.refresh_catalog()
+        self.bind_job(job)
+        self._filter()
+
+    def _preset_picker(self, layout, group):
+        combo = QComboBox()
+        combo.setAccessibleName(f"{GROUPS[group]} preset")
+        combo.currentIndexChanged.connect(lambda: self._compare(group))
+        summary = QLabel("Choose a preset to compare.")
+        summary.setWordWrap(True)
+        apply = QPushButton("Apply")
+        apply.clicked.connect(lambda: self._apply(group))
+        detail = QPushButton("Details")
+        detail.clicked.connect(lambda: self._details(group))
+        save = QPushButton("Save preset…")
+        save.clicked.connect(lambda: self._save(group))
+        row = QHBoxLayout()
+        for widget in (apply, detail, save):
+            row.addWidget(widget)
+        layout.addWidget(combo)
+        layout.addWidget(summary)
+        layout.addLayout(row)
+        self.pickers[group] = combo
+        self.summaries[group] = summary
+
+    def refresh_catalog(self):
+        for group, combo in self.pickers.items():
+            prior = combo.currentText()
+            with QSignalBlocker(combo):
+                combo.clear()
+                combo.addItem("Select a preset", None)
+                for name, recipe in presets.all_presets(group).items():
+                    combo.addItem(name, recipe)
+                combo.setCurrentIndex(max(0, combo.findText(prior)))
+
+    def _filter(self, *_):
+        words = self.search.text().lower().split()
+        counts = dict.fromkeys(GROUPS, 0)
+        for key, row in self.rows.items():
+            f = row.field
+            matched = all(word in f"{key} {f.label} {f.help}".lower() for word in words)
+            shown = matched and bool(words or self.advanced.isChecked() or key in COMMON or key in self.errors)
+            row.setVisible(shown)
+            counts[f.group] += shown
+        for index, (group, title) in enumerate(GROUPS.items()):
+            self.tabs.setTabText(index, f"{title} ({counts[group]})" if words else title)
+        if words and not counts[list(GROUPS)[self.tabs.currentIndex()]]:
+            found = next((i for i, count in enumerate(counts.values()) if count), None)
+            if found is not None:
+                self.tabs.setCurrentIndex(found)
+
+    def bind_job(self, job: Job):
+        self.job = job
+        self.errors.clear()
+        self._style_suggestions()
+        for key, row in self.rows.items():
+            row.set_value(fields.get_value(job, key), key in self.locks)
+        self._update_comparisons()
+
+    def _style_suggestions(self):
+        folder = self.job.css.style_dir or ""
+        if self.style_dir == folder:
+            return
+        self.style_dir = folder
+        try:
+            choices = [style.id for style in load_styles(folder or None)]
+        except (OSError, ValueError):
+            choices = []
+        control = self.rows["css.style_id"].control
+        if not isinstance(control, QLineEdit):
+            return
+        prior = control.completer()
+        completer = QCompleter(choices, control)
+        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        control.setCompleter(completer)
+        if prior is not None:
+            prior.deleteLater()
+
+    def _edit(self, key, raw):
+        row = self.rows[key]
+        if key == "mode" and raw in MODE_LAYOUTS and not self.errors:
+            applied = presets.apply_to_job(self.job, presets.get_preset(MODE_LAYOUTS[raw]), "output",
+                                           locks=self.locks - {"mode"})
+            self.applied["output"] = MODE_LAYOUTS[raw]
+            self.bind_job(applied)
+            self.job_changed.emit()
+            return
+        try:
+            value = parse_entry(row.field, raw)
+            fields.set_value(self.job, key, value)
+        except (ValueError, TypeError) as error:
+            self.errors[key] = str(error)
+        else:
+            self.errors.pop(key, None)
+            if key == "css.style_dir":
+                self._style_suggestions()
+            if key in {"content.scale_mode", "content.scale_override",
+                       "content.margin_mm", "content.margins_explicit"}:
+                self._sync_related(key)
+        row.set_error(self.errors.get(key, ""))
+        self._update_comparisons()
+        self.job_changed.emit()
+
+    def _sync_related(self, key):
+        peers = {"content.scale_mode": "content.scale_override",
+                 "content.scale_override": "content.scale_mode",
+                 "content.margin_mm": "content.margins_explicit",
+                 "content.margins_explicit": "content.margin_mm"}
+        peer = peers[key]
+        if peer not in self.errors:
+            self.rows[peer].set_value(fields.get_value(self.job, peer), peer in self.locks)
+
+    def _pin(self, key, pinned):
+        if pinned:
+            self.locks.add(key)
+        else:
+            self.locks.discard(key)
+        try:
+            presets.save_locks(self.locks)
+        except OSError as error:
+            self.title.emit(str(error))
+        self._update_comparisons()
+
+    def _compare(self, group):
+        recipe = self.pickers[group].currentData()
+        if recipe is None:
+            self.summaries[group].setText("Choose a preset to compare.")
+            return self.job, []
+        applied, changes = compose(self.job, recipe, group, self.locks)
+        blocked = sum(change.pinned for change in changes)
+        self.summaries[group].setText(f"{len(changes) - blocked} changes · {blocked} pinned")
+        return applied, changes
+
+    def _update_comparisons(self):
+        for group in self.pickers:
+            self._compare(group)
+
+    def _details(self, group):
+        if self.pickers[group].currentData() is None:
+            return
+        _, changes = self._compare(group)
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Compare preset")
+        dialog.resize(640, 380)
+        table = QTableWidget(len(changes), 4)
+        table.setHorizontalHeaderLabels(["Setting", "Current", "Preset", "Action"])
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        for index, change in enumerate(changes):
+            field = fields.FIELDS_BY_KEY.get(change.key)
+            values = (field.label if field else change.key, change.before, change.after,
+                      "Keep pinned" if change.pinned else "Replace")
+            for column, value in enumerate(values):
+                table.setItem(index, column, QTableWidgetItem("Default" if value in ("", None) else str(value)))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dialog.reject)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(table)
+        layout.addWidget(buttons)
+        dialog.exec()
+
+    def _apply(self, group):
+        if self.errors or self.pickers[group].currentData() is None:
+            return
+        job, _ = self._compare(group)
+        self.applied[group] = self.pickers[group].currentText()
+        self.bind_job(job)
+        self.job_changed.emit()
+
+    def _save(self, group):
+        if self.errors:
+            return
+        name, ok = QInputDialog.getText(self, f"Save {GROUPS[group].lower()} preset", "Name")
+        if not ok or not name.strip():
+            return
+        name = name.strip()
+        if name in presets.all_presets():
+            yes = QMessageBox.StandardButton.Yes
+            if QMessageBox.question(self, "Replace preset?", f"Save over “{name}”?") != yes:
+                return
+        try:
+            path = presets.save_preset(name, self.job, group)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Could not save preset", str(error))
+            return
+        self.refresh_catalog()
+        self.pickers[group].setCurrentText(name)
+        self.title.emit(f"Saved {name} · {Path(path).name}")
+
+    def _explain(self, key):
+        if key == "mode":
+            QMessageBox.information(self, "Layout mode", f"{self.job.mode}\n\n{MODE.help}")
+            return
+        current = fields.FIELDS_BY_KEY[key]
+        try:
+            value, source, _ = explain(self.job, key, self.applied.get(current.group, ""))
+            details = f"{current.label} · {value}\n{source}\n\n{current.help}"
+        except (OSError, ValueError, KeyError) as error:
+            details = str(error)
+        QMessageBox.information(self, current.label, details)

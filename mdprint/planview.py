@@ -33,7 +33,7 @@ def face_rows(face, width: int) -> list[str]:
 
 
 def plan_markup(plan: Plan, max_sheets: int = 4, title: bool = True) -> str:
-    """Plain-text sheet map (no markup) suitable for a Textual Static widget."""
+    """Plain-text sheet map for text reports."""
     out: list[str] = []
     if title:
         names = ["Front", "Back", "Page 3", "Page 4"]

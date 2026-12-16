@@ -8,12 +8,14 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cssbuild, geometry, impose, mdrender, overlay, pdfops, preflight, printlog, render
+from . import cssbuild, geometry, impose, overlay, pdfops, preflight, printlog, render
 from .geometry import Geometry
-from .keys import stable_digest
-from .merge import PAGEBREAK_FENCE, merged_markdown  # noqa: F401  (re-exported)
+from .keys import stable_key
+from .merge import PAGEBREAK_FENCE as PAGEBREAK_FENCE
+from .merge import merged_markdown as merged_markdown
 from .spec import Job
 from .styles import Style, get_style
+from .typesetting import Document, render_key, render_raw, source_paths
 
 #: Above this the document is too big for an automatic page count; the caller keeps its
 #: estimate instead of paying for a full render just to fill the sheet map.
@@ -223,25 +225,12 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     job.sheet.pages_per_sheet = _default_pages_per_sheet(job)
     warnings = job.validate()
 
-    source = md.read_text(encoding="utf-8-sig")
     geom = geometry.resolve(job, style)
     say("layout", geom.describe())
-
-    css = cssbuild.build_css(job, style, geom)
-    override = cssbuild.override_vars(job, style, geom)
-    code_pt = float(str(override["--mdp-code-size"]).removesuffix("pt") or 3.5)
-
-    def typeset(toc_pages: dict | None = None, toc: bool | None = None):
-        """Markdown → HTML for one pass of the render."""
-        markup, _body, stats = mdrender.build_html(source, geom, style, job, code_pt,
-                                                   toc_pages=toc_pages, toc=toc)
-        text = mdrender.html_document(markup, css, base_url=md.resolve().parent.as_uri() + "/",
-                                      lang=stats.get("lang") or "en",
-                                      direction=job.content.text_direction)
-        return text, stats
-
+    document = Document(job, md, style, geom, notes=warnings)
+    typeset = document.typeset
     html_text, stats = typeset()
-    say("render", f"{len(source):,} characters Markdown → {len(html_text):,} characters HTML")
+    say("render", f"{len(document.source):,} characters Markdown → {len(html_text):,} characters HTML")
 
     outdir = Path(outdir).expanduser() if outdir is not None else _outdir(job, md)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -285,9 +274,9 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             say("toc", f"{len(found)} TOC entries with page numbers"
                        + (f" ({shift} page(s) used by the TOC itself)" if shift else ""))
 
-        html_path.write_text(html_text, encoding="utf-8")
-        engine = render.render_html_to_pdf(html_path, raw_pdf, renderer=job.renderer)
-        say("pdf", engine["engine"])
+        key = render_key(html_text, md, job.renderer)
+        engine = render_raw(html_text, key, job.renderer, html_path, raw_pdf)
+        say("pdf", engine)
         if not pdfops.size_matches(raw_pdf, geom.page_w_mm, geom.page_h_mm):
             say("normalize", "renderer page size deviating, correcting")
             warnings.append("page size corrected in the PDF (links in the PDF are lost)")
@@ -393,7 +382,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     files: dict[str, str] = {}
     if emit_extras:
         css_path = _unique(outdir / f"{base}.css")
-        css_path.write_text(css, encoding="utf-8")
+        css_path.write_text(document.css, encoding="utf-8")
         files["css"] = str(css_path)
         txt_path = _unique(outdir / f"{base}_Montage.txt")
         txt_path.write_text(instructions + "\n", encoding="utf-8")
@@ -421,7 +410,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         instructions=instructions, instructions_path=files.get("instructions", ""),
         css_path=files.get("css", ""),
         html_path=files.get("html", ""), job_path=files.get("job", ""),
-        engine=engine["engine"], logical_pages=pages, padded_pages=plan.padded,
+        engine=engine, logical_pages=pages, padded_pages=plan.padded,
         sheets=result_sheets, blank_slots=plan.blank_slots,
         seconds=round(time.time() - started, 2), stats=stats,
         geometry={**geom.__dict__ | {"page_paper_name": geom.page_paper_name},
@@ -447,7 +436,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
 
 
 def combined_base(job: Job, first: str | Path, style: Style) -> str:
-    """Output base name for a combined build: FIRST[_suffix]_GESAMT_<mode>_<style>."""
+    """Output base name for a combined build: FIRST[_suffix]_gesamt_<mode>_<style>."""
     stem = Path(first).stem
     tag = f"_{job.name_suffix}" if job.name_suffix else ""
     return f"{stem}{tag}_gesamt_{job.mode}_{style.id}"
@@ -538,31 +527,15 @@ def build_job(job: Job, *, progress=None, emit_extras: bool = True,
     results: list[BuildResult] = []
     errors: list[tuple[str, Exception]] = []
     if job.combine and len(job.inputs) > 1:
-        # Resolve the destination BEFORE the scratch dir exists: the merged input lives in
-        # a TemporaryDirectory that is deleted on return, and `_outdir` would otherwise point
-        # into it — the build reported success and left no PDF behind (R1).  Without an
-        # explicit output the first real input's folder is the destination.
-        first = Path(str(job.inputs[0])).expanduser()
-        dest = Path(str(job.output_dir)).expanduser() if job.output_dir else first.parent
-        sources = [str(Path(str(item)).expanduser()) for item in job.inputs]
+        first = Path(job.inputs[0]).expanduser()
         try:
-            with tempfile.TemporaryDirectory(prefix="mdprint_merge_",
-                                             ignore_cleanup_errors=True) as tmp:
-                merge_notes: list[str] = []
-                merged = merged_markdown(job, Path(tmp) / "gesamt.md", notes=merge_notes)
-                if progress:
-                    progress("combine",
-                             f"{len(job.inputs)} files → {Path(merged).name}")
-                result = build_file(job, merged, style=style, progress=progress,
-                                    emit_extras=emit_extras,
-                                    base=combined_base(job, job.inputs[0], style),
-                                    outdir=dest)
-                # durable provenance: the chapters, not the deleted scratch file
-                result.source = sources[0]
-                result.sources = sources
-                for note in merge_notes:
-                    result.warnings.append(note)
-                results.append(result)
+            if progress:
+                progress("combine", f"{len(job.inputs)} files → one document")
+            result = build_file(job, first, style=style, progress=progress,
+                                emit_extras=emit_extras,
+                                base=combined_base(job, first, style))
+            result.sources = [str(Path(item).expanduser()) for item in job.inputs]
+            results.append(result)
         except Exception as exc:
             errors.append((str(job.inputs[0]), exc))
     else:
@@ -574,10 +547,10 @@ def build_job(job: Job, *, progress=None, emit_extras: bool = True,
                 errors.append((str(item), exc))
     if errors and not results:
         raise errors[0][1]
-    for src, exc in errors:
+    for src, error in errors:
         results.append(BuildResult(source=src, mode=job.mode, style=style.id,
                                    style_name=style.name, print_pdf="",
-                                   warnings=[f"ERROR: {exc}"]))
+                                   warnings=[f"ERROR: {error}"]))
     return results
 
 
@@ -588,7 +561,7 @@ def _default_cache_dir() -> Path:
 
 
 def _typeset_html(job: Job, md: Path, style: Style,
-                  char_limit: int | None) -> tuple[str, object]:
+                  char_limit: int | None) -> tuple[str, Geometry]:
     """(html, geometry) for one document, optionally truncated to ``char_limit`` chars.
 
     The shared half of the preview render and the page count: same CSS, same code-size
@@ -596,17 +569,7 @@ def _typeset_html(job: Job, md: Path, style: Style,
     """
     job.sheet.pages_per_sheet = default_pages_per_sheet(job)
     geom = geometry.resolve(job, style)
-    override = cssbuild.override_vars(job, style, geom)
-    code_pt = float(str(override["--mdp-code-size"]).removesuffix("pt") or 3.5)
-    source = md.read_text(encoding="utf-8-sig")
-    if char_limit and len(source) > char_limit:
-        cut = source.rfind("\n\n", 0, char_limit)
-        source = source[: cut if cut > 0 else char_limit]
-    markup, _body, _stats = mdrender.build_html(source, geom, style, job, code_pt)
-    css = cssbuild.build_css(job, style, geom)
-    html = mdrender.html_document(markup, css, base_url=md.resolve().parent.as_uri() + "/",
-                                  lang=_stats.get("lang") or "en",
-                                  direction=job.content.text_direction)
+    html, _ = Document(job, md, style, geom, char_limit).typeset()
     return html, geom
 
 
@@ -630,15 +593,16 @@ def render_first_page(job: Job, md: str | Path, *, style: Style | None = None,
     html, geom = _typeset_html(job, md, style, char_limit)
     cache = Path(cache_dir) if cache_dir else _default_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
-    stamp = stable_digest(html, geom.page_w_mm, geom.page_h_mm, pages, digits=8)
-    html_path = cache / f"preview_{stamp}.html"
-    pdf_path = html_path.with_suffix(".pdf")
-    if not pdf_path.exists():
-        html_path.write_text(html, encoding="utf-8")
+    key = render_key(html, md, job.renderer)
+    pdf_path = cache / f"preview_{key}_{pages}.pdf"
+    if not pdf_path.is_file():
         if progress:
             progress("preview", "rendering first page")
-        render.render_html_to_pdf(html_path, pdf_path, renderer=job.renderer)
-        _trim_pdf(pdf_path, pages)
+        with tempfile.TemporaryDirectory(dir=cache, ignore_cleanup_errors=True) as tmp:
+            raw = Path(tmp) / "raw.pdf"
+            render_raw(html, key, job.renderer, raw.with_suffix(".html"), raw)
+            _trim_pdf(raw, pages)
+            raw.replace(pdf_path)
     return pdf_path
 
 
@@ -656,20 +620,21 @@ def count_logical_pages(job: Job, md: str | Path, *, style: Style | None = None,
     md = Path(md).expanduser()
     if not md.is_file():
         raise FileNotFoundError(f"Markdown file not found: {md}")
-    if max_chars and md.stat().st_size > max_chars:
+    if max_chars and sum(path.stat().st_size for path in source_paths(job, md)) > max_chars:
         return 0, "zu_gross"
     style = style or get_style(job.css.style_id or job.style_id,
                                job.css.style_dir or None)
     html, geom = _typeset_html(job, md, style, None)
     cache = Path(cache_dir) if cache_dir else _default_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
-    stamp = stable_digest(html, geom.page_w_mm, geom.page_h_mm, "count", digits=8)
-    html_path = cache / f"count_{stamp}.html"
-    pdf_path = html_path.with_suffix(".pdf")
-    fresh = not pdf_path.exists()
+    key = render_key(html, md, job.renderer)
+    pdf_path = cache / f"count_{key}.pdf"
+    fresh = not pdf_path.is_file()
     if fresh:
-        html_path.write_text(html, encoding="utf-8")
-        render.render_html_to_pdf(html_path, pdf_path, renderer=job.renderer)
+        with tempfile.TemporaryDirectory(dir=cache, ignore_cleanup_errors=True) as tmp:
+            raw = Path(tmp) / "raw.pdf"
+            render_raw(html, key, job.renderer, raw.with_suffix(".html"), raw)
+            raw.replace(pdf_path)
     import pymupdf as fitz
     doc = fitz.open(str(pdf_path))
     try:
@@ -680,7 +645,7 @@ def count_logical_pages(job: Job, md: str | Path, *, style: Style | None = None,
 
 def render_first_sheet(job: Job, md: str | Path, *, style: Style | None = None,
                        char_limit: int = 4200, progress=None,
-                       cache_dir: Path | None = None) -> Path:
+                       cache_dir: Path | None = None, faces: int = 1) -> Path:
     """Quick preview of the FIRST IMPOSED SHEET (the full printed page).
 
     Unlike ``render_first_page`` (a bare logical page) this runs the same
@@ -698,35 +663,21 @@ def render_first_sheet(job: Job, md: str | Path, *, style: Style | None = None,
     html, geom = _typeset_html(job, md, style, char_limit)
     cache = Path(cache_dir) if cache_dir else _default_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
-    stamp = stable_digest(html, geom.page_w_mm, geom.page_h_mm, job.mode,
-                          job.sheet.duplex, job.sheet.pages_per_sheet,
-                          job.name_suffix, digits=8)
-    html_path = cache / f"sheet_{stamp}.html"
-    pdf_path = html_path.with_suffix(".pdf")
-    if not pdf_path.exists():
-        html_path.write_text(html, encoding="utf-8")
+    key = render_key(html, md, job.renderer)
+    stamp = stable_key(job.mode, job.sheet, geom, faces)
+    pdf_path = cache / f"preview_sheet_{key}_{stamp}.pdf"
+    if not pdf_path.is_file():
         if progress:
             progress("preview", "rendering first sheet")
-        raw = cache / f"sheet_{stamp}_raw.pdf"
-        render.render_html_to_pdf(html_path, raw, renderer=job.renderer)
-        try:
-            import pymupdf as fitz
-        except ImportError:
-            fitz = None
-        if fitz is not None:
-            # count the logical pages the truncated source really typeset to
-            doc = fitz.open(str(raw))
-            pages = doc.page_count
-            doc.close()
-        else:
-            pages = 1
-        plan = impose.build_plan(pages, geom, job)
-        impose.render_plan(plan, raw, pdf_path, job)
-        _trim_pdf(pdf_path, 1)
-        # The raw PDF is kept: it IS the logical document this render produced, and the 1:1
-        # live pane takes page 1 from it (see `sheet_first_pages`) instead of paying a
-        # second browser render for the same page.  Cache pruning owns it like any other
-        # scratch file.
+        with tempfile.TemporaryDirectory(dir=cache, ignore_cleanup_errors=True) as tmp:
+            raw = Path(tmp) / "raw.pdf"
+            render_raw(html, key, job.renderer, raw.with_suffix(".html"), raw)
+            plan = impose.build_plan(pdfops.count_pages(raw), geom, job)
+            sheet = Path(tmp) / "sheet.pdf"
+            impose.render_plan(plan, raw, sheet, job)
+            _trim_pdf(sheet, min(faces, len(plan.sheets[0].faces)))
+            raw.replace(pdf_path.with_name(pdf_path.stem + "_raw.pdf"))
+            sheet.replace(pdf_path)
     return pdf_path
 
 
@@ -806,7 +757,7 @@ def _trim_pdf(pdf: Path, pages: int) -> None:
 
 
 def doctor(*, with_cache: bool = True) -> dict:
-    """Environment check for the TUI's start screen.
+    """Environment check for desktop diagnostics and the doctor command.
 
     `with_cache=False` skips the cache size: measuring it walks the scratch folder,
     which is the slowest part of the check and pointless on a start path that does not

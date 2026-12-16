@@ -34,7 +34,7 @@ ROOT = PACKAGE.parent
 WHY = {
     "silent_excepts": "a swallowed exception turns a real failure into a wrong answer",
     "big_modules": f"a module over {BIG_MODULE_LINES} lines hides what a small test would catch",
-    "spec_drift": "a spec field with no row cannot be set from any of the four front ends",
+    "spec_drift": "a spec field with no row cannot be set through the shared settings table",
     "unread_settings": "a setting nothing reads promises a behaviour that is not there",
     "styles": "a missing first face is substituted — the print may not be the one designed",
     "guides": "cut lines the Guides=style rule never requests are a fold the user cannot cut",
@@ -130,7 +130,7 @@ _COVERED_BY_VIRTUAL = {"content.margins_mm"}
 
 def spec_table_drift() -> dict:
     """Spec dataclass fields that have no row in the field table — a setting nobody can set."""
-    from .tui import fields as F
+    from . import fields as F
     keys = set(F.FIELDS_BY_KEY) | set(F.VIRTUAL_KEYS)
     items = []
     for prefix, cls in _spec_classes():
@@ -156,7 +156,7 @@ def unread_settings() -> dict:
     counts as a reader.  A virtual row (`content.margin_mm` …) is read through `get_value`, so
     it is exempt.
     """
-    from .tui import fields as F
+    from . import fields as F
     sources = _sources()
     items = []
     for field in F.FIELDS:

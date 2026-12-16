@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import unittest
 
-from mdprint.tui import fields as F
+from mdprint import fields as F
 from tests.test_gui import GuiTestCase
 
 #: The window size the GUI is exercised at; the split must hold here.  Asserted explicitly,

@@ -241,7 +241,7 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
         if info == "pagebreak":
             # a fence of the form ```pagebreak — the one sanctioned way to force a page
             # break (also used to join combined files); not a code block
-            return _BREAK
+            return "<!--mdprint-page-->" if token.level == 0 else _BREAK
         code = (token.content.replace("\r\n", "\n").replace("\r", "\n")
                 .expandtabs(c.tab_size))
         lines = code.split("\n")
@@ -396,6 +396,9 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     if not c.boxes:
         classes.append("mdp-nobox")
     main_open = f'<main class="{" ".join(classes)}">' if classes else "<main>"
+    # A forced page break inside a multi-column container can be demoted to
+    # a column break. Keep top-level page fences outside the column context.
+    markup = markup.replace("<!--mdprint-page-->", "</main>" + _BREAK + main_open)
     markup_out = main_open + prelude + markup + "</main>"
     # the caller needs the outline (PDF bookmarks) and the front matter (PDF metadata)
     stats.outline = [[level, label] for level, _slug, label in outline]

@@ -7,6 +7,7 @@ decoded-image cache and a neighbour prefetch.
 """
 from __future__ import annotations
 
+import os
 import queue
 import tempfile
 import time
@@ -141,9 +142,19 @@ class RasterCacheTest(GuiTestCase):
                 app.preview._image_for(other)
             self.assertLessEqual(len(app.preview._images), app.preview.IMAGE_CACHE)
 
+    def test_immediate_redraw_replaces_the_pending_resize(self):
+        preview = self.make_app().preview
+        preview._last_size = None
+        preview._on_resize()
+        pending = preview._resize_job
+        self.assertIn(pending, preview.tk.call("after", "info"))
+        preview._render_current()
+        self.assertNotIn(pending, preview.tk.call("after", "info"))
+
     def test_the_neighbour_page_is_prefetched(self):
         with tempfile.TemporaryDirectory() as tmp:
-            app = self.make_app()
+            with mock.patch.dict(os.environ, MDPRINT_CACHE=tmp):
+                app = self.make_app()
             pdf = fake_pdf(tmp, pages=3)
             app.preview.set_sources(pdf, None)
             app.preview.var_all_pages.set(True)
@@ -217,10 +228,10 @@ class RasterCacheTest(GuiTestCase):
             queued = []
             while not app._queue.empty():
                 queued.append(app._queue.get_nowait())
-            kinds = [kind for kind, _payload in queued]
+            kinds = [item[0] for item in queued]
             self.assertIn("auto_sample", kinds, queued)
             self.assertEqual(calls, ["full"], "only the full preview may run")
-            sample = next(payload for kind, payload in queued if kind == "auto_sample")
+            sample = next(payload for kind, payload, *_ in queued if kind == "auto_sample")
             shown = Path(sample[0])
             self.assertTrue(shown.is_file())
             derived = fitz.open(str(shown))
@@ -273,6 +284,9 @@ class DetachedSampleTest(GuiTestCase):
         patcher = mock.patch.object(pipeline, "render_first_page", return_value=pdf)
         render = patcher.start()
         self.addCleanup(patcher.stop)
+        mode = mock.patch("mdprint.gui.preview_ctl.TEST_MODE", False)
+        mode.start()
+        self.addCleanup(mode.stop)
         app.action_show_sample()
         self._drain(app)
         window = app.sample_window()

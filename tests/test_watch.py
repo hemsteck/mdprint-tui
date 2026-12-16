@@ -10,9 +10,9 @@ import contextlib
 import io
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from mdprint import cli, cli_commands
 
@@ -56,6 +56,7 @@ class WatchLoopTest(unittest.TestCase):
         self.md = self.dir / "doc.md"
         self.md.write_text("# hello\n", encoding="utf-8")
         self.calls: list[int] = []
+        self.first_attempt = threading.Event()
         self._real_build = cli_commands.cmd_build
         cli_commands.cmd_build = self._fake_build
 
@@ -71,7 +72,16 @@ class WatchLoopTest(unittest.TestCase):
         args = _args("watch", str(self.md), "--out", str(self.dir / "out"),
                      "--interval", "0.2", *extra)
         buffer = io.StringIO()
-        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+        build = cli_commands.cmd_build
+
+        def mark_attempted(args):
+            try:
+                return build(args)
+            finally:
+                self.first_attempt.set()
+
+        with patch.object(cli_commands, "cmd_build", mark_attempted), \
+                contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
             code = cli.cmd_watch(args)
         return code, buffer.getvalue()
 
@@ -83,7 +93,7 @@ class WatchLoopTest(unittest.TestCase):
 
     def test_it_rebuilds_when_the_input_changes(self):
         def touch():
-            time.sleep(0.3)
+            self.first_attempt.wait()
             self.md.write_text("# hello\n\nmore\n", encoding="utf-8")
 
         worker = threading.Thread(target=touch)
@@ -103,7 +113,7 @@ class WatchLoopTest(unittest.TestCase):
         cli_commands.cmd_build = flaky
 
         def touch():
-            time.sleep(0.3)
+            self.first_attempt.wait()
             self.md.write_text("# hello\n\nagain\n", encoding="utf-8")
 
         worker = threading.Thread(target=touch)
@@ -124,7 +134,7 @@ class WatchLoopTest(unittest.TestCase):
         cli_commands.cmd_build = dying
 
         def touch():
-            time.sleep(0.3)
+            self.first_attempt.wait()
             self.md.write_text("# hello\n\nthird\n", encoding="utf-8")
 
         worker = threading.Thread(target=touch)
@@ -159,7 +169,7 @@ class WatchLoopTest(unittest.TestCase):
         cli_commands.cmd_build = flaky
 
         def touch():
-            time.sleep(0.3)
+            self.first_attempt.wait()
             self.md.write_text("# hello\n\nafter recovery\n", encoding="utf-8")
 
         worker = threading.Thread(target=touch)

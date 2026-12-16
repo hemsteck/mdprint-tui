@@ -159,12 +159,19 @@ def merged_markdown(job: Job, target: str | Path,
     redefined by a later chapter is renamed so it cannot inherit the first chapter's target.
     Missing local images are appended to ``notes`` naming the chapter and the reference.
     """
-    from .mdrender import split_frontmatter
     target = Path(target)
+    target.write_text(merge_sources(job.inputs, notes=notes), encoding="utf-8")
+    return target
+
+
+def merge_sources(inputs, *, notes=None, limit=None) -> str:
+    """Prepare chapters with absolute assets and independent Markdown references."""
+    from .mdrender import split_frontmatter
     notes = notes if notes is not None else []
     parts: list[str] = []
     seen_labels: set[str] = set()
-    for index, item in enumerate(job.inputs, start=1):
+    remaining = limit
+    for index, item in enumerate(inputs, start=1):
         chapter = Path(item).expanduser()
         chapter_dir = chapter.resolve().parent
         text = chapter.read_text(encoding="utf-8-sig")
@@ -182,6 +189,10 @@ def merged_markdown(job: Job, target: str | Path,
         text = dialects._transform_outside_fences(
             text, lambda chunk, d=chapter_dir, n=chapter.name: _rewrite_chapter_images(
                 chunk, d, notes, n))
-        parts.append(text.strip("\n"))
-    target.write_text(PAGEBREAK_FENCE.join(parts) + "\n", encoding="utf-8")
-    return target
+        part = text.strip("\n")
+        parts.append(part)
+        if remaining is not None:
+            remaining -= len(part) + len(PAGEBREAK_FENCE)
+            if remaining <= 0:
+                break
+    return PAGEBREAK_FENCE.join(parts) + "\n"

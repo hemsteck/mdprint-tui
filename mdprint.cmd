@@ -2,7 +2,6 @@
 rem ===========================================================================
 rem  mdprint - Markdown to print-ready PDFs (booklet / A4 columns / zine)
 rem  No arguments: graphical window.  Files dragged in: build a booklet.
-rem  "mdprint.cmd tui" starts the terminal UI instead.
 rem ===========================================================================
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
@@ -23,11 +22,6 @@ if not exist "%PY%" (
 
 if "%~1"=="" (
   "%PY%" -m mdprint gui
-  goto :done
-)
-
-if /i "%~1"=="tui" (
-  "%PY%" -m mdprint tui %2 %3 %4 %5 %6 %7 %8 %9
   goto :done
 )
 

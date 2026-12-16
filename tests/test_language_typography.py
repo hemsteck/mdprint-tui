@@ -21,9 +21,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from mdprint import fields as F  # noqa: E402
 from mdprint import geometry, mdrender, presets  # noqa: E402
 from mdprint.styles import get_style  # noqa: E402
-from mdprint.tui import fields as F  # noqa: E402
 
 #: One source for every case: a paragraph with a double and a single quote and a ``--``, a
 #: paragraph whose quotes are *inside* inline code spans, and a fenced block.  The three
