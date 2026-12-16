@@ -36,7 +36,7 @@ _PAPERS = [
     Paper("TABLOID", "US Tabloid / Ledger", 279.4, 431.8),
 ]
 PAPERS: dict[str, Paper] = {p.key: p for p in _PAPERS}
-# Convenience aliases used by CLI/TUI input fields.
+# Convenience aliases used by CLI/GUI input fields.
 ALIASES = {
     "A4-Q": "A4L",
     "A4L": "A4L",

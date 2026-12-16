@@ -41,7 +41,7 @@ class GuiState:
     _count_pages_now: Any
     _count_pages_worker: Any
     _count_timer: Any
-    _counted_value: Any
+    _show_page_count: Any
     _counting: Any
     _filter_timer: Any
     _find_notebook: Any

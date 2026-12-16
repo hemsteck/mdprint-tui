@@ -642,7 +642,7 @@ def face_text(face: FaceGrid) -> list[str]:
 
 
 def plan_text(plan: Plan, max_sheets: int = 6) -> str:
-    """ASCII map of the first sheets — used by the CLI and the TUI preview."""
+    """ASCII map of the first sheets — used by the CLI and the GUI preview."""
     lines: list[str] = []
     names = ["Front", "Back"]
     for sheet in plan.sheets[:max_sheets]:

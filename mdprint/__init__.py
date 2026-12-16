@@ -1,4 +1,4 @@
-"""mdprint — Markdown → print-ready PDF printer (TUI + CLI).
+"""mdprint — Markdown → print-ready PDF printer (GUI + CLI).
 
 Output modes
     pages      one logical page per sheet (DIN A4/A5/… with N content columns)

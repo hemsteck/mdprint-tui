@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import ast
 import importlib
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -20,7 +22,7 @@ THIRD_PARTY = {
     "mdit_py_plugins": "mdit-py-plugins",
     "fitz": "PyMuPDF",
     "pymupdf": "PyMuPDF",
-    "textual": "textual",
+    "pygments": "pygments",
 }
 
 
@@ -32,13 +34,21 @@ def _modules():
 
 class ImportAllTest(unittest.TestCase):
     def test_every_module_imports(self):
+        qt_installed = importlib.util.find_spec("PySide6") is not None
         for name, _path in _modules():
+            if name.startswith("mdprint.qt_gui.") and not qt_installed:
+                continue
             with self.subTest(module=name):
                 importlib.import_module(name)
 
-    def test_both_front_ends_import(self):
+    def test_desktop_and_cli_import(self):
         importlib.import_module("mdprint.gui.app")
-        importlib.import_module("mdprint.tui.app")
+        importlib.import_module("mdprint.cli")
+
+    def test_cli_is_independent_of_desktop_toolkits(self):
+        command = ("import sys; import mdprint.cli; mdprint.cli.build_parser(); "
+                   "assert 'tkinter' not in sys.modules and 'PySide6' not in sys.modules")
+        subprocess.run([sys.executable, "-c", command], cwd=ROOT, check=True, timeout=30)
 
 
 class RequirementsTest(unittest.TestCase):

@@ -17,15 +17,53 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from mdprint import cli, presets  # noqa: E402
+from mdprint import fields as F  # noqa: E402
 from mdprint.session import Session  # noqa: E402
 from mdprint.spec import ContentSpec, CssSpec, Job, SheetSpec  # noqa: E402
-from mdprint.tui import fields as F  # noqa: E402
 
 OWNERS = {"content": ContentSpec, "sheet": SheetSpec, "css": CssSpec}
 
 
 def attribute_of(key: str) -> str:
     return key.split(".")[-1]
+
+
+class TestFields(unittest.TestCase):
+    def test_every_field_round_trips(self):
+        job = Job()
+        for field in F.FIELDS:
+            value = F.get_value(job, field.key)
+            F.set_value(job, field.key, value)
+        job2 = F.get_value(job, "content.columns")
+        self.assertEqual(job2, job.content.columns)
+
+    def test_set_typed_values(self):
+        job = Job()
+        F.set_value(job, "content.columns", "4")
+        self.assertEqual(job.content.columns, 4)
+        F.set_value(job, "content.leading", "1,25")
+        self.assertAlmostEqual(job.content.leading, 1.25)
+        F.set_value(job, "sheet.duplex", False)
+        self.assertFalse(job.sheet.duplex)
+        F.set_value(job, "content.margin_mm", "12")
+        self.assertEqual(job.content.margins_mm, [12.0] * 4)
+        F.set_value(job, "content.margins_explicit", "10,8,12,6")
+        self.assertEqual(job.content.margins_mm, [10.0, 8.0, 12.0, 6.0])
+        F.set_value(job, "content.margins_explicit", "")
+        self.assertEqual(job.content.margins_mm, [10.0] * 4)
+        F.set_value(job, "content.scale_mode", "keine")
+        self.assertFalse(job.content.auto_scale)
+        F.set_value(job, "content.scale_mode", "manuell")
+        self.assertEqual(job.content.scale_override, 1.0)
+        F.set_value(job, "sheet.pages_per_sheet", "16")
+        self.assertEqual(job.sheet.pages_per_sheet, 16)
+        F.set_value(job, "css.extra_css", "h1{color:red}")
+        self.assertEqual(job.css.extra_css, "h1{color:red}")
+
+    def test_sections_cover_all_fields(self):
+        for field in F.FIELDS:
+            self.assertIn(field.tab, F.SECTIONS, field.key)
+        self.assertGreater(len(F.FIELDS), 45)
 
 
 class FieldShapeTest(unittest.TestCase):

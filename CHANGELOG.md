@@ -2,6 +2,13 @@
 
 All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
+## Unreleased
+
+- Running `mdprint` opens the desktop window. Use `mdprint --help` for command help.
+- Removed the Textual terminal interface. The CLI and optional HTTP service remain available.
+- Desktop builds use the same file-combining logic as scripted builds. Preview page counts
+  stay in the window session.
+
 ## 1.29.1
 
 The three defects the bleed work surfaced, fixed and measured.

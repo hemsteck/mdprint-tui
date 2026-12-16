@@ -495,7 +495,7 @@ class CheckCliTest(unittest.TestCase):
         return code, buffer.getvalue()
 
     def test_check_command_prints_the_report_and_exits_zero(self):
-        code, out = self.run_cli("check", str(CheckRunTest.SAMPLE), "--preset", "a7-booklet-a4",
+        code, out = self.run_cli("check", str(CheckRunTest.SAMPLE), "--imposition", "a7-booklet-a4",
                                  "--style-dir", str(FIXTURES / "styles"), "--style", "t-plain",
                                  "--out", str(self.dir / "c"), "--quiet")
         self.assertEqual(code, 0, out)
@@ -507,7 +507,7 @@ class CheckCliTest(unittest.TestCase):
 
     def test_json_output_is_parseable(self):
         import json
-        code, out = self.run_cli("check", str(CheckRunTest.SAMPLE), "--preset", "a4-1seite",
+        code, out = self.run_cli("check", str(CheckRunTest.SAMPLE), "--imposition", "a4-1seite",
                                  "--style-dir", str(FIXTURES / "styles"), "--style", "t-plain",
                                  "--out", str(self.dir / "j"), "--quiet", "--json")
         self.assertEqual(code, 0, out)

@@ -1,17 +1,18 @@
-# mdprint — Markdown to print-ready PDFs (TUI + CLI)
+# mdprint — Markdown to print-ready PDFs (GUI + CLI)
 
 Turn one Markdown file into whatever the printer needs: a folded booklet, a dense
 multi-column DIN A4 sheet, an N-up handout, a one-sheet zine (that is the PocketMod
 imposition) or a Pocketfold gate fold.
 
 ```
-python -m mdprint gui                     # Tkinter window (default, fast)
-python -m mdprint tui                     # terminal UI (remote-friendly)
+python -m mdprint                         # open the desktop window
+python -m mdprint gui note.md             # open a document in the GUI
+python -m mdprint --help                  # list automation commands
 python -m mdprint build note.md --mode booklet --style 09-swiss-minimal
 python -m mdprint plan  note.md --mode nup --pages-per-sheet 4   # sheet map only
-python -m mdprint check note.md --preset a7-booklet-a4           # control sheet + report
-python -m mdprint print note.md --preset a7-booklet-a4 --show    # what would be sent, 100 % A4
-python -m mdprint build note.md --preset a4-1sheet --columns 3   # preset + tweak
+python -m mdprint check note.md --imposition a7-booklet-a4           # control sheet + report
+python -m mdprint print note.md --imposition a7-booklet-a4 --show    # what would be sent, 100 % A4
+python -m mdprint build note.md --imposition a4-1sheet --columns 3   # preset + tweak
 python -m mdprint build note.md --cover-page --lang en           # blank cover, English hyphenation
 python -m mdprint presets                 # built-in + own presets
 python -m mdprint styles                  # catalogue
@@ -22,11 +23,55 @@ python -m mdprint doctor                  # environment check
 `pages`, style catalogue default). `--mode`, a preset or the mode picker changes that;
 every default lives in a preset you can edit (see *Presets*).
 
+## Getting started
+
+Use Python 3.10 or later. For desktop use, install Tkinter and run in a graphical session.
+On Windows, double-click `mdprint.cmd` to create the local environment and open the window.
+For a source installation on Linux or macOS, run these commands from the repository root.
+
+```sh
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m mdprint
+```
+
+Open a Markdown file, choose the paper and layout, then press **Ctrl+B** to build.
+If browser printing is unavailable, choose **WeasyPrint** under **PDF renderer**.
+For headless use, run `python -m mdprint build examples/demo.md --renderer weasyprint`.
+The CLI and `serve` work without opening a desktop window.
+
+See [30 proposed improvements](docs/IMPROVEMENTS.md) for future work.
+
+## Qt desktop workbench
+
+The new PySide6 desktop is available alongside the default Tk app. Use a graphical session
+and install the optional Qt PDF package from the repository root.
+
+```sh
+python -m pip install -e '.[qt,weasyprint]'
+python -m mdprint gui-qt examples/demo.md
+```
+
+Open Markdown files or a saved job, then choose Imposition, Style, and Output in the settings
+panel. Search finds settings across all three tabs. The Sheet PDF and Reading PDF views offer
+page navigation, thumbnails, bookmarks, and search. For a finished build, select a cell in
+**Sheet map** to jump to its reading page. **Find on sheet** takes you back to the imposed
+side. **Compare builds** opens the two most recent imposed PDFs with linked page and zoom
+controls.
+
+The plan starts as an estimate. **Auto draft** previews the opening of the document and
+**Build + preview** (Ctrl+B) opens the final PDF. **Print** confirms the current PDF, paper,
+printer, copies, and scaling. It uses the same printer backends as the CLI.
+
+The Qt app is currently a source installation. The existing Windows portable build opens the
+Tk desktop. Qt can be tested headlessly with
+`QT_QPA_PLATFORM=offscreen python -m unittest tests.test_qt_gui`.
+
 ## Print set-up from presets, fonts, and current-work ergonomics
 
-* Each of the two print set-up tabs (*Sheet*, *Output*) has a **From preset:** strip of the
-  print-set-up presets; picking one applies it, and the strip shows **· modified** once
-  you edit a value away from it.
+* The **Sheet** tab has an imposition picker. Selecting a name opens its comparison.
+  **· modified** indicates a sheet setting has changed since applying the preset.
 * A font whose first choice is **not installed** shows up in the CSS-variable table
   (orange rows for `--mdp-body-font` / `--mdp-heading-font` / `--mdp-mono-font`), so a
   style that would silently fall back (e.g. *Inter* → *Segoe UI*) names the real face.
@@ -58,7 +103,6 @@ multi-sheet booklets (the first printed sheet is the outermost).
 | start | what | measured |
 |:--|:--|:--|
 | `mdprint.cmd` (no arguments) or `python -m mdprint gui` | **Tkinter window** — native widgets, big square single-page preview (shows the print sheet, *all pages* to page through; optional auto-update), two preset lists (print set-up / look), a format sidebar with every look setting *and* the CSS variables, sheet-map canvas, threaded builds, control-sheet button, cache housekeeping, HiDPI-aware with its own icon | start + first plan **0.6 s**, edit → plan **2 ms**, keystroke returns in **0.9 ms** |
-| `python -m mdprint tui` | Textual terminal UI — same options, works over SSH/remote shells | start **1.6 s**, mode switch → settled **0.38 s** (debounced; the engine itself is 0.07 ms) |
 | `python -m mdprint build …` | CLI — scriptable, no window | — |
 
 GUI layout (every border is a draggable sash):
@@ -103,22 +147,27 @@ or `default` (neither sets it, so the shared base stylesheet `00_base.css` appli
 grey). The summary line under the table counts each group, so a style that leaves a value to
 the foundation is visible at a glance.
 
-Both front ends read their option surface from one table (`mdprint/tui/fields.py`), so they
-cannot drift apart.  The GUI adds: two preset lists, native menu, file/folder dialogs, style
-tree grouped by family with filter, resizable sash panes, a rendered page preview
-(reading pages or the printed sheet, rasterised for the pane size, drawn inside a square
-frame) and a coloured log; the TUI stays available for terminals but gets the same presets.
+The desktop, CLI and HTTP service share the settings in `mdprint/fields.py`.
+Use `python -m mdprint settings` to list them or `python -m mdprint explain content.columns`
+to see how a particular value is resolved.
 
-**Auto-update preview** (checkbox above the preview, off by default): after every value
-change the full first *sheet* is re-typeset with the current CSS and drawn into the preview
-pane — debounced by the *Delay* spinbox (default **500 ms**), coalesced while a render is
-running, skipped while a build is in progress or while the window is minimised (it catches
-up on restore), and written to the scratch cache instead of the output folder.  The first
-**9 000 characters** are typeset, which is what makes the sheet look as full as the printed
-one; measured with the warm browser, that is free against the old 4 200 (0.44 s vs 0.44 s
-minimum — the browser's fixed print cost dominates, 20 000 characters would cost ~0.2 s
-more).  The manual preview (Ctrl+R) still shows the *last built* PDF and can switch between
-reading pages and printed sheets.
+### Plan, build, and print
+
+Open a Markdown file or change a setting to update the plan. **Auto-update** draws a
+first-sheet draft after a short pause (500 ms by default). When a source or setting changes,
+the preview signals that the final PDF is out of date. **Build + preview** (Ctrl+B)
+generates and opens the complete PDF in the preview pane. Use Ctrl+R to view the current
+PDF or build it if the job has changed.
+
+Right-click a setting or press Shift+F10 with focus in its control to choose **Explain setting**.
+It shows the effective value and its source using the same logic as `mdprint explain`.
+Dimension fields accept lengths such as `3mm` or `0.3cm`. An invalid value is highlighted
+beside its field and blocks the next build while the last valid preview stays visible.
+
+**Print** opens a confirmation showing the imposed PDF filename, printer, paper, copies,
+and scaling. With a stale preview, **Rebuild and print** builds the current revision and
+then opens that confirmation. The Windows shell fallback shows which values come from
+the printer defaults.
 
 **The type sample is its own window** (`Type sample…` in the action bar, *Build ▸ Type
 sample*, **Ctrl+Shift+T**, Esc closes): the document's opening typeset with the current
@@ -156,16 +205,13 @@ print.  Guides are **strokes only** — the mm numbers exist on screen but not i
 text in the margin would land in the page's text layer and corrupt text extraction (a test pins
 this down: `tests/test_overlay.py::test_overlay_never_adds_text`).
 
-Why the GUI exists: the terminal front end must repaint the whole screen for every state
-change (431 widgets), which costs ~200 ms per keystroke over a terminal or remote link.  The
-GUI updates native widgets only, recomputes the plan at most every 150 ms while typing and
-renders previews in a worker thread.
+The window waits for a pause in typing before recalculating the plan. A worker thread
+renders previews so you can keep editing.
 
 ## Serving the plan over HTTP — `mdprint serve`
 
-The GUI needs a desktop and the TUI needs a terminal. `serve` is the third front end: one page
-of plain text, or JSON, so a phone or a handheld can see what the job would produce — and ask
-for it to be built.
+The optional HTTP service returns plain text or JSON so a phone or tablet can
+inspect a job and request a build.
 
 ```
 mdprint serve thesis.md --port 8765
@@ -192,27 +238,18 @@ $ curl -s "http://127.0.0.1:8765/set?content.table_rulez=cols"
 
 ## Presets
 
-A preset carries one **kind** of settings:
+Use an **Imposition** preset for paper, duplex, folding, grid placement, and physical
+marks. Use a **Style preset** for typography, columns, page margins, headers, numbering,
+watermarks, and inline CSS. The job controls inputs, file paths, output options, and the renderer.
 
-* **output** — the print set-up: mode, paper, sheet/imposition, renderer, file naming,
-  combine and keep-HTML.  These are exactly the fields the `Sheet` and `Output` tabs hold.
-* **format** — the look: columns, typography, text area, scaling, document options, the
-  style and the CSS.  These are exactly the fields the format sidebar holds.
+Older mixed presets appear in both pickers. Each picker applies the fields it owns.
+Opening the store leaves the original mixed entries intact. To edit one group of a mixed
+preset, select that group and use **Save as…** with a new name. A saved job still contains the
+complete recipe.
 
-The two groups are applied independently, so any print set-up combines with any look.
-Applying an output preset leaves the format group (and an applied format preset leaves the
-print set-up) untouched.  A preset written before the split carries no kind marker; it is
-applied **wholly** — kind `both` — exactly as before.
-
-A preset never carries the machine-specific parts: the input file list and the output
-folder stay with the session.  Built-ins ship with the app and are read-only; your own
-presets live in `%LOCALAPPDATA%\mdprint\presets.json` (override with `MDPRINT_PRESETS`)
-and may shadow a built-in of the same name.  The store is versioned and records each
-preset's kind:
-
-```json
-{"version": 2, "presets": {"<name>": { "...": "...", "kind": "output" }}}
-```
+User presets live in `%LOCALAPPDATA%/mdprint/presets.json` or under the platform configuration
+directory. Set `MDPRINT_PRESETS` to choose another file. The store uses `output` and `format`
+as the serialized kind names. Built-ins can be shadowed by user presets of the same kind.
 
 Built-in presets and their kinds:
 
@@ -231,14 +268,11 @@ Built-in presets and their kinds:
 A fresh session starts from `a4-1sheet` **plus** `a4-2column`: DIN A4, mode `pages`,
 single-sided, **two text columns**.
 
-In the GUI two lists sit side by side: **Presets · print set-up** and **Presets · look**.
-Click an entry → **Apply** loads it into the form, touching only its own kind's fields; edit
-what you want; **Update** (Ctrl+Shift+S) writes the current values back into that preset,
-**Save as…** creates a new one, plus **Rename…**, **Delete**, **Import…**, **Export…**.
-Apply, Update, Save as…, Rename…, Delete, Import… and Export… all act on the entry selected
-in whichever list, and applying always uses the preset's own kind.  Choosing a new mode loads
-the matching built-in output preset (`a4-1sheet` / `a7-booklet-a4` / `nup-4-handout` /
-`zine-a4` / `pocketfold-a4`) into the print set-up, leaving the look untouched.
+Select a preset in its tab to see how many fields would change and how many pins would
+block changes. **Details…** shows the current value and proposed value for each field.
+**Apply** updates the job. **Save as…** captures the selected group, and **Update**
+(Ctrl+Shift+S) writes that group back to the selected preset. The mode picker loads
+the matching imposition while keeping the current style.
 
 ### Locking values ("pin")
 
@@ -249,9 +283,8 @@ and the field keys, *"3 pinned: content.columns, sheet.paper…"*) and stored in
 `%LOCALAPPDATA%\mdprint\locks.json` (`MDPRINT_LOCKS` overrides the path), so it survives a
 restart. *Release all locks* (button and menu) clears it.
 
-The Textual TUI honours the same lock set. The **CLI stays explicit**: `--preset X --columns 3`
-always means exactly that, locks are not applied there — `mdprint locks` says so and can
-list, add and clear locks (`--lock FIELD`, `--unlock FIELD`, `--clear`).
+CLI flags and `--set` supply explicit values independently of desktop pins.
+Use `mdprint locks` to list or edit the desktop's pins.
 
 ### Window theme: light or dark
 
@@ -315,22 +348,25 @@ in as it arrives. Click selects (card highlighted, details below), double-click 
 applies the style, `Esc` cancels. Because the cards use the *current* paper, columns and margins,
 the gallery answers "which style fits this job" rather than "what does the catalogue look like".
 
-In the CLI:
+The CLI now takes explicit preset groups. Replace the former `--preset NAME` with
+`--imposition NAME` or `--format-preset NAME`. To replay both parts of a mixed preset,
+pass the same name to both flags.
 
-```
-python -m mdprint presets                       # list, with effective geometry
+```sh
+python -m mdprint presets                       # list by kind
 python -m mdprint presets --json
-python -m mdprint preset-save meine --columns 3 --paper A5 --body-size 8.5
-python -m mdprint preset-delete meine
+python -m mdprint preset-save my-style --kind style --columns 3 --body-size 8.5
+python -m mdprint preset-save my-layout --kind imposition --paper A5
+python -m mdprint preset-delete my-style
 python -m mdprint preset-export share.json      # --name X to export a selection
 python -m mdprint preset-import share.json      # --keep to leave existing intact
-python -m mdprint build note.md --preset meine
+python -m mdprint build note.md --imposition my-layout --format-preset my-style
 python -m mdprint cache                           # show the size, --prune / --clear
 python -m mdprint locks --lock content.columns  # presets must not overwrite this field
 python -m mdprint swatch --style swiss --out out/style-samples
 ```
 
-## Options (all also available as CLI flags and as GUI/TUI fields)
+## Options (all also available as CLI flags and as GUI fields)
 
 **Any of them by name, from the command line** — `mdprint settings` lists every setting with
 its kind and its choices (filter with `--tab`, `--kind`, `--grep`; `--keys` prints just the
@@ -462,7 +498,7 @@ document, with definition lists from `Term` / `: definition`; `--no-footnotes` k
 markers as literal text).  The visible label of a repeated reference stays the note number
 (`[1]`, not `[1:1]`) while each reference keeps its own anchor and back-arrow.
 
-**Combining files** — `--combine` (GUI/TUI field *Combine files*): all inputs are
+**Combining files** — `--combine` (GUI field *Combine files*): all inputs are
 built as **one** document, in list order, each file starting on a fresh logical page.
 The first file's front matter becomes the document's title block and PDF metadata; later
 files' front matter is dropped, their headings join the bookmarks.  The output is named
@@ -571,7 +607,7 @@ class, heading system, column device, table and list treatment, colour, rhythm):
 * **Expressive** `13-zine-punk` · `14-flashcard-large` · `15-terminal-sheet` · `16-boxed-modular`
 
 Every style is a CSS fragment that only sets `--mdp-*` variables plus decoration rules,
-so the TUI can retune it without editing files. Font stacks start with optional
+so the GUI can retune it without editing files. Font stacks start with optional
 dropped-in faces (Inter, Roboto Condensed, Linux Libertine, Go, Noto Sans Display
 Condensed) and fall back to fonts that are installed on Windows.
 
@@ -601,7 +637,7 @@ faces with the chapters nested underneath (see *PDF extras*).
 One command to sign a print job off before it goes to the printer:
 
 ```
-python -m mdprint check note.md --preset a7-booklet-a4 [--level all] [--json]
+python -m mdprint check note.md --imposition a7-booklet-a4 [--level all] [--json]
 ```
 
 In the window the same thing is the **Control sheet** button (or `Ctrl+K`, or
@@ -654,7 +690,7 @@ type-area guides notice the check itself forces (that one is expected and never 
 *print* PDF to a printer at **100 % / actual size** on the job's paper (DIN A4 by default):
 
 ```
-python -m mdprint print note.md --preset a7-booklet-a4              # default printer
+python -m mdprint print note.md --imposition a7-booklet-a4              # default printer
 python -m mdprint print note.md --printer "HP LaserJet" --copies 2
 python -m mdprint print note.md --show                             # print the command only
 ```
@@ -703,8 +739,8 @@ A folded signature pushes its inner leaves outward, so an untrimmed booklet no l
 up: the inner pages need to move toward the spine. Two fields cover it:
 
 ```
-python -m mdprint build note.md --preset a7-booklet-a4 --paper-thickness 0.10 --creep 1.2
-python -m mdprint build book.md --preset a7-booklet-a4 --paper-thickness 0.13 --signature 16
+python -m mdprint build note.md --imposition a7-booklet-a4 --paper-thickness 0.10 --creep 1.2
+python -m mdprint build book.md --imposition a7-booklet-a4 --paper-thickness 0.13 --signature 16
 ```
 
 * `--paper-thickness MM` — one sheet (0.10 for 100 g/m²). It produces the **spine estimate**
@@ -725,7 +761,7 @@ preset/job replay.
 ## Watching a file — `mdprint watch`
 
 ```
-python -m mdprint watch note.md --preset a7-booklet-a4 --out out --interval 1
+python -m mdprint watch note.md --imposition a7-booklet-a4 --out out --interval 1
 ```
 
 Builds once, then rebuilds whenever an input file changes (mtime or size), so the PDF
@@ -742,6 +778,9 @@ mdprint/
   spec.py       Job/ContentSpec/SheetSpec/CssSpec (JSON serialisable) + preset table
   presets.py    preset store: capture/apply, CRUD, rename, import/export, default job,
                 and the lock set (which fields a preset may not overwrite)
+  preset_scope.py  field ownership, preset composition and comparison
+  typesetting.py   shared Markdown/CSS render path and raw PDF reuse
+  setting_info.py  effective values and explanations for the GUI and CLI
   swatch.py     style swatches: sample document, cached one-page render + PNG
   geometry.py   page/sheet/grid/margin/scale resolution
   overlay.py    type-area guides overlay: type area/cells in mm + PDF stamp (preview shares it)
@@ -760,11 +799,12 @@ mdprint/
   folds.py      verified fold templates and saddle signatures + simulator
   planview.py   ASCII sheet maps and geometry summaries
   pipeline.py   end-to-end build, outputs, doctor(), preview + page count
-  cli.py        argparse front end (gui | tui | build | print | plan | styles | presets |
+  cli.py        argparse front end (gui | build | print | plan | styles | presets |
                 swatch | cache | check | doctor …)
   gui/          Tkinter window: app.py + widgets.py (form grid, sheet-map canvas,
                 page preview, log), threaded builds, debounced previews, icon PNGs
-  tui/          Textual terminal UI: app.py + fields.py (shared option table)
+  fields.py     shared field definitions, defaults and job access
+  overrides.py  setting overrides for CLI and HTTP requests
   styles/       00_base.css, 16 style files, catalog.json, CONTRACT.md
 tools/          check_styles.py · verify_outputs.py · check_imposition.py
                 gui_shot.py / win_capture.py / gui_layout_check.py (window capture
@@ -773,7 +813,7 @@ tools/          check_styles.py · verify_outputs.py · check_imposition.py
                 plan, style samples: what the app renders and when)
 pyproject.toml  PEP 621 metadata + the `mdprint` console script (pipx install .)
 CHANGELOG.md    what changed per version
-.github/        CI: browser-free suite on push, full Edge/TUI/GUI suite nightly
+.github/        CI: browser-free suite on push, full Edge/GUI suite nightly
 ```
 
 ## Performance notes
@@ -800,21 +840,16 @@ CHANGELOG.md    what changed per version
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-567 tests.  A **browser-free subset** of 357 runs in ~50 s and is the CI gate on every
-push (`tests.test_geometry`, `test_impose`, `test_folds`, `test_presets`, `test_cache`,
-`test_cache_keys`, `test_packaging`, `test_lang`, `test_cover`, `test_printout`,
-`test_units`, `test_reproducible`,
-`test_table_spans`, `test_overlay`, `test_outline`, `test_auto_rotate`, `test_combine`,
-`test_svg`, `test_creep`, `test_signature`, `test_toc_pages`, `test_watch`,
-`test_css_render`, `test_cli`, `test_settings`); the Edge/TUI/GUI modules run nightly in CI
-(`.github/workflows/ci.yml`).  Covers geometry/grid selection, imposition invariants (nesting, mirrored backs,
+The [CI workflow](.github/workflows/ci.yml) lists the tests that run on every push.
+The scheduled Windows run includes Edge rendering and Tk widget tests. The suite
+covers geometry/grid selection, imposition invariants (nesting, mirrored backs,
 compatibility with the original A7 placement), booklet creep and signature splitting,
 the SVG sheet map, CSS composition and scaling, Markdown
 rendering (footnotes, definition lists, page breaks, TOC page numbers), file combining,
 fold maps, the
 preset store (full-value apply, CRUD, shadowing, import/export,
 the A4/1-page default), the CLI (`presets`,
-`preset-save/delete/import/export`, `--preset`, `check`, `--combine`,
+`preset-save/delete/import/export`, `--imposition`, `--format-preset`, `check`, `--combine`,
 `--fail-on-warning`), the watcher's change detection and failure tolerance,
 the unit table and the Python 3.10 parse of every module,
 the type-area guides overlay
@@ -822,8 +857,6 @@ the type-area guides overlay
 fold rotation agreement), PDF bookmarks and metadata (heading→page resolution including
 repeated and wrapped headings, level flattening, sheet trees) and `mdprint check`
 (imposition proof on synthetic sheets, padding slots counting as blank, report text/PDF),
-plus end-to-end renders through headless Edge.  The Textual UI is driven with
-its test pilot (including a real build from the form); the Tk GUI the same way (hidden
-window + `update()`, real widgets, threaded build, rendered preview, preset manager,
-auto-preview scheduling, overlay level gating, the control-sheet button end to end)
-including latency assertions, so responsiveness cannot silently regress.
+plus end-to-end renders through headless Edge. The Tk tests use a hidden
+window to exercise real widgets, threaded builds, rendered previews, preset management,
+auto-preview scheduling, overlay levels, control sheets and editing latency.

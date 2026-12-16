@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from .. import fields as F
 from .. import presets
 from .. import swatch as swatchlib
 from ..styles import get_style, load_styles
-from ..tui import fields as F
 from ._state import GuiState
 from .const import FILTER_DEBOUNCE_MS
 from .fontpicker import FontPicker

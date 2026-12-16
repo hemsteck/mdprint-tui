@@ -80,8 +80,8 @@ class SpecDriftTest(unittest.TestCase):
     def test_reported_fields_have_no_row(self):
         import dataclasses
 
+        from mdprint import fields as F
         from mdprint import spec
-        from mdprint.tui import fields as F
 
         keys = set(F.FIELDS_BY_KEY) | set(F.VIRTUAL_KEYS)
         owners = {"content": spec.ContentSpec, "sheet": spec.SheetSpec, "css": spec.CssSpec}
@@ -94,7 +94,7 @@ class SpecDriftTest(unittest.TestCase):
 
 class UnreadSettingsTest(unittest.TestCase):
     def test_reported_keys_are_read_by_nothing(self):
-        from mdprint.tui import fields as F
+        from mdprint import fields as F
 
         sources = {p: p.read_text(encoding="utf-8", errors="ignore")
                    for p in PKG.rglob("*.py") if p.name not in ("spec.py", "fields.py")}
@@ -174,7 +174,7 @@ class AuditCliTest(unittest.TestCase):
 
 class SettingsDocsTest(unittest.TestCase):
     def test_one_row_per_setting_grouped_by_section(self):
-        from mdprint.tui import fields as F
+        from mdprint import fields as F
 
         code, out = run_cli("settings", "--docs")
         self.assertEqual(code, 0)

@@ -40,18 +40,17 @@ from .cli_support import (
     _input_state,
     _preset_near_miss,
     _print_diff_report,
-    _print_report,
     _setting_value_text,
     _write_proof_sheets,
     _write_settings_docs,
     apply_job_overrides,
     apply_sets,
     job_from_args,
-    print_job_results,
     set_value,
 )
 from .overlay import OVERLAY_CHOICES
 from .paper import PAPERS
+from .printout import _print_report, print_job_results
 from .spec import MODES
 
 __all__ = [
@@ -70,6 +69,7 @@ __all__ = [
     "cmd_doctor",
     "cmd_explain",
     "cmd_fonts",
+    "cmd_gui",
     "cmd_lint",
     "cmd_locks",
     "cmd_plan",
@@ -101,156 +101,199 @@ __all__ = [
 ]
 
 
+def _preset_flags(p):
+    p.add_argument("--imposition", default="", metavar="NAME", help="paper and physical layout")
+    p.add_argument("--format-preset", default="", metavar="NAME", help="typography and page style")
+
+
 def _add_build_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("inputs", nargs="*", help="Markdown file(s)")
-    p.add_argument("--mode", choices=MODES, default=None,
+    # Absent flags must leave a loaded job or either preset untouched. In particular
+    # --columns 0, --paper A4 and --single-sided are meaningful explicit overrides.
+    def option(*names, **kwargs):
+        p.add_argument(*names, default=argparse.SUPPRESS, **kwargs)
+
+    option("--mode", choices=MODES,
                    help="Default: pages on A4 (1 page per sheet)")
-    p.add_argument("--style", default="", help="style ID, number or name (empty = catalogue default)")
-    p.add_argument("--style-dir", default=None, help="alternative styles/ directory")
-    p.add_argument("--paper", default="A4", help=f"paper size: {', '.join(sorted(PAPERS))}")
-    p.add_argument("--orientation", choices=("auto", "portrait", "landscape"), default="auto")
-    p.add_argument("--pages-per-sheet", type=int, default=None,
+    option("--style", help="style ID, number or name (empty = catalogue default)")
+    option("--style-dir", help="alternative styles/ directory")
+    option("--paper", help=f"paper size: {', '.join(sorted(PAPERS))}")
+    option("--orientation", choices=("auto", "portrait", "landscape"))
+    option("--pages-per-sheet", type=int,
                    help="logical pages per sheet (booklet: 4/8/16, nup: 2/4/6/8/9/16)")
-    p.add_argument("--rows", type=int, default=None, help="grid rows per printed page")
-    p.add_argument("--cols", type=int, default=None, help="grid columns per printed page")
-    p.add_argument("--duplex", dest="duplex", action="store_true", default=None)
-    p.add_argument("--auto-rotate", dest="auto_rotate", action="store_true", default=False,
+    option("--rows", type=int, help="grid rows per printed page")
+    option("--cols", type=int, help="grid columns per printed page")
+    option("--duplex", dest="duplex", action="store_true")
+    option("--auto-rotate", dest="auto_rotate", action="store_true",
                    help="nup: rotate the portrait logical page 90° to fit a landscape cell")
-    p.add_argument("--single-sided", dest="duplex", action="store_false")
-    p.add_argument("--flip", choices=("short", "long"), default="short")
-    p.add_argument("--gap-mm", type=float, default=0.0, help="gap between the pages")
-    p.add_argument("--paper-thickness", type=float, default=0.0, metavar="MM",
+    option("--single-sided", dest="duplex", action="store_false")
+    option("--flip", choices=("short", "long"))
+    option("--gap-mm", type=float, help="gap between the pages")
+    option("--paper-thickness", type=float, metavar="MM",
                    help="one sheet, in mm (0.10 for 100 g/m²) — gives the booklet spine "
                         "estimate and, with --creep left empty, the creep compensation")
-    p.add_argument("--creep", type=float, default=0.0, metavar="MM",
+    option("--creep", type=float, metavar="MM",
                    help="booklet creep: shift the innermost leaf this far toward the spine "
                         "so a folded, untrimmed booklet lines up")
-    p.add_argument("--signature", type=int, default=0, metavar="PAGES",
+    option("--signature", type=int, metavar="PAGES",
                    help="booklet: split into folded signatures of this many pages "
                         "(0 = one signature)")
-    p.add_argument("--guides", choices=("style", "none", "fold", "fold+cut", "crop", "frame"),
-                   default="style")
-    p.add_argument("--marks", choices=("none", "corners", "crosses"), default="none")
-    p.add_argument("--guides-overlay", nargs="?", const="area+columns+cells",
+    option("--guides", choices=("style", "none", "fold", "fold+cut", "crop", "frame"),
+                   )
+    option("--marks", choices=("none", "corners", "crosses"))
+    option("--guides-overlay", nargs="?", const="area+columns+cells",
                    choices=("off", "area", "area+columns", "area+columns+cells", "all"),
-                   default="off",
+
                    help="print type-area guides into the PDF: area (margin), "
                         "+columns, +cells (cells), all (+mm rulers); no value = "
                         "area+columns+cells")
-    p.add_argument("--page-numbers",
+    option("--page-numbers",
                    choices=("off", "footer-center", "footer-outer", "header-outer"),
-                   default="footer-center")
-    p.add_argument("--page-offset", type=int, default=1)
-    p.add_argument("--watermark", default="")
-    p.add_argument("--cover-page", action="store_true",
+                   )
+    option("--page-offset", type=int)
+    option("--watermark")
+    option("--cover-page", action="store_true",
                    help="insert a blank cover page as the first logical page")
-    p.add_argument("--no-reader-pdf", dest="reader_pdf", action="store_false", default=True)
-    p.add_argument("--combine", action="store_true",
+    option("--no-reader-pdf", dest="reader_pdf", action="store_false")
+    option("--combine", action="store_true",
                    help="build all input files as ONE document (each file starts "
                         "on a new page)")
 
-    p.add_argument("--columns", type=int, default=0, help="text columns (0 = style default)")
-    p.add_argument("--set", dest="sets", action="append", default=None,
+    option("--columns", type=int, help="text columns (0 = style default)")
+    option("--set", dest="sets", action="append",
                    metavar="KEY=VALUE",
                    help="set any setting by the name the field table uses, e.g. "
                         "--set content.table_rules=cols or --set content.code_line_numbers=1 "
-                        "(mdprint settings lists them all); applied after the named flags")
-    p.add_argument("--column-gap", type=float, default=None, help="column gap in mm")
-    p.add_argument("--column-rule", choices=("style", "none", "hairline", "solid", "dashed"),
-                   default="style")
-    p.add_argument("--body-size", type=float, default=None, help="body size in pt")
-    p.add_argument("--leading", type=float, default=None, help="leading (factor)")
-    p.add_argument("--weight", type=int, default=None, help="font weight 300..900")
-    p.add_argument("--font", default=None, help="CSS font-family Stack")
-    p.add_argument("--mono-font", default=None)
-    p.add_argument("--lang", default="",
+                        "(mdprint settings lists them all); named flags win on replay")
+    option("--column-gap", type=float, help="column gap in mm")
+    option("--column-rule", choices=("style", "none", "hairline", "solid", "dashed"),
+                   )
+    option("--body-size", type=float, help="body size in pt")
+    option("--leading", type=float, help="leading (factor)")
+    option("--weight", type=int, help="font weight 300..900")
+    option("--font", help="CSS font-family Stack")
+    option("--mono-font")
+    option("--lang",
                    help="document language for hyphenation/metadata (e.g. en, de) — "
                         "empty = the front matter's lang:, else en")
-    p.add_argument("--flavor", "--flavour", dest="flavor", default=None,
+    option("--flavor", "--flavour", dest="flavor",
                    choices=("auto", "commonmark", "gfm", "obsidian", "both"),
                    help="Markdown dialect: auto (default) follows the document — GitHub "
                         "alerts/tasks/strike/autolinks and Obsidian "
                         "highlights/callouts/tags/wikilinks/embeds/comments; commonmark "
                         "turns both off")
-    p.add_argument("--vault", dest="vault_dir", default=None,
+    option("--vault", dest="vault_dir",
                    help="folder where [[Note]] and ![[Note]] embeds are looked for")
-    p.add_argument("--font-dir", default=None, help="folder with local .ttf/.otf")
-    p.add_argument("--margin", type=float, default=None, help="page margin in mm")
-    p.add_argument("--margins", default=None, help="four values: top,right,bottom,left")
-    p.add_argument("--scale", type=float, default=None,
+    option("--font-dir", help="folder with local .ttf/.otf")
+    option("--margin", type=float, help="page margin in mm")
+    option("--margins", help="four values: top,right,bottom,left")
+    option("--scale", type=float,
                    help="force type scaling (1.0 = none)")
-    p.add_argument("--no-auto-scale", action="store_true",
+    option("--no-auto-scale", action="store_true",
                    help="no automatic font fitting to the page size")
-    p.add_argument("--scale-exponent", type=float, default=0.25)
-    p.add_argument("--heading-scale", type=float, default=1.0, help="headings relative")
-    p.add_argument("--code-scale", type=float, default=1.0)
-    p.add_argument("--inline-code-scale", type=float, default=1.0)
-    p.add_argument("--table-scale", type=float, default=1.0)
-    p.add_argument("--list-scale", type=float, default=1.0)
-    p.add_argument("--quote-scale", type=float, default=1.0)
-    p.add_argument("--image-scale", type=float, default=1.0, help="max. image width (factor)")
-    p.add_argument("--para-gap", type=float, default=None, help="paragraph spacing in mm")
-    p.add_argument("--heading-gap", type=float, default=None)
-    p.add_argument("--list-indent", type=float, default=None)
-    p.add_argument("--first-indent", type=float, default=0.0, help="first-line indent in mm")
-    p.add_argument("--justify", action="store_true", help="justified")
-    p.add_argument("--no-hyphenate", dest="hyphenate", action="store_false", default=True)
-    p.add_argument("--no-code-autofit", dest="code_autofit", action="store_false", default=True)
-    p.add_argument("--code-wrap", action="store_true", help="wrap code instead of shrinking it")
-    p.add_argument("--no-highlight", dest="highlight", action="store_false", default=True,
+    option("--scale-exponent", type=float)
+    option("--heading-scale", type=float, help="headings relative")
+    option("--code-scale", type=float)
+    option("--inline-code-scale", type=float)
+    option("--table-scale", type=float)
+    option("--list-scale", type=float)
+    option("--quote-scale", type=float)
+    option("--image-scale", type=float, help="max. image width (factor)")
+    option("--para-gap", type=float, help="paragraph spacing in mm")
+    option("--heading-gap", type=float)
+    option("--list-indent", type=float)
+    option("--first-indent", type=float, help="first-line indent in mm")
+    option("--justify", action="store_true", help="justified")
+    option("--no-hyphenate", dest="hyphenate", action="store_false")
+    option("--no-code-autofit", dest="code_autofit", action="store_false")
+    option("--code-wrap", action="store_true", help="wrap code instead of shrinking it")
+    option("--no-highlight", dest="highlight", action="store_false",
                    help="print fenced code as plain text (no syntax colour)")
-    p.add_argument("--highlight-theme", default="auto", metavar="NAME",
+    option("--highlight-theme", metavar="NAME",
                    help="Pygments palette for code (default: auto — follows the code "
                         "background; try tango, friendly, bw, github-dark, monokai)")
-    p.add_argument("--tab-size", type=int, default=4)
-    p.add_argument("--heading-decoration", choices=("style", "plain", "none"), default="style")
-    p.add_argument("--toc", action="store_true", help="table of contents (h1-h3)")
-    p.add_argument("--toc-pages", action="store_true",
+    option("--tab-size", type=int)
+    option("--heading-decoration", choices=("style", "plain", "none"))
+    option("--toc", action="store_true", help="table of contents (h1-h3)")
+    option("--toc-pages", action="store_true",
                    help="table of contents with the page each heading lands on (implies "
                         "--toc; costs two extra renders)")
-    p.add_argument("--no-footnotes", dest="footnotes", action="store_false", default=True,
+    option("--no-footnotes", dest="footnotes", action="store_false",
                    help="[^1] footnotes and Term/: definition lists are not evaluated")
-    p.add_argument("--numbering", action="store_true", help="number sections")
-    p.add_argument("--drop-caps", action="store_true",
+    option("--numbering", action="store_true", help="number sections")
+    option("--drop-caps", action="store_true",
                    help="large decorated initial on the paragraph after a heading")
-    p.add_argument("--no-figure-captions", dest="figure_captions", action="store_false",
-                   default=True, help="![alt](url) stays a bare image, no caption")
-    p.add_argument("--widows", type=int, default=2, help="min lines a paragraph leaves on a page")
-    p.add_argument("--orphans", type=int, default=2, help="min lines a paragraph keeps on a page")
-    p.add_argument("--small-caps", action="store_true")
-    p.add_argument("--letter-spacing", default="", help="extra tracking, e.g. 0.02em")
-    p.add_argument("--table-banding", choices=("off", "shade", "accent"), default="off",
+    option("--no-figure-captions", dest="figure_captions", action="store_false",
+                    help="![alt](url) stays a bare image, no caption")
+    option("--widows", type=int, help="min lines a paragraph leaves on a page")
+    option("--orphans", type=int, help="min lines a paragraph keeps on a page")
+    option("--small-caps", action="store_true")
+    option("--letter-spacing", help="extra tracking, e.g. 0.02em")
+    option("--table-banding", choices=("off", "shade", "accent"),
                    help="zebra rows on tables")
-    p.add_argument("--table-spacing", default="",
+    option("--table-spacing",
                    help="extra margin around tables, e.g. 1.5mm")
-    p.add_argument("--table-wrap", choices=("off", "left", "right"), default="off",
+    option("--table-wrap", choices=("off", "left", "right"),
                    help="text flows around the table (left/right float)")
-    p.add_argument("--no-title-block", dest="title_block", action="store_false", default=True)
-    p.add_argument("--frontmatter", choices=("title-block", "verbatim", "both", "hide"),
-                   default="title-block")
-    p.add_argument("--no-boxes", dest="boxes", action="store_false", default=True)
-    p.add_argument("--css-var", action="append", default=[], metavar="NAME=VALUE",
+    option("--no-title-block", dest="title_block", action="store_false")
+    option("--frontmatter", choices=("title-block", "verbatim", "both", "hide"),
+                   )
+    option("--no-boxes", dest="boxes", action="store_false")
+    option("--css-var", action="append", metavar="NAME=VALUE",
                    help="set an arbitrary CSS variable (repeatable)")
-    p.add_argument("--css", default="", help="additional CSS (text)")
-    p.add_argument("--css-file", default="", help="additional CSS file (wins last)")
-    p.add_argument("--no-style-css", action="store_true", help="use only 00_base.css")
-    p.add_argument("--no-base-css", action="store_true")
-    p.add_argument("--renderer", choices=("auto", "chromium", "weasyprint"), default="auto")
-    p.add_argument("--browser", default=None, help="path to msedge/chrome")
+    option("--css", help="additional CSS (text)")
+    option("--css-file", help="additional CSS file (wins last)")
+    option("--no-style-css", action="store_true", help="use only 00_base.css")
+    option("--no-base-css", action="store_true")
+    option("--renderer", choices=("auto", "chromium", "weasyprint"))
+    p.add_argument("--browser", help="path to msedge/chrome")
     p.add_argument("--out", default="", help="output folder")
-    p.add_argument("--suffix", default="", help="name suffix")
-    p.add_argument("--open", dest="open_after", action="store_true", default=False)
-    p.add_argument("--keep-html", action="store_true")
+    option("--suffix", help="name suffix")
+    option("--open", dest="open_after", action="store_true")
+    option("--keep-html", action="store_true")
     p.add_argument("--proof", action="store_true",
                    help="also write a proof sheet (inks, a 100 mm ruler, trim marks and the "
                         "settings digest) next to the imposed PDF")
-    p.add_argument("--job", default="", help="load job JSON (overrides options)")
-    p.add_argument("--preset", default="",
-                   help="preset as a starting point (see: mdprint presets); "
-                        "fine-tuning with --body-size/--scale/--columns/--css-var …")
+    p.add_argument("--job", default="", help="load a complete job before applying preset groups and flags")
+    _preset_flags(p)
     p.add_argument("--save-job", default="", help="write job JSON")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
     p.add_argument("--quiet", action="store_true")
+
+
+def cmd_gui(args) -> int:
+    """Load Tk only for desktop launches, keeping automation usable without a display."""
+    try:
+        from tkinter import TclError
+
+        from .gui import run
+    except ImportError as exc:
+        print(f"mdprint: could not load the GUI ({exc}). Check Tkinter or use mdprint --help.",
+              file=sys.stderr)
+        return 1
+    try:
+        return run(inputs=args.inputs, job_path=args.job or None,
+                   style_dir=args.style_dir or None, theme_name=args.theme)
+    except TclError as exc:
+        print(f"mdprint: could not open the GUI ({exc}). For CLI commands use mdprint --help.",
+              file=sys.stderr)
+        return 1
+
+
+def cmd_gui_qt(args) -> int:
+    """Load Qt only for a user who requests the new desktop."""
+    try:
+        from .qt_gui.app import run
+    except ImportError as exc:
+        print(f"mdprint: could not load Qt ({exc}). Install with pip install 'mdprint[qt]'.",
+              file=sys.stderr)
+        return 1
+    try:
+        return run(inputs=args.inputs, job_path=args.job or None,
+                   style_dir=args.style_dir or None, theme_name=args.theme)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"mdprint: could not open the Qt workspace ({exc}).", file=sys.stderr)
+        return 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -261,7 +304,7 @@ def build_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         prog="mdprint", description="Markdown → print-ready PDFs (booklet, A4 columns, "
-                                    "zine, PocketMod) with TUI and CLI.")
+                                    "zine, PocketMod) with a desktop GUI and CLI. Run without arguments to open the GUI.")
     parser.add_argument("--version", action="store_true")
     sub = parser.add_subparsers(dest="command")
 
@@ -371,6 +414,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_psave = sub.add_parser("preset-save", help="save the current options as a preset")
     _add_build_options(p_psave)
     p_psave.add_argument("name", help="name of the preset")
+    p_psave.add_argument("--kind", choices=("imposition", "style"), required=True)
     p_psave.set_defaults(func=cmd_preset_save)
 
     p_pdel = sub.add_parser("preset-delete", help="delete a custom preset")
@@ -426,7 +470,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sw = sub.add_parser("swatch", help="render style samples (like in the GUI)")
     p_sw.add_argument("--style", default="", help="only this style (ID or name)")
     p_sw.add_argument("--style-dir", default=None)
-    p_sw.add_argument("--preset", default="", help="starting preset (default: A4/1 page)")
+    _preset_flags(p_sw)
     p_sw.add_argument("--paper", default="", help="override the paper size")
     p_sw.add_argument("--columns", type=int, default=0)
     p_sw.add_argument("--out", default="", help="output folder (default: ./.cache/swatches)")
@@ -468,19 +512,21 @@ def build_parser() -> argparse.ArgumentParser:
                          help="copies GET /print sends (default: 1)")
     p_serve.set_defaults(func=cmd_serve)
 
-    p_tui = sub.add_parser("tui", help="start the terminal UI (slower, remote-friendly)")
-    p_tui.add_argument("inputs", nargs="*")
-    p_tui.add_argument("--job", default="")
-    p_tui.set_defaults(func=None)
-
-    p_gui = sub.add_parser("gui", help="start the graphical UI (Tkinter, fast)")
+    p_gui = sub.add_parser("gui", help="open the desktop window (default)")
     p_gui.add_argument("inputs", nargs="*")
     p_gui.add_argument("--job", default="")
     p_gui.add_argument("--style-dir", default=None)
     p_gui.add_argument("--theme", default=None, choices=("light", "dark"),
                        help="window theme (remembered; overrides the saved choice "
                             "for this start)")
-    p_gui.set_defaults(func=None)
+    p_gui.set_defaults(func=cmd_gui)
+
+    p_gui_qt = sub.add_parser("gui-qt", help="open the new Qt desktop workbench")
+    p_gui_qt.add_argument("inputs", nargs="*")
+    p_gui_qt.add_argument("--job", default="")
+    p_gui_qt.add_argument("--style-dir", default=None)
+    p_gui_qt.add_argument("--theme", choices=("light", "dark"), default=None)
+    p_gui_qt.set_defaults(func=cmd_gui_qt)
 
     return parser
 
@@ -504,20 +550,12 @@ def _utf8_streams() -> None:
 def main(argv=None) -> int:
     _utf8_streams()
     parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.version or args.command is None:
+    arguments = sys.argv[1:] if argv is None else argv
+    args = parser.parse_args(arguments or ["gui"])
+    if args.version:
         from . import __version__
         print(f"mdprint {__version__}")
-        if args.command is None and not args.version:
-            parser.print_help()
         return 0
-    if args.command == "tui":
-        from .tui.app import run
-        return run(inputs=args.inputs, job_path=args.job or None)
-    if args.command == "gui":
-        from .gui.app import run
-        return run(inputs=args.inputs, job_path=args.job or None,
-                   style_dir=args.style_dir or None, theme_name=args.theme)
     if getattr(args, "func", None) is None:
         print(f"mdprint: '{args.command}' needs a subcommand "
               f"(try `mdprint {args.command} --help`)", file=sys.stderr)

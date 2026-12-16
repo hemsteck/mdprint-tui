@@ -90,7 +90,7 @@ class FootnoteMarkupTest(unittest.TestCase):
         self.assertEqual(stats["frontmatter"]["author"], "mdprint")
 
     def test_option_table_offers_the_switch(self):
-        from mdprint.tui import fields as F
+        from mdprint import fields as F
         field = F.FIELDS_BY_KEY["content.footnotes"]
         self.assertEqual(field.kind, "bool")
         self.assertEqual(field.tab, "Document")

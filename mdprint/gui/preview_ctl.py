@@ -8,12 +8,13 @@ rewrite).
 """
 from __future__ import annotations
 
+import copy
 import threading
 import time
 import tkinter as tk
 from pathlib import Path
 
-from .. import geometry, pipeline, presets
+from .. import geometry, pipeline
 from .. import spread as spreadlib
 from ..spec import Job
 from ..styles import get_style
@@ -27,6 +28,7 @@ from .const import (
     TEST_MODE,
 )
 from .widgets import TypeSampleWindow
+from .workflow import revision
 
 
 class PreviewMixin(GuiState):
@@ -58,21 +60,13 @@ class PreviewMixin(GuiState):
 
     @staticmethod
     def _fingerprint(job: Job, geom) -> tuple:
-        """Everything that changes the typeset page: the whole recipe + geometry.
-
-        Built from the serialised job (minus the session fields) so *every* option
-        counts — a hand-picked field list silently misses options and made the
-        auto-preview fire when nothing relevant had changed.
-        """
-        import json
-        return (json.dumps(presets.as_blob(job), sort_keys=True, default=str),
-                round(geom.scale, 5), geom.content_columns,
-                round(geom.column_gap_mm, 4),
-                round(geom.page_w_mm, 3), round(geom.page_h_mm, 3))
+        return revision(job)
 
     def _maybe_auto_preview(self, geom=None) -> None:
         """Queue a first-page render if auto-update is on and something changed."""
         if not self.var_auto.get() or self._busy or not self.job.inputs:
+            return
+        if not self._valid() or (self.workflow.current(self.job) and not self._live_active()):
             return
         if self.state() == "iconic":
             # nobody is looking at the pane: skip the render, and re-check when the window
@@ -99,18 +93,23 @@ class PreviewMixin(GuiState):
             return
         if not self.job.inputs:
             return
+        if not self._valid():
+            return
+        self.workflow.drafting = revision(self._collect())
         self._auto_running = True
         self.var_status.set("Auto-preview…")
-        job = presets.capture(self.job)              # snapshot for the worker thread
-        source = self.job.inputs[0]
+        job = copy.deepcopy(self.job)              # snapshot for the worker thread
+        source = job.inputs[0 if job.combine else -1]
         style_dir = self.job.css.style_dir
         live = self._live_active()                   # read the tick on the main thread
         spread = live and bool(self.var_spread.get())  # … and the spread tick with it
         threading.Thread(target=self._auto_preview_worker,
-                         args=(job, source, style_dir, live, spread), daemon=True).start()
+                         args=(job, source, style_dir, live, spread, self.workflow.drafting),
+                         daemon=True).start()
 
     def _auto_preview_worker(self, job: Job, source: str, style_dir: str,
-                             live: bool = False, spread: bool = False) -> None:
+                             live: bool = False, spread: bool = False,
+                             requested: tuple | None = None) -> None:
         if TEST_MODE:
             # A widget test must not wait on a browser render: it is what made a suite of Tk
             # windows in one process hang past 240 s.  The pane's own tests assert widget
@@ -151,26 +150,30 @@ class PreviewMixin(GuiState):
                 else:
                     # not a failure, but it must not be silent: a short document has no page 3
                     note = "logical page 1 — no spread (needs at least 3 pages)"
-            self._queue.put(("auto_sample", (shown, time.perf_counter() - started, note)))
+            info = (shown, time.perf_counter() - started, note)
+            self._queue.put(("auto_sample", info, requested))
         except Exception as exc:
             self._queue.put(("auto_sample_error", str(exc)))
 
     def _auto_preview_done(self, pdf: str, seconds: float) -> None:
         self._auto_running = False
         try:
+            if (self._busy or not self._valid() or self.workflow.current(self.job)
+                    or self.workflow.drafting != revision(self._collect()) or not self.var_auto.get()):
+                self._auto_pending = False
+                if not self.workflow.current(self.job):
+                    self._maybe_auto_preview()
+                return
             self.preview.var_source.set("print")
-            self.preview.load_pdf(pdf)
+            self.preview.set_sources(pdf)
+            self._auto_fingerprint = self.workflow.drafting
+            self.var_freshness.set("Draft · final PDF out of date · build to print")
             self.preview.label_info.configure(
                 text=f"Auto-preview · {self.preview.page_count} sheet(s) · "
                      f"{seconds * 1000:.0f} ms · full sheet")
             self.var_status.set(f"Auto-preview in {seconds * 1000:.0f} ms")
         except Exception as exc:
             self.log.write(f"Auto-preview failed: {exc}", "err")
-        try:
-            self._auto_fingerprint = self._fingerprint(
-                self.job, geometry.resolve(self.job, self.style))
-        except Exception:
-            self._auto_fingerprint = None
         if self._auto_pending:
             self._auto_pending = False
             self._maybe_auto_preview()
@@ -292,8 +295,8 @@ class PreviewMixin(GuiState):
             return
         self._sample_running = True
         window.mark_dirty()
-        job = presets.capture(self.job)          # snapshot for the worker thread
-        source, style_dir = self.job.inputs[0], self.job.css.style_dir
+        job = copy.deepcopy(self.job)          # snapshot for the worker thread
+        source, style_dir = job.inputs[0 if job.combine else -1], job.css.style_dir
         threading.Thread(target=self._sample_worker,
                          args=(job, source, style_dir), daemon=True).start()
 

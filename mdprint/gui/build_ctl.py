@@ -17,6 +17,7 @@ from .. import check, geometry, overlay, pipeline, render
 from ._state import GuiState
 from .const import POLL_MS
 from .widgets import LEVEL_TOKEN
+from .workflow import revision
 
 
 def compare_builds(previous_pdf, current_pdf) -> tuple[int, list[int]]:
@@ -55,38 +56,54 @@ class BuildMixin(GuiState):
 
     # ------------------------------------------------------------------ build
     def action_build(self) -> None:
+        if not self._valid():
+            return
         self._collect()
         if not self.job.inputs:
             messagebox.showinfo("mdprint", "Add a Markdown file first.")
             return
         if self._busy:
             return
+        self._cancel_auto_timer()
+        self.workflow.building = revision(self.job)
         self._busy = True
         self.progress.configure(value=0, maximum=len(self.job.inputs))
         self.var_status.set("building…")
         self.log.write(f"Starting build: {self.job.mode} · style {self.job.css.style_id} · "
                        f"{len(self.job.inputs)} file(s)")
-        threading.Thread(target=self._build_worker, daemon=True).start()
+        # Freeze the job on the Tk thread, before the next edit can arrive.
+        threading.Thread(target=self._build_worker, args=(copy.deepcopy(self.job),),
+                         daemon=True).start()
 
-    def _build_worker(self) -> None:
-        # a full copy, not presets.capture(): the capture drops the session fields
-        # (inputs, output_dir), and this worker needs them
-        job = copy.deepcopy(self.job)
+    def _build_worker(self, job) -> None:
+        """Use the same merge, naming and per-file error rules as scripted builds."""
         results: list[pipeline.BuildResult] = []
         errors: list[str] = []
-        for index, md in enumerate(list(job.inputs), 1):
-            try:
-                res = pipeline.build_file(job, md, progress=lambda s, d="":
-                                          self._queue.put(("log", f"{s:9} {d}", "dim")))
-                results.append(res)
-                self._queue.put(("log", f"done: {res.summary()}", "ok"))
-                for warning in res.warnings:
-                    self._queue.put(("log", f"! {warning}", "warn"))
-            except Exception as exc:
-                errors.append(f"{md}: {exc}")
-                self._queue.put(("log", f"Error in {Path(md).name}: {exc}", "err"))
-            self._queue.put(("progress", index))
-        self._queue.put(("done", (results, errors)))
+
+        written = 0
+
+        def progress(stage: str, detail: str = "") -> None:
+            nonlocal written
+            if stage == "files":
+                written += 1
+                self._queue.put(("progress", written))
+            self._queue.put(("log", f"{stage:9} {detail}", "dim"))
+
+        try:
+            for result in pipeline.build_job(job, progress=progress):
+                if result.print_pdf:
+                    results.append(result)
+                    self._queue.put(("log", f"done: {result.summary()}", "ok"))
+                else:
+                    errors.append(f"{result.source}: {'; '.join(result.warnings)}")
+                for warning in result.warnings:
+                    self._queue.put(("log", f"! {warning}", "warn" if result.print_pdf else "err"))
+        except Exception as exc:
+            errors.append(str(exc))
+            self._queue.put(("log", f"Build failed: {exc}", "err"))
+        finally:
+            self._queue.put(("progress", len(job.inputs)))
+            self._queue.put(("done", (results, errors)))
 
     def action_proof(self) -> None:
         """Write a proof sheet for the current settings and open it.
@@ -96,6 +113,8 @@ class BuildMixin(GuiState):
         """
         from .. import proof as proof_mod
 
+        if not self._valid():
+            return
         self._collect()
         try:
             geom = geometry.resolve(self.job, self.style)
@@ -125,6 +144,8 @@ class BuildMixin(GuiState):
 
     def action_check(self) -> None:
         """Run `mdprint check`: build a control sheet, report PASS/FAIL, open the report."""
+        if not self._valid():
+            return
         self._collect()
         if not self.job.inputs:
             messagebox.showinfo("mdprint", "Add a Markdown file first.")
@@ -137,7 +158,8 @@ class BuildMixin(GuiState):
         self.log.write("Control sheet: guides, imposition check, report")
         # Tk variables may only be touched on the main thread, so resolve the level here
         level = self._check_level()
-        threading.Thread(target=self._check_worker, args=(level,), daemon=True).start()
+        threading.Thread(target=self._check_worker, args=(copy.deepcopy(self.job), self.style, level),
+                         daemon=True).start()
 
     def _check_level(self) -> str | None:
         """The overlay level for `mdprint check`: None lets the job/check decide."""
@@ -146,16 +168,17 @@ class BuildMixin(GuiState):
             return None
         return LEVEL_TOKEN.get(raw, overlay.level(raw))
 
-    def _check_worker(self, level: str | None = None) -> None:
+    def _check_worker(self, job, style, level: str | None = None) -> None:
         reports = []
-        sources = list(self.job.inputs)
-        if self.job.combine and len(sources) > 1:
+        sources = list(job.inputs)
+        if job.combine and len(sources) > 1:
             sources = [sources[0]]          # one control sheet for the merged document
         for index, md in enumerate(sources, start=1):
             try:
-                one = copy.deepcopy(self.job)
-                one.inputs = list(self.job.inputs) if self.job.combine else [md]
-                report = check.run(one, md, level=level, report=True, style=self.style,
+                one = copy.deepcopy(job)
+                if not job.combine:
+                    one.inputs = [md]
+                report = check.run(one, md, level=level, report=True, style=style,
                                    progress=lambda stage, detail="": self._queue.put(
                                        ("log", f"  [{stage}] {detail}")))
                 reports.append(report)
@@ -192,7 +215,9 @@ class BuildMixin(GuiState):
 
     def _pump(self) -> None:
         """Drain worker messages on the Tk main loop."""
-        self._pump_timer = None
+        if self._pump_timer is not None:
+            self.after_cancel(self._pump_timer)
+            self._pump_timer = None
         try:
             while True:
                 kind, payload, *rest = self._queue.get_nowait()
@@ -213,7 +238,8 @@ class BuildMixin(GuiState):
                     self._auto_running = False
                     self.log.write(f"Auto-preview failed: {payload}", "err")
                 elif kind == "auto_sample":
-                    self._live_pdf(*payload)
+                    if self._valid() and rest and rest[0] == revision(self._collect()):
+                        self._live_pdf(*payload)
                 elif kind == "auto_sample_error":
                     self.log.write(f"Live pane render failed: {payload}", "warn")
                 elif kind == "swatch_img":
@@ -249,9 +275,10 @@ class BuildMixin(GuiState):
                     self._pages_counted(*payload)
                 elif kind == "pages_error":
                     self._counting = False
+                    self.session.pages_fingerprint = None
                     self.log.write(f"Page count not obtainable: {payload}", "warn")
         except queue.Empty:
-            pass                          # nothing arrived in the queue this tick
+            self._watch_sources()
         try:
             if self.winfo_exists():
                 self._pump_timer = self.after(POLL_MS, self._pump)
@@ -261,33 +288,49 @@ class BuildMixin(GuiState):
     def _build_done(self, results, errors) -> None:
         # the build this one supersedes must be read *before* `last_results` is overwritten:
         # what was in force a moment ago is what the changed-page comparison is about
-        previous_pdf = self._recent_pdf()
+        previous_pdf = Path(self.last_results[-1].print_pdf) if self.last_results else None
         self._busy = False
-        self.last_results = results
-        self.var_status.set("done" if not errors else f"{len(errors)} errors")
-        if results:
-            last = results[-1]
-            # the build just proved the real length: use it (and skip the count render)
-            self.session.preview_pages = max(1, last.logical_pages)
-            self.session.pages_source = "from the build"
-            self.session.pages_fingerprint = self._pages_fingerprint()
-            self.log.write(f"created: {', '.join(Path(r.print_pdf).name for r in results)}",
-                           "ok")
-            # the build settled the geometry: re-plan with the length it proved, then adopt
-            # that plan as the baseline a later edit is diffed against.  Neither renders —
-            # planning is geometry only (the preview below is the render).
-            self.refresh_plan()
-            self.accept_plan()
-            self.action_render_preview(auto=True)
-            # say which pages moved since the previous build of the same input
-            self._report_build_changes(previous_pdf, last.print_pdf)
+        flow = self.workflow
+        pending, flow.print_after = flow.print_after, False
+        started, flow.building = flow.building, None
         if errors:
             messagebox.showerror("mdprint", "\n".join(errors[:6]))
-        if self.var_auto.get():
-            self._auto_fingerprint = None
+        if errors or not results:
+            self.var_status.set("Build failed")
+            self._update_freshness()
+            return
+        if not self._valid() or (started and started != revision(self._collect())):
+            self.var_status.set("Build finished for an earlier revision")
+            self.log.write(f"Earlier revision saved to {results[-1].print_pdf}", "warn")
             self._maybe_auto_preview()
+            return
+        self.last_results = results
+        flow.complete(self.job, results[-1].print_pdf)
+        self._auto_fingerprint = flow.finished
+        self._auto_pending = False
+        last = results[-1]
+        # the build just proved the real length: use it (and skip the count render)
+        self._show_page_count(last.logical_pages, "from the build")
+        self.session.pages_fingerprint = self._pages_fingerprint()
+        self.log.write(f"created: {', '.join(Path(r.print_pdf).name for r in results)}",
+                       "ok")
+        # the build settled the geometry: re-plan with the length it proved, then adopt
+        # that plan as the baseline a later edit is diffed against.  Neither renders —
+        # planning is geometry only (the preview below is the render).
+        self.action_render_preview(auto=True)
+        self.refresh_plan()
+        self.accept_plan()
+        # say which pages moved since the previous build of the same input
+        self._report_build_changes(previous_pdf, last.print_pdf)
+        if pending:
+            self.action_print_preview()
 
     def action_render_preview(self, auto: bool = False) -> None:
+        if not self._valid():
+            return
+        if not auto and self.job.inputs and not self.workflow.current(self._collect()):
+            self.action_build()
+            return
         target = self._recent_pdf()
         if target is None or not Path(target).is_file():
             if self.var_auto.get() and self.job.inputs:
@@ -307,6 +350,7 @@ class BuildMixin(GuiState):
             self.log.write(f"Preview: {Path(target).name} ({count} pages, "
                            f"source: "
                            f"{'Reading pages' if self.preview.var_source.get() == 'reader' else 'Sheet'})")
+            self._update_freshness()
             self.var_status.set("Preview ready")
         except Exception as exc:
             self.log.write(f"Preview failed: {exc}", "err")

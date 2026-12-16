@@ -14,9 +14,10 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
-__all__ = ["available", "print_pdf", "print_command", "BACKENDS"]
+__all__ = ["available", "print_pdf", "print_command", "print_job_results", "BACKENDS"]
 
 #: paper keys mdprint knows -> the name a print tool expects
 PAPER_NAMES = {"A4": "A4", "A3": "A3", "A5": "A5", "A6": "A6", "A7": "A7",
@@ -141,3 +142,64 @@ def print_pdf(pdf: str | Path, *, paper: str = "A4", copies: int = 1,
     raise RuntimeError(
         "no print backend found — install SumatraPDF (recommended, it can print at "
         "100 % on a fixed paper) or print the PDF manually at 100 % / actual size")
+
+
+def _print_report(name: str, info: dict, printer: str | None, paper: str) -> dict:
+    """One printed (or dry-run) PDF, as data a caller can print or turn into a status."""
+    tool = str(info.get("tool", ""))
+    command = " ".join(str(x) for x in (info.get("command") or []))
+    if info.get("dry_run"):
+        status = "dry run (not sent to a printer)"
+        message = f"would print ({tool}): {command}"
+    else:
+        if "exit" in info:
+            status = f"exit {info['exit']}"
+        elif tool in ("sumatrapdf", "lp"):
+            status = "exit 0"                      # those backends raise on a non-zero exit
+        elif tool == "shell":
+            status = "handed to the system print verb"
+        else:
+            status = "sent"
+        message = (f"sent to the printer ({tool}, paper {info.get('paper', paper)}, 100 %): "
+                   f"{name}")
+    return {"ok": True, "pdf": name, "tool": tool,
+            "printer": info.get("printer") or (printer or ""),
+            "paper": info.get("paper", paper), "command": command,
+            "dry_run": bool(info.get("dry_run")), "status": status, "message": message}
+
+
+def print_job_results(job, results, *, printer: str | None = None, copies: int = 1,
+                      dry_run: bool = False) -> list[dict]:
+    """Send each built PDF to a printer — the ONE print path.
+
+    The desktop, CLI and HTTP service share backend selection and print logging.
+    One report per PDF (`{ok, pdf, tool, printer, paper, status, dry_run, command, message}`);
+    a failure is a report with ``ok=False`` rather than an exception, so a caller can turn it
+    into an exit code or an honest HTTP status and never a traceback.
+    """
+    reports: list[dict] = []
+    for r in results or []:
+        if not getattr(r, "print_pdf", ""):
+            continue
+        name = Path(r.print_pdf).name
+        try:
+            info = print_pdf(r.print_pdf, paper=job.sheet.paper,
+                             copies=max(1, int(copies or 1)),
+                             printer=printer, dry_run=dry_run)
+        except Exception as exc:                # noqa: BLE001 — the failure *is* the report
+            reports.append({"ok": False, "pdf": name, "tool": "", "printer": printer or "",
+                            "paper": job.sheet.paper, "command": "", "dry_run": bool(dry_run),
+                            "status": f"failed: {exc}",
+                            "message": f"print failed for {name}: {exc}"})
+            continue
+        report = _print_report(name, info, printer, job.sheet.paper)
+        reports.append(report)
+        if report["ok"] and not report["dry_run"]:
+            # one record per actual print.  The log must never break a print: a write failure is
+            # a warning, and the print has already happened.
+            from . import printlog
+            try:
+                printlog.record_print(report, job)
+            except OSError as exc:
+                print(f"mdprint: warning: print-run log not written ({exc})", file=sys.stderr)
+    return reports

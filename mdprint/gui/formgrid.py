@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import re
 import tkinter as tk
+from functools import partial
 from tkinter import ttk
 
-from ..tui import fields as F
+from .. import fields as F
 from . import theme
+from .validation import parse_entry
 from .widgets import Tooltip, _pad_values, _scroll_ancestor
 
 
@@ -20,9 +22,7 @@ class FormGrid(ttk.Frame):
     """Builds one option tab from the shared field table.
 
     Widget type per field kind; every change calls `on_change(key)` once (the
-    caller debounces).  Values are read/written through the same
-    ``fields.get_value``/``set_value`` helpers the TUI uses, so both front ends
-    expose exactly the same option surface.
+    caller debounces). The shared field table converts between widgets and job values.
     """
 
     #: The row's slider chrome is measured per row (the box, the ↺ button and the readout
@@ -39,11 +39,14 @@ class FormGrid(ttk.Frame):
     PIN_ON = "#b8770a"
 
     def __init__(self, master, tab: str, job, on_change=None, locks=None,
-                 on_lock=None, on_font_pick=None, **kw):
+                 on_lock=None, on_font_pick=None, session=None, **kw):
         super().__init__(master, **kw)
+        self.session = session
         self.on_font_pick = on_font_pick
         self.job = job
-        self.on_change = on_change or (lambda key: None)
+        self._changed = on_change or (lambda key: None)
+        self.errors: dict[str, str] = {}
+        self._refreshing = False
         self.on_lock = on_lock or (lambda key, locked: None)
         self.locks: set[str] = set(locks or ())
         self.widgets: dict[str, tk.Widget] = {}
@@ -79,8 +82,8 @@ class FormGrid(ttk.Frame):
         # the pin column keeps its width even while no mark exists, so a mark appearing on
         # hover cannot shift the row's controls
         self.columnconfigure(3, minsize=14)
-        row = 0
-        for field in F.fields_of_tab(tab):
+        self._fields = F.fields_of_section(tab)
+        for row, field in enumerate(self._fields):
             # One line per field: label, control, pin.  A slider or a colour puts its controls
             # beside the label like everything else — the label column is a fixed width, so
             # every scale, box and readout lines up down the whole sidebar.  The help text is
@@ -93,14 +96,38 @@ class FormGrid(ttk.Frame):
             widget = self._make(field)
             widget.grid(row=row, column=1, columnspan=2, sticky="ew", pady=(1, 0),
                         padx=(0, 4))
+            for control in (label, widget, *widget.winfo_children()):
+                control.bind("<Button-3>", partial(self._menu, key=field.key))
+                control.bind("<Shift-F10>", partial(self._menu, key=field.key))
             self._make_lock(field.key, row)
             self._add_tooltips(field.key, label, widget)
-            row += 1
         self.locks = {key for key in self.locks if key in self.lock_vars}
         if self.locks:                 # nothing pinned? skip 112 configure calls
             for key in self.labels:
                 self._paint_lock(key)
         self._bind_slider_fit()
+
+    def _menu(self, event, key):
+        menu = tk.Menu(self, tearoff=False)
+        menu.add_command(label="Explain setting…",
+                         command=partial(getattr(self.winfo_toplevel(), "explain_setting"), key))
+        menu.tk_popup(event.x_root, event.y_root)
+        return "break"
+
+    def on_change(self, key):
+        field = F.FIELDS_BY_KEY[key]
+        if key in self.vars and self.vars[key] is not None:
+            try:
+                parse_entry(field, self.vars[key].get())
+            except ValueError as exc:
+                self.errors[key] = str(exc)
+                self.labels[key].configure(text=f"{field.label}\n{exc}", wraplength=135,
+                                           style="PlanWarn.TLabel")
+            else:
+                if self.errors.pop(key, None):
+                    self.labels[key].configure(text=field.label, wraplength=0, style="TLabel")
+        if not self._refreshing:
+            self._changed(key)
 
     # ------------------------------------------------------------- slider widths
     def _bind_slider_fit(self) -> None:
@@ -385,7 +412,7 @@ class FormGrid(ttk.Frame):
                 var.set("" if raw is None else str(raw))
 
     def _make(self, field: F.Field) -> tk.Widget:
-        value = F.get_value(self.job, field.key)
+        value = F.get_value(self.job, field.key, self.session)
         key = field.key
         if field.kind == "bool":
             var = tk.BooleanVar(value=bool(value))
@@ -575,7 +602,12 @@ class FormGrid(ttk.Frame):
         if field is None or field.kind != "slider":
             return
         var = self.vars.get(key)
-        self._set_scale(key, self._rest_value(field, "" if var is None else var.get()))
+        raw = "" if var is None else var.get()
+        try:
+            value = parse_entry(field, raw)
+        except ValueError:
+            return
+        self._set_scale(key, self._rest_value(field, value))
         self._repaint_reset(key)
 
     def show_effective(self, key: str, text: str) -> None:
@@ -689,16 +721,22 @@ class FormGrid(ttk.Frame):
 
     def read(self) -> None:
         """Copy every widget value into the job."""
-        for field in F.FIELDS:
+        for field in self._fields:
             key = field.key
-            if key not in self.widgets:
-                continue
             widget = self.widgets[key]
             if field.kind == "multiline":
                 raw = widget.get("1.0", "end-1c")
             else:
                 raw = self.vars[key].get()
-            F.set_value(self.job, key, raw)
+            if key == "sheet.pages_per_sheet_preview" and self.session is not None:
+                # A plan refresh must preserve the source of a measured page count.
+                if str(raw) == str(self.session.preview_pages):
+                    continue
+                if not raw:
+                    self.session.note_pages(8, "estimated")
+                    self.session.pages_fingerprint = None
+                    continue
+            F.set_value(self.job, key, parse_entry(field, raw), self.session)
 
     def bind_job(self, job) -> None:
         """Follow the app when it swaps in a new Job (preset load, job load, mode change).
@@ -710,11 +748,16 @@ class FormGrid(ttk.Frame):
         self.refresh()
 
     def refresh(self) -> None:
-        """Push job values back into the widgets (used after loading a job)."""
-        for field in F.FIELDS:
-            if field.key not in self.widgets:
-                continue
-            value = F.get_value(self.job, field.key)
+        """Refresh controls without generating an undo event for each field."""
+        self._refreshing = True
+        try:
+            self._refresh_fields()
+        finally:
+            self._refreshing = False
+
+    def _refresh_fields(self):
+        for field in self._fields:
+            value = F.get_value(self.job, field.key, self.session)
             if field.kind == "multiline":
                 widget = self.widgets[field.key]
                 widget.delete("1.0", "end")

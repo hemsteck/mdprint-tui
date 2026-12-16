@@ -60,7 +60,7 @@ class PreviewBudgetTest(unittest.TestCase):
             seen.update(kwargs)
             return Path("preview.pdf")
 
-        with mock.patch.object(gui_app, "get_style", lambda *a, **k: object()), \
+        with mock.patch("mdprint.gui.preview_ctl.TEST_MODE", False), \
                 mock.patch.object(pipeline, "render_first_sheet", fake_render):
             gui_app.MdprintGui._auto_preview_worker(stub, presets.default_job(), "a.md", "")
         self.assertEqual(seen.get("char_limit"), gui_app.AUTO_PREVIEW_CHARS)
@@ -133,6 +133,15 @@ class RasterCacheTest(GuiTestCase):
                 app.preview._image_for(other)
             self.assertLessEqual(len(app.preview._images), app.preview.IMAGE_CACHE)
 
+    def test_immediate_redraw_replaces_the_pending_resize(self):
+        preview = self.make_app().preview
+        preview._last_size = None
+        preview._on_resize()
+        pending = preview._resize_job
+        self.assertIn(pending, preview.tk.call("after", "info"))
+        preview._render_current()
+        self.assertNotIn(pending, preview.tk.call("after", "info"))
+
     def test_the_neighbour_page_is_prefetched(self):
         with tempfile.TemporaryDirectory() as tmp:
             app = self.make_app()
@@ -180,6 +189,9 @@ class DetachedSampleTest(GuiTestCase):
         patcher = mock.patch.object(pipeline, "render_first_page", return_value=pdf)
         render = patcher.start()
         self.addCleanup(patcher.stop)
+        mode = mock.patch("mdprint.gui.preview_ctl.TEST_MODE", False)
+        mode.start()
+        self.addCleanup(mode.stop)
         app.action_show_sample()
         self._drain(app)
         window = app.sample_window()

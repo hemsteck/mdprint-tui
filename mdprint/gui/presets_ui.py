@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .. import presets, render
+from ..preset_scope import compose
 from . import theme
+from ._state import GuiState
 
 
-class PresetsMixin:
+class PresetsMixin(GuiState):
     def _restore_sidebar_state(self) -> None:
         """Bring back the style filter and the active print-set-up tab."""
         saved = theme.load_settings()
@@ -39,83 +41,147 @@ class PresetsMixin:
         presets.LAST_SKIPPED.clear()          # reported below, so a bad preset is not a mystery
         store = presets.all_presets()
         if presets.LAST_SKIPPED:
-            names = ", ".join(name for name, _why in presets.LAST_SKIPPED[:3])
+            skipped = ", ".join(name for name, _why in presets.LAST_SKIPPED[:3])
             more = "" if len(presets.LAST_SKIPPED) <= 3 else f" (+{len(presets.LAST_SKIPPED) - 3})"
-            self.log.write(f"Presets skipped, could not be read: {names}{more} — "
+            self.log.write(f"Presets skipped, could not be read: {skipped}{more} — "
                            f"{presets.LAST_SKIPPED[0][1]}", "warn")
+        self._catalog = store
         self.preset_names = list(store)
-        self.list_presets.delete(0, "end")
-        for name in self.preset_names:
-            mark = "" if presets.is_builtin(name) else "  *"
-            self.list_presets.insert("end", f"{name}{mark}")
-        target = select or self._last_preset
-        if target in self.preset_names:
-            index = self.preset_names.index(target)
-            self.list_presets.selection_clear(0, "end")
-            self.list_presets.selection_set(index)
-            self.list_presets.see(index)
-            self._show_preset(target)
+        for group, listing in self.preset_lists.items():
+            previous = self._selected_preset(group)
+            names = [name for name, recipe in store.items()
+                     if presets.kind_of(job=recipe) in (group, "both")]
+            self.preset_names_by_kind[group] = names
+            listing.delete(0, "end")
+            for name in names:
+                listing.insert("end", name + ("" if presets.is_builtin(name) else "  *"))
+            if previous in names:
+                listing.selection_set(names.index(previous))
+        self._sync_preset_strips()
+        if select in store:
+            self._choose_preset(self._kind(select), select)
+        else:
+            self._update_comparison()
 
-    def _show_preset(self, name: str) -> None:
-        try:
-            preset = presets.get_preset(name)
-        except KeyError:
+    def _kind(self, name):
+        kind = presets.kind_of(job=self._catalog.get(name))
+        return self._preset_group if kind == "both" else kind
+
+    def _preset_tab_changed(self, event):
+        self._on_preset_select(("output", "format")[self.preset_tabs.index("current")])
+
+    def _on_preset_select(self, group):
+        self._preset_group = group
+        self._update_comparison()
+
+    def _choose_preset(self, group, name):
+        names = self.preset_names_by_kind[group]
+        if name not in names:
             return
-        kind = ("built-in (read-only — changes are saved as your own preset "
-                "with the same name)" if presets.is_builtin(name)
-                else "your own preset")
-        self.label_preset.configure(
-            text=f"{name} — {kind}\n{presets.describe(name, preset)}\n"
-                 f"style {preset.css.style_id or 'catalogue default'}")
+        self.preset_tabs.select(("output", "format").index(group))
+        listing = self.preset_lists[group]
+        listing.selection_clear(0, "end")
+        listing.selection_set(names.index(name))
+        listing.see(names.index(name))
+        self._on_preset_select(group)
 
-    def _selected_preset(self) -> str | None:
-        selection = self.list_presets.curselection()
-        if not selection:
-            return None
-        index = selection[0]
-        return self.preset_names[index] if index < len(self.preset_names) else None
+    def _selected_preset(self, group=None):
+        group = group or self._preset_group
+        selection = self.preset_lists[group].curselection()
+        names = self.preset_names_by_kind.get(group, ())
+        return names[selection[0]] if selection and selection[0] < len(names) else None
 
-    def _sync_preset_strips(self, applied: str | None = None) -> None:
-        """List the print set-up presets on each tab; `applied` clears '· modified'."""
-        names = presets.all_presets()          # includes custom and built-ins
-        for strip in self.preset_strips.values():
-            strip.set_presets(names)
-            strip.mark(applied)
-
-    def preset_apply(self, name: str | None = None) -> None:
-        """Load *every* value of a preset into the form (inputs and folder stay)."""
-        name = name or self._selected_preset()
+    def _update_comparison(self, *, collected=False):
+        name = self._selected_preset()
         if not name:
+            self.label_preset.configure(text="Select a preset")
+            return []
+        if not self._valid():
+            self.label_preset.configure(text="Correct highlighted fields")
+            return []
+        if not collected:
+            self._collect()
+        _, changes = compose(self.job, self._catalog[name], self._preset_group, self.locks)
+        blocked = sum(c.pinned for c in changes)
+        self.label_preset.configure(text=f"{len(changes) - blocked} changes · {blocked} pinned")
+        return changes
+
+    def preset_details(self):
+        name = self._selected_preset()
+        if not name or not self._valid():
             return
-        try:
-            chosen = presets.get_preset(name)
-        except KeyError:
+        changes = self._update_comparison()
+        dialog = tk.Toplevel(self.winfo_toplevel())
+        dialog.title(f"Compare current settings with {name}")
+        dialog.transient(self.winfo_toplevel())
+        table = ttk.Treeview(dialog, columns=("Setting", "Current", "Preset", "Action"),
+                             show="headings", height=min(16, max(3, len(changes))))
+        for heading, width in zip(table["columns"], (230, 160, 160, 100)):
+            table.heading(heading, text=heading)
+            table.column(heading, width=width)
+        for change in changes:
+            table.insert("", "end", values=(change.key, str(change.before), str(change.after),
+                                            "Keep pinned" if change.pinned else "Replace"))
+        scroll = ttk.Scrollbar(dialog, command=table.yview)
+        table.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        table.pack(fill="both", expand=True)
+        ttk.Button(dialog, text="Close", command=dialog.destroy).pack(pady=5)
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        dialog.grab_set()
+
+    def _sync_preset_strips(self):
+        for strip in self.preset_strips.values():
+            strip.set_presets(self.preset_names_by_kind["output"])
+            strip.mark(self._applied.get("output"))
+
+    def preset_apply(self, name=None, group=None):
+        name = name or self._selected_preset()
+        if not name or not self._valid():
             return
-        self._collect()
-        locked = self._locked_text()
-        self.job = self._bind_job(presets.apply_to_job(self.job, chosen))
-        self._last_preset = name
-        self.var_mode.set(self.job.mode)
-        self._load_styles(self.var_style_filter.get())      # style_dir/font_dir may differ
-        self.forms_refresh()
-        kept = self._apply_locks(locked)
-        # a tab picker (or the sidebar list) applied the preset: clear the badges
+        if name not in self._catalog:
+            self._refresh_presets()
+        group = group or self._kind(name)
+        if name not in self.preset_names_by_kind[group]:
+            return
+        job, changes = compose(self._collect(), self._catalog[name], group, self.locks)
         self._applying_preset = True
         try:
-            for tab, strip in self.preset_strips.items():
-                form = self.forms[tab]
-                self._output_snapshot[tab] = {
-                    k: str(v.get()) for k, v in form.vars.items()}
-                strip.mark(name)
+            if group == "format":
+                from ..styles import get_style
+                style = get_style(job.effective_style_id(), job.css.style_dir or None)
+                job.css.style_id = job.style_id = style.id
+            self._bind_job(job)
+            self._last_preset = self._applied[group] = name
+            self.var_mode.set(job.mode)
+            self.forms_refresh()
+            if group == "format":
+                self._select_current_style()
+                self._maybe_refresh_swatch(self.current_style_id())
+            else:
+                for tab, strip in self.preset_strips.items():
+                    self._output_snapshot[tab] = {
+                        k: str(v.get()) for k, v in self.forms[tab].vars.items()}
+                    strip.mark(name)
+            self._choose_preset(group, name)
         finally:
             self._applying_preset = False
-        self._select_current_style()
-        self._maybe_refresh_swatch(self.current_style_id())
-        self._show_preset(name)
-        self.log.write(f"Preset loaded: {name} ({presets.describe(name, chosen)})")
+        self.log.write(f"Preset loaded: {name}")
+        kept = [change.key for change in changes if change.pinned]
         if kept:
             self.log.write(f"kept pinned: {', '.join(kept)}", "warn")
         self._schedule_plan(immediate=True)
+
+    def _write_preset(self, name, group):
+        try:
+            path = presets.save_preset(name, self.job, group)
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Save preset", str(exc), parent=self.winfo_toplevel())
+            return
+        self._last_preset = name
+        self._refresh_presets(select=name)
+        self.log.write(f"Preset saved: {name} → {path}", "ok")
+        self.var_status.set(f"Preset saved: {name}")
 
     def preset_update(self, name: str | None = None) -> None:
         """Write the current form values back into the selected preset."""
@@ -124,6 +190,8 @@ class PresetsMixin:
             messagebox.showinfo("mdprint",
                                 "Pick a preset on the left first.")
             return
+        if not self._valid():
+            return
         self._collect()
         if presets.is_builtin(name) and not messagebox.askyesno(
                 "mdprint",
@@ -131,23 +199,19 @@ class PresetsMixin:
                 f"preset with the same name and shadow the "
                 f"built-in preset. Continue?"):
             return
-        path = presets.save_preset(name, self.job)
-        self._last_preset = name
-        self._refresh_presets(select=name)
-        self.log.write(f"Preset updated: {name} → {path}", "ok")
-        self.var_status.set(f"Preset saved: {name}")
+        self._write_preset(name, self._kind(name))
 
     def preset_save_as(self) -> None:
-        self._collect()
-        name = simpledialog.askstring(
-            "Save preset", "Preset name:",
-            initialvalue=f"{self.job.mode}-{self.job.sheet.paper.lower()}")
-        if not name or not name.strip():
+        if not self._valid():
             return
-        path = presets.save_preset(name.strip(), self.job)
-        self._last_preset = name.strip()
-        self._refresh_presets(select=self._last_preset)
-        self.log.write(f"Preset saved: {self._last_preset} → {path}", "ok")
+        self._collect()
+        layout = self._preset_group == "output"
+        name = simpledialog.askstring(
+            "Save imposition" if layout else "Save style preset", "Preset name:",
+            initialvalue=f"{self.job.mode}-{self.job.sheet.paper.lower()}" if layout else
+            f"{self.job.content.columns}-column")
+        if name and name.strip():
+            self._write_preset(name.strip(), self._preset_group)
 
     def preset_rename(self) -> None:
         name = self._selected_preset()

@@ -44,10 +44,10 @@ class ExplainTest(unittest.TestCase):
 
     # ---- the three layers -------------------------------------------------------------
     def test_a_preset_that_sets_the_value_is_named_as_the_layer(self):
-        code, out = run_cli("explain", "content.columns", "--preset", "a7-booklet-a4")
+        code, out = run_cli("explain", "content.columns", "--format-preset", "a4-2column")
         self.assertEqual(code, 0, out)
         self.assertIn("value in force   2", out)
-        self.assertIn("decided by       preset a7-booklet-a4", out)
+        self.assertIn("decided by       preset a4-2column", out)
         self.assertIn("--mdp-columns", out)
 
     def test_a_value_only_a_style_sets_names_the_style(self):
@@ -77,7 +77,6 @@ class ExplainTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("--set content.columns=", out)
         self.assertIn("serve", out)
-        self.assertIn("TUI", out)
         self.assertIn("GUI", out)
 
     # ---- honesty ----------------------------------------------------------------------

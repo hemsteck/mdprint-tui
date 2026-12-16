@@ -1,4 +1,4 @@
-"""Job specification: every option the TUI and the CLI expose lives here.
+"""Job specification: every option the GUI and the CLI expose lives here.
 
 The spec is the single source of truth.  ``cssbuild`` turns it into CSS custom
 properties, ``impose`` reads the sheet/geometry part, ``mdrender`` reads the
@@ -352,12 +352,12 @@ class Job:
     @classmethod
     def _from_dict_unmigrated(cls, data: dict[str, Any]) -> "Job":
         content = ContentSpec(**{k: v for k, v in (data.pop("content", None) or {}).items()
-                                 if k in {f.name for f in dataclasses.fields(ContentSpec)}})
+                                 if k in ContentSpec.__dataclass_fields__})
         sheet = SheetSpec(**{k: v for k, v in (data.pop("sheet", None) or {}).items()
-                             if k in {f.name for f in dataclasses.fields(SheetSpec)}})
+                             if k in SheetSpec.__dataclass_fields__})
         css = CssSpec(**{k: v for k, v in (data.pop("css", None) or {}).items()
-                         if k in {f.name for f in dataclasses.fields(CssSpec)}})
-        known = {f.name for f in dataclasses.fields(cls)}
+                         if k in CssSpec.__dataclass_fields__})
+        known = cls.__dataclass_fields__
         rest = {k: v for k, v in data.items() if k in known}
         return cls(content=content, sheet=sheet, css=css, **rest)
 
@@ -449,7 +449,7 @@ def _p(**kw) -> dict[str, Any]:
 MODE_PRESETS: dict[str, Job] = {}
 
 # A preset carries one *kind* of settings:
-#   output  — mode, paper, imposition, marks, files (the "print set-up")
+#   output  — mode, paper, imposition, marks (the "print set-up")
 #   format  — content/typography/columns and CSS (the "look")
 # They are applied independently, so any output set-up can be combined with any look.
 PRESET_KINDS = ("output", "format")
@@ -469,42 +469,30 @@ def _register(name: str, job: Job, kind: str = "output") -> None:
 
 _register("a4-1sheet", Job(mode="pages",
     sheet=SheetSpec(paper="A4", orientation="portrait", pages_per_sheet=1,
-                    duplex=False, guides="none", marks="none",
-                    page_numbers="footer-center"),
-    content=ContentSpec(columns=1)))
+                    duplex=False, guides="none", marks="none")))
 
 _register("a7-booklet-a4", Job(mode="booklet",
     sheet=SheetSpec(paper="A4", orientation="landscape", pages_per_sheet=16,
-                    duplex=True, flip="short", guides="fold"),
-    content=ContentSpec(columns=2)))
+                    duplex=True, flip="short", guides="fold")))
 
 _register("a6-booklet-a4", Job(mode="booklet",
     sheet=SheetSpec(paper="A4", orientation="auto", pages_per_sheet=8,
-                    duplex=True, flip="short", guides="fold"),
-    content=ContentSpec(columns=2)))
+                    duplex=True, flip="short", guides="fold")))
 
 _register("a5-booklet-a4", Job(mode="booklet",
     sheet=SheetSpec(paper="A4", orientation="landscape", pages_per_sheet=4,
-                    duplex=True, flip="short", guides="fold"),
-    content=ContentSpec(columns=2)))
+                    duplex=True, flip="short", guides="fold")))
 
-_register("a4-3column", Job(mode="pages",
-    sheet=SheetSpec(paper="A4", orientation="portrait", duplex=False),
-    content=ContentSpec(columns=3, body_size_pt=6.0)), kind="format")
+_register("a4-3column", Job(content=ContentSpec(columns=3, body_size_pt=6.0)), kind="format")
 
-_register("a4-2column", Job(mode="pages",
-    sheet=SheetSpec(paper="A4", orientation="portrait", duplex=False),
-    content=ContentSpec(columns=2, body_size_pt=7.5)), kind="format")
+_register("a4-2column", Job(content=ContentSpec(columns=2, body_size_pt=7.5)), kind="format")
 
 _register("nup-4-handout", Job(mode="nup",
     sheet=SheetSpec(paper="A4", orientation="auto", pages_per_sheet=4, duplex=False,
-                    flip="long", guides="frame"),
-    content=ContentSpec(columns=1)))
+                    flip="long", guides="frame")))
 
 _register("zine-a4", Job(mode="zine",
-    sheet=SheetSpec(paper="A4", orientation="landscape", duplex=False, guides="fold+cut",
-                    page_numbers="off"),
-    content=ContentSpec(columns=1, body_size_pt=6.5)))
+    sheet=SheetSpec(paper="A4", orientation="landscape", duplex=False, guides="fold+cut")))
 
 # PocketMod: no own mode — the PocketMod is this zine fold (one sheet, one cut, 8
 # pages).  An old job/preset that still says `pocketmod` is loaded as `zine`
@@ -512,8 +500,7 @@ _register("zine-a4", Job(mode="zine",
 
 _register("pocketfold-a4", Job(mode="pocketfold",
     sheet=SheetSpec(paper="A4", orientation="landscape", duplex=False,
-                    guides="fold", page_numbers="off"),
-    content=ContentSpec(columns=1, body_size_pt=6.5)))
+                    guides="fold")))
 
 
 def preset_names() -> list[str]:
@@ -523,4 +510,6 @@ def preset_names() -> list[str]:
 def preset(name: str) -> Job:
     if name not in MODE_PRESETS:
         raise KeyError(f"unknown preset {name!r}: {', '.join(preset_names())}")
-    return Job.from_dict(MODE_PRESETS[name].to_dict())
+    job = Job.from_dict(MODE_PRESETS[name].to_dict())
+    job.__dict__["_preset_kind"] = PRESET_KIND[name]
+    return job

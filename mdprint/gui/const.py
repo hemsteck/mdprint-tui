@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import os
 
-DEBOUNCE_MS = 150                # option edit → plan rebuild
+DEBOUNCE_MS = 16                 # option edit → plan rebuild
 POLL_MS = 80                     # worker results are drained this often
 DEFAULT_AUTO_DELAY_MS = 500      # auto-preview settle time
 COUNT_DELAY_MS = 900             # wait for the settings to settle before counting pages

@@ -112,18 +112,22 @@ class PresetStoreTest(unittest.TestCase):
         self.assertEqual(look["kind"], "format")
         self.assertEqual(setup["kind"], "output")
         self.assertIn("content", look)
-        self.assertNotIn("sheet", look, "a look must not pin the paper")
+        self.assertNotIn("paper", look["sheet"])
+        self.assertIn("running_head", look["sheet"])
         self.assertIn("sheet", setup)
         self.assertNotIn("content", setup, "a set-up must not pin the columns")
         self.assertEqual(presets.kind_of(job=presets.get_preset("look")), "format")
         self.assertIn("look", presets.all_presets("format"))
         self.assertIn("setup", presets.all_presets("output"))
 
-    def test_legacy_preset_without_kind_applies_wholly(self):
-        """Presets written before the split keep working exactly as before."""
+    def test_legacy_preset_requires_a_kind(self):
         legacy = {"mode": "nup", "sheet": {"paper": "A5"}, "content": {"columns": 5}}
         self.assertEqual(presets.kind_of(legacy, "old"), "both")
-        merged = presets.apply_to_job(presets.default_job(), Job.from_dict(legacy))
+        with self.assertRaises(ValueError):
+            presets.apply_to_job(presets.default_job(), Job.from_dict(legacy))
+        merged = presets.apply_to_job(presets.default_job(), Job.from_dict(legacy), "output")
+        self.assertEqual(merged.content.columns, 2)
+        merged = presets.apply_to_job(merged, Job.from_dict(legacy), "format")
         self.assertEqual(merged.mode, "nup")
         self.assertEqual(merged.sheet.paper, "A5")
         self.assertEqual(merged.content.columns, 5)
@@ -150,7 +154,8 @@ class PresetStoreTest(unittest.TestCase):
         target.sheet.page_numbers = "off"
         target.renderer = "edge"
 
-        merged = presets.apply_to_job(job, target)
+        merged = presets.apply_to_job(job, target, "output")
+        merged = presets.apply_to_job(merged, target, "format")
         self.assertEqual(merged.mode, "booklet")
         self.assertEqual(merged.content.columns, 2)
         self.assertEqual(merged.content.body_size_pt, 7.5)
@@ -159,7 +164,7 @@ class PresetStoreTest(unittest.TestCase):
         self.assertEqual(merged.css.extra_css, "h1 { color: red; }")
         self.assertEqual(merged.css.style_id, "13-zine-punk")
         self.assertEqual(merged.sheet.page_numbers, "off")
-        self.assertEqual(merged.renderer, "edge")
+        self.assertEqual(merged.renderer, job.renderer)
         # session values survive
         self.assertEqual(merged.inputs, ["C:/tmp/a.md"])
         self.assertEqual(merged.output_dir, "C:/tmp/out")
@@ -178,7 +183,7 @@ class PresetStoreTest(unittest.TestCase):
     def test_save_update_delete_roundtrip(self):
         job = presets.default_job()
         job.content.columns = 3
-        path = presets.save_preset("meine-3-spalten", job)
+        path = presets.save_preset("meine-3-spalten", job, "format")
         self.assertTrue(Path(path).is_file())
         self.assertIn("meine-3-spalten", presets.all_presets())
         self.assertFalse(presets.is_builtin("meine-3-spalten"))
@@ -191,7 +196,7 @@ class PresetStoreTest(unittest.TestCase):
         presets.save_preset("meine-3-spalten", job2)
         reloaded = presets.get_preset("meine-3-spalten")
         self.assertEqual(reloaded.content.columns, 1)
-        self.assertEqual(reloaded.sheet.paper, "A5")
+        self.assertEqual(reloaded.sheet.paper, "A4")
 
         self.assertTrue(presets.delete_preset("meine-3-spalten"))
         self.assertNotIn("meine-3-spalten", presets.all_presets())
@@ -201,12 +206,12 @@ class PresetStoreTest(unittest.TestCase):
         job = presets.default_job()
         job.sheet.paper = "A3"
         job.content.columns = 5
-        presets.save_preset("a4-1sheet", job)        # same name as a built-in
+        presets.save_preset("a4-1sheet", job, "output")        # same name as a built-in
         self.assertEqual(presets.get_preset("a4-1sheet").sheet.paper, "A3")
-        self.assertEqual(presets.get_preset("a4-1sheet").content.columns, 5)
+        self.assertEqual(presets.get_preset("a4-1sheet").content.columns, 0)
         # deleting the shadow restores the built-in definition
         presets.delete_preset("a4-1sheet")
-        self.assertEqual(presets.get_preset("a4-1sheet").content.columns, 1)
+        self.assertEqual(presets.get_preset("a4-1sheet").content.columns, 0)
         self.assertEqual(presets.get_preset("a4-1sheet").sheet.paper, "A4")
 
     def test_builtin_cannot_be_deleted(self):
@@ -215,7 +220,7 @@ class PresetStoreTest(unittest.TestCase):
 
     def test_rename(self):
         job = presets.default_job()
-        presets.save_preset("alt", job)
+        presets.save_preset("alt", job, "format")
         presets.rename_preset("alt", "neu")
         names = presets.all_presets()
         self.assertIn("neu", names)
@@ -232,7 +237,7 @@ class PresetStoreTest(unittest.TestCase):
         job = presets.default_job()
         job.content.columns = 4
         job.css.style_id = "05-journal-serif"
-        presets.save_preset("vier-spalten", job)
+        presets.save_preset("vier-spalten", job, "format")
         target = Path(self._tmp.name) / "share.json"
         presets.export_presets(target)
         blob = json.loads(target.read_text(encoding="utf-8"))
@@ -250,7 +255,7 @@ class PresetStoreTest(unittest.TestCase):
     def test_import_keep_does_not_overwrite(self):
         job = presets.default_job()
         job.content.columns = 2
-        presets.save_preset("p", job)
+        presets.save_preset("p", job, "format")
         other = presets.default_job()
         other.content.columns = 7
         share = Path(self._tmp.name) / "other.json"

@@ -246,7 +246,7 @@ def get_style(style_id: str | None, path: str | Path | None = None,
 
 
 def style_table(path: str | Path | None = None) -> str:
-    """Plain-text table of the catalog, used by the CLI and the TUI."""
+    """Plain-text table of the catalog, used by the CLI and the GUI."""
     rows = [("id", "family", "name", "pt", "density", "use")]
     for s in load_styles(path):
         rows.append((s.id, s.family, s.name, f"{s.base_pt():.2f}",

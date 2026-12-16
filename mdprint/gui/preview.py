@@ -16,6 +16,11 @@ from .. import impose, overlay
 from . import theme
 from .widgets import LEVEL_TEXT, LEVEL_TOKEN
 
+# Badge text sits on the solid corner marker. Search matches use translucent shading.
+CHANGE_MARKER = "#92400e"
+CHANGE_INK = "#ffffff"
+SEARCH_SHADE = "#fde68a"
+
 
 class PdfPreview(ttk.Frame):
     """Shows rendered pages (PyMuPDF → PNG → Tk): fitted, zoomed, spread, with guides.
@@ -366,19 +371,20 @@ class PdfPreview(ttk.Frame):
         self._images.clear()
         self._photos = []
 
-    def destroy(self) -> None:
-        self.drop_cache()
-        # pending after() jobs must not fire on a widget that is going away: Tk reports them
-        # as `invalid command name "..._render_current" ("after" script)`
-        for name in ("_prefetch_job", "_resize_job"):
-            ident = getattr(self, name, None)
+    def _cancel_pending(self, name: str) -> None:
+        """A direct redraw or prefetch supersedes any queued call to the same method."""
+        ident = getattr(self, name, None)
+        if ident is not None:
             setattr(self, name, None)
-            if ident is None:
-                continue
             try:
                 self.after_cancel(ident)
             except tk.TclError:
-                pass        # Tk teardown: the widget is already gone
+                pass  # The Tcl interpreter is already shutting down.
+
+    def destroy(self) -> None:
+        self._cancel_pending("_prefetch_job")
+        self._cancel_pending("_resize_job")
+        self.drop_cache()
         super().destroy()
 
     def load_pdf(self, pdf: Path | str, max_pages: int | None = None) -> int:
@@ -618,11 +624,7 @@ class PdfPreview(ttk.Frame):
         if size == self._last_size:
             return
         self._last_size = size
-        if self._resize_job is not None:
-            try:
-                self.after_cancel(self._resize_job)
-            except tk.TclError:
-                pass        # Tk teardown: the widget is already gone
+        self._cancel_pending("_resize_job")
         self._resize_job = self.after(180, self._render_current)
 
     def _quantise_dpi(self, dpi: int) -> int:
@@ -665,7 +667,7 @@ class PdfPreview(ttk.Frame):
 
     def _prefetch_neighbour(self) -> None:
         """Raster the next page in idle time so paging only has to blit it."""
-        self._prefetch_job = None
+        self._cancel_pending("_prefetch_job")
         total = self.page_total()
         if not self.pdf or total < 2 or not self._last_dpi:
             return
@@ -683,7 +685,7 @@ class PdfPreview(ttk.Frame):
                 doc.close()
 
     def _render_current(self) -> None:
-        self._resize_job = None
+        self._cancel_pending("_resize_job")
         self._update_source_label()
         self.canvas.delete("all")
         self._photos = []
@@ -862,14 +864,14 @@ class PdfPreview(ttk.Frame):
         """Ring a page that differs from the previous build of the same input."""
         if page_index not in self._changed_pages:
             return
-        colour = "#b45309"
+        colour = CHANGE_MARKER
         self.canvas.create_rectangle(x0, y0, x0 + img_w, y0 + img_h,
                                      outline=colour, width=2, dash=(5, 3),
                                      tags=("changed_hit",))
         self.canvas.create_polygon(x0 + img_w - 30, y0, x0 + img_w, y0,
                                    x0 + img_w, y0 + 16, fill=colour, outline=colour,
                                    tags=("changed_hit",))
-        self.canvas.create_text(x0 + img_w - 16, y0 + 8, text="≠", fill="#ffffff",
+        self.canvas.create_text(x0 + img_w - 16, y0 + 8, text="≠", fill=CHANGE_INK,
                                 font=(theme.FONT_UI, 9, "bold"), tags=("changed_hit",))
 
     def _draw_search(self, x0: float, y0: float, img_w: float, page_pt_w: float,
@@ -886,5 +888,5 @@ class PdfPreview(ttk.Frame):
                                          x0 + rect[2] * scale, y0 + rect[3] * scale,
                                          outline="#b45309" if current else "#f59e0b",
                                          width=2 if current else 1,
-                                         fill="#fde68a", stipple="gray50",
+                                         fill=SEARCH_SHADE, stipple="gray50",
                                          tags=("search_hit",))

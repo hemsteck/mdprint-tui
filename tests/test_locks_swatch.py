@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from mdprint import fields as F
 from mdprint import presets, render, swatch
-from mdprint.tui import fields as F
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SAMPLE = FIXTURES / "sample.md"

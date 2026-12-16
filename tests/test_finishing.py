@@ -245,7 +245,7 @@ class SetValueTest(unittest.TestCase):
     """The generic CLI path: `--set KEY=VALUE` coerces by the field's own kind."""
 
     def setUp(self):
-        from mdprint.tui import fields as F
+        from mdprint import fields as F
         self.F = F
 
     def field(self, key):

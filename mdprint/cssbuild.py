@@ -272,7 +272,7 @@ def _rule_style(kind: str, style: Style) -> str | None:
 
 
 def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
-    """The effective :root override map for a job (also used by the TUI report)."""
+    """The effective :root override map for a job."""
     c = job.content
     out: dict[str, str] = {}
     f = geom.scale if c.scale_spacing else 1.0
@@ -573,7 +573,7 @@ def build_css(job: Job, style: Style, geom: Geometry, *,
 
 
 def css_summary(job: Job, style: Style, geom: Geometry) -> list[tuple[str, str]]:
-    """(variable, effective value) pairs for the TUI's live CSS inspector."""
+    """(variable, effective value) pairs for the GUI's live CSS inspector."""
     return [(name, value) for name, value, _source in css_variables(job, style, geom)]
 
 

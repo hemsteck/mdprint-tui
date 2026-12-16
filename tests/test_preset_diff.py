@@ -51,8 +51,8 @@ class PresetDiffTest(unittest.TestCase):
         job = presets.default_job()
         job.content.columns = 3
         job.content.body_size_pt = 8.0
-        presets.save_preset("mine", job)
-        code, out = run_cli("preset", "diff", "a7-booklet-a4", "mine")
+        presets.save_preset("mine", job, "format")
+        code, out = run_cli("preset", "diff", "a4-2column", "mine")
         self.assertEqual(code, 0)
         self.assertIn("content.columns", out)
         self.assertIn("own", out)               # the custom preset is marked as your own
@@ -84,7 +84,7 @@ class PresetDiffTest(unittest.TestCase):
 
     def test_driven_off_the_field_table(self):
         """Every difference names a key the field table knows — no second list."""
-        from mdprint.tui import fields as F
+        from mdprint import fields as F
         code, out = run_cli("preset", "diff", "a7-booklet-a4", "zine-a4", "--json")
         self.assertEqual(code, 0)
         for item in json.loads(out)["differences"]:

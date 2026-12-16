@@ -2,8 +2,7 @@
 
 Rendering costs seconds (Chromium over CDP); the imposition plan is pure geometry and is
 instant.  Everything that wants to show what a setting does to the sheet *before* paying
-for that render — the CLI's `--json`, `serve`'s `/plan.json`, the GUI's summary line, the
-TUI's map caption — goes through here, so the numbers and, above all, the warnings are the
+for that render — the CLI's `--json`, `serve`'s `/plan.json`, and the GUI's summary line — goes through here, so the numbers and, above all, the warnings are the
 same in every front end.
 
 `plan_dict` is that one shape.  `summary_line` is the one-liner they all put beside the

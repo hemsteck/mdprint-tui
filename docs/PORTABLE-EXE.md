@@ -11,7 +11,7 @@ Two forms are produced from one spec:
 | `dist/mdprint-portable/` | **one-folder** — the exe plus its libraries, faster to start | 78,978,701 bytes (~75.3 MiB) total |
 | `dist/mdprint-portable/mdprint.exe` | the launcher inside the folder | 9,666,617 bytes (~9.2 MiB) |
 
-The console is kept (this is a CLI): `--help`, `--version`, `styles`, `doctor`,
+Run the executable without arguments to open the desktop window. The console remains available for automation. `--help`, `--version`, `styles`, `doctor`,
 `audit`, `build`, and the rest all print to the terminal.
 
 ## Build it
@@ -76,7 +76,7 @@ keeps working unmodified.
 ## What is bundled
 
 * The whole `mdprint` package and the libraries it needs at runtime:
-  `markdown-it-py`, `mdit-py-plugins`, **PyMuPDF**, **Textual** + Rich (the TUI),
+  `markdown-it-py`, `mdit-py-plugins`, **PyMuPDF**, `linkify-it-py`,
   Pygments, and the standard library.
 * `tkinter` — pulled in because the GUI front end imports it; `mdprint gui` therefore
   also runs from the exe on Windows.
@@ -128,13 +128,6 @@ cd "$SCRATCH"
 $ ./mdprint.exe --version
 mdprint 1.22.0
                                                        exit 0
-
-$ ./mdprint.exe --help            # 39 lines, exit 0
-usage: mdprint [-h] [--version]
-               {build,print,watch,plan,check,styles,fonts,presets,...,doctor,audit,cache,serve,tui,gui} ...
-Markdown → print-ready PDFs (booklet, A4 columns, zine, PocketMod) with TUI
-and CLI.
-...
 
 $ ./mdprint.exe styles | head
 id                   family      name              pt     density  use

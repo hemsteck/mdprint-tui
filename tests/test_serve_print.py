@@ -1,7 +1,7 @@
 """`GET /print` on `mdprint serve`: refuse honestly before a build, print after one.
 
 The HTTP surface is real — a server on port 0 in a thread — and the print runs through the
-same `cli.print_job_results` path `mdprint print` uses, so the two front ends cannot drift.
+same `printout.print_job_results` path `mdprint print` uses, so the two front ends cannot drift.
 Only the OS-level print call is stubbed (a unit test must not put paper through a printer);
 the backend choice, the paper and the reported status all come from the real code.
 """
@@ -122,14 +122,17 @@ class PrintAfterBuildTest(unittest.TestCase):
         report = {"ok": True, "pdf": "x.pdf", "tool": "sumatrapdf", "printer": "Test Printer",
                   "paper": "A4", "command": "sumatra -print-to Test Printer", "dry_run": False,
                   "status": "exit 0", "message": "sent"}
-        with mock.patch("mdprint.cli.print_job_results", return_value=[report]) as stub:
+        with mock.patch("mdprint.printout.print_job_results", return_value=[report]) as stub:
             status, body = _get(self.base, "/print")
         self.assertEqual(status, 200)
-        self.assertTrue(stub.called, "serve must call cli.print_job_results, not its own copy")
+        self.assertTrue(stub.called, "serve must call printout.print_job_results, not its own copy")
         self.assertEqual(json.loads(body.decode("utf-8"))["status"], "exit 0")
 
     def test_dry_run_previews_the_command_without_printing(self):
-        status, body = _get(self.base, "/print?dry=1")
+        with mock.patch("mdprint.printout.find_sumatra", return_value=Path("SumatraPDF.exe")), \
+                mock.patch("mdprint.printout.subprocess.run") as send:
+            status, body = _get(self.base, "/print?dry=1")
+        send.assert_not_called()
         self.assertEqual(status, 200)
         payload = json.loads(body.decode("utf-8"))
         self.assertTrue(payload["ok"], payload)

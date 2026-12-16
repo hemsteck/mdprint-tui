@@ -13,9 +13,8 @@ import sys
 from pathlib import Path
 
 from . import cache as cachelib
-from . import pipeline, planinfo
+from . import pipeline, planinfo, printout
 from .cli_support import (
-    _explain_layer,
     _explain_value,
     _health_line,
     _input_state,
@@ -25,7 +24,6 @@ from .cli_support import (
     _write_proof_sheets,
     _write_settings_docs,
     job_from_args,
-    print_job_results,
 )
 from .geometry import resolve as resolve_geometry
 from .impose import plan_text
@@ -34,7 +32,7 @@ from .styles import get_style, load_styles, style_table
 
 def cmd_settings(args) -> int:
     """Print the field table: every setting, with the name `--set` takes."""
-    from .tui import fields as F
+    from . import fields as F
     if getattr(args, "docs", False):
         path = _write_settings_docs()
         print(f"Wrote {path}")
@@ -76,9 +74,7 @@ def cmd_explain(args) -> int:
     reads — so this cannot drift from what a build actually uses.  A *virtual* key is honest
     about having no single source.
     """
-    from . import cssbuild
-    from . import presets as store
-    from .tui import fields as F
+    from . import fields as F
 
     key = str(args.key).strip()
     field = F.FIELDS_BY_KEY.get(key)
@@ -92,44 +88,10 @@ def cmd_explain(args) -> int:
         return 2
 
     job = job_from_args(args)
-    style = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
-    geom = resolve_geometry(job, style)
-    virtual = key in F.VIRTUAL_KEYS
-    var = field.var or ""
-    table = {name: (value, source)
-             for name, value, source in cssbuild.css_variables(job, style, geom)}
-
-    try:
-        job_value = F.get_value(job, key)
-    except (AttributeError, KeyError, TypeError, ValueError):
-        job_value = None
-
-    preset_name = str(getattr(args, "preset", "") or "")
-    preset_sets_it = False
-    if preset_name:
-        try:
-            preset_job = store.get_preset(preset_name)
-            pv = F.get_value(preset_job, key)
-            default = F.spec_default(key)
-            preset_sets_it = (str(pv) not in ("", "None")
-                              and str(pv) != str(default)
-                              and str(pv) == str(job_value))
-        except (KeyError, AttributeError, TypeError, ValueError):
-            preset_sets_it = False
-
-    css_value, css_source = table.get(var, (None, "")) if var else (None, "")
-    if virtual:
-        value_text = _explain_value(job_value)
-    elif var and css_source:
-        value_text = css_value
-    else:
-        value_text = _explain_value(job_value)
-        css_source = css_source or ""
-
-    layer = _explain_layer(css_source=css_source, job_value=job_value,
-                           spec_default=F.spec_default(key), preset_name=preset_name,
-                           preset_sets_it=preset_sets_it, style_id=style.id, virtual=virtual)
-
+    from .setting_info import explain
+    preset_name = {"output": args.imposition, "format": args.format_preset}.get(field.group, "")
+    value_text, layer, style_id = explain(job, key, preset_name)
+    var = field.var
     print(f"{key}  —  {field.label}")
     print(f"  value in force   {value_text}")
     print(f"  decided by       {layer}")
@@ -149,7 +111,7 @@ def cmd_explain(args) -> int:
             declared = s.var(var)
             shown = declared if declared is not None else base.get(var)
             origin = "style" if declared is not None else "base default"
-            mark = "   ← current" if s.id == style.id else ""
+            mark = "   ← current" if s.id == style_id else ""
             print(f"  {s.id:22} {_explain_value(shown):32} {origin}{mark}")
     else:
         print("\nwhat each catalogue style would give:")
@@ -159,7 +121,6 @@ def cmd_explain(args) -> int:
     print("\nfront ends that expose it:")
     print(f"  CLI      --set {key}=…" + (f"   [{field.kind}]" if field.kind else ""))
     print(f"  serve    /set?{key}=…")
-    print(f"  TUI      a row in the “{field.tab}” tab")
     print(f"  GUI      a row in the “{field.tab}” section")
     return 0
 
@@ -252,8 +213,8 @@ def cmd_print(args) -> int:
     errors = [r for r in results if not r.print_pdf]
     if getattr(args, "proof", False):
         _write_proof_sheets(job, results, style, quiet=args.quiet)
-    reports = print_job_results(job, results, printer=args.printer,
-                                copies=args.copies, dry_run=args.show)
+    reports = printout.print_job_results(job, results, printer=args.printer,
+                                         copies=args.copies, dry_run=args.show)
     for report in reports:
         if not report["ok"]:
             print(f"  ! {report['message']}")
@@ -328,7 +289,7 @@ def cmd_plan(args) -> int:
     sheet count, the blanks and the warnings without a render.
     """
     job = job_from_args(args)
-    style = get_style(job.css.style_id, args.style_dir)
+    style = get_style(job.effective_style_id(), job.css.style_dir or None)
     geom = resolve_geometry(job, style)
     pages_source = "specified on the command line"
     if str(args.pages).strip().lower() in ("auto", "gezaehlt", "count"):
@@ -429,26 +390,16 @@ def cmd_presets(args) -> int:
         return 0
     print(f"Preset file: {store.store_path()}\n")
     for name, job in sorted(names.items()):
-        kind = "built-in" if store.is_builtin(name) else "own"
-        try:
-            g = resolve_geometry(job, get_style(job.css.style_id or None,
-                                                job.css.style_dir or None))
-            geom = (f"{g.sheet_paper} {g.cols}x{g.rows} "
-                    f"{g.page_w_mm:.1f}x{g.page_h_mm:.1f}mm  "
-                    f"{store.columns_text(g.content_columns)}"
-                    f"{' duplex' if g.duplex else ''}")
-        except Exception as exc:
-            geom = f"(geometry not resolvable: {exc})"
-        print(f"{name:20} {kind} {job.mode:10} {geom}")
-    print("\nApply presets:  mdprint build FILE.md --preset NAME [--columns 3 …]")
+        print(f"{name:20} {store.describe(name, job)}")
+    print("\nApply presets:  mdprint build FILE.md --imposition NAME --format-preset NAME")
     print("Own presets:    mdprint preset-save NAME … · preset-delete NAME")
     return 0
 
 
 def cmd_locks(args) -> int:
     """Show or change which fields a preset may not overwrite."""
+    from . import fields as F
     from . import presets as store
-    from .tui import fields as F
     locked = store.load_locks()
     for key in args.lock or []:
         if key not in F.FIELDS_BY_KEY:
@@ -474,7 +425,7 @@ def cmd_locks(args) -> int:
         print(f"  {key:32} {label}{value}")
     if not locked:
         print("  — none: presets overwrite every value again")
-    print("\nLocks apply in the GUI and TUI (“locked” next to the field). "
+    print("\nLocks apply in the GUI (“locked” next to the field). "
           "The CLI stays explicit:\nflags always win, locks are not applied there.")
     return 0
 
@@ -483,7 +434,7 @@ def cmd_swatch(args) -> int:
     """Render style swatches to disk (the GUI does this in the background)."""
     from . import presets as store
     from . import swatch
-    job = store.get_preset(args.preset) if args.preset else store.default_job()
+    job = store.selected(store.default_job(), args.imposition, args.format_preset)
     if args.paper:
         job.sheet.paper = args.paper
     if args.columns:
@@ -516,10 +467,14 @@ def cmd_preset_save(args) -> int:
     from . import presets as store
     args.job = getattr(args, "job", "") or ""
     job = job_from_args(args)
-    job.inputs = []                      # a preset never carries the file list
-    path = store.save_preset(args.name, job)
+    kind = "output" if args.kind == "imposition" else "format"
+    try:
+        path = store.save_preset(args.name, job, kind)
+    except (ValueError, OSError) as exc:
+        print(f"Could not save preset: {exc}", file=sys.stderr)
+        return 2
     print(f"Preset saved: {args.name} → {path}")
-    print(f"  {store.describe(args.name, store.capture(job))}")
+    print(f"  {store.describe(args.name, store.capture(job, kind))}")
     return 0
 
 
@@ -670,12 +625,12 @@ def cmd_printlog(args) -> int:
 def cmd_preset_diff(args) -> int:
     """Which settings two presets disagree about — both values shown.
 
-    Driven entirely off the field table (`mdprint/tui/fields.py`), the one list all four front
-    ends read, so a new setting shows up here without a second list to keep in step.  A value is
+    Driven entirely off the field table (`mdprint/fields.py`), shared by the GUI, CLI and
+    HTTP service, so a new setting shows up here without a second list to keep in step.  A value is
     read through `fields.get_value`, so a virtual row (a view over two spec fields) compares too.
     """
+    from . import fields as F
     from . import presets as store
-    from .tui import fields as F
 
     jobs: dict[str, object] = {}
     for raw in (args.a, args.b):

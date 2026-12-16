@@ -10,9 +10,9 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from .. import fields as F
 from .. import overlay, pipeline, presets
 from ..spec import MODES
-from ..tui import fields as F
 from . import theme
 from ._state import GuiState
 from .const import DEFAULT_AUTO_DELAY_MS, TEST_MODE
@@ -304,22 +304,27 @@ class LayoutMixin(GuiState):
         combo.bind("<<ComboboxSelected>>", lambda _e: self.on_mode_change())
 
         # ---------------------------------------------------------- presets
-        # Two lists, because a preset is either a *print set-up* (paper, imposition,
-        # marks, files) or a *look* (columns, type, CSS) — picking one does not touch
-        # the other, so any set-up can be combined with any look.
-        self.preset_lists: dict[str, tk.Listbox] = {}
-        self.preset_names_by_kind: dict[str, list[str]] = {}
-        for kind, title in (("output", "Presets · print set-up"),
-                            ("format", "Presets · look")):
-            sub = ttk.LabelFrame(preset_pane, text=title, padding=4)
-            sub.pack(fill="both", expand=True, pady=(6, 0))
-            listing = tk.Listbox(sub, height=6, selectmode="browse", exportselection=False)
-            listing.pack(fill="both", expand=True, padx=4)
+        self.preset_lists = {}
+        self.preset_names_by_kind = {}
+        self.preset_tabs = ttk.Notebook(preset_pane)
+        self.preset_tabs.pack(fill="both", expand=True, pady=(4, 0))
+        for kind, title in (("output", "Imposition"), ("format", "Style preset")):
+            sub = ttk.Frame(self.preset_tabs)
+            self.preset_tabs.add(sub, text=title)
+            listing = tk.Listbox(sub, height=4, selectmode="browse", exportselection=False)
+            scroll = ttk.Scrollbar(sub, command=listing.yview)
+            listing.configure(yscrollcommand=scroll.set)
+            scroll.pack(side="right", fill="y")
+            listing.pack(fill="both", expand=True)
             listing.bind("<<ListboxSelect>>", lambda _e, k=kind: self._on_preset_select(k))
             listing.bind("<Double-Button-1>", lambda _e: self.preset_apply())
             self.preset_lists[kind] = listing
+        self.preset_tabs.bind("<<NotebookTabChanged>>", self._preset_tab_changed)
         self.list_presets = self.preset_lists["output"]     # the set-up list (compat)
-        self.label_preset = ttk.Label(preset_pane, text="", wraplength=248, justify="left",
+        summary = ttk.Frame(preset_pane)
+        summary.pack(fill="x")
+        ttk.Button(summary, text="Details…", command=self.preset_details).pack(side="right")
+        self.label_preset = ttk.Label(summary, text="Select a preset", wraplength=248, justify="left",
                                       style="Hint.TLabel")
         self.label_preset.pack(fill="x", pady=(4, 2))
         # wrap to whatever the column is: a fixed 330 px wrap in a 267 px column clipped the
@@ -412,7 +417,7 @@ class LayoutMixin(GuiState):
                    command=self.action_render_preview).pack(side="left", padx=4)
         ttk.Button(bar, text="Type sample…", command=self.action_show_sample).pack(
             side="left", padx=(0, 4))
-        ttk.Button(bar, text="Build (Ctrl+B)", style="Accent.TButton",
+        ttk.Button(bar, text="Build + preview", style="Accent.TButton",
                    command=self.action_build).pack(side="left", padx=4)
         ttk.Button(bar, text="Open PDF", command=self.action_open_pdf).pack(side="left")
         ttk.Button(bar, text="Print…", command=self.action_print).pack(side="left", padx=4)
@@ -490,6 +495,9 @@ class LayoutMixin(GuiState):
         ttk.Spinbox(head, from_=300, to=10000, increment=100, width=6,
                     textvariable=self.var_auto_delay).pack(side="left")
         ttk.Label(head, text="ms", style="Hint.TLabel").pack(side="left", padx=(2, 0))
+        self.var_freshness = tk.StringVar(value="Add a document to start")
+        ttk.Label(prevbox, textvariable=self.var_freshness,
+                  style="PlanWarn.TLabel").pack(fill="x")
         self.preview = PdfPreview(prevbox, self.scratch,
                                  on_pdf_guides=self._pdf_guides_changed,
                                  on_print=self.action_print_preview)
@@ -635,23 +643,26 @@ class LayoutMixin(GuiState):
         out_scroll.pack(fill="both", expand=True)
         notebook = out_scroll.inner
         self.notebook = notebook
-        from ..tui.fields import SECTIONS_OUTPUT
         # the print set-up only — every look setting is in the CSS sidebar
         self.preset_strips: dict[str, PresetStrip] = {}
         self._output_snapshot: dict[str, dict[str, str]] = {}
         self._applying_preset = False
-        for tab in SECTIONS_OUTPUT:
+        for tab in F.SECTIONS_OUTPUT:
             frame = ttk.Frame(notebook)
             frame.pack(fill="both", expand=True)
-            strip = PresetStrip(frame, on_pick=self.preset_apply)
-            strip.pack(fill="x", pady=(2, 4))
-            self.preset_strips[tab] = strip
-            form = FormGrid(frame, tab, self.job, on_change=self._output_changed,
+            if tab == "Sheet":
+                strip = PresetStrip(frame, on_pick=lambda name: self._choose_preset("output", name))
+                strip.pack(fill="x", pady=(2, 4))
+                self.preset_strips[tab] = strip
+            else:
+                ttk.Label(frame, text="Job files and renderer").pack(anchor="w", pady=4)
+            form = FormGrid(frame, tab, self.job, session=self.session, on_change=self._output_changed,
                             locks=self.locks, on_lock=self._on_lock_changed)
             form.pack(fill="both", expand=True)
-            strip.form = form
+            if tab in self.preset_strips:
+                self.preset_strips[tab].form = form
             self.forms[tab] = form
-        self._sync_preset_strips()
+
         # a launched app shows the default job, which IS the default preset: seed
         # the badge baseline so the first real edit against it reads as 'modified'
         for tab, strip in self.preset_strips.items():
