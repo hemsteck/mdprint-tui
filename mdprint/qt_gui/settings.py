@@ -252,6 +252,16 @@ class SettingsPanel(QWidget):
             if found is not None:
                 self.tabs.setCurrentIndex(found)
 
+    def focus_field(self, key):
+        row = self.rows[key]
+        self.search.clear()
+        if key not in COMMON:
+            self.advanced.setChecked(True)
+        index = list(GROUPS).index(row.field.group)
+        self.tabs.setCurrentIndex(index)
+        self.tabs.widget(index).findChild(QScrollArea).ensureWidgetVisible(row)
+        row.control.setFocus()
+
     def bind_job(self, job: Job):
         self.job = job
         self.errors.clear()

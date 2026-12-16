@@ -21,6 +21,14 @@ if not exist "%PY%" (
 )
 
 if "%~1"=="" (
+  "%PY%" -c "from PySide6 import QtPdfWidgets" >nul 2>nul
+  if errorlevel 1 (
+    "%PY%" -m pip install ".[qt]"
+    if errorlevel 1 (
+      pause
+      exit /b 1
+    )
+  )
   "%PY%" -m mdprint gui
   goto :done
 )

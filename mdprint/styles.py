@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from . import paths
@@ -112,15 +113,14 @@ def base_css_text(path: str | Path | None = None) -> str:
     return f.read_text(encoding="utf-8")
 
 
-_BASE_VARS_CACHE: dict[str, str] | None = None
-
-
 def base_vars() -> dict[str, str]:
-    """The :root defaults declared in 00_base.css (cached)."""
-    global _BASE_VARS_CACHE
-    if _BASE_VARS_CACHE is None:
-        _BASE_VARS_CACHE = parse_root_vars(base_css_text())
-    return _BASE_VARS_CACHE
+    """The current :root defaults declared in 00_base.css."""
+    return _base_variables(base_css_text())
+
+
+@lru_cache(maxsize=1)
+def _base_variables(css: str) -> dict[str, str]:
+    return parse_root_vars(css)
 
 
 FALLBACK_STYLE_TEXT = """/* mdprint fallback style: used only when no style catalogue is present. */
@@ -162,19 +162,26 @@ def load_styles(path: str | Path | None = None, *, refresh: bool = False) -> lis
     If catalog.json is missing, a catalog is synthesised from the *.css files in
     the directory so a user's own styles folder keeps working.
     """
-    d = style_dir(path)
-    if not refresh and d in _CACHE:
-        return _CACHE[d]
+    d = style_dir(path).resolve()
+    cached = _CACHE.get(d)
+    if not refresh and cached and cached[0] == _style_stamps(d, cached[1]):
+        return cached[1]
+    from .typesetting import file_stamp
+
     cat = d / CATALOG
+    catalog_stamp = file_stamp(cat)
     if not cat.is_file():
-        raw = [_synth_entry(f) for f in sorted(d.glob("*.css"))
+        files = sorted(d.glob("*.css"))
+        raw = [_synth_entry(f) for f in files
                if f.name.lower() != BASE_CSS.lower()]
         if not raw:
             styles = [_fallback_style(d)]
-            _CACHE[d] = styles
+            _CACHE[d] = (catalog_stamp, *(file_stamp(file) for file in files)), styles
             return styles
     else:
         raw = json.loads(cat.read_text(encoding="utf-8"))
+        files = [d / item["file"] for item in raw]
+    before_reading = (catalog_stamp, *(file_stamp(file) for file in files))
     styles: list[Style] = []
     for item in raw:
         f = d / item["file"]
@@ -192,7 +199,7 @@ def load_styles(path: str | Path | None = None, *, refresh: bool = False) -> lis
             ref=item.get("ref", "A7"), path=f, text=text,
             variables=parse_root_vars(text),
         ))
-    _CACHE[d] = styles
+    _CACHE[d] = before_reading, styles
     return styles
 
 
@@ -205,7 +212,19 @@ def _synth_entry(f: Path) -> dict:
             "description": "local style, not in the catalogue"}
 
 
-_CACHE: dict[Path, list[Style]] = {}
+def _style_stamps(folder: Path, styles: list[Style]) -> tuple:
+    from .typesetting import file_stamp
+
+    catalog = folder / CATALOG
+    files = [catalog]
+    if catalog.is_file():
+        files.extend(style.path for style in styles if style.path)
+    else:
+        files.extend(sorted(folder.glob("*.css")))
+    return tuple(file_stamp(path) for path in files)
+
+
+_CACHE: dict[Path, tuple[tuple, list[Style]]] = {}
 
 # When no style is requested, prefer these ids if the catalogue offers them.
 DEFAULT_PREFERRED = ("09-swiss-minimal", "07-pocket-reader", "swiss-minimal",

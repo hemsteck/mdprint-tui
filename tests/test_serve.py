@@ -12,11 +12,12 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from mdprint import presets, serve  # noqa: E402
+from mdprint import pipeline, presets, printout, serve  # noqa: E402
 
 DOC = """# One
 
@@ -199,6 +200,32 @@ class ServeCliTest(unittest.TestCase):
         self.assertEqual(args.command, "serve")
         self.assertEqual(args.port, "0")
         self.assertEqual(args.func.__name__, "cmd_serve")
+
+    def test_changed_job_source_or_pdf_cannot_print_the_old_proof(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "document.md"
+            source.write_text(DOC)
+            pdf = source.with_suffix(".pdf")
+            pdf.write_bytes(b"finished")
+            job = presets.default_job()
+            job.inputs = [str(source)]
+            server = serve.JobServer(job)
+            result = pipeline.BuildResult(str(source), "pages", "", "", str(pdf), logical_pages=1)
+            with patch.object(pipeline, "build_job", return_value=[result]), \
+                    patch.object(printout, "print_job_results", return_value=[{"ok": True}]) as dispatch:
+                self.assertTrue(server.build()["ok"])
+                self.assertEqual(server.print_now(dry_run=True)[0], 200)
+                dispatch.reset_mock()
+                server.apply(["content.columns=2"])
+                self.assertEqual(server.print_now(dry_run=True)[0], 409)
+                self.assertIsNone(server.pdf_bytes())
+                self.assertTrue(server.build()["ok"])
+                source.write_text(DOC + "\nChanged.")
+                self.assertEqual(server.print_now(dry_run=True)[0], 409)
+                self.assertTrue(server.build()["ok"])
+                pdf.write_bytes(b"replaced artifact")
+                self.assertEqual(server.print_now(dry_run=True)[0], 409)
+                dispatch.assert_not_called()
 
 
 if __name__ == "__main__":

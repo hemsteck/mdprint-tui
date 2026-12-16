@@ -11,11 +11,10 @@ from unittest.mock import patch
 
 from mdprint import pipeline, presets, printout, render
 from mdprint.cli import build_parser, job_from_args
-from mdprint.gui.workflow import revision
+from mdprint.desktop_state import Finished, revision
 from mdprint.preset_scope import compose, entries, project
-from mdprint.typesetting import render_key, render_raw
-from tests.test_gui import GuiTestCase
-from tests.test_preview_tools import built_result, text_pdf
+from mdprint.styles import get_style
+from mdprint.typesetting import local_resource_stamps, render_key, render_raw
 
 
 class ScopeTests(unittest.TestCase):
@@ -106,6 +105,33 @@ class ScopeTests(unittest.TestCase):
 
 
 class RenderTests(unittest.TestCase):
+    def test_style_file_edits_refresh_the_loaded_style_and_job_revision(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "draft.css"
+            path.write_text(":root { --mdp-body-size: 4pt; }")
+            job = presets.default_job()
+            job.css.style_dir, job.css.style_id = folder, "draft"
+            old_revision = revision(job)
+            self.assertEqual(get_style("draft", folder).var("--mdp-body-size"), "4pt")
+            path.write_text(":root { --mdp-body-size: 12pt; }")
+            self.assertNotEqual(revision(job), old_revision)
+            self.assertEqual(get_style("draft", folder).var("--mdp-body-size"), "12pt")
+
+    def test_linked_font_in_an_imported_stylesheet_invalidates_the_proof(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            sheet, font, pdf = (root / name for name in ("extra.css", "local.woff", "proof.pdf"))
+            sheet.write_text("@font-face { src: url(local.woff) }")
+            font.write_bytes(b"font version 1")
+            pdf.write_bytes(b"printed content")
+            result = pipeline.BuildResult(str(root / "source.md"), "pages", "", "", str(pdf),
+                                          dependency_stamps=local_resource_stamps(
+                                              '@import "extra.css";', root.as_uri() + "/"))
+            proof = Finished.capture(result)
+            self.assertTrue(proof.files_current())
+            font.write_bytes(b"font version 2 longer")
+            self.assertFalse(proof.files_current())
+
     def test_concurrent_requests_use_one_render_and_independent_pdf_copies(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -159,96 +185,3 @@ class RenderTests(unittest.TestCase):
             self.assertEqual(result.logical_pages, count)
             self.assertTrue(Path(result.print_pdf).is_file())
             self.assertEqual(Path(result.print_pdf).parent, root)
-
-
-class DesktopTests(GuiTestCase):
-    def test_pins_comparison_and_explanation_share_the_applied_group(self):
-        app = self.make_app()
-        app.set_lock("content.columns")
-        app._choose_preset("format", "a4-3column")
-        changes = {c.key: c for c in app._update_comparison()}
-        self.assertTrue(changes["content.columns"].pinned)
-        self.assertIn("1 pinned", app.label_preset.cget("text"))
-        self.assertEqual(app.job.content.columns, 4)
-        app.preset_apply()
-        self.assertEqual(app.job.content.columns, 4)
-        app.set_lock("content.columns", False)
-        app.preset_apply()
-        app.preset_apply("a7-booklet-a4")
-        with patch("tkinter.messagebox.showinfo") as info:
-            app.explain_setting("content.columns")
-            self.assertIn("preset a4-3column", info.call_args.args[1])
-            self.assertIn("Value in force   3", info.call_args.args[1])
-
-    def test_invalid_length_holds_the_preview_and_blocks_the_build(self):
-        app = self.make_app()
-        path = text_pdf(Path(self._preset_dir.name) / "ready.pdf", ["one"])
-        app.preview.set_sources(path)
-        key = "sheet.gap_mm"
-        form = app.forms["Sheet"]
-        form.vars[key].set("12xx")
-        with patch.object(app, "_build_worker") as worker:
-            app.action_build()
-            worker.assert_not_called()
-        self.assertIn("mm", form.errors[key])
-        self.assertEqual(app.preview.print_pdf, path)
-        form.vars[key].set("0.3cm")
-        self.assertFalse(form.errors)
-        self.assertEqual(app._collect().sheet.gap_mm, 3)
-
-    def test_late_draft_and_build_cannot_replace_newer_edits_or_trigger_print(self):
-        app = self.make_app(auto=True)
-        app.workflow.drafting = app.workflow.building = revision(app._collect())
-        app.workflow.print_after = True
-        app.forms["Sheet"].vars["sheet.paper"].set("A5")
-        with patch.object(app.preview, "set_sources") as load, patch.object(app, "action_print_preview") as send:
-            app._auto_preview_done("older.pdf", 0.1)
-            app._build_done([built_result(Path("older.pdf"))], [])
-            load.assert_not_called()
-            send.assert_not_called()
-        self.assertFalse(app.workflow.print_after)
-        self.assertFalse(app.workflow.current(app.job))
-
-    def test_changed_source_requires_rebuild_and_cancel_sends_nothing(self):
-        root = Path(self._preset_dir.name)
-        source = root / "chapter.md"
-        source.write_text("first")
-        app = self.make_app([str(source)])
-        result = built_result(text_pdf(root / "book.pdf", ["one"]))
-        app._build_done([result], [])
-        self.assertTrue(app.workflow.current(app.job))
-        source.write_text("revised")
-        app.workflow.ticks = 9
-        app._watch_sources()
-        self.assertIn("Out of date", app.var_freshness.get())
-        with patch("tkinter.messagebox.askyesno", return_value=True), \
-                patch.object(app, "action_build") as build, \
-                patch("mdprint.gui.printing.PrintDialog") as dialog, \
-                patch.object(printout, "print_job_results") as send:
-            app.action_print_preview()
-            build.assert_called_once()
-            dialog.assert_not_called()
-            dialog.return_value.result = None
-            app._build_done([result], [])
-            dialog.assert_called_once()
-            send.assert_not_called()
-            dialog.return_value.result = ("Desk", 3)
-            app.action_print_preview()
-            send.assert_called_once_with(app.job, [result], printer="Desk", copies=3)
-
-    def test_confirmed_pdf_cannot_be_replaced_during_dialog(self):
-        root = Path(self._preset_dir.name)
-        app = self.make_app()
-        original = built_result(text_pdf(root / "original.pdf", ["before"]))
-        replacement = built_result(text_pdf(root / "replacement.pdf", ["after"]))
-        app._build_done([original], [])
-
-        def rebuild_during_confirmation(*args):
-            app._build_done([replacement], [])
-            return type("Response", (), {"result": (None, 1)})()
-
-        with patch("mdprint.gui.printing.PrintDialog", side_effect=rebuild_during_confirmation), \
-                patch.object(printout, "print_job_results") as send:
-            app.action_print_preview()
-        send.assert_not_called()
-        self.assertIn("Print target changed", app.var_status.get())

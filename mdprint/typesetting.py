@@ -21,6 +21,7 @@ _lock = threading.Lock()
 _render_locks = [threading.Lock() for _ in range(64)]
 _resources = re.compile(r"""(?:\bsrc\s*=\s*|url\(\s*)['"]?([^'")>]+)""", re.I)
 _dynamic = re.compile(r"<(?:script|iframe|object|link|embed)\b|@import\b|\bsrcset\s*=", re.I)
+_imports = re.compile(r"""@import\s+['"]([^'"]+)['"]""", re.I)
 
 
 def file_stamp(path):
@@ -31,6 +32,30 @@ def file_stamp(path):
         return str(path), None
 
 
+def local_resource_stamps(text, base):
+    """Local assets and CSS imports that were available when rendering started."""
+    stamps = {}
+
+    def collect(markup, origin):
+        for resource in (*_resources.findall(markup), *_imports.findall(markup)):
+            url = urlsplit(urljoin(origin, resource.strip()))
+            if resource.startswith(("data:", "#")) or url.scheme != "file" or url.netloc:
+                continue
+            path = Path(url2pathname(url.path))
+            if path in stamps:
+                continue
+            stamps[path] = file_stamp(path)
+            if path.suffix.lower() == ".css":
+                try:
+                    css = path.read_text(encoding="utf-8-sig")
+                except (OSError, UnicodeError):
+                    continue
+                collect(css, path.as_uri())
+
+    collect(text, base)
+    return tuple(stamps.values())
+
+
 def render_key(html, md, renderer):
     """Fingerprint exact renderer input. Avoid reuse for remote or dynamic resources."""
     if _dynamic.search(html):
@@ -38,7 +63,7 @@ def render_key(html, md, renderer):
     base = md.resolve().as_uri()
     browser = render.find_browser() if renderer in ("auto", "chromium") else None
     digest = hashlib.sha256(html.encode("utf-8"))
-    digest.update(repr((renderer, browser)).encode())
+    digest.update(repr((renderer, file_stamp(browser) if browser else None)).encode())
     for resource in _resources.findall(html):
         if resource.startswith(("data:", "#")):
             continue

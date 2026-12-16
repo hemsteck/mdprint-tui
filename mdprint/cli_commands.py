@@ -245,7 +245,8 @@ def cmd_print(args) -> int:
               f"to the printer", file=sys.stderr)
     else:
         reports = printout.print_job_results(job, results, printer=args.printer,
-                                    copies=args.copies, dry_run=args.show)
+                                             copies=args.copies, dry_run=args.show,
+                                             paper=getattr(args, "stock", None))
     for report in reports:
         if not report["ok"]:
             print(f"  ! {report['message']}", file=sys.stderr)

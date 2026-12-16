@@ -170,6 +170,16 @@ def canonical_orientation(mode: str) -> str | None:
     return None
 
 
+def sheet_duplex(job) -> bool:
+    """Whether the imposed layout uses both sides of each physical sheet."""
+    if job.mode in ("zine", "pocketfold"):
+        from . import folds
+
+        template = folds.zine_template if job.mode == "zine" else folds.pocketfold_template
+        return any(slot.side == 1 for slot in template())
+    return bool(job.sheet.duplex)
+
+
 def resolve(job, style: Style) -> Geometry:
     """Build the Geometry for a job."""
     sheet = job.sheet
@@ -177,27 +187,10 @@ def resolve(job, style: Style) -> Geometry:
     p: Paper = get_paper(sheet.paper)
     mode = job.mode
     notes: list[str] = []
-
-    duplex = bool(sheet.duplex)
-    if mode == "zine":
-        if sheet.duplex:
-            notes.append(f"{mode} is printed single-sided (duplex ignored)")
-        duplex = False
-    if mode in ("zine", "pocketfold"):
-        # follow the fold template: no back-face slots → single-sided
-        try:
-            from . import folds
-            tpl = {"zine": folds.zine_template,
-                   "pocketfold": folds.pocketfold_template}[mode]()
-            if not any(s.side == 1 for s in tpl):
-                if duplex and mode != "zine":
-                    notes.append(f"{mode} uses only one sheet side – printed single-sided")
-                duplex = False
-            elif not duplex:
-                notes.append(f"{mode} needs both sheet sides – duplex forced")
-                duplex = True
-        except ImportError:                    # folds.py optional: keep the sheet setting
-            pass
+    duplex = sheet_duplex(job)
+    if duplex != bool(sheet.duplex):
+        notes.append(f"{mode} needs both sheet sides – duplex forced" if duplex else
+                     f"{mode} uses only one sheet side – printed single-sided")
 
     wanted = canonical_orientation(mode)
     orientation = sheet.orientation
@@ -270,7 +263,10 @@ def resolve(job, style: Style) -> Geometry:
         if content.bleed_mm:
             base = max(0.0, base - float(content.bleed_mm))
         margins = (base, base, base, base)
-    if (page_w - margins[1] - margins[3]) < 12:
+    usable = page_w - margins[1] - margins[3]
+    if usable <= 0 or page_h - margins[0] - margins[2] <= 0:
+        raise ValueError("Page margins leave no space for text in this layout.")
+    if usable < 12:
         notes.append("margins leave less than 12 mm of type width")
 
     # ------------------------------------------------------------ content columns
@@ -279,7 +275,6 @@ def resolve(job, style: Style) -> Geometry:
         col_gap = _length_var(style.var("--mdp-column-gap"), 1.0)
     col_gap = max(0.0, float(col_gap))
 
-    usable = page_w - margins[1] - margins[3]
     columns = content.columns or style.default_columns or 1
     max_cols = max(1, int((usable + col_gap) // (12 + col_gap)))
     if columns > max_cols:

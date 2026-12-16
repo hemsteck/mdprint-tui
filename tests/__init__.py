@@ -7,19 +7,10 @@ import time
 import traceback
 from pathlib import Path
 
-# The suite must never read or write the user's own settings (saved theme, font
-# favourites): point both stores at a scratch folder for the whole run.  Individual
-# tests may still override these to prove persistence.
+# Keep test font favourites and print history in scratch storage.
 _SCRATCH = tempfile.mkdtemp(prefix="mdprint-tests-")
-os.environ.setdefault("MDPRINT_GUI_SETTINGS", os.path.join(_SCRATCH, "gui.json"))
 os.environ.setdefault("MDPRINT_FONTS", os.path.join(_SCRATCH, "fonts.json"))
 os.environ.setdefault("MDPRINT_PRINTLOG", os.path.join(_SCRATCH, "printlog.jsonl"))
-os.environ.pop("MDPRINT_THEME", None)
-os.environ.setdefault("MDPRINT_PREWARM", "0")
-# A widget test wants a window and nothing else — no debounced plan, no page count, no
-# prewarm, no browser probe.  Without this a suite of Tk windows in one process stalls in
-# `setUp` on work that was never about the code under test (see gui/app.py::TEST_MODE).
-os.environ.setdefault("MDPRINT_TEST_MODE", "1")
 
 # --------------------------------------------------------------------- per-test watchdog
 # One hung test used to stall the entire suite (and did it silently: three runs died with no
@@ -48,7 +39,7 @@ def _run_with_watchdog(self, result=None):
                   flush=True)
             if frame is not None:
                 traceback.print_stack(frame)
-        os._exit(3)                  # a blocked Tk or browser call cannot be unwound politely
+        os._exit(3)                  # stop a blocked GUI or renderer call
 
     watchdog = threading.Timer(_TEST_TIMEOUT_S, bail)
     watchdog.daemon = True
@@ -57,7 +48,6 @@ def _run_with_watchdog(self, result=None):
         return _original_run(self, result)
     finally:
         watchdog.cancel()
-        # Release the callback and its test case on this thread before Tk teardown.
         watchdog.join()
 
 

@@ -220,6 +220,9 @@ def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
             stats.embed_warnings.append(f"embed cycle stopped at {found.name}")
             return f"[embed: {target}]"
         try:
+            from .typesetting import file_stamp
+
+            stats.embed_stamps.setdefault(key, file_stamp(found))
             inner = found.read_text(encoding="utf-8", errors="replace")
         except OSError as exc:
             stats.embed_warnings.append(f"embed unreadable: {found.name} ({exc})")

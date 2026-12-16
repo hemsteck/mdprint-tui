@@ -5,11 +5,10 @@
 
 Two forms are produced from one spec:
 
-| Artifact | What it is | Measured size |
-| --- | --- | --- |
-| `dist/mdprint.exe` | **one-file** — the single portable file to hand to a user | 39,033,021 bytes (~37.2 MiB) |
-| `dist/mdprint-portable/` | **one-folder** — the exe plus its libraries, faster to start | 78,978,701 bytes (~75.3 MiB) total |
-| `dist/mdprint-portable/mdprint.exe` | the launcher inside the folder | 9,666,617 bytes (~9.2 MiB) |
+| Artifact | What it is |
+| --- | --- |
+| `dist/mdprint.exe` | One portable executable |
+| `dist/mdprint-portable/` | The executable and a folder of runtime libraries |
 
 Run the executable without arguments to open the desktop window. The console remains available for automation. `--help`, `--version`, `styles`, `doctor`,
 `audit`, `build`, and the rest all print to the terminal.
@@ -20,7 +19,7 @@ Prerequisites (once):
 
 ```bash
 # from the repository root, in git-bash
-.venv/Scripts/python.exe -m pip install pyinstaller      # 6.22.3 used for these numbers
+.venv/Scripts/python.exe -m pip install -e '.[qt]' pyinstaller
 ```
 
 Build — the wrapper is the supported entry point:
@@ -49,7 +48,7 @@ Files involved:
 * `packaging/mdprint.spec` — the PyInstaller recipe (one spec, both forms).
 * `packaging/mdprint_launcher.py` — the frozen entry point; calls `mdprint.cli.main`
   and forces the standard streams to UTF-8 (see *Gotchas* below).
-* `packaging/mdprint.ico` — the exe icon, generated once from `mdprint/gui/icon-256.png`.
+* `packaging/mdprint.ico` — the exe icon, generated once from `mdprint/qt_gui/icon-256.png`.
 * `packaging/build.sh` — the git-bash build wrapper.
 
 ## How the code finds its bundled data (the frozen-safe part)
@@ -78,11 +77,8 @@ keeps working unmodified.
 * The whole `mdprint` package and the libraries it needs at runtime:
   `markdown-it-py`, `mdit-py-plugins`, **PyMuPDF**, `linkify-it-py`,
   Pygments, and the standard library.
-* `tkinter` — pulled in because the GUI front end imports it; `mdprint gui` therefore
-  also runs from the exe on Windows.
-* **Data files:** `mdprint/styles/` (17 `.css` files including `00_base.css`,
-  `catalog.json`, `CONTRACT.md`) and the GUI icons `mdprint/gui/icon*.png`, collected
-  into `mdprint/styles` / `mdprint/gui` in the bundle.
+* PySide6 with Qt PDF, Qt Print Support, and the platform plugins.
+* The styles under `mdprint/styles/` and the icon under `mdprint/qt_gui/`.
 * **The package's own `.py` sources**, collected under `mdprint/src/`. `mdprint audit` —
   and the `audit` line of `mdprint doctor` — is the package inspecting its *own source*
   (it walks `*.py` files to count silent excepts, oversized modules and settings nothing

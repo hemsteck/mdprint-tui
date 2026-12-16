@@ -15,7 +15,7 @@ from .merge import PAGEBREAK_FENCE as PAGEBREAK_FENCE
 from .merge import merged_markdown as merged_markdown
 from .spec import Job
 from .styles import Style, get_style
-from .typesetting import Document, render_key, render_raw, source_paths
+from .typesetting import Document, local_resource_stamps, render_key, render_raw, source_paths
 
 #: Above this the document is too big for an automatic page count; the caller keeps its
 #: estimate instead of paying for a full render just to fill the sheet map.
@@ -51,9 +51,14 @@ class BuildResult:
     #: the durable originals that produced this PDF (a combined build: every chapter, in
     #: order; a plain build: the one input) — never the temporary merged file
     sources: list[str] = field(default_factory=list)
+    dependency_stamps: tuple = field(default=(), repr=False)
+    plan: impose.Plan | None = field(default=None, repr=False)
+    proof_report: preflight.Report | None = field(default=None, repr=False)
+    font_notes: list[str] = field(default_factory=list, repr=False)
 
     def as_dict(self) -> dict:
-        return self.__dict__.copy()
+        return {key: value for key, value in vars(self).items()
+                if key not in {"dependency_stamps", "plan", "proof_report", "font_notes"}}
 
     def summary(self) -> str:
         g = self.geometry
@@ -201,7 +206,7 @@ _default_pages_per_sheet = default_pages_per_sheet   # backwards compatible alia
 
 def build_file(job: Job, md: str | Path, *, style: Style | None = None,
                progress=None, emit_extras: bool = True, base: str | None = None,
-               outdir: str | Path | None = None) -> BuildResult:
+               outdir: str | Path | None = None, proof_dir: Path | None = None) -> BuildResult:
     """Build one Markdown file into PDF(s).  Raises on hard errors.
 
     ``outdir`` is an explicit destination for the artifacts.  It exists so a caller that
@@ -230,6 +235,8 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     document = Document(job, md, style, geom, notes=warnings)
     typeset = document.typeset
     html_text, stats = typeset()
+    dependencies = local_resource_stamps(html_text, document.base) + tuple(
+        stats.get("embed_stamps", {}).values())
     say("render", f"{len(document.source):,} characters Markdown → {len(html_text):,} characters HTML")
 
     outdir = Path(outdir).expanduser() if outdir is not None else _outdir(job, md)
@@ -237,7 +244,8 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     suffix = f"_{job.name_suffix}" if job.name_suffix else ""
     base = base or f"{md.stem}{suffix}_{job.mode}_{style.id}"
     print_pdf = _unique(outdir / f"{base}.pdf")
-    reader_pdf = _unique(outdir / f"{base}_Leseseiten.pdf")
+    reader_dir = outdir if job.sheet.reader_pdf else proof_dir
+    reader_pdf = _unique(reader_dir / f"{base}_Leseseiten.pdf") if reader_dir else None
 
     # The scratch dir holds `input.html` and the browser's `raw.pdf`.  On Windows an Edge
     # child can still hold either when this block exits (the renderer is done, the mapped
@@ -363,8 +371,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             result_sheets = plan.sheet_count
         say("impose", f"{plan.sheet_count} sheets, {plan.blank_slots} empty slots")
 
-        if job.sheet.reader_pdf and job.mode in ("booklet", "zine",
-                                                 "pocketfold", "nup"):
+        if reader_pdf and job.mode != "pages":
             reader_pdf.write_bytes(Path(logical).read_bytes())
             pdfops.apply_outline(reader_pdf, entries, metadata=pdf_meta)
         else:
@@ -377,7 +384,8 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     pdfops.normalise_ids(print_pdf)
     if reader_pdf:
         pdfops.normalise_ids(reader_pdf)
-    warnings.extend(preflight_warnings(job, style, geom, print_pdf))
+    report = check_preflight(job, style, geom, print_pdf)
+    warnings.extend(preflight.build_warnings(report))
 
     files: dict[str, str] = {}
     if emit_extras:
@@ -412,13 +420,17 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         html_path=files.get("html", ""), job_path=files.get("job", ""),
         engine=engine, logical_pages=pages, padded_pages=plan.padded,
         sheets=result_sheets, blank_slots=plan.blank_slots,
-        seconds=round(time.time() - started, 2), stats=stats,
+        seconds=round(time.time() - started, 2),
+        stats={key: value for key, value in stats.items() if key != "embed_stamps"},
         geometry={**geom.__dict__ | {"page_paper_name": geom.page_paper_name},
                   "column_w_mm": round(geom.column_w_mm, 3),
                   "cell": [round(geom.cell_w_mm, 3), round(geom.cell_h_mm, 3)]},
         warnings=warnings + geom.notes + sidenote_warnings(job, geom),
         assets=resolve_assets(html_text, md.resolve().parent),
         sources=[str(md)],
+        dependency_stamps=dependencies,
+        plan=plan,
+        proof_report=report,
     )
     result.instructions = instructions
     if job.open_after:
@@ -466,7 +478,7 @@ def sidenote_warnings(job: Job, geom: Geometry) -> list[str]:
     return []
 
 
-def preflight_warnings(job: Job, style: Style, geom: Geometry, pdf: str | Path) -> list[str]:
+def check_preflight(job: Job, style: Style, geom: Geometry, pdf: str | Path) -> preflight.Report:
     """Font embedding and image resolution, read back from the PDF that was just written.
 
     The finished file is the only place these two facts exist: the renderer has already
@@ -482,11 +494,9 @@ def preflight_warnings(job: Job, style: Style, geom: Geometry, pdf: str | Path) 
     try:
         stacks = preflight.stacks_from_vars(cssbuild.effective_vars(job, style, geom),
                                            style.id)
-        report = preflight.read(pdf, stacks=stacks)
+        return preflight.read(pdf, stacks=stacks)
     except preflight.READ_ERRORS as exc:
-        return [f"preflight not possible (PyMuPDF error: {exc}) — font embedding and "
-                f"image resolution are unverified"]
-    return preflight.build_warnings(report)
+        return preflight.Report(str(pdf), error=f"PyMuPDF error: {exc}")
 
 
 def font_warnings(job: Job, style: Style) -> list[str]:
@@ -513,7 +523,7 @@ def font_warnings(job: Job, style: Style) -> list[str]:
 
 
 def build_job(job: Job, *, progress=None, emit_extras: bool = True,
-              style: Style | None = None) -> list[BuildResult]:
+              style: Style | None = None, proof_dir: Path | None = None) -> list[BuildResult]:
     """Build every input of a job; per-file errors are collected, not raised.
 
     With `job.combine` (and more than one input) all files are built as ONE document
@@ -521,8 +531,9 @@ def build_job(job: Job, *, progress=None, emit_extras: bool = True,
     """
     style = style or get_style(job.css.style_id or job.style_id,
                                job.css.style_dir or None)
+    font_notes = font_warnings(job, style)
     if progress:
-        for warning in font_warnings(job, style):
+        for warning in font_notes:
             progress("fonts", warning)
     results: list[BuildResult] = []
     errors: list[tuple[str, Exception]] = []
@@ -533,7 +544,7 @@ def build_job(job: Job, *, progress=None, emit_extras: bool = True,
                 progress("combine", f"{len(job.inputs)} files → one document")
             result = build_file(job, first, style=style, progress=progress,
                                 emit_extras=emit_extras,
-                                base=combined_base(job, first, style))
+                                base=combined_base(job, first, style), proof_dir=proof_dir)
             result.sources = [str(Path(item).expanduser()) for item in job.inputs]
             results.append(result)
         except Exception as exc:
@@ -542,7 +553,7 @@ def build_job(job: Job, *, progress=None, emit_extras: bool = True,
         for item in job.inputs:
             try:
                 results.append(build_file(job, item, style=style, progress=progress,
-                                          emit_extras=emit_extras))
+                                          emit_extras=emit_extras, proof_dir=proof_dir))
             except Exception as exc:
                 errors.append((str(item), exc))
     if errors and not results:
@@ -551,6 +562,8 @@ def build_job(job: Job, *, progress=None, emit_extras: bool = True,
         results.append(BuildResult(source=src, mode=job.mode, style=style.id,
                                    style_name=style.name, print_pdf="",
                                    warnings=[f"ERROR: {error}"]))
+    for result in results:
+        result.font_notes = font_notes
     return results
 
 
@@ -561,7 +574,7 @@ def _default_cache_dir() -> Path:
 
 
 def _typeset_html(job: Job, md: Path, style: Style,
-                  char_limit: int | None) -> tuple[str, Geometry]:
+                  char_limit: int | None, dependencies: list | None = None) -> tuple[str, Geometry]:
     """(html, geometry) for one document, optionally truncated to ``char_limit`` chars.
 
     The shared half of the preview render and the page count: same CSS, same code-size
@@ -569,13 +582,18 @@ def _typeset_html(job: Job, md: Path, style: Style,
     """
     job.sheet.pages_per_sheet = default_pages_per_sheet(job)
     geom = geometry.resolve(job, style)
-    html, _ = Document(job, md, style, geom, char_limit).typeset()
+    document = Document(job, md, style, geom, char_limit)
+    html, stats = document.typeset()
+    if dependencies is not None:
+        dependencies.extend(local_resource_stamps(html, document.base))
+        dependencies.extend(stats.get("embed_stamps", {}).values())
     return html, geom
 
 
 def render_first_page(job: Job, md: str | Path, *, style: Style | None = None,
                       char_limit: int = 4200, progress=None,
-                      cache_dir: Path | None = None, pages: int = 1) -> Path:
+                      cache_dir: Path | None = None, pages: int = 1,
+                      dependencies: list | None = None) -> Path:
     """Quick preview render of the first ``pages`` page(s): no imposition, no stamps.
 
     Typeset with the same CSS as a real build but from a truncated copy of the
@@ -590,7 +608,7 @@ def render_first_page(job: Job, md: str | Path, *, style: Style | None = None,
         raise FileNotFoundError(f"Markdown file not found: {md}")
     style = style or get_style(job.css.style_id or job.style_id,
                                job.css.style_dir or None)
-    html, geom = _typeset_html(job, md, style, char_limit)
+    html, _ = _typeset_html(job, md, style, char_limit, dependencies)
     cache = Path(cache_dir) if cache_dir else _default_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
     key = render_key(html, md, job.renderer)

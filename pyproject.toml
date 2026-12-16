@@ -29,10 +29,10 @@ mdprint = "mdprint.cli:main"
 version = { attr = "mdprint.__version__" }
 
 [tool.setuptools]
-packages = ["mdprint", "mdprint.gui", "mdprint.qt_gui"]
+packages = ["mdprint", "mdprint.qt_gui"]
 
 [tool.setuptools.package-data]
-mdprint = ["styles/*.css", "styles/*.json", "styles/*.md", "gui/*.png"]
+mdprint = ["styles/*.css", "styles/*.json", "styles/*.md", "qt_gui/*.png"]
 
 [tool.ruff]
 target-version = "py310"

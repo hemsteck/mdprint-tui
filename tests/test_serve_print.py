@@ -138,7 +138,8 @@ class PrintAfterBuildTest(unittest.TestCase):
         payload = json.loads(body.decode("utf-8"))
         self.assertTrue(payload["ok"], payload)
         self.assertIn("dry run", payload["status"])
-        self.assertIn("100%", payload["results"][0]["command"])
+        self.assertIn("noscale", payload["results"][0]["command"])
+        self.assertIn("simplex", payload["results"][0]["command"])
 
     @unittest.skipUnless(os.name == "nt", "Windows shell print backend")
     def test_a_named_printer_is_refused_by_the_shell_backend_here(self):

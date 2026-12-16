@@ -36,6 +36,7 @@ class RenderStats:
     comments: int = 0
     blockrefs: int = 0
     embed_warnings: list[str] = field(default_factory=list)
+    embed_stamps: dict = field(default_factory=dict)
     # ---- caption numbers and the references to them -----------------------------------
     caption_numbers: int = 0                        # captions that carried a number
     references: int = 0                             # `@fig:x` / `@tbl:x` seen

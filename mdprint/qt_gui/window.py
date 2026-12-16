@@ -1,10 +1,12 @@
 """Qt desktop workbench for planning, previewing, building and sending PDFs."""
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QSettings, Qt, QTimer, Slot
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -20,13 +22,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import pipeline, printout
-from ..desktop_state import revision
+from .. import impose, pipeline, printout
+from ..desktop_state import revision, stamps_current
 from ..spec import Job
+from .preflight_panel import PreflightPanel
 from .preview import PdfPane, SheetMap
 from .print_dialog import PrintConfirmation
 from .settings import SettingsPanel
-from .work import Finished, Request, Worker, draft, plan_for
+from .work import Finished, Request, Worker, draft, geometry_for
 
 MARKDOWN_FILTER = "Documents (*.md *.markdown *.mdown *.mkd *.txt);;All files (*)"
 
@@ -39,6 +42,7 @@ class MainWindow(QMainWindow):
         self.resize(1350, 850)
         self.setMinimumSize(900, 590)
         self.preferences = QSettings("mdprint", "Qt desktop")
+        self.proofs = TemporaryDirectory(prefix="mdprint-proof-", ignore_cleanup_errors=True)
         self.worker = Worker(self)
         self.worker.finished.connect(self._work_finished, Qt.ConnectionType.QueuedConnection)
         self.worker.progress.connect(self._report, Qt.ConnectionType.QueuedConnection)
@@ -48,10 +52,11 @@ class MainWindow(QMainWindow):
         self.finished_revision = None
         self.print_after = False
         self.draft_key = None
+        self.draft_dependencies = ()
         self.displayed_draft = None
-        self.measured = {}
         self.presented_source = ""
         self.last_revision = None
+        self.plan_geometry = None
         self.settings = SettingsPanel(job)
         self.settings.job_changed.connect(self.refresh)
         self.settings.title.connect(self._report)
@@ -75,12 +80,19 @@ class MainWindow(QMainWindow):
         self.map.reader_requested.connect(self._open_reader)
         self.map.sheet_requested.connect(self._open_sheet)
         self.preview = QTabWidget()
-        for widget, title in ((self.sheet, "Sheet PDF"), (self.reader, "Reading PDF"), (self.map, "Sheet map")):
+        self.preflight = PreflightPanel(self._open_sheet, self.settings.focus_field)
+        for widget, title in ((self.sheet, "Sheet PDF"), (self.reader, "Reading PDF"),
+                              (self.map, "Sheet map"), (self.preflight, "Preflight")):
             self.preview.addTab(widget, title)
+        self.scope = QComboBox()
+        self.scope.setAccessibleName("Multiple document output")
+        self.scope.addItem("Combine into one PDF", True)
+        self.scope.addItem("Separate PDFs", False)
+        self.scope.currentIndexChanged.connect(self._set_scope)
         self.auto = QCheckBox("Auto draft")
         self.auto.setChecked(True)
         self.auto.toggled.connect(self.refresh)
-        self.build_button = QPushButton("Build + preview")
+        self.build_button = QPushButton("Build & preview")
         self.build_button.setObjectName("primary")
         self.build_button.clicked.connect(self.build)
         self.print_button = QPushButton("Print…")
@@ -128,6 +140,7 @@ class MainWindow(QMainWindow):
         documents = QVBoxLayout(left)
         documents.setContentsMargins(2, 0, 2, 0)
         documents.addWidget(QLabel("Documents"))
+        documents.addWidget(self.scope)
         documents.addWidget(self.items, 1)
         controls = QHBoxLayout()
         for label, callback in (
@@ -169,13 +182,20 @@ class MainWindow(QMainWindow):
                 (file_menu, "Open job…", "Ctrl+Shift+O", self.open_job),
                 (file_menu, "Save job…", "Ctrl+S", self.save_job),
                 (file_menu, "Print…", "Ctrl+P", self.print_current),
-                (build_menu, "Build + preview", "Ctrl+B", self.build),
+                (build_menu, "Build & preview", "Ctrl+B", self.build),
                 (build_menu, "Refresh draft", "Ctrl+R", self._start_draft),
                 (view_menu, "Find in preview", "Ctrl+F", self.find_in_pdf)):
             action = QAction(label, self)
             action.setShortcut(QKeySequence(key))
             action.triggered.connect(callback)
             menu.addAction(action)
+        self.build_all = build_menu.addAction("Build all separate PDFs", lambda: self._start_build(all_files=True))
+        self.save_extras = build_menu.addAction("Save CSS, job and assembly instructions with build")
+        self.save_extras.setCheckable(True)
+
+    def _set_scope(self):
+        separate_or_combined = bool(self.scope.currentData())
+        self.settings.rows["combine"].control.setChecked(separate_or_combined)
 
     def source(self):
         if not self.job.inputs:
@@ -273,6 +293,11 @@ class MainWindow(QMainWindow):
     def _poll(self):
         state = revision(self.job)
         target = self.finished.get(self.source())
+        if self.draft_key and not stamps_current(self.draft_dependencies):
+            self.displayed_draft = self.draft_key = None
+            self.draft_dependencies = ()
+            self.refresh()
+            return
         if state != self.last_revision or (self.finished_revision == state and target
                                            and self.print_button.text() == "Print…" and not target.files_current()):
             self.refresh()
@@ -288,20 +313,27 @@ class MainWindow(QMainWindow):
         source = self.source()
         previous_revision = self.last_revision
         self.last_revision = revision(self.job)
+        blocked_signals = self.scope.blockSignals(True)
+        self.scope.setCurrentIndex(0 if self.job.combine else 1)
+        self.scope.blockSignals(blocked_signals)
+        self.scope.setEnabled(len(self.job.inputs) > 1)
         title = Path(source).name if source else "No document selected"
         if source and self.job.combine and len(self.job.inputs) > 1:
             title = f"{title} · combined with {len(self.job.inputs) - 1} more"
         if self.presented_source != source:
             self.draft_key = None
+            self.draft_dependencies = ()
             self._show_documents(None, None, source)
         current = self._current()
-        blocked = bool(self.settings.errors or not source or {"build", "print"} & self.active)
-        self.build_button.setEnabled(not blocked)
-        self.print_button.setEnabled(not blocked)
         self.compare_button.setEnabled(bool(current and source in self.previous))
         self.print_button.setText("Print…" if current or not self.sheet.path else "Rebuild and print…")
+        self.build_button.setText("Build selected & preview"
+                                  if len(self.job.inputs) > 1 and not self.job.combine else "Build & preview")
         if self.settings.errors:
             self.doc_label.setText(f"{title} · correct highlighted settings")
+            self.build_button.setEnabled(False)
+            self.build_all.setEnabled(False)
+            self.print_button.setEnabled(False)
             return
         if current:
             result = current.result
@@ -309,38 +341,53 @@ class MainWindow(QMainWindow):
             self._show_documents(result.print_pdf, reader, source)
             self.doc_label.setText(f"{title} · Final PDF")
         else:
-            state = "Draft" if self.displayed_draft == (self.last_revision, source) else "Awaiting draft"
-            if self.sheet.path and state != "Draft":
+            if self.displayed_draft == (self.last_revision, source):
+                state = "Typography draft · sheet proof out of date" if self.sheet.path else "Typography draft"
+            elif self.sheet.path or self.reader.path:
                 state = "Out of date"
+            else:
+                state = "Awaiting draft"
             self.doc_label.setText(f"{title} · {state}" if source else title)
             if source and self.auto.isChecked() and not self.active and self.draft_key != (self.last_revision, source):
                 self.timer.start()
         self._update_plan(current, source)
+        blocked = not source or self.plan_geometry is None or bool({"build", "print"} & self.active)
+        self.build_button.setEnabled(not blocked)
+        self.build_all.setEnabled(not blocked and not self.job.combine and len(self.job.inputs) > 1)
+        self.print_button.setEnabled(not blocked)
         self.preview.setTabEnabled(1, bool(self.reader.path) or not current)
         if previous_revision is None:
             self.status.setText("Open Markdown, choose a layout, and build a PDF.")
 
     def _update_plan(self, current, source):
+        self.plan_geometry = None
         if not source:
             self.map.set_plan(None)
             self.summary.setText("Choose Markdown files to plan a job.")
+            self.preflight.show_findings()
+            self.preview.setTabText(3, "Preflight")
             return
-        draft_pages = self.measured.get((self.last_revision, source), 0)
-        pages = current.result.logical_pages if current else draft_pages or 8
+        result = current.result if current else None
+        plan = result.plan if result else None
         try:
-            plan = plan_for(self.job, pages)
+            geom = plan.geom if plan else geometry_for(self.job)
+            if result and plan is None:
+                plan = impose.build_plan(result.logical_pages, geom, self.job)
         except (KeyError, OSError, ValueError, RuntimeError) as error:
             self.map.set_plan(None)
             self.summary.setText(str(error))
+            self.preflight.show_findings(error=str(error))
+            self.preview.setTabText(3, "Preflight (1)")
             return
-        exact = bool(current)
-        label = "Built" if exact else "Estimated"
-        self.map.set_plan(plan, exact=exact, reader=bool(self.reader.path), flip=self.job.sheet.flip)
-        self.summary.setText(f"{label} · {pages} pages\n{plan.sheet_count} sheets · {plan.blank_slots} blank slots")
-        if exact and current.result.warnings:
-            self.summary.setToolTip("\n".join(current.result.warnings))
-        else:
-            self.summary.setToolTip("\n".join(plan.notes))
+        self.plan_geometry = geom
+        self.map.set_plan(plan, exact=bool(result), reader=bool(self.reader.path), flip=self.job.sheet.flip)
+        if not plan:
+            self.map.note.setText("Build & preview to see the exact sheet order.")
+        count = (f"{result.logical_pages} pages · {plan.sheet_count} sheets\n"
+                 f"{plan.blank_slots} blank slots" if result else "Build to measure pages and sheets")
+        self.summary.setText(f"{geom.sheet_paper} · {geom.cols} × {geom.rows} per side\n{count}")
+        issues = self.preflight.show_findings(self.job, geom, result)
+        self.preview.setTabText(3, f"Preflight ({issues})" if issues else "Preflight")
 
     def _show_documents(self, sheet, reader, source):
         keep = source == self.presented_source
@@ -392,7 +439,7 @@ class MainWindow(QMainWindow):
             widget.search_entry.selectAll()
 
     def _start_draft(self):
-        if self.active or self.settings.errors or not self.source() or self._current():
+        if self.active or self.settings.errors or not self.source() or self._current() or self.plan_geometry is None:
             return
         request = Request.capture(self.job, self.source())
         self.active.add("draft")
@@ -402,8 +449,8 @@ class MainWindow(QMainWindow):
     def build(self):
         self._start_build()
 
-    def _start_build(self, print_after=False):
-        if self.settings.errors or not self.source() or {"build", "print"} & self.active:
+    def _start_build(self, print_after=False, all_files=False):
+        if self.settings.errors or self.plan_geometry is None or {"build", "print"} & self.active:
             return
         self.timer.stop()
         request = Request.capture(self.job, self.source())
@@ -411,10 +458,15 @@ class MainWindow(QMainWindow):
         self.active.add("build")
         self._report("Building PDF…")
         self.refresh()
-        self.worker.start("build", request, self._build_outputs)
+        if not request.job.combine and not all_files:
+            request.job.inputs = [request.source]
+        # Capture UI options before dispatching to the worker thread.
+        extras = self.save_extras.isChecked() or request.job.keep_html
+        self.worker.start("build", request, lambda queued: self._build_outputs(queued, extras))
 
-    def _build_outputs(self, request):
-        results = pipeline.build_job(request.job,
+    def _build_outputs(self, request, extras):
+        request.job.open_after = False
+        results = pipeline.build_job(request.job, emit_extras=extras, proof_dir=Path(self.proofs.name),
                                      progress=lambda step, detail: self.worker.progress.emit(f"{step} · {detail}"))
         return [Finished.capture(result) for result in results if result.print_pdf], [
             f"{Path(result.source).name} · {warning}"
@@ -429,8 +481,17 @@ class MainWindow(QMainWindow):
             if matches and self.source() == request.source:
                 self.draft_key = request.revision, request.source
                 if not error and "build" not in self.active:
-                    self.measured = {self.draft_key: payload.pages}
-                    self._show_documents(payload.sheet_pdf, payload.reader_pdf, request.source)
+                    path, self.draft_dependencies = payload
+                    if not stamps_current(self.draft_dependencies):
+                        self.draft_key = None
+                        self.refresh()
+                        return
+                    was_empty = not self.sheet.path and not self.reader.path
+                    if was_empty or not self.sheet.path:
+                        self.sheet.status.setText("Build & preview to see the exact sheet PDF.")
+                    self.reader.open(path, keep_position=not was_empty)
+                    if was_empty and self.preview.currentWidget() == self.sheet:
+                        self.preview.setCurrentWidget(self.reader)
                     self.displayed_draft = self.draft_key
             if "build" not in self.active:
                 self._report(f"Draft unavailable · {error}" if error else "Draft ready")
@@ -444,8 +505,10 @@ class MainWindow(QMainWindow):
                     self.log.appendPlainText(warning)
                 if matches:
                     built = {item.result.source: item for item in outputs}
-                    self.previous = {source: item for source, item in self.finished.items() if source in built}
-                    self.finished = built
+                    self.previous.update({source: item for source, item in self.finished.items() if source in built})
+                    if self.finished_revision != request.revision:
+                        self.finished.clear()
+                    self.finished.update(built)
                     self.finished_revision = request.revision
                     self.preview.setCurrentWidget(self.sheet)
                 self._report(f"Built {len(outputs)} PDF(s) · {len(warnings)} notices"
@@ -476,7 +539,7 @@ class MainWindow(QMainWindow):
         if self._current() is not item:
             self._report("The PDF changed while reviewing print settings. Review it again.")
             return
-        printer, copies = dialog.values()
+        printer, copies, paper = dialog.values()
         request = Request.capture(self.job, self.source())
         self.active.add("print")
         self._report("Sending PDF to printer…")
@@ -485,7 +548,7 @@ class MainWindow(QMainWindow):
         def send(queued):
             if revision(queued.job) != queued.revision or not item.files_current():
                 raise RuntimeError("The PDF or its source changed before printing.")
-            return printout.print_job_results(queued.job, [item.result], printer=printer, copies=copies)
+            return printout.print_job_results(queued.job, [item.result], printer=printer, copies=copies, paper=paper)
 
         self.worker.start("print", request, send)
 
@@ -497,4 +560,8 @@ class MainWindow(QMainWindow):
         self.timer.stop()
         self.watch.stop()
         self.preferences.setValue("geometry", self.saveGeometry())
+        self.worker.shutdown()
+        self.sheet.open(None)
+        self.reader.open(None)
+        self.proofs.cleanup()
         event.accept()

@@ -1,1 +1,1 @@
-"""Optional Qt desktop interface. Importing mdprint never loads Qt."""
+"""Qt desktop interface. Printing and other CLI commands run without Qt."""

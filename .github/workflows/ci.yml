@@ -40,7 +40,7 @@ jobs:
             tests.test_watch tests.test_css_render tests.test_cli tests.test_fields tests.test_settings -v
 
   qt:
-    name: Qt workbench (offscreen)
+    name: Qt desktop and portable package
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,11 +48,28 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Qt desktop
-        run: python -m pip install ".[qt]"
+        run: python -m pip install ".[qt]" pyinstaller
       - name: Test build and print workflows
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m unittest tests.test_qt_gui tests.test_packaging -v
+      - name: Build portable Windows package
+        run: python -m PyInstaller --noconfirm packaging/mdprint.spec
+      - name: Smoke-test packaged GUI and CLI
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $exe = (Resolve-Path dist/mdprint-portable/mdprint.exe).Path
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $app = Start-Process -FilePath $exe -PassThru
+          try {
+            if ($app.WaitForExit(8000)) {
+              throw "The packaged Qt GUI exited during startup (code $($app.ExitCode))."
+            }
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+          }
 
   full:
     name: full (Edge renderer)
@@ -67,8 +84,10 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-      - name: Full suite (real Edge renders, Tk GUI)
+          python -m pip install -r requirements.txt ".[qt]"
+      - name: Full suite (real Edge renders and Qt desktop)
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: python -m unittest discover -s tests -v
       - name: Upload test artefacts on failure
         if: failure()

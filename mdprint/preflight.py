@@ -270,6 +270,7 @@ class Report:
     faces: list[Face] = field(default_factory=list)
     placements: list[Placement] = field(default_factory=list)
     error: str = ""                 # PyMuPDF could not read the file: nothing is known
+    media_mm: list[tuple[float, float]] = field(default_factory=list)
 
     # ---- findings ---------------------------------------------------------
     @property
@@ -372,6 +373,8 @@ def _collect(doc: fitz.Document, report: Report, stacks: Sequence[Stack]) -> Non
     placements: dict = {}
     for index in range(report.pages):
         page = doc[index]
+        media = page.mediabox_size
+        report.media_mm.append((media.x / PT_PER_MM, media.y / PT_PER_MM))
         for entry in page.get_fonts(full=True):
             _font_row(doc, rows, entry, index + 1)
         for info in page.get_image_info(xrefs=True):
@@ -407,7 +410,7 @@ def read(path: str | Path, *, stacks: Sequence[Stack] | None = None) -> Report:
     except READ_ERRORS as exc:
         # A page MuPDF cannot interpret says nothing about the rest of the file, so the
         # partial findings are dropped rather than reported as if they were the whole answer.
-        report.faces, report.placements = [], []
+        report.faces, report.placements, report.media_mm = [], [], []
         report.error = f"PyMuPDF cannot read it ({exc})"
     finally:
         doc.close()

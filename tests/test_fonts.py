@@ -8,7 +8,6 @@ import os
 import sys
 import tempfile
 import time
-import tkinter as tk
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -164,125 +163,6 @@ class CliTest(Isolated):
         _code, text = self.run_cli("--favourites")
         self.assertIn("Ghost Font", text)
         self.assertIn("(not installed)", text)
-
-
-def have_display() -> bool:
-    try:
-        root = tk.Tk()
-        root.destroy()
-        return True
-    except tk.TclError:
-        return False
-
-
-@unittest.skipUnless(have_display(), "no display for Tk")
-class PickerTest(Isolated):
-    def setUp(self):
-        super().setUp()
-        env = mock.patch.dict(os.environ, {
-            "MDPRINT_PRESETS": str(Path(self._tmp.name) / "presets.json"),
-            "MDPRINT_LOCKS": str(Path(self._tmp.name) / "locks.json"),
-            "MDPRINT_GUI_SETTINGS": str(Path(self._tmp.name) / "gui.json")})
-        env.start()
-        self.addCleanup(env.stop)
-        patch = mock.patch.object(fonts, "installed", return_value=FAKE)
-        patch.start()
-        self.addCleanup(patch.stop)
-        from mdprint.gui.app import MdprintGui
-        self.app = MdprintGui()
-        self.app.withdraw()
-        self.app.update()
-        self.addCleanup(self.app.destroy)
-
-    def pump(self, ms=250):
-        end = time.time() + ms / 1000
-        while time.time() < end:
-            self.app.update()
-            time.sleep(0.01)
-
-    @staticmethod
-    def names(picker):
-        return [picker.tree.set(i, "family") for i in picker.tree.get_children()]
-
-    def test_the_sidebar_buttons_open_one_picker_for_the_right_field(self):
-        self.assertIn("content.body_font", self.app.forms["Body text"].vars)
-        self.app.open_font_picker("content.mono_font")
-        picker = self.app._font_picker
-        self.assertEqual(picker.var_role.get(), "code")
-        self.app.open_font_picker("content.body_font")
-        self.assertIs(self.app._font_picker, picker, "never a second dialog")
-        self.assertEqual(picker.var_role.get(), "body")
-        picker.destroy()
-
-    def test_search_filters_the_list_live(self):
-        self.app.open_font_picker()
-        picker = self.app._font_picker
-        self.assertEqual(self.names(picker), sorted((f.name for f in FAKE), key=str.lower))
-        picker.var_query.set("seg ui")
-        self.pump()
-        self.assertEqual(self.names(picker), ["Segoe UI", "Segoe UI Light"])
-        self.assertIn("2 of 6 fonts", picker.var_count.get())
-        picker.var_query.set("zzz")
-        self.pump()
-        self.assertEqual(self.names(picker), [])
-        self.assertIn("No font matches", picker.var_status.get())
-        picker.destroy()
-
-    def test_monospace_filter_switches_the_target_to_code(self):
-        self.app.open_font_picker()
-        picker = self.app._font_picker
-        picker.var_show.set("Monospace")
-        picker._on_show()
-        self.assertEqual(self.names(picker), ["Gamma Mono"])
-        self.assertEqual(picker.var_role.get(), "code")
-        picker.destroy()
-
-    def test_starring_survives_a_refilter_and_the_favourites_view_lists_it(self):
-        self.app.open_font_picker()
-        picker = self.app._font_picker
-        picker.tree.selection_set(str(self.names(picker).index("Beta Sans")))
-        picker.toggle_favourite()
-        self.assertTrue(fonts.is_favourite("Beta Sans"))
-        stars = {picker.tree.set(i, "family"): picker.tree.set(i, "star")
-                 for i in picker.tree.get_children()}
-        self.assertEqual(stars["Beta Sans"], "★")
-        self.assertEqual(stars["Alpha Serif"], "")
-        self.assertEqual(picker.selected_name(), "Beta Sans", "selection survives")
-        picker.var_show.set("★ Favourites")
-        picker.populate()
-        self.assertEqual(self.names(picker), ["Beta Sans"])
-        self.assertIn("Remove favourite", picker.btn_fav.cget("text"))
-        picker.toggle_favourite()
-        self.assertFalse(fonts.is_favourite("Beta Sans"))
-        picker.destroy()
-
-    def test_apply_writes_the_css_stack_into_the_right_job_field(self):
-        self.app.open_font_picker("content.body_font")
-        picker = self.app._font_picker
-        picker.tree.selection_set(str(self.names(picker).index("Alpha Serif")))
-        picker.apply()
-        self.app._collect()
-        self.assertEqual(self.app.job.content.body_font, '"Alpha Serif", serif')
-        picker.var_role.set("code")
-        picker.tree.selection_set(str(self.names(picker).index("Gamma Mono")))
-        picker.apply()
-        self.app._collect()
-        self.assertEqual(self.app.job.content.mono_font, '"Gamma Mono", monospace')
-        self.assertEqual(self.app.job.content.body_font, '"Alpha Serif", serif',
-                         "the other field is untouched")
-        picker.destroy()
-
-    def test_the_picked_font_reaches_the_generated_css(self):
-        from mdprint import cssbuild, geometry
-        self.app.open_font_picker("content.body_font")
-        picker = self.app._font_picker
-        picker.tree.selection_set(str(self.names(picker).index("Alpha Serif")))
-        picker.apply()
-        self.app._collect()
-        geom = geometry.resolve(self.app.job, self.app.style)
-        css = cssbuild.build_css(self.app.job, self.app.style, geom)
-        self.assertIn('--mdp-body-font:"Alpha Serif", serif', css.replace(": ", ":"))
-        picker.destroy()
 
 
 class FontStackTest(unittest.TestCase):

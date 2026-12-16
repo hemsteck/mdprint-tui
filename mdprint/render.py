@@ -152,6 +152,10 @@ def render_html_to_pdf(html_path: str | Path, out_pdf: str | Path, *,
                     try:
                         return warmbrowser.get_warm(exe).print_pdf(html_path, out_pdf,
                                                                    timeout=timeout)
+                    except warmbrowser.DocumentLoadError:
+                        if renderer == "auto":
+                            return render_weasyprint(html_path, out_pdf)
+                        raise
                     except Exception as exc:      # noqa: BLE001 - fall back, never fail
                         print(f"mdprint: warm renderer unavailable ({exc}); "
                               f"using one-shot browser", file=sys.stderr)

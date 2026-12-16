@@ -412,7 +412,7 @@ class BuildPreflightTest(unittest.TestCase):
             result = pipeline.build_file(job, source)
         self.assertTrue(result.print_pdf, "a preflight crash must not fail the build")
         self.assertTrue([w for w in result.warnings
-                         if "preflight not possible (PyMuPDF error: boom)" in w],
+                         if "could not be checked (PyMuPDF error: boom)" in w],
                         result.warnings)
 
 

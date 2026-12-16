@@ -25,63 +25,43 @@ every default lives in a preset you can edit (see *Presets*).
 
 ## Getting started
 
-Use Python 3.10 or later. For desktop use, install Tkinter and run in a graphical session.
-On Windows, double-click `mdprint.cmd` to create the local environment and open the window.
-For a source installation on Linux or macOS, run these commands from the repository root.
-
-```sh
-python -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m mdprint
-```
-
-Open a Markdown file, choose the paper and layout, then press **Ctrl+B** to build.
-If browser printing is unavailable, choose **WeasyPrint** under **PDF renderer**.
-For headless use, run `python -m mdprint build examples/demo.md --renderer weasyprint`.
-The CLI and `serve` work without opening a desktop window.
-
-See [30 proposed improvements](docs/IMPROVEMENTS.md) for future work.
-
-## Qt desktop workbench
-
-The new PySide6 desktop is available alongside the default Tk app. Use a graphical session
-and install the optional Qt PDF package from the repository root.
+Use Python 3.10 or later. On Windows, double-click `mdprint.cmd` to install the
+desktop dependencies and open the Qt window. To run from a source checkout in a
+graphical session, create a virtual environment and install the Qt and renderer extras.
 
 ```sh
 python -m pip install -e '.[qt,weasyprint]'
-python -m mdprint gui-qt examples/demo.md
+python -m mdprint gui examples/demo.md
 ```
 
-Open Markdown files or a saved job, then choose Imposition, Style, and Output in the settings
-panel. Search finds settings across all three tabs. The Sheet PDF and Reading PDF views offer
-page navigation, thumbnails, bookmarks, and search. For a finished build, select a cell in
-**Sheet map** to jump to its reading page. **Find on sheet** takes you back to the imposed
-side. **Compare builds** opens the two most recent imposed PDFs with linked page and zoom
-controls.
+For headless automation, install `.[weasyprint]` and run
+`python -m mdprint build examples/demo.md --renderer weasyprint`.
+The CLI and `serve` run without Qt. The portable Windows executable includes Qt.
+See [packaging instructions](docs/PORTABLE-EXE.md) and
+[30 proposed improvements](docs/IMPROVEMENTS.md).
 
-The plan starts as an estimate. **Auto draft** previews the opening of the document and
-**Build + preview** (Ctrl+B) opens the final PDF. **Print** confirms the current PDF, paper,
-printer, copies, and scaling. It uses the same printer backends as the CLI.
+## Plan, build, and print in Qt
 
-The Qt app is currently a source installation. The existing Windows portable build opens the
-Tk desktop. Qt can be tested headlessly with
-`QT_QPA_PLATFORM=offscreen python -m unittest tests.test_qt_gui`.
+1. **Add Markdown** or open a saved job. The plan immediately shows stock and the
+   sheet grid. New jobs combine files in the order shown. Choose **Separate PDFs**
+   to build the selected file. Use **Build › Build all separate PDFs** for the batch.
+2. **Choose Imposition and Style independently.** Search across settings and expand
+   **Show all settings** for more controls. Right-click a setting for its effective
+   value and source. Dimensions such as `3mm` or `0.3cm` are accepted. Invalid values
+   stay highlighted beside their controls, and the last valid PDF stays visible.
+3. **Build & preview** (Ctrl+B) saves the print PDF and opens the exact proof. Before
+   a build, Auto draft shows sample reading pages after a pause. The plan gets page
+   and sheet counts from the exact PDF. Ctrl+R refreshes the draft.
+4. **Inspect the proof.** Use PDF search, bookmarks, thumbnails, and the linked sheet
+   map. Select a preflight issue to open its PDF face or setting. **Compare builds**
+   opens the two most recent proofs with linked page and zoom controls.
+5. **Print** confirms printer, copies, physical stock, actual size, and the job's duplex
+   edge. For a stale proof, rebuild before confirming. When direct print is unavailable,
+   open the saved PDF and apply those settings manually.
 
-## Print set-up from presets, fonts, and current-work ergonomics
-
-* The **Sheet** tab has an imposition picker. Selecting a name opens its comparison.
-  **· modified** indicates a sheet setting has changed since applying the preset.
-* A font whose first choice is **not installed** shows up in the CSS-variable table
-  (orange rows for `--mdp-body-font` / `--mdp-heading-font` / `--mdp-mono-font`), so a
-  style that would silently fall back (e.g. *Inter* → *Segoe UI*) names the real face.
-* The renderer **pre-warms** at idle, so the first build/preview skips the 3.5–5 s cold
-  start. *Help → Copy diagnostics* puts a support bundle (versions, paths, doctor, recent
-  log) on the clipboard. The window keeps its geometry and a File → **Open recent** list.
-* `--auto-rotate` (or *Auto-rotate* on the Sheet tab) is N-up rotation: it keeps the
-  logical page portrait and turns it 90° on a landscape cell — the page shape changes,
-  and it only matters when the sheet/grid is forced into landscape cells (the natural
-  grid already prefers portrait cells).
+The Build menu can save CSS, job JSON, and assembly instructions with the next build.
+Enable **Reading PDF** in Output to save a separate reading copy. The reading-order tab
+is also available for imposed jobs when their reading copy is only needed for proofing.
 
 ## Output modes
 
@@ -98,123 +78,6 @@ Booklet mode reproduces the layout of the original *Markdown_Droplet* (A4 landsc
 re-implementation of that placement — and generalises it to other page sizes and to
 multi-sheet booklets (the first printed sheet is the outermost).
 
-## Front ends
-
-| start | what | measured |
-|:--|:--|:--|
-| `mdprint.cmd` (no arguments) or `python -m mdprint gui` | **Tkinter window** — native widgets, big square single-page preview (shows the print sheet, *all pages* to page through; optional auto-update), two preset lists (print set-up / look), a format sidebar with every look setting *and* the CSS variables, sheet-map canvas, threaded builds, control-sheet button, cache housekeeping, HiDPI-aware with its own icon | start + first plan **0.6 s**, edit → plan **2 ms**, keystroke returns in **0.9 ms** |
-| `python -m mdprint build …` | CLI — scriptable, no window | — |
-
-GUI layout (every border is a draggable sash):
-
-```
-┌ Live type (1:1) ──┬ Inputs ──────────────┬ Print sheet preview (all inputs combined) ─┬ Look (tabs) ──────────────┬ Output ───────────┐
-│ the logical page  │ Output mode          │  ◀ Page 1/N ▶  Sheet/ (s)                   │  Type │ Page │ Blocks │   │ Imposition plan   │
-│ at real size,     │ Presets · print setup│  Reading pages  Zoom:                       │  Style │ Document │ Vars  │  Sheet · Output   │
-│ live while you    │ Presets · look       │  Fit / Width / Real / %                     │  ───────────────────────   │                   │
-│ edit (on by       │ Style gallery        │  all pages ▢  Guides ▢                      │  Body text · Headings ·    │  Geometry         │
-│ default)          │ Style list           ├─────────────────────────────────────────────┤  Paragraphs · Layout ·     │                   │
-│                   │                      │ Geometry                                    │  Scaling · Lists · Code ·  │                   │
-└───────────────────┴──────────────────────┴─────────────────────────────────────────────┴────────────────────────────┴───────────────────┘
-Log                                                  Plan · Preview · Build · Type sample…
-```
-
-**Two separate previews, on purpose:**
-
-* **Print sheet preview** (centre) — the *full imposed print sheet of all input files
-  combined*, built with the real build path and cached by content + settings in
-  `.cache/full_preview/` (the current preview plus two spares stay).  This is the complete
-  publication: change a setting or type a character and the debounce rebuilds it once.
-* **Live type (1:1)** — its **own left sidebar pane**: the logical page (columns applied,
-  *no* imposition) at real size, default zoom *Real (4K 27″)*.  Page 1 is cut from the
-  full preview's reader PDF, so it costs no second browser render.  Toggle it with the tick
-  in its header or *View ▸ Live type pane*.
-
-The right-hand **Look** column is a notebook: *Type* (Body text, Headings, Paragraphs), *Page*
-(Layout, Scaling), *Blocks* (Lists, Code, Tables, Quotes & figures), *Style* (Style, Colour),
-*Document* (Document, CSS) and *Variables* (the `--mdp-*` table, with **Name · Setting ·
-Value · From** columns). **A tab builds when it is opened** — the sidebar is 118 rows of
-widgets, and building them all at launch cost a third of the start path for tabs most
-sessions never open.
-
-*presets never mix*: the look presets (columns, body size) and the print set-up presets
-(paper, imposition, output) live in two lists and apply through `kind`; choosing one half
-never overwrites the other.  The default is `a4-4column` with A4.
-
-The window is split along exactly one line: **everything that shapes the look** (style,
-columns, type, text area, scaling, document, CSS plus the CSS variables) lives in the tabbed
-Look notebook, and **the print set-up** (mode, paper, imposition, marks, output files) is in
-the output column beside the plan.
-
-The CSS-variables table at the foot of the sidebar lists every `--mdp-*` variable that can
-apply, its effective value and **where the value comes from**: `setting` (the job/geometry
-computes it — page size, margins, body size, …), `style` (the selected stylesheet declares it)
-or `default` (neither sets it, so the shared base stylesheet `00_base.css` applies; shown in
-grey). The summary line under the table counts each group, so a style that leaves a value to
-the foundation is visible at a glance.
-
-The desktop, CLI and HTTP service share the settings in `mdprint/fields.py`.
-Use `python -m mdprint settings` to list them or `python -m mdprint explain content.columns`
-to see how a particular value is resolved.
-
-### Plan, build, and print
-
-Open a Markdown file or change a setting to update the plan. In the Tk desktop,
-**Auto-update** drafts the full combined layout after a short pause (500 ms by default).
-The Qt workbench uses a first-sheet draft. When a source or setting changes,
-the preview signals that the final PDF is out of date. **Build + preview** (Ctrl+B)
-generates and opens the complete PDF in the preview pane. Use Ctrl+R to view the current
-PDF or build it if the job has changed.
-
-Right-click a setting or press Shift+F10 with focus in its control to choose **Explain setting**.
-It shows the effective value and its source using the same logic as `mdprint explain`.
-Dimension fields accept lengths such as `3mm` or `0.3cm`. An invalid value is highlighted
-beside its field and blocks the next build while the last valid preview stays visible.
-
-**Print** opens a confirmation showing the imposed PDF filename, printer, paper, copies,
-and scaling. With a stale preview, **Rebuild and print** builds the current revision and
-then opens that confirmation. The Windows shell fallback shows which values come from
-the printer defaults.
-
-**The type sample is its own window** (`Type sample…` in the action bar, *Build ▸ Type
-sample*, **Ctrl+Shift+T**, Esc closes): the document's opening typeset with the current
-stylesheet at 100 %, so a 7.5 pt body is 7.5 pt on screen.  It used to be the preview pane's
-third source — selecting it *replaced* the sheet you were looking at and nothing re-rendered
-while you kept editing.  Now it sits beside the pane, **live**: while it is open (and the
-`live` box is ticked) it re-renders whenever the look or the document changes, including the
-type-area guides at the logical page's geometry.  Its own budget stays at 3 000 characters —
-a 1:1 sample is *one* page of type.
-
-**Zoom and pan**: the preview starts fitted (page inside a square frame, *Fit*), and the
-zoom box / `−` `+` / `1:1` buttons switch to fixed magnifications (50 % … 300 %; 100 % ≈ real
-size at 96 dpi) or *Width* (fills the pane's width, scrolls vertically).  Zoomed in, the mouse
-wheel scrolls, Shift+wheel scrolls sideways, dragging with the left or middle button pans,
-Ctrl+wheel zooms a step, and the raster is re-rendered for the magnification actually shown (no
-post-scaling blur).
-
-**Spread & guides**: the **two pages side by side** toggle draws consecutive pages side by side
-(stepping then moves a whole spread).  **Guides (type area)** overlays the type area — on
-reader pages the margins and column rules exactly in mm; on print sheets each cell plus the type
-area inside it, with the columns turned when the cell is rotated — and prints the numbers next to
-the checkbox (`Margins 2/2/2/2 mm · 3 columns · reading page (exact)`).
-
-**`ins PDF:` (dropdown next to the guides checkbox; `--guides-overlay LEVEL` on the CLI)**
-stamps the same overlay into the built PDFs, in five steps: `off`, `area` (type area only),
-`area+columns` (+ column rules), `area+columns+cells` (+ the blue cell outlines of a multi-cell
-sheet) and `all` (+ mm rulers along the top and left edge).  The type area and rules are stamped
-onto every *logical* page, so they appear in the imposed sheets and in `_Leseseiten.pdf` alike;
-cell outlines and rulers belong to the sheet and are drawn there.  Screen and paper take their
-rectangles from the same module (`mdprint/overlay.py`) and the per-cell rotation from the
-imposition itself, so the preview cannot promise something the PDF omits — the dropdown literally
-says which level the preview is showing (`… · PDF: area`), and both preview and PDF honour the
-clicked level.  The build reports it as a warning: such a PDF is a control sheet, not the final
-print.  Guides are **strokes only** — the mm numbers exist on screen but not in the PDF, because
-text in the margin would land in the page's text layer and corrupt text extraction (a test pins
-this down: `tests/test_overlay.py::test_overlay_never_adds_text`).
-
-The window waits for a pause in typing before recalculating the plan. A worker thread
-renders previews so you can keep editing.
-
 ## Serving the plan over HTTP — `mdprint serve`
 
 The optional HTTP service returns plain text or JSON so a phone or tablet can
@@ -230,7 +93,8 @@ mdprint serve thesis.md --port 8765
 | `GET /plan.json` | the same as JSON; the imposition plan comes from geometry alone, so it is instant |
 | `GET /set?content.table_rules=cols&sheet.running_head={chapter}` | applies settings through the field table, then reports the new plan |
 | `GET /build` | renders and reports pages, sheets, seconds, engine, warnings and the markup statistics |
-| `GET /pdf` | the PDF of the last build |
+| `GET /pdf` | the PDF of the current build, or 404 when a rebuild is needed |
+| `GET /print` | sends the current built PDF using the configured printer and copies |
 
 It binds `127.0.0.1` unless given `--host`, and says so on startup when it does not. The only
 file it ever serves is the PDF it built itself, so a request cannot reach anything else. Before
@@ -278,8 +142,7 @@ with **four text columns**.
 
 Select a preset in its tab to see how many fields would change and how many pins would
 block changes. **Details…** shows the current value and proposed value for each field.
-**Apply** updates the job. **Save as…** captures the selected group, and **Update**
-(Ctrl+Shift+S) writes that group back to the selected preset. The mode picker loads
+**Apply** updates the job. **Save as…** captures the selected group. The mode picker loads
 the matching imposition while keeping the current style.
 
 ### Locking values ("pin")
@@ -289,45 +152,15 @@ Every option row in the GUI carries a small **pin** checkbox. Whatever is pinned
 log names the values it kept. The lock set is global, shown next to the presets (the count
 and the field keys, *"3 pinned: content.columns, sheet.paper…"*) and stored in
 `%LOCALAPPDATA%\mdprint\locks.json` (`MDPRINT_LOCKS` overrides the path), so it survives a
-restart. *Release all locks* (button and menu) clears it.
+restart.
 
 CLI flags and `--set` supply explicit values independently of desktop pins.
 Use `mdprint locks` to list or edit the desktop's pins.
 
-### Window theme: light or dark
+### Theme and fonts
 
-*Theme* in the menu bar switches the GUI between **light** (the default) and **dark** — both drawn by the
-app, so the GUI looks the same on any Windows theme. The choice is remembered in
-`%LOCALAPPDATA%\mdprint\gui.json`, and can be forced per start with `mdprint gui --theme light|dark`
-(or `MDPRINT_THEME`). The title bar and menu bar belong to Windows and keep the system colours.
-(The old Windows-native and Windows-classic themes were removed; a saved `native` or `classic` setting
-simply opens as light.)
-
-The preview pane shows the **full print sheet** (the imposed page — exactly what goes
-on paper), which is also its **default source** and the first entry on its source bar;
-switch to *Reading pages* for the reader copy (only offered once a build has written it —
-otherwise the bar falls back to *Sheet*). The 1:1 **type sample** has moved out of the pane
-into its own live window (see above). To the right of the preview sit two
-full-height, resizable sidebars — **CSS options** (every look section plus the CSS variables) and
-**Output options**, whose top shows the **imposition plan** for the first output sheet (pages 1–2).
-
-**Why the pane is quick**: a raster is only computed when its file is missing or older than
-the PDF, and *Fit* snaps the raster dpi to a 12-dpi grid so dragging a sash reuses one
-raster instead of producing one per pixel of width (*Width* stays exact — it promises to
-fill the pane).  The last six decoded page images are kept in memory, so zooming or paging
-back and forth never re-reads a PNG from disk, and the neighbouring page is rastered in idle
-time so `▶` only has to blit.  The pane deliberately does **not** hold the PDF open: on
-Windows that locks the file, which would block a rebuild overwriting it or the user deleting
-it.
-
-### Fonts: search, installed, favourites
-
-`Ctrl+T` (Styles → *Fonts…*) or the **Aa…** button beside *Font family* / *Monospace stack* opens the font
-browser: every installed TrueType/OpenType family (bitmap and stroke fonts are left out — a browser cannot
-print them), a live search (`seg ui` finds *Segoe UI*), a *Show* filter (all / ★ favourites / monospace /
-serif / sans-serif / script / font folder), a preview in the selected face, and **Apply** to body text or
-code. Click the ★ column (or `Space`, `Ctrl+D`) to mark a favourite; favourites are kept in
-`%LOCALAPPDATA%\mdprint\fonts.json`, and one that is later uninstalled stays listed as *not installed*.
+Start with `mdprint gui --theme dark` or `--theme light` to set the remembered theme.
+Use `mdprint fonts` to search installed fonts and manage favourites.
 
 ```
 mdprint fonts seg ui                 # search installed fonts
@@ -335,26 +168,6 @@ mdprint fonts --mono --json          # monospace families with their CSS stacks
 mdprint fonts --fav "Segoe UI"       # add a favourite        (--unfav to remove)
 mdprint fonts --favourites           # list favourites
 ```
-
-### Style swatches and the style gallery
-
-The style list has a rendered **Style sample** underneath it: the built-in sample document
-(heading, paragraph, list, quote, table, code) typeset in the selected style at the current
-paper, columns and margins. A sample costs a full browser render (~1.8 s the first time) and is
-cached by a key derived from style + settings, so **nothing renders by itself**: the pane shows
-the cached sample if there is one and otherwise a hint pointing at *New*. Two opt-in switches
-bring the old behaviour back — *automatic* follows the selected style again, *prepare all*
-pre-renders the whole catalogue in the background (16 browser runs; that is what used to slow
-startup down). *New* forces a re-render; `mdprint swatch` does the same from the CLI. Each
-entry shows its **density** and recommended use (*Density n/5 · <usage>*, *Use: …*).
-
-**Pick style…** (button, *Styles ▸ Pick style (gallery)…* or Ctrl+G) opens a gallery that shows
-**all styles as swatch cards side by side** (5–6 per row on a full-screen window, reflowing on
-resize) with family filter and free-text filter. Missing swatches are rendered one after another
-by the same single worker that feeds the pane — nothing renders twice — and each card is filled
-in as it arrives. Click selects (card highlighted, details below), double-click or *Apply*
-applies the style, `Esc` cancels. Because the cards use the *current* paper, columns and margins,
-the gallery answers "which style fits this job" rather than "what does the catalogue look like".
 
 The CLI now takes explicit preset groups. Replace the former `--preset NAME` with
 `--imposition NAME` or `--format-preset NAME`. To replay both parts of a mixed preset,
@@ -400,45 +213,13 @@ paper thickness (`--paper-thickness`, gives the spine estimate), booklet creep
 fold ticks / fold lines / cut lines / cell frames / crop marks, registration marks,
 page numbers (center/outer/top/off), start number, watermark, blank cover page
 (`--cover-page`), pad-to-even, reading-order
-PDF, extra cut lines, and the **type-area guides overlay** (`--guides-overlay`, the GUI's
-*Guides (type area)* checkbox with its *ins PDF:* level dropdown) which prints the type area,
+PDF, extra cut lines, and the **type-area guides overlay** (`--guides-overlay` or the matching setting in the Style tab) which prints the type area,
 the column rules and the sheet cells into the PDF as dashed guides for checking margins on
 paper or in a viewer (the build warns that such a PDF is not for the final print).
 
-The **Format** side of the window is grouped by *what you adjust*, not by where the value
-lands: **Style**, **Layout**, **Body text**, **Headings**, **Paragraphs**, **Lists**,
-**Code**, **Tables**, **Quotes & figures**, **Colour**, **Scaling**, **Document**, **CSS**.
-An element's own multiplier and colour live with that element (headings own the heading
-scale and heading colour, code owns the code scale and code background, and so on); only the
-things that affect the whole sheet — global scaling, the four document inks — sit in
-*Scaling* and *Colour*. 118 fields in all, 37 of them sliders.
-
-**One row per field, help on hover.** A row is the label, the control and a small pin; the
-help text is a tooltip (wrapped beside the control after a moment), not a permanent line under
-every field — as a line it doubled the height of the sidebar. The pin is a faint `▪` in the
-row's right corner that lights up amber when set (the row label goes bold too): a preset must
-not overwrite a pinned value. A slider whose box is empty shows the number actually in force
-in small grey type next to its ↺ button, so *empty = the style decides* is visible at a glance.
-
-**Padding and margins: all the same, or four values.** *Cell padding*, *Code padding* and
-*Quote padding* each offer a uniform mm slider plus a `T,R,B,L` box (comma or space
-separated: one value = all sides, two = vertical/horizontal, four = top,right,bottom,left);
-the `T,R,B,L` box wins when it is filled and also takes a hand-written CSS value
-(`0.12mm 0.2mm`, `0.4em`, `inherit`). *Block spacing* sets the space around blocks (tables,
-code, quotes, figures), and the page margins have had exactly this pair all along.
-
-**Sliders.** A scaling value is a range widget with a number box beside it. The **box is the
-source of truth**; dragging the slider writes the snapped number into it, and typing a number
-moves the handle. An empty box means *the style decides* — that is the resting state — so the
-handle parks at the value actually in force (read back from the composed CSS variables), the
-hint names it (`0.34mm`, `1.13`) and the **↺** button puts it back. Dragging therefore always
-creates an explicit override; to keep following the style, clear the box.
-
-**Colour fields** carry a live swatch next to the box: any CSS colour is accepted (`#1f3a5f`,
-`1f3a5f`, `red`, `rgb(31,58,95)`), the swatch shows what it resolves to, and a picker button
-opens the system colour chooser. Values are injected into the generated `:root` block, so a
-value that would break out of a declaration (it contains `;`, `{` or `}`) is dropped rather
-than written — the stylesheet cannot be corrupted from a field.
+The Qt settings panel groups imposition, style, and output separately.
+The controls accept units and give field-specific help on hover. Use the pin beside
+a field to protect it when you apply another preset.
 
 **Layout / body text** — content columns (1–12, `0` = style default), column gap,
 column rule (style/none/hairline/solid/dashed), column balancing, body size (pt),
@@ -674,12 +455,6 @@ One command to sign a print job off before it goes to the printer:
 python -m mdprint check note.md --imposition a7-booklet-a4 [--level all] [--json]
 ```
 
-In the window the same thing is the **Control sheet** button (or `Ctrl+K`, or
-*Build ▸ Make control sheet…*): it picks the overlay level from the row above the
-action bar (default *as in the job*), runs the check in a worker thread, logs the verdict and
-opens the finished report (*Open report*).  A failing sheet raises a warning and shows
-`Control sheet: FAIL` next to the progress bar.
-
 It builds the job **with the type-area guides overlay on** (default level `all`, i.e. rulers
 included), proves the imposition, measures the result and writes a report.  Exit code is
 `0` when everything checks out, `1` when a cell deviates or a page format mixes.
@@ -726,22 +501,15 @@ type-area guides notice the check itself forces (that one is expected and never 
 ```
 python -m mdprint print note.md --imposition a7-booklet-a4              # default printer
 python -m mdprint print note.md --printer "HP LaserJet" --copies 2
+python -m mdprint print note.md --set sheet.bleed_mm=3mm --stock A3              # larger physical stock
 python -m mdprint print note.md --show                             # print the command only
 ```
 
-The PDF is already imposed and already sized, so nothing may scale it and the driver must not
-add its own booklet mode.  Where **SumatraPDF** is installed those settings are fixed on the
-command line (`-print-settings "1x,100%,paper=A4"` with `-print-to-default` / `-print-to NAME`);
-otherwise the system print verb is used and the log states exactly what it could not guarantee.
-In the window it is the action bar's **Print…** button, *File ▸ Print…* or **Ctrl+Shift+P**.
+The Qt **Print** action and `mdprint print` use SumatraPDF on Windows or CUPS
+on Linux and macOS. The adapters request actual size, printer stock, copy count,
+and simplex or duplex with the selected edge. Windows' generic shell handoff
+cannot express those settings. Open the saved PDF to print manually.
 
-What the backends can actually control is checked before anything is sent:
-
-* the Windows shell print verb cannot choose a **printer** or a **copy count** — a request
-  with `--printer` or `--copies > 1` is refused with an actionable message (install
-  SumatraPDF or print manually); a plain hand-off to the default printer is still allowed,
-  and reported as "printer default / printer's own scale" rather than claiming 100 %.  The
-  same policy covers `mdprint serve`'s `/print`.
 * if the finished PDF page is **larger than the chosen stock** (a bleed or trim marks grew it,
   e.g. 216×303 mm on A4), the print is refused for both `--show` and a real dispatch: mdprint
   will not scale it to fit.  Print on larger stock at 100 % or export without bleed/marks.
@@ -850,16 +618,12 @@ mdprint/
   pipeline.py   end-to-end build, outputs, doctor(), preview + page count
   cli.py        argparse front end (gui | build | print | plan | styles | presets |
                 swatch | cache | check | doctor …)
-  gui/          Tkinter window: app.py + widgets.py (form grid, sheet-map canvas,
-                page preview, log), threaded builds, debounced previews, icon PNGs
+  qt_gui/       Qt window, settings, PDF navigation, proof and print confirmation
   fields.py     shared field definitions, defaults and job access
   overrides.py  setting overrides for CLI and HTTP requests
   styles/       00_base.css, 16 style files, catalog.json, CONTRACT.md
 tools/          check_styles.py · verify_outputs.py · check_imposition.py
-                gui_shot.py / win_capture.py / gui_layout_check.py (window capture
-                and objective layout measurement for verification)
-                warm_probe.py (warm vs one-shot renderer) · preview_speed.py (start,
-                plan, style samples: what the app renders and when)
+                warm_probe.py (warm vs one-shot renderer)
 pyproject.toml  PEP 621 metadata + the `mdprint` console script (pipx install .)
 CHANGELOG.md    what changed per version
 .github/        CI: browser-free suite on push, full Edge/GUI suite nightly
@@ -872,16 +636,10 @@ CHANGELOG.md    what changed per version
   start-up. Failures fall back to the one-shot `--print-to-pdf` path, and
   `MDPRINT_WARM_BROWSER=0` forces that path (used by some tests). The browser is per
   process, with its own profile under the cache, and is shut down on exit.
-* **One page per preview.** `pipeline.render_first_page(pages=1)` trims the browser output
-  to its first page: a dense A7 preview used to carry four pages into the pane.
-* **Nothing renders style samples by itself.** A sample is a browser run (~2.4 s), so the
-  pane shows cached samples and renders only on request (`New`, the gallery, *prepare
-  all*) — the switches *automatic* and *prepare all* restore the old
-  behaviour. `mdprint cache` shows what all of this leaves behind and prunes it.
-* **The plan uses the real page count.** `pipeline.count_logical_pages` renders the whole
-  document once (cached, ≤250 kB) so sheet counts and blanks are facts, not the old
-  "assume 8 pages" guess; the GUI does it in the background and prefers the count a build
-  just produced.
+* **The plan uses geometry immediately.** The desktop renders a small typography draft
+  after a pause. Exact page counts and sheet placement come from the finished PDF.
+* **Shared render cache.** A logical render can be reused when the inputs, typesetting,
+  and local resources are unchanged. `mdprint cache` reports scratch storage use.
 
 ## Tests
 
@@ -890,7 +648,7 @@ CHANGELOG.md    what changed per version
 ```
 
 The [CI workflow](.github/workflows/ci.yml) lists the tests that run on every push.
-The scheduled Windows run includes Edge rendering and Tk widget tests. The suite
+The scheduled Windows run includes Edge rendering. Qt workflow tests run offscreen. The suite
 covers geometry/grid selection, imposition invariants (nesting, mirrored backs,
 compatibility with the original A7 placement), booklet creep and signature splitting,
 the SVG sheet map, CSS composition and scaling, Markdown
@@ -906,6 +664,4 @@ the type-area guides overlay
 fold rotation agreement), PDF bookmarks and metadata (heading→page resolution including
 repeated and wrapped headings, level flattening, sheet trees) and `mdprint check`
 (imposition proof on synthetic sheets, padding slots counting as blank, report text/PDF),
-plus end-to-end renders through headless Edge. The Tk tests use a hidden
-window to exercise real widgets, threaded builds, rendered previews, preset management,
-auto-preview scheduling, overlay levels, control sheets and editing latency.
+plus end-to-end renders through headless Edge.

@@ -3,46 +3,55 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from .styles import get_style
+from .styles import BASE_CSS, CATALOG, STYLE_DIR, get_style, style_dir
 from .typesetting import file_stamp
 
+if TYPE_CHECKING:
+    from .pipeline import BuildResult
 
-def dependencies(job):
+
+def dependencies(job, style_folder=None):
     files = list(job.inputs)
     if job.css.extra_css_file:
         files.append(job.css.extra_css_file)
+    folder = style_dir(style_folder or job.css.style_dir or None)
+    files.extend([folder, folder / BASE_CSS, folder / CATALOG, STYLE_DIR / BASE_CSS])
     try:
-        path = get_style(job.effective_style_id(), job.css.style_dir or None).path
+        path = get_style(job.effective_style_id(), folder).path
         if path:
-            files.extend([path, path.parent / "00_base.css", path.parent / "catalog.json"])
+            files.append(path)
     except (OSError, KeyError, ValueError):
-        pass
-    return tuple(file_stamp(Path(path).expanduser()) for path in files)
+        # A broken catalog stays in the revision so the draft can report the error.
+        files.extend(sorted(folder.glob("*.css")))
+    return tuple(file_stamp(path) for path in dict.fromkeys(Path(path).expanduser() for path in files))
 
 
-def revision(job):
+def revision(job, style_folder=None):
     # Job's dataclass repr includes every nested setting and ordered input, and
     # excludes transient session metadata like the provisional page count.
-    return repr(job), dependencies(job)
+    return repr(job), dependencies(job, style_folder)
 
 
-@dataclass
-class Workflow:
-    building: tuple | None = None
-    finished: tuple | None = None
-    output: tuple | None = None
-    drafting: tuple | None = None
-    watched: tuple | None = None
-    print_after: bool = False
-    confirming_print: bool = False
-    ticks: int = 0
+@dataclass(frozen=True)
+class Finished:
+    """Keep the exact output and dependency stamps for a completed proof."""
 
-    def current(self, job):
-        return bool(self.finished and self.finished == revision(job) and self.output
-                    and self.output == file_stamp(self.output[0]) and len(self.output) > 2)
+    result: BuildResult
+    outputs: tuple
+    dependencies: tuple
 
-    def complete(self, job, target):
-        self.finished = revision(job)
-        self.output = file_stamp(target)
-        self.watched = self.finished[1]
+    @classmethod
+    def capture(cls, result):
+        outputs = (result.print_pdf, result.reader_pdf)
+        return cls(result, tuple(file_stamp(path) for path in outputs if path),
+                   result.dependency_stamps or tuple(file_stamp(path) for path in result.assets))
+
+    def files_current(self):
+        return bool(self.outputs and len(self.outputs[0]) > 2
+                    and stamps_current(self.outputs + self.dependencies))
+
+
+def stamps_current(stamps):
+    return all(file_stamp(stamp[0]) == stamp for stamp in stamps)

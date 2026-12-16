@@ -37,8 +37,7 @@ ONEFILE = os.environ.get("MDPRINT_ONEFILE", "0").strip().lower() not in ("", "0"
 # inside the mdprint package folder, which is where the frozen code looks.
 datas = [
     (str(ROOT / "mdprint" / "styles"), "mdprint/styles"),
-    (str(ROOT / "mdprint" / "gui" / "icon.png"), "mdprint/gui"),
-    (str(ROOT / "mdprint" / "gui" / "icon-256.png"), "mdprint/gui"),
+    (str(ROOT / "mdprint" / "qt_gui" / "icon-256.png"), "mdprint/qt_gui"),
 ]
 
 # `mdprint audit` — and the audit line of `mdprint doctor` — is the package checking its
@@ -53,9 +52,9 @@ for _py in sorted((ROOT / "mdprint").rglob("*.py")):
     datas.append((str(_py), str(Path("mdprint") / "src" / _rel.parent)))
 
 # --- hidden imports ------------------------------------------------------------------
-# Tk is loaded lazily so headless automation does not require a display.
+# Qt is loaded lazily so headless automation does not require a display.
 hiddenimports = (
-    collect_submodules("mdprint.gui")
+    collect_submodules("mdprint.qt_gui")
     + [
         "pygments",
         "pygments.lexers",
@@ -89,7 +88,7 @@ excludes = [
     "pytest",
     "unittest",
     "pydoc_data",
-    "tkinter.test",
+    "tkinter",
     "test",
 ]
 

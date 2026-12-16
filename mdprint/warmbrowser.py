@@ -36,6 +36,10 @@ class CdpError(RuntimeError):
     pass
 
 
+class DocumentLoadError(CdpError):
+    """Chromium refused or failed to load the requested print document."""
+
+
 # --------------------------------------------------------------------- websocket
 class _Ws:
     """Minimal WebSocket client: text frames only, one request at a time."""
@@ -146,17 +150,24 @@ class _Ws:
             self._events.append(reply)          # keep events for wait_event()
 
     def wait_event(self, method: str, *, session: str | None = None,
-                   deadline: float) -> dict:
+                   params: dict | None = None, deadline: float) -> dict:
+        def matches(event):
+            return (event.get("method") == method
+                    and (session is None or event.get("sessionId") == session)
+                    and all(event.get("params", {}).get(key) == value
+                            for key, value in (params or {}).items()))
+
         for i, event in enumerate(self._events):
-            if event.get("method") == method and (session is None
-                                                 or event.get("sessionId") == session):
+            if matches(event):
                 return self._events.pop(i)
         while True:
             reply = json.loads(self.recv_text(deadline))
-            if reply.get("method") == method and (session is None
-                                                  or reply.get("sessionId") == session):
+            if matches(reply):
                 return reply
             self._events.append(reply)
+
+    def forget_session(self, session: str) -> None:
+        self._events[:] = [event for event in self._events if event.get("sessionId") != session]
 
     _counter = 0
 
@@ -273,7 +284,8 @@ class WarmBrowser:
                                      errors="replace")
             self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL,
                                          stderr=self._stderr_file,
-                                         creationflags=creation)
+                                         creationflags=creation,
+                                         start_new_session=os.name != "nt")
             self.starts += 1
             self.pids.append(self.proc.pid)
             with _LOCK:
@@ -371,7 +383,7 @@ class WarmBrowser:
                                capture_output=True, timeout=10)
             else:
                 import signal
-                os.killpg(os.getpgid(pid), signal.SIGKILL)
+                os.killpg(pid, signal.SIGKILL)
 
     # -- rendering -------------------------------------------------------------
     def print_pdf(self, html_path: str | Path, out_pdf: str | Path, *,
@@ -379,6 +391,8 @@ class WarmBrowser:
         """Print one local HTML file to PDF, restarting a dead browser once."""
         try:
             return self._print_once(html_path, out_pdf, timeout=timeout)
+        except DocumentLoadError:
+            raise
         except CdpError:
             # a dropped socket or a browser that died mid-session gets one restart
             self.stop()
@@ -425,9 +439,16 @@ class WarmBrowser:
                 if not attached:
                     raise CdpError(f"could not attach to a page target ({last_error})")
                 ws.call("Page.enable", session=attached, deadline=deadline)
-                ws.call("Page.navigate", {"url": html_path.as_uri()},
+                ws.call("Page.setLifecycleEventsEnabled", {"enabled": True},
                         session=attached, deadline=deadline)
-                ws.wait_event("Page.loadEventFired", session=attached, deadline=deadline)
+                navigation = ws.call("Page.navigate", {"url": html_path.as_uri()},
+                                     session=attached, deadline=deadline)
+                if navigation.get("errorText") or not navigation.get("loaderId"):
+                    raise DocumentLoadError(
+                        f"Could not load print document: {navigation.get('errorText', html_path)}")
+                ws.wait_event("Page.lifecycleEvent", session=attached, deadline=deadline,
+                              params={"name": "load", "loaderId": navigation["loaderId"],
+                                      "frameId": navigation["frameId"]})
                 result = ws.call(
                     "Page.printToPDF",
                     {"printBackground": True, "preferCSSPageSize": True,
@@ -440,6 +461,8 @@ class WarmBrowser:
                     with contextlib.suppress(Exception):
                         ws.call("Target.closeTarget", {"targetId": target},
                                 deadline=time.monotonic() + 5)
+                if attached:
+                    ws.forget_session(attached)
             if len(data) < 600:
                 raise CdpError(f"CDP produced no usable PDF ({len(data)} bytes)")
             out_pdf.write_bytes(data)

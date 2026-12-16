@@ -21,17 +21,18 @@ class PaperCodeTest(unittest.TestCase):
         self.assertEqual(printout._paper_code(" Letter "), "letter")
         self.assertEqual(printout._paper_code("A4L"), "A4")
 
-    def test_unknown_falls_back_to_a4(self):
-        self.assertEqual(printout._paper_code("quarto"), "A4")
+    def test_unknown_stock_is_rejected(self):
+        with self.assertRaises(ValueError):
+            printout._paper_code("quarto")
 
 
 class PrintCommandTest(unittest.TestCase):
     def test_settings_express_100_percent_and_the_paper(self):
-        command = printout.print_command("x.pdf", paper="A4", copies=2)
-        if command is None:
-            self.skipTest("SumatraPDF not installed")
+        with mock.patch.object(printout, "find_sumatra", return_value=Path("SumatraPDF")):
+            command = printout.print_command("x.pdf", paper="A4", copies=2, sides="two-sided-short-edge")
         joined = " ".join(str(x) for x in command)
-        self.assertIn("100%", joined)
+        self.assertIn("noscale", joined)
+        self.assertIn("duplexshort", joined)
         self.assertIn("paper=A4", joined)
         self.assertIn("2x", joined)
         self.assertIn("-print-to-default", joined)
@@ -106,8 +107,6 @@ class ShellRefusalTest(unittest.TestCase):
         self.assertFalse(info["capabilities"]["copies"])
 
 
-@unittest.skipUnless(os.name == "nt" or printout.find_sumatra(),
-                     "no print backend on this host")
 class StockFitTest(unittest.TestCase):
     """R4: a bled or mark-grown sheet must not be silently scaled to the paper."""
 
@@ -139,6 +138,35 @@ class StockFitTest(unittest.TestCase):
         self.assertIn("cannot fit", message)
         self.assertIn("will not scale", message)
 
+    def test_every_face_is_checked_against_stock(self):
+        import pymupdf
+
+        mixed = self.dir / "mixed.pdf"
+        with pymupdf.open() as pdf:
+            pdf.new_page(width=595, height=842)
+            page = pdf.new_page(width=612, height=972)
+            page.set_cropbox(pymupdf.Rect(0, 0, 595, 842))
+            pdf.save(mixed)
+        self.assertIn("face 2", printout.stock_mismatch(mixed, "A4"))
+        self.assertIsNone(printout.stock_mismatch(mixed, "A3"))
+
+    def test_cups_requests_effective_sides_and_actual_size(self):
+        from mdprint import presets
+
+        pdf = self.make("zine.pdf", 210, 297)
+        job = presets.default_job()
+        job.mode = "zine"
+        job.sheet.duplex = True
+        result = mock.MagicMock(print_pdf=str(pdf))
+        with mock.patch.object(printout, "find_sumatra", return_value=None), \
+                mock.patch.object(printout, "_lp_available", return_value=True), \
+                mock.patch.object(printout, "os", name="posix"), \
+                mock.patch.object(printout.subprocess, "run") as dispatch:
+            report, = printout.print_job_results(job, [result], dry_run=True)
+        self.assertIn("print-scaling=none", report["command"])
+        self.assertIn("sides=one-sided", report["command"])
+        dispatch.assert_not_called()
+
     def test_print_job_results_refuses_before_any_dispatch(self):
         from mdprint import cli_support, presets
 
@@ -153,6 +181,23 @@ class StockFitTest(unittest.TestCase):
                 self.assertIn("larger stock", reports[0]["message"])
             self.assertEqual(dispatch.call_count, 0,
                              "a job that cannot fit is refused for dry run and execution alike")
+
+    def test_larger_stock_is_independent_of_trim_and_failed_batch_is_held(self):
+        from mdprint import presets
+
+        one = self.make("fits.pdf", 210, 297)
+        two = self.make("bled.pdf", 216, 303)
+        results = [mock.MagicMock(print_pdf=str(path)) for path in (one, two)]
+        job = presets.default_job()
+        with mock.patch.object(printout, "print_pdf", return_value={"dry_run": True}) as send:
+            reports = printout.print_job_results(job, results, dry_run=True)
+            self.assertTrue(all(not report["ok"] for report in reports))
+            send.assert_not_called()
+            reports = printout.print_job_results(job, results, dry_run=True, paper="A3")
+            self.assertEqual(len(reports), 2)
+            self.assertTrue(all(report["ok"] for report in reports))
+            self.assertEqual(send.call_args.kwargs["paper"], "A3")
+            self.assertEqual(job.sheet.paper, "A4")
 
 
 if __name__ == "__main__":

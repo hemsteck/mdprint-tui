@@ -21,7 +21,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import geometry, overrides, pipeline, planinfo, printout
+from .desktop_state import Finished, revision
 from .session import Session
+from .spec import Job
 from .styles import get_style
 
 
@@ -33,9 +35,10 @@ class JobServer:
         self.job = job
         self.session = Session()
         self.style_dir = style_dir or job.css.style_dir or ""
-        self.last_result: pipeline.BuildResult | None = None
+        self.finished: Finished | None = None
+        self.built_revision = None
         self.last_error = ""
-        self.assumed_pages = bool(pages)
+        self.assumed_pages = pages
         self.printer = printer                # honoured by GET /print (else the system default)
         self.copies = max(1, int(copies or 1))
         self.lock = threading.Lock()
@@ -44,7 +47,13 @@ class JobServer:
 
     # ---- what the pages are ------------------------------------------------------------
     def style(self):
-        return get_style(self.job.css.style_id or None, self.style_dir or None)
+        return get_style(self.job.effective_style_id(), self.style_dir or None)
+
+    def current_result(self):
+        if (self.finished and self.built_revision == revision(self.job, self.style_dir)
+                and self.finished.files_current()):
+            return self.finished.result
+        return None
 
     def pages_source(self, built: int, pages: int) -> str:
         """Where the page count came from — a plan built on a guess has to say so."""
@@ -62,12 +71,13 @@ class JobServer:
         """
         style = self.style()
         geom = geometry.resolve(self.job, style)
-        built = getattr(self.last_result, "logical_pages", 0) or 0
-        pages = built or self.session.preview_pages or 0
+        result = self.current_result()
+        built = result.logical_pages if result else 0
+        pages = built or self.assumed_pages or 8
         return planinfo.plan_dict(
             self.job, style, geom, pages,
             pages_source=self.pages_source(built, pages),
-            built_pdf=Path(self.last_result.print_pdf).name if self.last_result else "",
+            built_pdf=Path(result.print_pdf).name if result else "",
             error=self.last_error,
         )
 
@@ -81,40 +91,44 @@ class JobServer:
     def build(self) -> dict:
         """Build the job and report what came out.  Never raises: the answer is the report."""
         with self.lock:
+            self.built_revision = None
             try:
+                stamp = revision(self.job, self.style_dir)
                 style = self.style()
-                results = pipeline.build_job(self.job, style=style)
+                results = pipeline.build_job(Job.from_dict(self.job.to_dict()), style=style)
             except Exception as exc:                      # noqa: BLE001 — the answer is the report
                 self.last_error = f"{type(exc).__name__}: {exc}"
                 return {"ok": False, "error": self.last_error}
             self.last_error = ""
-            self.last_result = results[0] if results else None
-            if self.last_result is None:
+            result = next((item for item in results if item.print_pdf), None)
+            if result is None:
                 return {"ok": False, "error": "no result"}
-            self.session.note_pages(self.last_result.logical_pages, "from the build")
+            self.finished = Finished.capture(result)
+            self.built_revision = stamp
             return {
                 "ok": True,
-                "pdf": Path(self.last_result.print_pdf).name,
-                "logical_pages": self.last_result.logical_pages,
-                "sheets": self.last_result.sheets,
-                "seconds": round(self.last_result.seconds, 2),
-                "engine": self.last_result.engine,
-                "warnings": list(self.last_result.warnings),
-                "stats": {key: self.last_result.stats.get(key)
+                "pdf": Path(result.print_pdf).name,
+                "logical_pages": result.logical_pages,
+                "sheets": result.sheets,
+                "seconds": round(result.seconds, 2),
+                "engine": result.engine,
+                "warnings": list(result.warnings),
+                "stats": {key: result.stats.get(key)
                           for key in ("headings", "tables", "images", "dialect", "callouts",
                                       "caption_numbers", "references", "reference_warnings",
                                       "embed_warnings", "tasks")
-                          if self.last_result.stats.get(key)},
+                          if result.stats.get(key)},
             }
 
     def pdf_bytes(self) -> bytes | None:
-        if self.last_result is None:
-            return None
-        path = Path(self.last_result.print_pdf)
-        try:
-            return path.read_bytes() if path.is_file() else None
-        except OSError:
-            return None
+        with self.lock:
+            result = self.current_result()
+            if result is None:
+                return None
+            try:
+                return Path(result.print_pdf).read_bytes()
+            except OSError:
+                return None
 
     def print_now(self, *, dry_run: bool = False) -> tuple[int, dict]:
         """Send the last build's PDF to a printer.  Returns ``(http_status, payload)``.
@@ -124,19 +138,20 @@ class JobServer:
         (500, with the reason) rather than raised, so the response is never a traceback.
         """
         with self.lock:
-            if self.last_result is None or not self.last_result.print_pdf:
+            if self.finished is None:
                 return 404, {"ok": False,
                              "error": "nothing built yet — GET /build first"}
-            if not Path(self.last_result.print_pdf).is_file():
-                return 404, {"ok": False, "error": "the built PDF is gone — GET /build again"}
-            reports = printout.print_job_results(self.job, [self.last_result],
+            result = self.current_result()
+            if result is None:
+                return 409, {"ok": False, "error": "the PDF is out of date — GET /build again"}
+            reports = printout.print_job_results(self.job, [result],
                                                  printer=self.printer, copies=self.copies,
                                                  dry_run=dry_run)
             failed = [r for r in reports if not r["ok"]]
             payload = {
                 "ok": not failed,
                 "printer": self.printer or "(system default)",
-                "pdf": Path(self.last_result.print_pdf).name,
+                "pdf": Path(result.print_pdf).name,
                 "results": reports,
             }
             if failed:

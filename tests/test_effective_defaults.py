@@ -12,11 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import tkinter as tk  # noqa: E402
-
 from mdprint import fields as F  # noqa: E402
 from mdprint import geometry, presets  # noqa: E402
-from mdprint.gui.widgets import FormGrid  # noqa: E402
 from mdprint.styles import get_style  # noqa: E402
 
 
@@ -89,51 +86,6 @@ class EffectiveValuesTest(unittest.TestCase):
         for key in ("sheet.paper", "sheet.orientation", "content.table_rules"):
             self.assertNotIn("member '", F.spec_default(key))
             self.assertTrue(F.spec_default(key))
-
-
-class EffectiveNoteTest(unittest.TestCase):
-    """The grey note on the row itself."""
-
-    def setUp(self):
-        self.root = tk.Tk()
-        self.root.withdraw()
-        self.addCleanup(self.root.destroy)
-        self.form = FormGrid(self.root, "Layout", presets.default_job())
-        self.root.update_idletasks()
-
-    def test_a_note_appears_for_an_unset_row_and_names_the_value(self):
-        self.form.show_effective("content.columns", "2")
-        label = self.form.effective_labels["content.columns"]
-        self.assertEqual(label.cget("text"), "→ 2")
-        self.assertEqual(label.winfo_manager(), "grid")
-
-    def test_the_note_disappears_once_the_row_has_its_own_value(self):
-        self.form.show_effective("content.columns", "2")
-        self.form.show_effective("content.columns", "")
-        self.assertEqual(self.form.effective_labels["content.columns"].winfo_manager(), "")
-
-    def test_an_unset_row_gets_a_note_and_a_set_row_does_not(self):
-        # picked by kind, not by name: a default job fills in some fields (columns is 2) and the
-        # ones this is about are the empty, non-slider rows — an enum or a text box
-        empty = [key for key, var in self.form.vars.items()
-                 if not str(var.get() or "").strip()
-                 and F.FIELDS_BY_KEY[key].kind in ("text", "enum")]
-        self.assertGreaterEqual(len(empty), 2, "the form should have unset text/enum rows")
-        unset, filled = empty[0], empty[1]
-        self.form.vars[filled].set("a value of its own")
-        self.form.set_effective({unset: "style", filled: "style"})
-        self.form.update_idletasks()
-        self.assertEqual(self.form.effective_labels[unset].winfo_manager(), "grid")
-        self.assertNotIn(filled, self.form.effective_labels)
-
-    def test_the_note_travels_with_its_row_when_the_filter_reorders(self):
-        self.form.show_effective("content.columns", "2")
-        shown, _total = self.form.filter_rows("columns")
-        self.assertGreater(shown, 0)
-        label = self.form.effective_labels["content.columns"]
-        self.assertEqual(int(label.grid_info()["row"]),
-                         int(self.form.labels["content.columns"].grid_info()["row"]),
-                         "the note must sit on its row after the filter re-gridded everything")
 
 
 if __name__ == "__main__":

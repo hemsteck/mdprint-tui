@@ -42,7 +42,7 @@ class ImportAllTest(unittest.TestCase):
                 importlib.import_module(name)
 
     def test_desktop_and_cli_import(self):
-        importlib.import_module("mdprint.gui.app")
+        importlib.import_module("mdprint.qt_gui")
         importlib.import_module("mdprint.cli")
 
     def test_cli_is_independent_of_desktop_toolkits(self):

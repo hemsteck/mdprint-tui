@@ -17,6 +17,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .geometry import sheet_duplex
+from .paper import PT_PER_MM
+from .paper import paper as paper_lookup
+
 __all__ = ["available", "print_pdf", "print_command", "print_job_results", "BACKENDS"]
 
 #: paper keys mdprint knows -> the name a print tool expects
@@ -63,53 +67,60 @@ BACKENDS = ("sumatrapdf", "shell", "lp")
 #: What each backend can actually control.  A `False` means the job request is not
 #: representable there and must be refused (or reported as an honest hand-off), never claimed.
 CAPABILITIES = {
-    "sumatrapdf": {"printer": True, "copies": True, "paper": True, "scale": True},
-    "lp": {"printer": True, "copies": True, "paper": True, "scale": True},
-    "shell": {"printer": False, "copies": False, "paper": False, "scale": False},
+    "sumatrapdf": {"printer": True, "copies": True, "paper": True, "scale": True, "sides": True},
+    "lp": {"printer": True, "copies": True, "paper": True, "scale": True, "sides": True},
+    "shell": {"printer": False, "copies": False, "paper": False, "scale": False, "sides": False},
 }
+
+SUMATRA_SIDES = {"one-sided": "simplex", "two-sided-short-edge": "duplexshort",
+                 "two-sided-long-edge": "duplexlong"}
+
+
+def job_sides(job) -> str:
+    if not sheet_duplex(job):
+        return "one-sided"
+    return f"two-sided-{job.sheet.flip}-edge"
+
+
+def media_sizes(pdf: str | Path) -> list[tuple[float, float]]:
+    """Return the width and height in millimetres of every PDF media box."""
+    import pymupdf as fitz
+
+    with fitz.open(str(pdf)) as doc:
+        if not doc.is_pdf or not doc.page_count:
+            raise ValueError("the print file must be a non-empty PDF")
+        return [(page.mediabox_size.x / PT_PER_MM, page.mediabox_size.y / PT_PER_MM) for page in doc]
+
+
+def oversized_faces(sizes, paper: str = "A4") -> list[tuple[int, str]]:
+    """Return one-based PDF faces whose media box cannot fit the requested stock."""
+    stock = paper_lookup(paper)
+    stock_w, stock_h = sorted((stock.w_mm, stock.h_mm), reverse=True)
+    findings = []
+    for number, (w_mm, h_mm) in enumerate(sizes, 1):
+        page_w, page_h = sorted((w_mm, h_mm), reverse=True)
+        if page_w > stock_w + 0.5 or page_h > stock_h + 0.5:
+            findings.append((number, f"PDF face {number} is {w_mm:.0f}x{h_mm:.0f} mm, "
+                             f"which exceeds {stock.name} stock "
+                             f"({stock.w_mm:.0f}x{stock.h_mm:.0f} mm)"))
+    return findings
 
 
 def stock_mismatch(pdf: str | Path, paper: str = "A4") -> str | None:
-    """A message when the PDF's page is larger than the named stock, else None.
-
-    A bleed or a trim mark grows the page beyond the paper (e.g. 216x303 mm on 210x297 mm
-    stock).  A printer driver asked for A4 would scale it to fit; the job wants 100 %, so
-    the honest answer is a refusal that names the size, not a silent shrink.
-    """
-    from .paper import PT_PER_MM
-    from .paper import paper as paper_lookup
-
+    """Explain a failed stock check, including the first affected face."""
     try:
-        stock = paper_lookup(paper)
-    except ValueError:
+        findings = oversized_faces(media_sizes(pdf), paper)
+    except (OSError, RuntimeError, ValueError) as exc:
+        return f"could not verify PDF stock size: {exc}"
+    if not findings:
         return None
-    try:
-        import pymupdf as fitz
-
-        doc = fitz.open(str(pdf))
-        try:
-            if doc.page_count == 0:
-                return None
-            rect = doc[0].rect
-        finally:
-            doc.close()
-    except Exception:
-        return None
-    w_mm, h_mm = rect.width / PT_PER_MM, rect.height / PT_PER_MM
-    stock_w, stock_h = sorted((stock.w_mm, stock.h_mm), reverse=True)
-    page_w, page_h = sorted((w_mm, h_mm), reverse=True)
-    if page_w <= stock_w + 0.5 and page_h <= stock_h + 0.5:
-        return None
-    return (f"the PDF page is {w_mm:.0f}x{h_mm:.0f} mm (bled, or grown for trim marks) but "
-            f"{stock.name} stock is {stock.w_mm:.0f}x{stock.h_mm:.0f} mm — it cannot fit and "
-            "mdprint will not scale it; print on larger stock at 100 % or export the PDF "
-            "without bleed/marks")
+    return (f"{findings[0][1]}. It cannot fit and mdprint will not scale it. "
+            "Choose larger stock at actual size or build without bleed or crop marks.")
 
 
 def capabilities(tool: str) -> dict:
     """The guarantees a backend can keep (a copy: callers must not mutate the table)."""
-    return dict(CAPABILITIES.get(str(tool), {"printer": False, "copies": False,
-                                              "paper": False, "scale": False}))
+    return dict(CAPABILITIES.get(str(tool), CAPABILITIES["shell"]))
 
 
 def _shell_refusal(printer: str | None, copies: int) -> str | None:
@@ -136,28 +147,25 @@ def available() -> dict:
 
 
 def _paper_code(paper: str) -> str:
-    return PAPER_NAMES.get(str(paper).strip().upper(), "A4")
+    return PAPER_NAMES[paper_lookup(paper).key]
 
 
 def print_command(pdf: str | Path, *, paper: str = "A4", copies: int = 1,
-                  printer: str | None = None) -> list[str] | None:
-    """The SumatraPDF command line for a 100 % / fixed-paper job, or None.
-
-    ``-print-settings "100%,paper=A4,1x"`` is what fixes the scale and the paper; without
-    it SumatraPDF uses the document's own size (which is already correct) but a printer
-    default scale could still shrink it.
-    """
+                  printer: str | None = None, sides: str | None = None) -> list[str] | None:
+    """The SumatraPDF command line for actual size, stock and sides, or None."""
     exe = find_sumatra()
     if exe is None:
         return None
-    settings = f"{max(1, int(copies))}x,100%,paper={_paper_code(paper)}"
+    settings = f"{max(1, int(copies))}x,noscale,paper={_paper_code(paper)}"
+    if sides:
+        settings += f",{SUMATRA_SIDES[sides]}"
     target = ["-print-to", printer] if printer else ["-print-to-default"]
     return [str(exe), *target, "-silent", "-print-settings", settings, str(Path(pdf))]
 
 
 def print_pdf(pdf: str | Path, *, paper: str = "A4", copies: int = 1,
               printer: str | None = None, dry_run: bool = False,
-              timeout: int = 120) -> dict:
+              timeout: int = 120, sides: str | None = None) -> dict:
     """Send ``pdf`` to a printer.  Returns ``{tool, scaled, paper, command, printer}``.
 
     Raises ``RuntimeError`` with an actionable message when no backend can print.
@@ -167,11 +175,14 @@ def print_pdf(pdf: str | Path, *, paper: str = "A4", copies: int = 1,
     if not pdf.is_file():
         raise FileNotFoundError(f"no PDF to print: {pdf}")
 
-    command = print_command(pdf, paper=paper, copies=copies, printer=printer)
+    if sides is not None and sides not in SUMATRA_SIDES:
+        raise ValueError(f"Unknown print sides setting {sides!r}")
+    stock = _paper_code(paper)
+    command = print_command(pdf, paper=paper, copies=copies, printer=printer, sides=sides)
     if command is not None:
         caps = capabilities("sumatrapdf")
         if dry_run:
-            return {"tool": "sumatrapdf", "scaled": False, "paper": _paper_code(paper),
+            return {"tool": "sumatrapdf", "scaled": False, "paper": stock, "sides": sides,
                     "command": command, "printer": printer, "dry_run": True,
                     "capabilities": caps}
         proc = subprocess.run(command, capture_output=True, text=True, errors="replace",
@@ -179,7 +190,7 @@ def print_pdf(pdf: str | Path, *, paper: str = "A4", copies: int = 1,
         if proc.returncode != 0:
             raise RuntimeError(f"SumatraPDF failed (exit {proc.returncode}): "
                                f"{(proc.stderr or proc.stdout or '')[-400:]}")
-        return {"tool": "sumatrapdf", "scaled": False, "paper": _paper_code(paper),
+        return {"tool": "sumatrapdf", "scaled": False, "paper": stock, "sides": sides,
                 "command": command, "printer": printer, "dry_run": False,
                 "capabilities": caps}
 
@@ -188,6 +199,9 @@ def print_pdf(pdf: str | Path, *, paper: str = "A4", copies: int = 1,
         if refusal is not None:
             # the same decision for a dry run and a real one — nothing reaches the OS verb
             raise RuntimeError(refusal)
+        if sides is not None:
+            raise RuntimeError("The Windows shell cannot select stock, actual size or sides. "
+                               "Open the saved PDF and choose these settings in your print dialog.")
         caps = capabilities("shell")
         if dry_run:
             return {"tool": "shell", "scaled": None, "paper": "printer default",
@@ -199,13 +213,16 @@ def print_pdf(pdf: str | Path, *, paper: str = "A4", copies: int = 1,
                 "capabilities": caps}
 
     if _lp_available():
-        args = ["lp", "-o", "fit-to-page=false", "-n", str(max(1, int(copies))),
-                "-o", f"media={_paper_code(paper)}", str(pdf)]
+        args = ["lp", "-o", "print-scaling=none", "-o", "number-up=1",
+                "-n", str(max(1, int(copies))), "-o", f"media={stock}"]
+        if sides:
+            args.extend(["-o", f"sides={sides}"])
         if printer:
             args[1:1] = ["-d", printer]
+        args.extend(["--", str(pdf)])
         caps = capabilities("lp")
         if dry_run:
-            return {"tool": "lp", "scaled": False, "paper": _paper_code(paper),
+            return {"tool": "lp", "scaled": False, "paper": stock, "sides": sides,
                     "command": args, "printer": printer, "dry_run": True,
                     "capabilities": caps}
         proc = subprocess.run(args, capture_output=True, text=True, errors="replace",
@@ -213,7 +230,7 @@ def print_pdf(pdf: str | Path, *, paper: str = "A4", copies: int = 1,
         if proc.returncode != 0:
             raise RuntimeError(f"lp failed (exit {proc.returncode}): "
                                f"{(proc.stderr or '')[-400:]}")
-        return {"tool": "lp", "scaled": False, "paper": _paper_code(paper),
+        return {"tool": "lp", "scaled": False, "paper": stock, "sides": sides,
                 "command": args, "printer": printer, "dry_run": False,
                 "capabilities": caps}
 
@@ -247,13 +264,13 @@ def _print_report(name: str, info: dict, printer: str | None, paper: str) -> dic
                        f"{name}")
     return {"ok": True, "pdf": name, "tool": tool,
             "printer": info.get("printer") or (printer or ""),
-            "paper": info.get("paper", paper), "command": command,
+            "paper": info.get("paper", paper), "sides": info.get("sides"), "command": command,
             "capabilities": dict(info.get("capabilities") or {}),
             "dry_run": bool(info.get("dry_run")), "status": status, "message": message}
 
 
 def print_job_results(job, results, *, printer: str | None = None, copies: int = 1,
-                      dry_run: bool = False) -> list[dict]:
+                      dry_run: bool = False, paper: str | None = None) -> list[dict]:
     """Send each built PDF to a printer — the ONE print path.
 
     `mdprint print` and `serve`'s ``GET /print`` both come here, so the backend choice, the
@@ -262,31 +279,31 @@ def print_job_results(job, results, *, printer: str | None = None, copies: int =
     a failure is a report with ``ok=False`` rather than an exception, so a caller can turn it
     into an exit code or an honest HTTP status and never a traceback.
     """
+    stock = paper or job.sheet.paper
+    files = [Path(r.print_pdf) for r in results or [] if getattr(r, "print_pdf", "")]
+    checks = [(path, stock_mismatch(path, stock)) for path in files]
+    if any(problem for _, problem in checks):
+        return [{"ok": False, "pdf": path.name, "tool": "", "printer": printer or "",
+                 "paper": stock, "command": "", "capabilities": {}, "dry_run": bool(dry_run),
+                 "status": "refused: stock preflight failed",
+                 "message": (f"print refused for {path.name}: {problem}" if problem
+                             else f"{path.name} held because another PDF in the batch failed stock preflight")}
+                for path, problem in checks]
     reports: list[dict] = []
-    for r in results or []:
-        if not getattr(r, "print_pdf", ""):
-            continue
-        name = Path(r.print_pdf).name
-        mismatch = stock_mismatch(r.print_pdf, job.sheet.paper)
-        if mismatch is not None:
-            # decided here, before the backend — a dry run and a real print agree
-            reports.append({"ok": False, "pdf": name, "tool": "", "printer": printer or "",
-                            "paper": job.sheet.paper, "command": "",
-                            "capabilities": {}, "dry_run": bool(dry_run),
-                            "status": "refused: media does not fit the stock",
-                            "message": f"print refused for {name}: {mismatch}"})
-            continue
+    sides = job_sides(job)
+    for path in files:
+        name = path.name
         try:
-            info = print_pdf(r.print_pdf, paper=job.sheet.paper,
+            info = print_pdf(path, paper=stock, sides=sides,
                                       copies=max(1, int(copies or 1)),
                                       printer=printer, dry_run=dry_run)
         except Exception as exc:                # noqa: BLE001 — the failure *is* the report
             reports.append({"ok": False, "pdf": name, "tool": "", "printer": printer or "",
-                            "paper": job.sheet.paper, "command": "", "dry_run": bool(dry_run),
+                            "paper": stock, "command": "", "dry_run": bool(dry_run),
                             "status": f"failed: {exc}",
                             "message": f"print failed for {name}: {exc}"})
             continue
-        report = _print_report(name, info, printer, job.sheet.paper)
+        report = _print_report(name, info, printer, stock)
         reports.append(report)
         if report["ok"] and not report["dry_run"]:
             # one record per actual print.  The log must never break a print: a write failure is

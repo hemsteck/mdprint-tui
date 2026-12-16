@@ -5,9 +5,11 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from mdprint import presets, render
@@ -28,30 +30,39 @@ def run_cli(*argv: str) -> tuple[int, str]:
 
 
 class LaunchTest(unittest.TestCase):
+    def desktop(self):
+        run = mock.Mock(return_value=0)
+        desktop = mock.patch.dict(sys.modules, {"mdprint.qt_gui.app": SimpleNamespace(run=run)})
+        platform = mock.patch.dict(os.environ, QT_QPA_PLATFORM="offscreen")
+        for context in (desktop, platform):
+            context.start()
+            self.addCleanup(context.stop)
+        return run
+
     def test_bare_launch_opens_the_desktop(self):
-        with mock.patch("mdprint.gui.run", return_value=0) as run:
-            self.assertEqual(main([]), 0)
+        run = self.desktop()
+        self.assertEqual(main([]), 0)
         run.assert_called_once_with(inputs=[], job_path=None, style_dir=None, theme_name=None)
 
     def test_explicit_launch_passes_the_document_and_options(self):
-        with mock.patch("mdprint.gui.run", return_value=0) as run:
-            self.assertEqual(main(["gui", "note.md", "--job", "job.json",
+        run = self.desktop()
+        for command in ("gui", "gui-qt"):
+            self.assertEqual(main([command, "note.md", "--job", "job.json",
                                    "--theme", "dark", "--style-dir", "styles"]), 0)
-        run.assert_called_once_with(inputs=["note.md"], job_path="job.json",
-                                    style_dir="styles", theme_name="dark")
+        expected = mock.call(inputs=["note.md"], job_path="job.json", style_dir="styles", theme_name="dark")
+        self.assertEqual(run.call_args_list, [expected, expected])
 
     def test_no_display_gives_actionable_help(self):
-        import tkinter
-        with mock.patch("mdprint.gui.run", side_effect=tkinter.TclError("no display")):
+        with mock.patch.object(sys, "platform", "linux"), mock.patch.dict(os.environ, {}, clear=True):
             code, message = run_cli()
         self.assertEqual(code, 1)
         self.assertIn("no display", message)
         self.assertIn("mdprint --help", message)
 
     def test_automation_never_opens_a_window(self):
-        with mock.patch("mdprint.gui.run") as run:
-            for command in (("--version",), ("plan", "note.md"), ("settings",)):
-                self.assertEqual(run_cli(*command)[0], 0)
+        run = self.desktop()
+        for command in (("--version",), ("plan", "note.md"), ("settings",)):
+            self.assertEqual(run_cli(*command)[0], 0)
         run.assert_not_called()
 
 

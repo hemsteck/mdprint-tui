@@ -128,10 +128,10 @@ class TestQtWorkbench(unittest.TestCase):
             self.window.print_current()
             printer.assert_not_called()
             dialog.return_value.exec.return_value = 1
-            dialog.return_value.values.return_value = "Proof Printer", 2
+            dialog.return_value.values.return_value = "Proof Printer", 2, "A3"
             self.window.print_current()
             self.wait_for(lambda: not self.window.active)
-            self.assertEqual(printer.call_args.kwargs, {"printer": "Proof Printer", "copies": 2})
+            self.assertEqual(printer.call_args.kwargs, {"printer": "Proof Printer", "copies": 2, "paper": "A3"})
             printer.reset_mock()
 
             def edit_while_confirming():
@@ -142,6 +142,66 @@ class TestQtWorkbench(unittest.TestCase):
             self.window.print_current()
             printer.assert_not_called()
             self.assertIn("changed", self.window.status.text())
+
+    def test_build_scope_and_opt_in_extras(self):
+        window = self.window
+        second = self.root / "other.md"
+        second.write_text("# Other\n")
+        window.add_paths([second])
+        window.scope.setCurrentIndex(0)
+        self.assertTrue(window.job.combine)
+
+        def fake_build(job, **kwargs):
+            sources = job.inputs[:1] if job.combine else job.inputs
+            return [pipeline.BuildResult(source=source, mode="pages", style="", style_name="",
+                                         print_pdf=str(self.pdf(Path(source).stem, 1)),
+                                         logical_pages=1)
+                    for source in sources]
+
+        with patch.object(pipeline, "build_job", side_effect=fake_build) as run:
+            window.build()
+            self.wait_for(window._current)
+            self.assertEqual(run.call_args.args[0].inputs, [str(self.source), str(second)])
+            self.assertFalse(run.call_args.kwargs["emit_extras"])
+            window.scope.setCurrentIndex(1)
+            window.items.setCurrentRow(1)
+            window.save_extras.setChecked(True)
+            window.build()
+            self.wait_for(window._current)
+            self.assertEqual(run.call_args.args[0].inputs, [str(second)])
+            self.assertTrue(run.call_args.kwargs["emit_extras"])
+            window.build_all.trigger()
+            self.wait_for(lambda: not window.active)
+            self.assertEqual(run.call_args.args[0].inputs, [str(self.source), str(second)])
+
+    def test_draft_only_opens_the_reading_pane(self):
+        window = self.window
+        sample = self.pdf("type", 2)
+        with patch("mdprint.qt_gui.window.draft", return_value=(sample, ())) as draft:
+            window._start_draft()
+            self.wait_for(lambda: window.displayed_draft is not None)
+            draft.assert_called_once()
+        self.assertEqual(window.reader.doc.pageCount(), 2)
+        self.assertFalse(window.sheet.path)
+        self.assertEqual(window.map.face.count(), 0)
+        self.assertIn("Typography draft", window.doc_label.text())
+
+    def test_preflight_stock_finding_jumps_to_the_affected_face(self):
+        from mdprint.preflight import Report
+
+        window = self.window
+        pdf = self.pdf("mixed", 2)
+        result = pipeline.BuildResult(
+            source=str(self.source), mode="pages", style="", style_name="",
+            print_pdf=str(pdf), logical_pages=2,
+            proof_report=Report(str(pdf), media_mm=[(210, 297), (230, 315)]))
+        with patch.object(pipeline, "build_job", return_value=[result]):
+            window.build()
+            self.wait_for(window._current)
+        first = window.preflight.items.item(0)
+        self.assertIn("PDF face 2", first.text())
+        window.preflight.items.itemClicked.emit(first)
+        self.assertEqual(window.sheet.nav.currentPage(), 1)
 
     def test_comparison_links_pages_and_zoom(self):
         from PySide6.QtWidgets import QSplitter

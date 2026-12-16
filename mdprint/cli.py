@@ -262,26 +262,14 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
 
 
 def cmd_gui(args) -> int:
-    """Load Tk only for desktop launches, keeping automation usable without a display."""
-    try:
-        from tkinter import TclError
+    """Load Qt only for desktop launches."""
+    import os
 
-        from .gui import run
-    except ImportError as exc:
-        print(f"mdprint: could not load the GUI ({exc}). Check Tkinter or use mdprint --help.",
+    if sys.platform.startswith("linux") and not any(os.environ.get(key) for key in
+                                                   ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")):
+        print("mdprint: no display available. Open a graphical session or use mdprint --help.",
               file=sys.stderr)
         return 1
-    try:
-        return run(inputs=args.inputs, job_path=args.job or None,
-                   style_dir=args.style_dir or None, theme_name=args.theme)
-    except TclError as exc:
-        print(f"mdprint: could not open the GUI ({exc}). For CLI commands use mdprint --help.",
-              file=sys.stderr)
-        return 1
-
-
-def cmd_gui_qt(args) -> int:
-    """Load Qt only for a user who requests the new desktop."""
     try:
         from .qt_gui.app import run
     except ImportError as exc:
@@ -322,6 +310,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_print.add_argument("--printer", default=None,
                          help="printer name (default: the system default printer)")
     p_print.add_argument("--copies", type=int, default=1)
+    p_print.add_argument("--stock", metavar="PAPER",
+                         help="physical printer stock, independently of the PDF's trim paper")
     p_print.add_argument("--show", action="store_true",
                          help="show the print command without printing")
     p_print.set_defaults(func=cmd_print)
@@ -512,7 +502,7 @@ def build_parser() -> argparse.ArgumentParser:
                          help="copies GET /print sends (default: 1)")
     p_serve.set_defaults(func=cmd_serve)
 
-    p_gui = sub.add_parser("gui", help="open the desktop window (default)")
+    p_gui = sub.add_parser("gui", aliases=["gui-qt"], help="open the Qt desktop (default)")
     p_gui.add_argument("inputs", nargs="*")
     p_gui.add_argument("--job", default="")
     p_gui.add_argument("--style-dir", default=None)
@@ -520,13 +510,6 @@ def build_parser() -> argparse.ArgumentParser:
                        help="window theme (remembered; overrides the saved choice "
                             "for this start)")
     p_gui.set_defaults(func=cmd_gui)
-
-    p_gui_qt = sub.add_parser("gui-qt", help="open the new Qt desktop workbench")
-    p_gui_qt.add_argument("inputs", nargs="*")
-    p_gui_qt.add_argument("--job", default="")
-    p_gui_qt.add_argument("--style-dir", default=None)
-    p_gui_qt.add_argument("--theme", choices=("light", "dark"), default=None)
-    p_gui_qt.set_defaults(func=cmd_gui_qt)
 
     return parser
 

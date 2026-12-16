@@ -18,7 +18,7 @@ PY="$ROOT/.venv/Scripts/python.exe"
 
 if [ ! -x "$PY" ]; then
   echo "error: no virtualenv python at $PY" >&2
-  echo "create it with: python -m venv .venv && .venv/Scripts/python.exe -m pip install -e .[dev] pyinstaller" >&2
+  echo "create it with: python -m venv .venv && .venv/Scripts/python.exe -m pip install -e .[dev,qt] pyinstaller" >&2
   exit 1
 fi
 
