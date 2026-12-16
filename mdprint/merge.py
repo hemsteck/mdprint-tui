@@ -174,10 +174,18 @@ def merge_sources(inputs, *, notes=None, limit=None) -> str:
     for index, item in enumerate(inputs, start=1):
         chapter = Path(item).expanduser()
         chapter_dir = chapter.resolve().parent
-        text = chapter.read_text(encoding="utf-8-sig")
-        if index > 1 and split_frontmatter(text)[0]:
-            # keep the body only; the first file provides the document's front matter
-            text = split_frontmatter(text)[1]
+        # A draft needs at most one more character than its remaining budget.
+        with chapter.open(encoding="utf-8-sig") as file:
+            text = file.read(-1 if remaining is None else remaining + 1)
+            if index > 1:
+                # Only the first file supplies front matter. Refill the draft budget
+                # with body text from this chapter before moving to the next chapter.
+                metadata, body = split_frontmatter(text)
+                if metadata:
+                    text = body
+                    if remaining is not None:
+                        text += file.read(max(0, remaining + 1 - len(text)))
+        truncated = remaining is not None and len(text) > remaining
         labels = _reference_labels(text)
         for label in labels:
             if label in seen_labels:
@@ -193,6 +201,6 @@ def merge_sources(inputs, *, notes=None, limit=None) -> str:
         parts.append(part)
         if remaining is not None:
             remaining -= len(part) + len(PAGEBREAK_FENCE)
-            if remaining <= 0:
+            if remaining <= 0 or truncated:
                 break
     return PAGEBREAK_FENCE.join(parts) + "\n"

@@ -40,10 +40,13 @@ def bleed_notes(job, geom) -> list[str]:
     why = f"bleed {bleed:g} mm" if bleed else "trim marks"
     if style != "off" and bleed:
         why += f" + trim marks ({style})"
-    return [f"the sheet grows to {w:.0f}x{h:.0f} mm for {why}, larger than the "
+    notes = [f"the sheet grows to {w:.0f}x{h:.0f} mm for {why}, larger than the "
             f"{job.sheet.paper} paper ({geom.sheet_w_mm:.0f}x{geom.sheet_h_mm:.0f} mm) — "
             "print on larger stock at 100 % (mdprint refuses to scale it to fit) or export "
             "without bleed/marks"]
+    if bleed:
+        notes.append("The bleed box reserves space outside trim. Placed artwork stays inside trim.")
+    return notes
 
 
 def plan_warnings(job, style, geom) -> list[str]:

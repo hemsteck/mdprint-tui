@@ -154,6 +154,27 @@ def sheet_guides(geom, gap_mm: float = 0.0, *,
     return boxes
 
 
+def placed_guides(geom, placements) -> list[GuideBox]:
+    """Transform the logical guides into each final artwork rectangle."""
+    guide, = page_guides(geom)
+    boxes = []
+    for cell, rotation in placements:
+        x0, y0, x1, y1 = cell
+
+        def place(point):
+            u, v = point[0] / geom.page_w_mm, point[1] / geom.page_h_mm
+            a, b = ((u, v), (v, 1 - u), (1 - u, 1 - v), (1 - v, u))[(rotation // 90) % 4]
+            return x0 + a * (x1 - x0), y0 + b * (y1 - y0)
+
+        left, top, right, bottom = guide.area
+        a, b = place((left, top)), place((right, bottom))
+        area = (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+        boxes.append(GuideBox(cell=cell, area=area,
+                              rules=[(place(start), place(end)) for start, end in guide.rules],
+                              rotated=bool(rotation % 180)))
+    return boxes
+
+
 def guide_note(geom, *, reader: bool, gap_mm: float = 0.0) -> str:
     """Human-readable summary of what the overlay shows (preview + PDF metadata)."""
     from .presets import columns_text
@@ -264,14 +285,15 @@ def draw_sheet_cells(page, geom, gap_mm: float = 0.0, *, width: float = 0.4,
                      parts: tuple[str, ...] | str | bool | None = None,
                      rotations: dict | None = None, face_index: int = 0,
                      area_colour: tuple[float, float, float] = AREA_COLOUR,
-                     area_width: float = 0.45) -> int:
+                     area_width: float = 0.45, placements=None) -> int:
     """Draw the cell outlines of one imposed sheet face (multi-cell sheets only).
 
     With `rotations` (the imposition's own map) the per-cell boxes follow the real
     placement, so a template that turns a panel is drawn the way it prints.
     """
     chosen = _ALL_PARTS if parts is None else _parts_of(parts)
-    boxes = sheet_guides(geom, gap_mm, rotations=rotations, face_index=face_index)
+    boxes = (placed_guides(geom, placements) if placements is not None
+             else sheet_guides(geom, gap_mm, rotations=rotations, face_index=face_index))
     if len(boxes) <= 1:
         return 0
     if "cells" not in chosen and "area" not in chosen and "columns" not in chosen:

@@ -5,11 +5,14 @@ import re
 import sys
 import tempfile
 import time
+from collections import defaultdict, deque
+from concurrent.futures import CancelledError
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import cssbuild, geometry, impose, overlay, pdfops, preflight, printlog, render
 from .geometry import Geometry
+from .geometry import default_pages_per_sheet as default_pages_per_sheet
 from .keys import stable_key
 from .merge import PAGEBREAK_FENCE as PAGEBREAK_FENCE
 from .merge import merged_markdown as merged_markdown
@@ -186,22 +189,28 @@ def _outdir(job: Job, md: Path) -> Path:
     return d
 
 
-def default_pages_per_sheet(job: Job) -> int | None:
-    """Sensible pages-per-sheet default for a mode/paper combination."""
-    if job.sheet.pages_per_sheet:
-        return int(job.sheet.pages_per_sheet)
-    key = str(job.sheet.paper).upper()
-    if job.mode == "booklet":
-        return 16 if key in ("A4", "A3", "LETTER") else 8
-    if job.mode == "nup":
-        return 4
-    if job.mode == "labels":
-        # label sheets are bought in fixed grids; 21 (3 x 7) is the common A4 sheet
-        return 21 if key in ("A4", "A3", "LETTER") else 12
-    return None
-
-
 _default_pages_per_sheet = default_pages_per_sheet   # backwards compatible alias
+
+
+def _toc_page_numbers(stats, entries):
+    pages = defaultdict(deque)
+    for _, title, page in entries:
+        pages[title].append(page)
+    return {slug: pages[title].popleft()
+            for slug, (_, title) in zip(stats["outline_ids"], stats["outline"]) if pages[title]}
+
+
+def _find_toc_headings(typeset, render_pdf, raw_pdf, stats):
+    headings = stats["outline"]
+    entries = pdfops.resolve_outline_pages(raw_pdf, headings, after_contents=True)
+    if entries or not headings:
+        return entries
+    with_contents = pdfops.count_pages(raw_pdf)
+    plain_html, _ = typeset(toc=False)
+    render_pdf(plain_html)
+    shift = max(0, with_contents - pdfops.count_pages(raw_pdf))
+    return [[level, title, page + shift]
+            for level, title, page in pdfops.resolve_outline_pages(raw_pdf, headings)]
 
 
 def build_file(job: Job, md: str | Path, *, style: Style | None = None,
@@ -260,30 +269,35 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         html_path = tmpdir / "input.html"
         raw_pdf = tmpdir / "raw.pdf"
 
-        if job.content.toc and job.content.toc_page_numbers:
-            # A TOC lists every heading, so the *first* place a heading's text appears in the
-            # rendered PDF is the TOC itself — searching there would put every entry on page
-            # 1. Pass 1 therefore renders without the TOC and finds the real pages; pass 2
-            # measures what the TOC costs in pages (its page column is fixed-width, so its
-            # height does not depend on the numbers); pass 3 prints the final numbers.
-            plain_html, plain_stats = typeset(toc=False)
-            html_path.write_text(plain_html, encoding="utf-8")
-            render.render_html_to_pdf(html_path, raw_pdf, renderer=job.renderer)
-            found = pdfops.resolve_outline_pages(raw_pdf, plain_stats.get("outline") or [])
-            before = pdfops.count_pages(raw_pdf)
+        def render_pdf(html):
+            return render_raw(html, render_key(html, md, job.renderer), job.renderer, html_path, raw_pdf)
 
-            placeholder_html, _ignored = typeset()
-            html_path.write_text(placeholder_html, encoding="utf-8")
-            render.render_html_to_pdf(html_path, raw_pdf, renderer=job.renderer)
-            shift = max(0, pdfops.count_pages(raw_pdf) - before)
-
-            html_text, stats = typeset(toc_pages={
-                str(title): int(page) + shift for _level, title, page in found})
-            say("toc", f"{len(found)} TOC entries with page numbers"
-                       + (f" ({shift} page(s) used by the TOC itself)" if shift else ""))
-
-        key = render_key(html_text, md, job.renderer)
-        engine = render_raw(html_text, key, job.renderer, html_path, raw_pdf)
+        have_toc = bool(job.content.toc and stats["outline"])
+        engine = render_pdf(html_text)
+        toc_entries = []
+        if have_toc and job.content.toc_page_numbers:
+            toc_entries = _find_toc_headings(typeset, render_pdf, raw_pdf, stats)
+            numbers = _toc_page_numbers(stats, toc_entries)
+            html_text, stats = typeset(toc_pages=numbers)
+            engine = render_pdf(html_text)
+            say("toc", f"{len(numbers)} TOC entries with page numbers")
+        outline_pages = pdfops.resolve_outline_pages(raw_pdf, stats["outline"], after_contents=have_toc)
+        if have_toc and not outline_pages:
+            if toc_entries:
+                outline_pages = toc_entries
+            else:
+                outline_pages = _find_toc_headings(typeset, render_pdf, raw_pdf, stats)
+                engine = render_pdf(html_text)
+        if have_toc and job.content.toc_page_numbers and outline_pages != toc_entries:
+            # Some renderer/font combinations can repaginate after the numbers are filled.
+            numbers = _toc_page_numbers(stats, outline_pages)
+            html_text, stats = typeset(toc_pages=numbers)
+            engine = render_pdf(html_text)
+            resolved = pdfops.resolve_outline_pages(raw_pdf, stats["outline"], after_contents=True)
+            if resolved:
+                outline_pages = resolved
+            if _toc_page_numbers(stats, outline_pages) != numbers:
+                warnings.append("The renderer moved headings after numbering the contents. Check the TOC.")
         say("pdf", engine)
         if not pdfops.size_matches(raw_pdf, geom.page_w_mm, geom.page_h_mm):
             say("normalize", "renderer page size deviating, correcting")
@@ -297,8 +311,6 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         # the resolved outline is needed when a running head names the chapter *and* when page
         # labels have to find the body's first page; both read the same map
         want_labels = str(getattr(job.sheet, "page_labels", "off") or "off") == "frontmatter"
-        outline_pages = (pdfops.resolve_outline_pages(logical_raw, stats.get("outline") or [])
-                         if (job.sheet.running_head or want_labels) else None)
         pages = pdfops.stamp_page_numbers(
             logical_raw, logical, geom, job.sheet,
             title=str((stats.get("frontmatter") or {}).get("title") or md.stem),
@@ -346,22 +358,18 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         plan = impose.build_plan(pages, geom, job)
         # headings → PDF bookmarks; the pages come from the logical PDF, so an imposed
         # sheet gets them mapped onto the face that actually carries the chapter
-        entries = pdfops.resolve_outline_pages(logical, stats.get("outline") or [])
+        cover = int(bool(job.sheet.cover_page))
+        entries = [[level, title, page + cover] for level, title, page in outline_pages]
         pdf_meta = pdfops.metadata_from_frontmatter(
             md, stats.get("frontmatter"), mode=job.mode, style=style.id)
         if entries:
             say("outline", f"{len(entries)} bookmarks")
-        # Copying the logical PDF is the only way the links and page labels survive untouched
-        # — but it is only equivalent to an imposition while the sheet is *not* grown.  A
-        # bleed or crop marks need room outside the trim, and only `render_plan` grows the
-        # media box and moves the content out with it (`marks.grow`); copying would silently
-        # ship an unbled, unmarked sheet.  The margin (third value, in pt) is what the media
-        # box grows by: it is 0 for a default job, and the style string next to it is truthy
-        # even when it says "off", so the margin — not `any(...)` — is the test.
-        _, _, grown_by = impose.bleed_settings(job)
-        if (job.mode == "pages" and plan.padded == pages and not plan.cut_lines
-                and not grown_by):
-            print_pdf.write_bytes(Path(logical).read_bytes())   # links preserved
+        if impose.can_copy_logical_pdf(plan, job):
+            print_pdf.write_bytes(Path(logical).read_bytes())
+            if impose.back_rotation_required(plan, job):
+                with pdfops.open_pdf(print_pdf) as pdf:
+                    impose.rotate_back_faces(pdf, plan)
+                    pdf.saveIncr()
             pdfops.apply_outline(print_pdf, entries, metadata=pdf_meta)
             result_sheets = plan.sheet_count
         else:
@@ -421,7 +429,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         engine=engine, logical_pages=pages, padded_pages=plan.padded,
         sheets=result_sheets, blank_slots=plan.blank_slots,
         seconds=round(time.time() - started, 2),
-        stats={key: value for key, value in stats.items() if key != "embed_stamps"},
+        stats={key: value for key, value in stats.items() if key not in {"embed_stamps", "outline_ids"}},
         geometry={**geom.__dict__ | {"page_paper_name": geom.page_paper_name},
                   "column_w_mm": round(geom.column_w_mm, 3),
                   "cell": [round(geom.cell_w_mm, 3), round(geom.cell_h_mm, 3)]},
@@ -593,7 +601,7 @@ def _typeset_html(job: Job, md: Path, style: Style,
 def render_first_page(job: Job, md: str | Path, *, style: Style | None = None,
                       char_limit: int = 4200, progress=None,
                       cache_dir: Path | None = None, pages: int = 1,
-                      dependencies: list | None = None) -> Path:
+                      dependencies: list | None = None, cancelled=None) -> Path:
     """Quick preview render of the first ``pages`` page(s): no imposition, no stamps.
 
     Typeset with the same CSS as a real build but from a truncated copy of the
@@ -603,12 +611,16 @@ def render_first_page(job: Job, md: str | Path, *, style: Style | None = None,
     memory at one page even when the truncated source would run to several.
     Returns the path of the preview PDF in the scratch cache.
     """
+    if cancelled and cancelled():
+        raise CancelledError()
     md = Path(md).expanduser()
     if not md.is_file():
         raise FileNotFoundError(f"Markdown file not found: {md}")
     style = style or get_style(job.css.style_id or job.style_id,
                                job.css.style_dir or None)
     html, _ = _typeset_html(job, md, style, char_limit, dependencies)
+    if cancelled and cancelled():
+        raise CancelledError()
     cache = Path(cache_dir) if cache_dir else _default_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
     key = render_key(html, md, job.renderer)
@@ -619,6 +631,8 @@ def render_first_page(job: Job, md: str | Path, *, style: Style | None = None,
         with tempfile.TemporaryDirectory(dir=cache, ignore_cleanup_errors=True) as tmp:
             raw = Path(tmp) / "raw.pdf"
             render_raw(html, key, job.renderer, raw.with_suffix(".html"), raw)
+            if cancelled and cancelled():
+                raise CancelledError()
             _trim_pdf(raw, pages)
             raw.replace(pdf_path)
     return pdf_path

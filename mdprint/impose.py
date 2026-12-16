@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 import pymupdf as fitz
@@ -34,6 +35,7 @@ FaceGrid = list[list[PAGE]]
 class SheetPlan:
     index: int
     faces: list[FaceGrid]
+    signature: int = 0
 
     def page_numbers(self) -> list[int]:
         return [p for face in self.faces for row in face for p in row if p]
@@ -59,6 +61,7 @@ class Plan:
     signature_pages: int = 0
     #: spine thickness of a single signature, in mm
     signature_spine_mm: float = 0.0
+    signature_sizes: tuple[int, ...] = ()
 
     @property
     def sheet_count(self) -> int:
@@ -68,6 +71,18 @@ class Plan:
     def blank_slots(self) -> int:
         total = sum(len(f) * len(f[0]) for s in self.sheets for f in s.faces)
         return total - sum(len(s.page_numbers()) for s in self.sheets)
+
+    @cached_property
+    def faces_by_page(self) -> dict[int, list[int]]:
+        """One-based logical page to zero-based PDF faces."""
+        mapping: dict[int, list[int]] = {}
+        index = 0
+        for sheet in self.sheets:
+            for face in sheet.faces:
+                for number in {number for row in face for number in row if number}:
+                    mapping.setdefault(number, []).append(index)
+                index += 1
+        return mapping
 
     def as_dict(self) -> dict:
         return {
@@ -123,7 +138,7 @@ def _plan_pages(page_count: int, geom: Geometry, job) -> Plan:
     step = 2 if geom.duplex else 1
     for start in range(0, max(padded, 0), step):
         faces_grid = [[[_page_or_none(start + 1, page_count)]]]
-        if geom.duplex:
+        if geom.duplex and start + 1 < padded:
             faces_grid.append([[_page_or_none(start + 2, page_count)]])
         plan.sheets.append(SheetPlan(len(plan.sheets), faces_grid))
     return plan
@@ -167,21 +182,21 @@ def _plan_labels(page_count: int, geom: Geometry, job) -> Plan:
     """
     cols, rows, per_face = geom.cols, geom.rows, geom.pages_per_face
     per_sheet = geom.pages_per_sheet
-    wanted = int(getattr(job.sheet, "label_count", 0) or 0) or per_sheet
-    padded = pad_to(wanted, per_sheet)
+    sequential = job.sheet.label_fill == "sequential"
+    wanted = page_count if sequential else int(job.sheet.label_count or per_sheet)
+    skip = int(job.sheet.label_start_slot or 1) - 1
+    padded = pad_to(wanted + skip, per_sheet)
     plan = Plan("labels", wanted, padded, per_sheet, geom)
     for start in range(0, max(padded, 1), per_sheet):
-        front = _empty_face(rows, cols)
-        for i in range(per_face):
-            r, c = divmod(i, cols)
-            _put(front, r, c, 1 if start + i < wanted else None)
-        faces = [front]
-        if geom.duplex:
-            back = _empty_face(rows, cols)
+        faces = []
+        for side in range(2 if geom.duplex else 1):
+            face = _empty_face(rows, cols)
             for i in range(per_face):
                 r, c = divmod(i, cols)
-                _put(back, r, c, 1 if start + i < wanted else None)
-            faces.append(back)
+                slot = start + side * per_face + i - skip
+                if 0 <= slot < wanted:
+                    _put(face, r, c, slot + 1 if sequential else 1)
+            faces.append(face)
         plan.sheets.append(SheetPlan(len(plan.sheets), faces))
     # the grid is a cut grid: every cell boundary is a cut, all the way across the sheet, so the
     # sheet can be guillotined in two passes.  `at` is a fraction of the sheet, as in the fold
@@ -192,8 +207,8 @@ def _plan_labels(page_count: int, geom: Geometry, job) -> Plan:
     for row in range(1, rows):
         plan.cut_lines.append({"kind": "cut", "orientation": "h", "at": row / rows,
                                "start": 0.0, "end": 1.0})
-    plan.notes.append(f"{wanted} label(s), {cols} x {rows} per sheet, all of them page 1 "
-                      "— cut on the grid lines")
+    contents = "one per logical page" if sequential else "all from page 1"
+    plan.notes.append(f"{wanted} labels, {cols} × {rows} per face, {contents}. Cut on the grid lines.")
     return plan
 
 
@@ -211,21 +226,18 @@ def _plan_booklet(page_count: int, geom: Geometry, job) -> Plan:
             f"booklet grid {cols}x{rows} does not form complete leaves "
             f"({leaf_cols * leaf_rows} leaves vs {leaves_per_face} expected)")
     padded = pad_to(page_count, S)
-    # A signature is one folded unit.  With `signature_pages` set the document is cut into
-    # several of them (each printed, folded and stapled on its own, then stacked/glued),
-    # which is how anything thicker than a few millimetres is bound; without it the whole
-    # document is a single nested signature.
-    sig = max(S, pad_to(int(getattr(job.sheet, "signature_pages", 0) or 0), S))
-    if not getattr(job.sheet, "signature_pages", 0) or sig >= padded:
-        sig = padded
-    signatures = max(1, padded // sig)
-    sheets_per_sig = max(1, sig // S)
-    leaves_per_sig = max(1, sheets_per_sig * leaves_per_face)
-    plan = Plan("booklet", page_count, padded, S, geom)
-    if signatures > 1:
-        plan.signature_pages = sig
-    for signature in range(signatures):
-        base = signature * sig
+    desired = int(job.sheet.signature_pages or 0)
+    capacity = min(padded, pad_to(desired, S)) if desired > 0 else padded
+    starts = range(0, padded, capacity)
+    equal = job.sheet.equal_signatures and len(starts) > 1
+    sizes = tuple(capacity if equal else min(capacity, padded - base) for base in starts)
+    plan = Plan("booklet", page_count, sum(sizes), S, geom, signature_sizes=sizes)
+    if len(sizes) > 1:
+        plan.signature_pages = capacity
+    for signature, (base, sig) in enumerate(zip(starts, sizes), 1):
+        sheets_per_sig = sig // S
+        leaves_per_sig = sheets_per_sig * leaves_per_face
+        innermost = booklet_creep_mm(job, leaves_per_sig)
         for local_sheet in range(sheets_per_sig):
             front = _empty_face(rows, cols)
             back = _empty_face(rows, cols)
@@ -235,18 +247,21 @@ def _plan_booklet(page_count: int, geom: Geometry, job) -> Plan:
                 k = local_sheet * leaves_per_face + leaf
                 lr, lc = divmod(leaf, leaf_cols)
 
-                def clip(n, base=base):
-                    if n > sig:
-                        return None
-                    return _page_or_none(base + n, page_count)
-
-                _put(front, lr, 2 * lc, clip(sig - 2 * k))
-                _put(front, lr, 2 * lc + 1, clip(1 + 2 * k))
+                _put(front, lr, 2 * lc, _page_or_none(base + sig - 2 * k, page_count))
+                _put(front, lr, 2 * lc + 1, _page_or_none(base + 1 + 2 * k, page_count))
                 if geom.duplex:
-                    _put(back, lr, cols - 2 - 2 * lc, clip(2 + 2 * k))
-                    _put(back, lr, cols - 1 - 2 * lc, clip(sig - 1 - 2 * k))
+                    _put(back, lr, cols - 2 - 2 * lc, _page_or_none(base + 2 + 2 * k, page_count))
+                    _put(back, lr, cols - 1 - 2 * lc, _page_or_none(base + sig - 1 - 2 * k, page_count))
+                if k and innermost:
+                    amount = innermost * k / (leaves_per_sig - 1)
+                    sheet_index = len(plan.sheets)
+                    plan.creep[sheet_index, 0, lr, 2 * lc] = amount
+                    plan.creep[sheet_index, 0, lr, 2 * lc + 1] = -amount
+                    if geom.duplex:
+                        plan.creep[sheet_index, 1, lr, cols - 2 - 2 * lc] = amount
+                        plan.creep[sheet_index, 1, lr, cols - 1 - 2 * lc] = -amount
             faces = [front] + ([back] if geom.duplex else [])
-            plan.sheets.append(SheetPlan(len(plan.sheets), faces))
+            plan.sheets.append(SheetPlan(len(plan.sheets), faces, signature))
     # guides: cuts between leaves (both axes), fold down the middle of every leaf
     cell_w = 1.0 / cols
     cell_h = 1.0 / rows
@@ -260,39 +275,15 @@ def _plan_booklet(page_count: int, geom: Geometry, job) -> Plan:
         plan.fold_lines.append({"kind": "fold", "orientation": "v",
                                 "at": (2 * i + 1) * cell_w, "start": 0.0, "end": 1.0})
 
-    # creep / shingling compensation: the inner leaves of a folded signature sit further
-    # from the spine, so their content is moved *toward* the spine by an amount that grows
-    # with the leaf's depth (0 for the outermost leaf, the full value for the innermost).
-    total_leaves = max(1, signatures * leaves_per_sig)
-    innermost = booklet_creep_mm(job, leaves_per_sig)
-    if innermost > 0 and leaves_per_sig > 1:
-        for sheet_index in range(len(plan.sheets)):
-            # depth is counted inside the signature: every signature's outermost sheet is
-            # exposed on both sides, so it needs no compensation
-            local_sheet = sheet_index % sheets_per_sig
-            for leaf in range(leaves_per_face):
-                depth = (local_sheet * leaves_per_face + leaf) / (leaves_per_sig - 1)
-                amount = innermost * depth
-                if not amount:
-                    continue
-                lr, lc = divmod(leaf, leaf_cols)
-                front = (2 * lc, 2 * lc + 1)
-                back = (cols - 2 - 2 * lc, cols - 1 - 2 * lc)
-                for col in front:
-                    plan.creep[(sheet_index, 0, lr, col)] = (
-                        amount if col + 0.5 < cols / 2 else -amount)
-                if geom.duplex:
-                    for col in back:
-                        plan.creep[(sheet_index, 1, lr, col)] = (
-                            amount if col + 0.5 < cols / 2 else -amount)
     thickness = float(getattr(job.sheet, "paper_thickness_mm", 0.0) or 0.0)
     if thickness:
-        plan.spine_mm = round(total_leaves * thickness, 2)
-        plan.signature_spine_mm = round(leaves_per_sig * thickness, 2)
-    if signatures > 1:
+        plan.spine_mm = round(len(plan.sheets) * leaves_per_face * thickness, 2)
+        plan.signature_spine_mm = round(max(sizes) // S * leaves_per_face * thickness, 2)
+    if len(sizes) > 1:
+        last = f"; last signature {sizes[-1]} pages" if sizes[-1] != capacity else ""
         plan.notes.append(
-            f"{signatures} signatures of {sig} pages ({sheets_per_sig} sheets each); "
-            f"print, fold and staple each group on its own")
+            f"{len(sizes)} signatures of up to {capacity} pages{last}. "
+            "Print, fold and staple each group on its own.")
     return plan
 
 
@@ -336,6 +327,10 @@ def build_plan(page_count: int, geom: Geometry, job) -> Plan:
         raise ValueError(f"unknown mode {geom.mode!r}")
     if not plan.sheets:
         raise RuntimeError("no pages to impose")
+    if plan.mode != "labels":
+        numbers = [number for sheet in plan.sheets for number in sheet.page_numbers()]
+        if len(numbers) != page_count or len(set(numbers)) != page_count:
+            raise RuntimeError("imposition must place each logical page exactly once")
     plan.notes.extend(geom.notes)
     return plan
 
@@ -350,6 +345,34 @@ def _cell_rect(geom: Geometry, face_index: int, row: int, col: int, job) -> fitz
     if gap:
         rect = fitz.Rect(rect.x0 + gap, rect.y0 + gap, rect.x1 - gap, rect.y1 - gap)
     return rect
+
+
+def placed_rect(plan: Plan, job, sheet: int, side: int, row: int, col: int,
+                rotate: int = 0, source_size: tuple[float, float] | None = None) -> fitz.Rect:
+    """The placed artwork rectangle in sheet points, before any face rotation."""
+    geom = plan.geom
+    rect = _cell_rect(geom, side, row, col, job)
+    inset = float(job.sheet.sheet_margin_mm or 0) * PT_PER_MM
+    rect = fitz.Rect(rect.x0 + inset, rect.y0 + inset, rect.x1 - inset, rect.y1 - inset)
+    width, height = source_size or (geom.page_w_mm * PT_PER_MM, geom.page_h_mm * PT_PER_MM)
+    if rotate % 180:
+        width, height = height, width
+    ratio_differs = abs(width / height - rect.width / rect.height) > 0.02
+    if job.sheet.fit == "actual-size":
+        # A browser can round the PDF dimensions by a fraction of a point. Use the
+        # requested trim at actual size, which the plan checked against the cell.
+        width, height = geom.page_w_mm * PT_PER_MM, geom.page_h_mm * PT_PER_MM
+        if rotate % 180:
+            width, height = height, width
+    elif job.sheet.fit == "fit" or job.sheet.trim_width_mm or (not rotate % 180 and ratio_differs):
+        scale = min(rect.width / width, rect.height / height)
+        width, height = width * scale, height * scale
+    else:
+        width, height = rect.width, rect.height
+    dx = plan.creep.get((sheet, side, row, col), 0.0) * PT_PER_MM
+    x = (rect.x0 + rect.x1 - width) / 2 + dx
+    y = (rect.y0 + rect.y1 - height) / 2
+    return fitz.Rect(x, y, x + width, y + height)
 
 
 def _inject_links(page, src_page, rect, rotate: int) -> None:
@@ -450,6 +473,33 @@ def resolve_style_guides(plan: Plan, geom: Geometry) -> str:
     return "none"
 
 
+def back_rotation_required(plan: Plan, job) -> bool:
+    """Whether a back face must carry a half-turn for the selected binding edge."""
+    return plan.geom.duplex and job.sheet.flip == "long" and plan.mode in ("pages", "nup", "booklet")
+
+
+def rotate_back_faces(doc: fitz.Document, plan: Plan) -> None:
+    """Apply the back-face rotation without copying pages or dropping their links."""
+    index = 0
+    for sheet in plan.sheets:
+        if len(sheet.faces) > 1:
+            page = doc[index + 1]
+            page.set_rotation((page.rotation + 180) % 360)
+        index += len(sheet.faces)
+
+
+def can_copy_logical_pdf(plan: Plan, job) -> bool:
+    """Whether the final 1-up PDF can preserve the original pages and their links."""
+    guides = job.sheet.guides
+    if guides == "style":
+        guides = resolve_style_guides(plan, plan.geom)
+    return (plan.mode == "pages" and plan.padded == plan.page_count and not plan.cut_lines
+            and guides == "none" and job.sheet.marks == "none"
+            and not bleed_settings(job)[2] and not job.sheet.gap_mm and not job.sheet.sheet_margin_mm
+            and not job.sheet.trim_width_mm and job.sheet.fit == "auto"
+            and not overlay.overlay_enabled(job))
+
+
 def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
                 *, cut_lines: list[dict] | None = None) -> dict:
     """Draw every sheet face and save the print-ready PDF."""
@@ -460,6 +510,7 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
     bleed_pt, crop_style, margin_pt = bleed_settings(job)
     gap_pt, arm_pt = marks.gap_arm_pt(margin_pt)
     rotate_map = _slot_rotations(plan, job)
+    draw_overlay = overlay.overlay_enabled(job)
     if getattr(geom, "rotate_page", False) and plan.mode == "nup" and not rotate_map:
         # a portrait logical page turned onto a landscape cell: every cell holds it 90°
         rotate_map = {(f, r, c): 90
@@ -468,45 +519,20 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
     for sheet in plan.sheets:
         for face_index, face in enumerate(sheet.faces):
             page = out.new_page(width=W, height=H)
+            placements = []
             for row, line in enumerate(face):
                 for col, number in enumerate(line):
-                    if not number:
+                    src_page = src[number - 1] if number and number <= src.page_count else None
+                    if src_page is None and not draw_overlay:
                         continue
-                    if number - 1 >= src.page_count:
-                        continue
-                    rect = _cell_rect(geom, face_index, row, col, job)
-                    printer = float(getattr(job.sheet, "sheet_margin_mm", 0.0) or 0.0)
-                    if printer > 0:
-                        # the printer cannot reach the sheet edge (most desktop printers clip
-                        # 3–5 mm): keep the *placed page* — and so the type — inside that
-                        # inset.  The trim/corner marks stay on the true cell corner, because
-                        # they mark where to cut, not where the ink is.
-                        inset = min(printer * PT_PER_MM,
-                                    max(0.0, min(rect.width, rect.height) / 2 - 1.0))
-                        rect = fitz.Rect(rect.x0 + inset, rect.y0 + inset,
-                                         rect.x1 - inset, rect.y1 - inset)
                     rotate = rotate_map.get((face_index, row, col), 0)
-                    keep_proportion = False
-                    src_page = src[number - 1]
-                    pr, cr = (src_page.rect.width / max(1e-6, src_page.rect.height),
-                              rect.width / max(1e-6, rect.height))
-                    if abs(pr - cr) > 0.02 and rotate % 180 == 0:
-                        keep_proportion = True
-                        side = min(rect.width / src_page.rect.width,
-                                   rect.height / src_page.rect.height)
-                        bw, bh = src_page.rect.width * side, src_page.rect.height * side
-                        rect = fitz.Rect(rect.x0 + (rect.width - bw) / 2,
-                                         rect.y0 + (rect.height - bh) / 2,
-                                         rect.x0 + (rect.width + bw) / 2,
-                                         rect.y0 + (rect.height + bh) / 2)
-                    shift = plan.creep.get((sheet.index, face_index, row, col), 0.0)
-                    if shift:
-                        # creep: move the placed page toward the spine (mm → pt); applied to
-                        # the final rect so a centred or rotated page shifts with it
-                        dx = shift * PT_PER_MM
-                        rect = fitz.Rect(rect.x0 + dx, rect.y0, rect.x1 + dx, rect.y1)
-                    page.show_pdf_page(rect, src, number - 1, keep_proportion=keep_proportion,
-                                       rotate=rotate)
+                    size = (src_page.rect.width, src_page.rect.height) if src_page is not None else None
+                    rect = placed_rect(plan, job, sheet.index, face_index, row, col, rotate, size)
+                    if draw_overlay:
+                        placements.append((tuple(value / PT_PER_MM for value in rect), rotate))
+                    if src_page is None:
+                        continue
+                    page.show_pdf_page(rect, src, number - 1, keep_proportion=False, rotate=rotate)
                     if rotate % 180 == 0:
                         _inject_links(page, src_page, rect, rotate)
             guides = job.sheet.guides
@@ -514,10 +540,10 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
                 guides = resolve_style_guides(plan, geom)
             cuts = (plan.cut_lines or []) + list(cut_lines or [])
             pdfops.draw_grid_guides(page, geom, guides, cut_lines=cuts)
-            if overlay.overlay_enabled(job):
+            if draw_overlay:
                 overlay.draw_sheet_cells(page, geom, float(job.sheet.gap_mm or 0.0),
                                          parts=job.sheet.guides_overlay,
-                                         rotations=rotate_map, face_index=face_index)
+                                         placements=placements)
             if job.sheet.marks != "none":
                 rects = [_cell_rect(geom, face_index, r, c, job)
                          for r in range(geom.rows) for c in range(geom.cols)]
@@ -533,15 +559,14 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
                 marks.grow(out, page, margin_pt=margin_pt, bleed_pt=bleed_pt)
                 _shift_annotations(out, page, margin_pt, margin_pt)
     flip = job.sheet.flip
-    if geom.duplex and flip == "long" and geom.mode in ("pages", "nup"):
+    if back_rotation_required(plan, job):
         # Back faces of a long-edge (side-bound) pack must carry a half-turn so the
         # second side reads upright when the sheet is flipped over its long edge.
         # Set the /Rotate flag on the odd (back) pages instead of re-rendering the
         # whole PDF through a second document: the output is identical (content,
         # guides and overlay turn together) and the injected URI links survive —
         # the old copy loop dropped every annotation on *both* faces.
-        for i in range(1, out.page_count, 2):
-            out[i].set_rotation((out[i].rotation + 180) % 360)
+        rotate_back_faces(out, plan)
     out.set_metadata({"title": Path(out_pdf).stem,
                       "subject": f"mdprint {plan.mode}: {plan.sheet_count} sheets, "
                                  f"{plan.padded} logical pages, duplex={geom.duplex} "
@@ -598,15 +623,8 @@ def printed_index_for_page(plan: Plan, logical_page: int) -> int | None:
     The inverse of `face_index_for_page`, used to point PDF bookmarks at the sheet a
     chapter actually lands on.
     """
-    index = 0
-    for sheet in plan.sheets:
-        for face in sheet.faces:
-            for line in face:
-                for number in line:
-                    if number == logical_page:
-                        return index
-            index += 1
-    return None
+    faces = plan.faces_by_page.get(logical_page)
+    return faces[0] if faces else None
 
 
 # --------------------------------------------------------------------------- reports
@@ -620,19 +638,17 @@ def sheet_outline(plan: Plan, entries: list) -> list[list]:
     face that carries its logical page, so the outline of a booklet reads
     "Sheet 1 · Front → chapter …".
     """
-    tree: list[list] = []
-    printed = 0
+    bookmarks: list[list[list]] = []
     for sheet in plan.sheets:
         for face_index, face in enumerate(sheet.faces):
-            printed += 1
+            printed = len(bookmarks) + 1
             name = FACE_NAMES[face_index] if face_index < len(FACE_NAMES) \
                 else f"Page {face_index + 1}"
-            tree.append([1, f"Sheet {sheet.index + 1} · {name}", printed])
-            numbers = {number for line in face for number in line if number}
-            for entry in entries or []:
-                if int(entry[2]) in numbers:
-                    tree.append([min(6, max(2, int(entry[0]) + 1)), str(entry[1]), printed])
-    return tree
+            bookmarks.append([[1, f"Sheet {sheet.index + 1} · {name}", printed]])
+    for level, title, page in entries or ():
+        for index in plan.faces_by_page.get(int(page), ()):
+            bookmarks[index].append([min(6, max(2, int(level) + 1)), str(title), index + 1])
+    return [entry for group in bookmarks for entry in group]
 
 
 def face_text(face: FaceGrid) -> list[str]:
@@ -688,9 +704,10 @@ def assembly_instructions(plan: Plan, job) -> str:
                        f"paper thickness) – size the cover and the staple position for "
                        f"that width.")
         if plan.signature_pages:
-            out.append(f"6. Split into signatures: every {plan.signature_pages} pages "
-                       f"(≈ {plan.signature_spine_mm:g} mm thick) is folded and stapled on "
-                       f"its own; stack the finished signatures in order.")
+            out.append(f"6. Fold and staple signatures individually, up to {plan.signature_pages} pages "
+                       f"(≈ {plan.signature_spine_mm:g} mm thick), then stack them in order.")
+            if plan.signature_sizes[-1] != plan.signature_pages:
+                out.append(f"   Last signature: {plan.signature_sizes[-1]} pages including blanks.")
         if plan.creep:
             out.append("7. Creep compensation is on: inner leaves are shifted toward the "
                        "spine, so the margins line up in the closed, untrimmed booklet.")

@@ -58,6 +58,9 @@ See [packaging instructions](docs/PORTABLE-EXE.md) and
    map. Select a preflight issue to open its PDF face or setting. For a low-resolution
    image, the sheet sidebar highlights its position. **Compare builds**
    opens the two most recent proofs with linked page and zoom controls.
+   The sheet map draws trim, gutters, folds and cuts before a build. After a build it
+   adds page placement, front and back faces, signatures, and assembly instructions.
+   Press **F11** to hide the Documents and Settings panels for more preview space.
 5. **Print** confirms printer, copies, physical stock, actual size, duplex edge, and the
    number of sheets required. For a stale proof, rebuild before confirming. When direct print is unavailable,
    open the saved PDF and apply those settings manually.
@@ -65,6 +68,12 @@ See [packaging instructions](docs/PORTABLE-EXE.md) and
 The Build menu can save CSS, job JSON, and assembly instructions with the next build.
 Enable **Reading PDF** in Output to save a separate reading copy. The reading-order tab
 is also available for imposed jobs when their reading copy is only needed for proofing.
+
+In **Imposition**, use **Panel width**, **Panel height**, and **Panel fitting** to size the
+finished piece independently of its stock. A booklet can end in a shorter signature.
+Enable **Equal-sized signatures** when the last signature needs the same number of sheets.
+In labels mode, **First label position** skips used positions and **Label contents** selects
+repeated or one-per-page labels. These controls are also available through CLI `--set`.
 
 ## Output modes
 

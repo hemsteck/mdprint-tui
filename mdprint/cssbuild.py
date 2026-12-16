@@ -216,7 +216,7 @@ code,pre,kbd,samp{font-family:var(--mdp-mono-font)}
 /* TOC page numbers: keep the number on its entry's line, pushed to the right edge. */
 nav.mdp-toc li{display:flex;justify-content:space-between;align-items:baseline;gap:1em}
 nav.mdp-toc .mdp-toc-page{font-variant-numeric:tabular-nums;white-space:nowrap}
-nav.mdp-toc .mdp-toc-title{font-size:1.05em;margin:0 0 .15mm;padding:0;background:none;border:0;break-after:avoid}
+nav.mdp-toc .mdp-toc-title{font-size:1.05em;margin:0 0 .15mm;padding:0;background:none;border:0;break-after:avoid;bookmark-level:none}
 h1,h2,h3,h4,h5,h6{break-after:avoid}
 p.mdp-dropcap::first-letter{font-size:var(--mdp-dropcap-size,2.6em);
   line-height:var(--mdp-dropcap-leading,.82);font-weight:var(--mdp-dropcap-weight,700);

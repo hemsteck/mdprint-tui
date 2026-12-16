@@ -451,7 +451,7 @@ class WarmBrowser:
                                       "frameId": navigation["frameId"]})
                 result = ws.call(
                     "Page.printToPDF",
-                    {"printBackground": True, "preferCSSPageSize": True,
+                    {"printBackground": True, "preferCSSPageSize": True, "generateDocumentOutline": True,
                      "displayHeaderFooter": False,
                      "marginTop": 0, "marginBottom": 0, "marginLeft": 0, "marginRight": 0},
                     session=attached, deadline=deadline)

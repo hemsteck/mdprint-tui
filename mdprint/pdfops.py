@@ -487,8 +487,20 @@ def metadata_from_frontmatter(source: str | Path, frontmatter: dict | None,
     return out
 
 
+def native_outline_pages(pdf: str | Path, outline: list) -> list[list]:
+    """Use renderer bookmarks when their ordered titles match the document headings."""
+    with fitz.open(str(pdf)) as doc:
+        entries = doc.get_toc()
+        if (len(entries) == len(outline)
+                and all(" ".join(title.split()) == " ".join(entry[1].split())
+                        and 0 < page <= doc.page_count
+                        for (_, title, page), entry in zip(entries, outline))):
+            return [[heading[0], heading[1], item[2]] for heading, item in zip(outline, entries)]
+    return []
+
+
 def resolve_outline_pages(pdf: str | Path, outline: list,
-                          *, min_prefix: int = 8) -> list[list]:
+                          *, min_prefix: int = 8, after_contents: bool = False) -> list[list]:
     """Find the page of every heading in a logical PDF: [[level, title, page], …].
 
     Headings are located by searching their text in document order (the cursor only ever
@@ -496,10 +508,14 @@ def resolve_outline_pages(pdf: str | Path, outline: list,
     across lines are retried with shorter prefixes; unfindable ones are dropped rather
     than pointed at a wrong page.
     """
-    entries: list[list] = []
-    doc = fitz.open(str(pdf))
-    try:
-        cursor_page, cursor_y = -1, -1.0        # inside the page, so repeats advance
+    if not outline:
+        return []
+    native = native_outline_pages(pdf, outline)
+    if native:
+        return native
+
+    def search(doc, cursor_page=-1, cursor_y=-1.0):
+        entries: list[list] = []
         for item in outline or []:
             if isinstance(item, (list, tuple)) and len(item) >= 2:
                 level, title = int(item[0]), str(item[1])
@@ -524,9 +540,15 @@ def resolve_outline_pages(pdf: str | Path, outline: list,
                 continue
             cursor_page, cursor_y = found
             entries.append([max(1, min(6, level)), title, cursor_page + 1])
-    finally:
-        doc.close()
-    return entries
+        return entries, cursor_page, cursor_y
+
+    with fitz.open(str(pdf)) as doc:
+        entries, page, y = search(doc)
+        if after_contents and len(entries) == len(outline):
+            body, _, _ = search(doc, page, y)
+            if len(body) == len(outline):
+                return body
+        return [] if after_contents else entries
 
 
 def _prefixes(title: str, min_prefix: int) -> list[str]:

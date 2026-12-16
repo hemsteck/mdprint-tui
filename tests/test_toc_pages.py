@@ -7,9 +7,13 @@ unknown), then the real numbers.  These tests cover what `mdrender` is responsib
 """
 from __future__ import annotations
 
+import importlib.util
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from mdprint import geometry, mdrender, presets
+from mdprint import geometry, mdrender, pipeline, presets, render
 from mdprint.styles import get_style
 
 SOURCE = """# Alpha
@@ -89,6 +93,29 @@ class TocPageNumbersTest(unittest.TestCase):
         markup, stats = _markup(toc_page_numbers=True)
         self.assertIn('class="mdp-toc"', markup)
         self.assertEqual([title for _level, title in stats["outline"]], HEADINGS)
+
+    @unittest.skipUnless(importlib.util.find_spec("weasyprint"), "optional WeasyPrint renderer")
+    def test_numbered_toc_uses_two_passes_and_keeps_body_destinations(self):
+        import pymupdf
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "repeat.md"
+            path.write_text("# Repeat\n\nFirst.\n\n```pagebreak\n```\n\n# Repeat\n\nSecond.")
+            job = presets.default_job()
+            job.inputs, job.renderer, job.keep_html = [str(path)], "weasyprint", True
+            job.content.toc = job.content.toc_page_numbers = True
+            job.content.toc_title = "Contents"
+            try:
+                import weasyprint  # noqa: F401
+            except (ImportError, OSError) as exc:
+                self.skipTest(str(exc))
+            with patch.object(render, "render_html_to_pdf", wraps=render.render_html_to_pdf) as run:
+                result, = pipeline.build_job(job)
+            self.assertEqual(run.call_count, 2)
+            with pymupdf.open(result.print_pdf) as pdf:
+                self.assertEqual(pdf.get_toc(), [[1, "Repeat", 1], [1, "Repeat", 2]])
+            html = Path(result.html_path).read_text()
+            self.assertIn('href="#repeat-1">Repeat</a><span class="mdp-toc-page">2</span>', html)
 
 
 class TocCssTest(unittest.TestCase):

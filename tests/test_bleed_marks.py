@@ -499,10 +499,11 @@ class PagesModeBleedTest(unittest.TestCase):
         self.assertAlmostEqual(bled["media"].width - bled["trim"].x1,
                                self.bleed_pt, places=2)
 
-    def test_a_default_pages_job_still_writes_no_boxes(self):
+    def test_a_default_pages_job_has_no_bleed_inset(self):
         plain = self.boxes(self.plain)
-        self.assertEqual(plain["trim_box"], "null", "the fast path must stay untouched")
-        self.assertEqual(plain["trim"], plain["media"])
+        # Some engines already write an explicit TrimBox for an unbled page.
+        for trimmed, media in zip(plain["trim"], plain["media"]):
+            self.assertAlmostEqual(trimmed, media, places=2)
 
     def test_the_bled_build_is_not_the_unbled_copy(self):
         """Guard on the guard: a regression to the fast path yields the same document."""

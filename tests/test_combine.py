@@ -50,6 +50,21 @@ Text des zweiten Teils mit einer Fussnote[^x].
 
 
 class MergeTest(unittest.TestCase):
+    def test_bounded_draft_refills_body_after_a_later_chapters_front_matter(self):
+        from mdprint.merge import merge_sources
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            one, two, three = (root / f"{number}.md" for number in range(3))
+            one.write_text("# First\n", encoding="utf-8")
+            two.write_text("---\ntitle: Internal\n---\n\n" + "Second chapter body.\n" * 100, encoding="utf-8")
+            three.write_text("# Third\n", encoding="utf-8")
+            draft = merge_sources([one, two, three], limit=120)
+        self.assertIn("Second chapter body.", draft)
+        self.assertNotIn("Internal", draft)
+        self.assertNotIn("# Third", draft)
+        self.assertLess(len(draft), 130)
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self._tmp.name)

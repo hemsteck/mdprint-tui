@@ -1,7 +1,7 @@
 """Freshness checks shared by planning, preview workers and the print dialog."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -28,9 +28,11 @@ def dependencies(job, style_folder=None):
     return tuple(file_stamp(path) for path in dict.fromkeys(Path(path).expanduser() for path in files))
 
 
-def revision(job, style_folder=None):
+def revision(job, style_folder=None, *, source=None):
     # Job's dataclass repr includes every nested setting and ordered input, and
     # excludes transient session metadata like the provisional page count.
+    if source and not job.combine and job.inputs != [source]:
+        job = replace(job, inputs=[source])
     return repr(job), dependencies(job, style_folder)
 
 

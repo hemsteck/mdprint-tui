@@ -47,6 +47,7 @@ class RenderStats:
     frontmatter_keys: list[str] = None  # type: ignore[assignment]
     frontmatter: dict = field(default_factory=dict)
     outline: list = field(default_factory=list)     # [[level, title], …] for PDF bookmarks
+    outline_ids: list[str] = field(default_factory=list)
     lang: str = "en"                                # BCP-47 tag of the rendered document
 
     def as_dict(self) -> dict:

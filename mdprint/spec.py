@@ -256,7 +256,12 @@ class SheetSpec:
     #: from the grid (`pages_per_sheet`), so 70 labels at 21 per sheet is four sheets, the last
     #: one partly empty.
     label_count: int | None = None
+    label_start_slot: int = 1          # skip used positions on the first sheet
+    label_fill: str = "repeat"          # repeat page 1 or place each page once
     gap_mm: float = 0.0                 # gap between imposed pages
+    trim_width_mm: float = 0.0          # logical panel trim, zero follows the grid
+    trim_height_mm: float = 0.0
+    fit: str = "auto"                   # auto (legacy), actual-size, fit
     paper_thickness_mm: float = 0.0     # one sheet, for the spine estimate and creep
     creep_mm: float = 0.0               # booklet creep: shift of the innermost leaf (mm);
                                         # 0 + a thickness derives it from the leaf count
@@ -264,6 +269,7 @@ class SheetSpec:
                                         # every side, the trim box stays the paper size
     crop_marks: str = "off"             # CROP_MARKS: marks outside the trim box
     signature_pages: int = 0            # booklet: pages per folded signature (0 = one)
+    equal_signatures: bool = False      # pad the last signature to the full group size
     pad_to_even: bool = True            # blank page so duplex pairs stay aligned
     guides: str = "style"               # GUIDES
     marks: str = "none"                 # MARKS (registration/crop marks)
@@ -408,7 +414,7 @@ class Job:
             # a leaf spans two page cells, so the grid needs an even column count and at
             # least two leaves.  Caught here with a readable message: the layout solver
             # cannot produce a grid for one page per side and used to fail with a TypeError.
-            least = 2 if self.sheet.duplex == "off" else 4
+            least = 4 if self.sheet.duplex else 2
             if self.sheet.pages_per_sheet < least:
                 raise ValueError(
                     f"a booklet needs at least {least} pages per sheet "

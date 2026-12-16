@@ -92,6 +92,19 @@ class SignatureSplitTest(unittest.TestCase):
         self.assertEqual(plan.sheet_count, 1)
         self.assertEqual(plan.signature_pages, 0)
 
+    def test_partial_signature_keeps_every_page_and_can_pad_to_equal_size(self):
+        for pages in (20, 33):
+            with self.subTest(pages=pages):
+                settings = dict(pages_per_sheet=4, signature_pages=8)
+                plan = _plan(pages, **settings)
+                equal = _plan(pages, equal_signatures=True, **settings)
+                for proof in (plan, equal):
+                    placed = sorted(number for sheet in proof.sheets for number in sheet.page_numbers())
+                    self.assertEqual(placed, list(range(1, pages + 1)))
+                self.assertEqual(plan.signature_sizes[-1], 4)
+                self.assertEqual(equal.signature_sizes[-1], 8)
+                self.assertEqual(equal.sheet_count, plan.sheet_count + 1)
+
     def test_a_sixty_four_page_book_is_four_signatures(self):
         plan = _plan(64, signature_pages=16)
         self.assertEqual(plan.sheet_count, 4)
@@ -105,6 +118,15 @@ class SignatureSplitTest(unittest.TestCase):
 
 
 class SignatureCreepTest(unittest.TestCase):
+    def test_each_cut_leaf_shifts_toward_its_own_fold(self):
+        plan = _plan(40, creep_mm=0.4)
+        for side in (0, 1):
+            shifts = [plan.creep[(1, side, 0, col)] for col in range(4)]
+            self.assertGreater(shifts[0], 0)
+            self.assertLess(shifts[1], 0)
+            self.assertGreater(shifts[2], 0)
+            self.assertLess(shifts[3], 0)
+
     def test_every_signature_compensates_from_its_own_outermost_sheet(self):
         plan = _plan(32, signature_pages=16, creep_mm=2.0)
         first_sheet = {k: v for k, v in plan.creep.items() if k[0] == 0}

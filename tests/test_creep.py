@@ -69,20 +69,19 @@ class CreepPlanTest(unittest.TestCase):
 
     def test_the_innermost_leaf_moves_the_full_amount(self):
         # 16 pages on one sheet = 4 leaves; leaf 3 is innermost and sits at cols 2 and 3
-        self.assertAlmostEqual(self.plan.creep[(0, 0, 1, 2)], -2.0, places=6)
+        self.assertAlmostEqual(self.plan.creep[(0, 0, 1, 2)], 2.0, places=6)
         self.assertAlmostEqual(self.plan.creep[(0, 0, 1, 3)], -2.0, places=6)
 
     def test_the_shift_points_at_the_spine(self):
-        """Cells left of the centre move right, cells right of it move left."""
+        """Each cut pair moves toward its own fold."""
         for (sheet, face, row, col), dx in self.plan.creep.items():
             with self.subTest(cell=(face, row, col)):
-                left_of_centre = col + 0.5 < self.geom.cols / 2
-                self.assertEqual(dx > 0, left_of_centre)
+                self.assertEqual(dx > 0, col % 2 == 0)
 
     def test_the_back_face_is_compensated_too(self):
-        # a leaf's back cells sit mirrored, so they carry the opposite sign
+        # The innermost leaf is mirrored into the first pair on the back.
         self.assertAlmostEqual(self.plan.creep[(0, 1, 1, 0)], 2.0, places=6)
-        self.assertAlmostEqual(self.plan.creep[(0, 1, 1, 1)], 2.0, places=6)
+        self.assertAlmostEqual(self.plan.creep[(0, 1, 1, 1)], -2.0, places=6)
 
     def test_depth_grows_monotonically(self):
         # leaf 0 (row 0, cols 0-1) is outermost and must not move at all
@@ -118,9 +117,9 @@ class CreepRenderTest(unittest.TestCase):
             x_creep = self._word_x(out_b, "PAGE10")
             self.assertIsNotNone(x_plain)
             self.assertIsNotNone(x_creep)
-            # page 10 is the innermost leaf's left-hand cell: it shifts left (toward the
-            # spine at the centre of the sheet) by the full creep
-            self.assertAlmostEqual(x_plain - x_creep, 2.0 * PT_PER_MM, delta=0.5)
+            # Page 10 is in the left half of the right-hand leaf. It moves right
+            # toward that leaf's fold by the full creep.
+            self.assertAlmostEqual(x_creep - x_plain, 2.0 * PT_PER_MM, delta=0.5)
 
     @staticmethod
     def _word_x(pdf: Path, needle: str) -> float | None:

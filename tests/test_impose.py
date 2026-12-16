@@ -296,5 +296,45 @@ class TestFlipRenderPath(unittest.TestCase):
         doc.close()
 
 
+class PagesPlacementTest(unittest.TestCase):
+    def test_padding_off_omits_the_unused_back_face(self):
+        job, style = make_job("pages", duplex=True, pad_to_even=False)
+        plan = build_plan(3, resolve(job, style), job)
+        self.assertEqual([len(sheet.faces) for sheet in plan.sheets], [2, 1])
+        self.assertEqual(plan.faces_by_page, {1: [0], 2: [1], 3: [2]})
+
+    def test_geometry_controls_prevent_the_copy_path(self):
+        from mdprint import impose
+
+        job, style = make_job("pages", guides="none")
+        self.assertTrue(impose.can_copy_logical_pdf(build_plan(2, resolve(job, style), job), job))
+        for key, value in (("marks", "corners"), ("gap_mm", 8), ("sheet_margin_mm", 4),
+                           ("bleed_mm", 1), ("guides", "frame")):
+            with self.subTest(key=key):
+                job, style = make_job("pages", **{key: value})
+                plan = build_plan(2, resolve(job, style), job)
+                self.assertFalse(impose.can_copy_logical_pdf(plan, job))
+
+    def test_requested_trim_fits_at_actual_size(self):
+        from mdprint import impose
+        from mdprint.paper import PT_PER_MM
+
+        job, style = make_job("nup", duplex=False, pages_per_sheet=2, trim_width_mm=95,
+                              trim_height_mm=105, fit="actual-size", gap_mm=4)
+        geom = resolve(job, style)
+        plan = build_plan(2, geom, job)
+        rect = impose.placed_rect(plan, job, 0, 0, 0, 0)
+        self.assertAlmostEqual(rect.width / PT_PER_MM, 95)
+        self.assertAlmostEqual(rect.height / PT_PER_MM, 105)
+
+    def test_gap_cannot_consume_the_cell(self):
+        from mdprint.geometry import LayoutError
+
+        job, style = make_job("nup", paper="A7", duplex=False, cols=4, rows=4, gap_mm=20)
+        with self.assertRaises(LayoutError) as caught:
+            resolve(job, style)
+        self.assertEqual(caught.exception.field, "sheet.gap_mm")
+
+
 if __name__ == "__main__":
     unittest.main()

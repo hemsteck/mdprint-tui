@@ -17,6 +17,12 @@ from .units import length_var_mm
 A_ASPECT = 1.0 / math.sqrt(2.0)          # portrait ISO page aspect (w/h)
 
 
+class LayoutError(ValueError):
+    def __init__(self, field: str, message: str):
+        super().__init__(message)
+        self.field = field
+
+
 def _clamp(v, lo, hi):
     return max(lo, min(hi, v))
 
@@ -180,6 +186,20 @@ def sheet_duplex(job) -> bool:
     return bool(job.sheet.duplex)
 
 
+def default_pages_per_sheet(job) -> int | None:
+    """Resolve the same default grid for planning, drafts and finished PDFs."""
+    if job.sheet.pages_per_sheet:
+        return int(job.sheet.pages_per_sheet)
+    large_stock = str(job.sheet.paper).upper() in ("A4", "A3", "LETTER")
+    if job.mode == "booklet":
+        return 16 if large_stock else 8
+    if job.mode == "nup":
+        return 4
+    if job.mode == "labels":
+        return 21 if large_stock else 12
+    return None
+
+
 def resolve(job, style: Style) -> Geometry:
     """Build the Geometry for a job."""
     sheet = job.sheet
@@ -210,15 +230,20 @@ def resolve(job, style: Style) -> Geometry:
         ori = (wanted or "portrait") if orientation == "auto" else orientation
         sheet_w, sheet_h = dims(ori)
     else:
-        per_sheet = int(sheet.pages_per_sheet or (16 if mode == "booklet" else 4))
+        per_sheet = default_pages_per_sheet(job) or 4
         per_face = max(1, per_sheet // (2 if duplex else 1))
         even_cols = mode == "booklet"
+        if any(value is not None and value < 1 for value in (sheet.cols, sheet.rows)):
+            field = "sheet.cols" if sheet.cols is not None and sheet.cols < 1 else "sheet.rows"
+            raise LayoutError(field, "Grid dimensions must be at least one.")
         ori_list = ("portrait", "landscape") if orientation == "auto" else (orientation,)
         candidates = []
         for ori_c in ori_list:
             w, h = dims(ori_c)
             if sheet.cols or sheet.rows:
-                c = int(sheet.cols or 1)
+                c = int(sheet.cols or max(1, per_face // sheet.rows))
+                if even_cols and not sheet.cols:
+                    c = max(2, c - c % 2)
                 r = int(sheet.rows or max(1, per_face // c))
                 if c * r != per_face:
                     notes.append(f"grid {c}x{r} does not match {per_sheet} pages "
@@ -230,11 +255,28 @@ def resolve(job, style: Style) -> Geometry:
         candidates.sort(key=lambda t: t[0])
         _, ori, sheet_w, sheet_h, cols, rows = candidates[0]
         if even_cols and cols % 2:
-            notes.append(f"grid {cols}x{rows} has an odd column count – "
-                         f"a booklet needs an even number of columns")
+            raise LayoutError("sheet.cols", "A booklet needs an even number of grid columns.")
     orientation = ori
     pages_per_face = cols * rows
     pages_per_sheet = pages_per_face * (2 if duplex else 1)
+    gap = float(sheet.gap_mm or 0)
+    inset = float(sheet.sheet_margin_mm or 0)
+    cell_width, cell_height = sheet_w / cols, sheet_h / rows
+    cell_limit = min(cell_width, cell_height)
+    if not math.isfinite(gap) or not 0 <= gap < cell_limit:
+        raise LayoutError("sheet.gap_mm", f"Gap must be non-negative and smaller than {cell_limit:.2f} mm.")
+    if not math.isfinite(inset) or not 0 <= 2 * inset < cell_limit - gap:
+        raise LayoutError("sheet.sheet_margin_mm",
+                          f"Printer inset must be non-negative and smaller than {(cell_limit - gap) / 2:.2f} mm.")
+    if mode in ("nup", "labels", "booklet") and sheet.pages_per_sheet and sheet.pages_per_sheet != pages_per_sheet:
+        notes.append(f"Requested {sheet.pages_per_sheet} pages per sheet; the grid places {pages_per_sheet}.")
+    if mode == "labels":
+        if not 1 <= (sheet.label_start_slot or 1) <= pages_per_face:
+            raise LayoutError("sheet.label_start_slot", f"Choose a position from 1 to {pages_per_face}.")
+        if sheet.label_count is not None and sheet.label_count < 1:
+            raise LayoutError("sheet.label_count", "Label count must be at least one.")
+        if sheet.label_fill not in ("sequential", "repeat"):
+            raise LayoutError("sheet.label_fill", "Choose repeat or sequential label contents.")
 
     # ------------------------------------------------------- logical page size
     rotate_page = False
@@ -248,6 +290,28 @@ def resolve(job, style: Style) -> Geometry:
             # changes and `impose` rotates each placed page 90° to match the cell
             page_w, page_h = page_h, page_w
             rotate_page = True
+    trim_w = float(sheet.trim_width_mm or 0)
+    trim_h = float(sheet.trim_height_mm or 0)
+    for field, part in (("sheet.trim_width_mm", trim_w), ("sheet.trim_height_mm", trim_h)):
+        if not math.isfinite(part) or part < 0:
+            raise LayoutError(field, "Finished panel dimensions must be finite and non-negative.")
+    if bool(trim_w) != bool(trim_h):
+        raise LayoutError("sheet.trim_height_mm" if trim_w else "sheet.trim_width_mm",
+                          "Enter both finished panel dimensions.")
+    if trim_w:
+        page_w, page_h = trim_w, trim_h
+    if sheet.fit not in ("auto", "actual-size", "fit"):
+        raise LayoutError("sheet.fit", "Choose automatic, actual-size, or fit placement.")
+    inset_space = gap + 2 * inset
+    available = cell_width - inset_space, cell_height - inset_space
+    oriented = (page_h, page_w) if rotate_page else (page_w, page_h)
+    if sheet.fit == "actual-size" and any(w - a > 1e-6 for w, a in zip(oriented, available)):
+        raise LayoutError("sheet.fit", f"The panel cannot fit at actual size inside the "
+                          f"{available[0]:.1f} × {available[1]:.1f} mm printable cell.")
+    if sheet.fit == "fit" or trim_w and sheet.fit == "auto":
+        scale = min(a / w for w, a in zip(oriented, available))
+        if abs(scale - 1) > 0.001:
+            notes.append(f"Panel fit scales artwork to {scale:.1%} of its finished size.")
 
     # ------------------------------------------------------------------ margins
     ratio = _length_var(style.var("--mdp-margin-ratio"), 0.028)
@@ -265,7 +329,7 @@ def resolve(job, style: Style) -> Geometry:
         margins = (base, base, base, base)
     usable = page_w - margins[1] - margins[3]
     if usable <= 0 or page_h - margins[0] - margins[2] <= 0:
-        raise ValueError("Page margins leave no space for text in this layout.")
+        raise LayoutError("content.margins_explicit", "Page margins leave no space for text in this layout.")
     if usable < 12:
         notes.append("margins leave less than 12 mm of type width")
 

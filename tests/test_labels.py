@@ -62,6 +62,15 @@ class LabelPlanTest(unittest.TestCase):
                     if cell is not None:
                         self.assertEqual(cell, 1)      # always the card, never page 5
 
+    def test_sequential_labels_can_skip_used_positions_on_the_first_sheet(self):
+        job = make_job(label_count=70)
+        job.sheet.label_fill = "sequential"
+        job.sheet.label_start_slot = 21
+        plan, _style = plan_for(job, pages=3)
+        self.assertEqual(plan.sheet_count, 2)
+        self.assertEqual(plan.sheets[0].page_numbers(), [1])
+        self.assertEqual(plan.sheets[1].page_numbers(), [2, 3])
+
     def test_the_last_sheet_is_partly_empty_rather_than_cut_off(self):
         job = make_job(label_count=70)
         plan, _style = plan_for(job)
@@ -81,7 +90,9 @@ class LabelPlanTest(unittest.TestCase):
         self.assertEqual(plan.page_count, 21)
 
     def test_the_default_grid_for_a_label_sheet_is_twenty_one(self):
-        self.assertEqual(pipeline.default_pages_per_sheet(make_job(pages_per_sheet=None)), 21)
+        job = make_job(pages_per_sheet=None)
+        self.assertEqual(pipeline.default_pages_per_sheet(job), 21)
+        self.assertEqual(geometry.resolve(job, get_style(job.effective_style_id())).pages_per_sheet, 21)
 
     def test_the_grid_produces_one_cut_line_per_cell_boundary(self):
         job = make_job(label_count=21)

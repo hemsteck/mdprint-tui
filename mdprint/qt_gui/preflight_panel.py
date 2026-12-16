@@ -61,8 +61,8 @@ class PreflightPanel(QWidget):
         layout.addWidget(self.status)
         layout.addWidget(self.items, 1)
 
-    def show_findings(self, job=None, geometry=None, result=None, error=""):
-        rows = [Finding("Layout", error)] if error else findings(job, geometry, result)
+    def show_findings(self, job=None, geometry=None, result=None, error="", field="mode"):
+        rows = [Finding("Layout", error, field=field)] if error else findings(job, geometry, result)
         self.items.clear()
         for finding in rows:
             item = QListWidgetItem(f"{finding.level} · {finding.text}")

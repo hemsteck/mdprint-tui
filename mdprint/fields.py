@@ -118,6 +118,10 @@ FIELDS: tuple[Field, ...] = (
            "labels/cards mode: how many copies of the first page — the sheet count follows from "
            "the grid (70 labels at 21 per sheet is four sheets, the last one partly empty); "
            "empty = exactly one sheet"),
+    _sheet("sheet.label_start_slot", "First label position", "int", (),
+           "One-based position on the first sheet, counting left to right."),
+    _sheet("sheet.label_fill", "Label contents", "enum", ("repeat", "sequential"),
+           "Repeat page 1, or use one label per logical page."),
     _sheet("sheet.cols", "Grid columns", "int", (), "empty = automatic", 16),
     _sheet("sheet.rows", "Grid rows", "int", (), "empty = automatic", 16),
     _sheet("sheet.duplex", "Duplex", "bool", (),
@@ -129,6 +133,12 @@ FIELDS: tuple[Field, ...] = (
            "short edge for top-bound booklets, long edge for side-bound"),
     _sheet_slider("sheet.gap_mm", "Gap (mm)", 0, 20, 0.5, 0.0,
                   "space around every page on the sheet"),
+    _sheet_slider("sheet.trim_width_mm", "Panel width (mm)", 0, 600, 0.5, 0.0,
+                  "Finished logical panel width. Set both dimensions, or leave both at zero for automatic."),
+    _sheet_slider("sheet.trim_height_mm", "Panel height (mm)", 0, 850, 0.5, 0.0,
+                  "Finished logical panel height, independently of stock and grid."),
+    _sheet("sheet.fit", "Panel fitting", "enum", ("auto", "actual-size", "fit"),
+           "Actual size preserves panel dimensions. Fit scales proportionally into the available cell."),
     _sheet_slider("sheet.paper_thickness_mm", "Paper thickness (mm)", 0, 0.6, 0.01, 0.0,
                   "one sheet — used for the spine estimate and to derive the booklet creep "
                   "(0.10 for 100 g/m², 0.13 for 120 g/m²)"),
@@ -140,6 +150,8 @@ FIELDS: tuple[Field, ...] = (
     _sheet("sheet.signature_pages", "Signature (pages)", "int", (),
            "booklet only: split the document into signatures of this many pages, each "
            "folded and stapled on its own (empty = one signature; rounded up to whole sheets)"),
+    _sheet("sheet.equal_signatures", "Equal-sized signatures", "bool", (),
+           "Add blank sheets to make the last signature the same size as the others."),
     _sheet("sheet.guides", "Fold/cut guides", "enum", GUIDE_CHOICES,
            "style = a sensible default for the mode: fold lines, the cut line of a zine, "
            "a frame for handouts"),
@@ -157,8 +169,8 @@ FIELDS: tuple[Field, ...] = (
            "running head follows the label); off by default, so no existing job's output changes"),
     _sheet_slider("sheet.bleed_mm", "Bleed (mm)", 0, 10, 0.5, 0.0,
                   "printer's bleed: the sheet (PDF media box) grows this far on every side "
-                  "while the trim box stays the paper size, so ink can run past the cut edge "
-                  "and the trimmed page has no white slivers — 0 keeps the sheet exactly the "
+                  "while the trim box stays the paper size. The reserved area does not extend "
+                  "existing artwork past trim. Zero keeps the sheet exactly the "
                   "paper (off by default)"),
     _sheet("sheet.crop_marks", "Trim marks", "enum", CROP_MARK_CHOICES,
            "crop marks drawn outside the trim box, in the bleed margin: corner = four "

@@ -1,10 +1,11 @@
 """PDF navigation and the sheet map for the Qt workbench."""
 from pathlib import Path
 
-from PySide6.QtCore import QModelIndex, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QByteArray, QModelIndex, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfSearchModel
 from PySide6.QtPdfWidgets import QPdfView
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -22,6 +23,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from ..svgexport import sheet_svg
 
 
 class PdfPane(QWidget):
@@ -65,10 +68,11 @@ class PdfPane(QWidget):
         for widget, title in ((thumbs, "Pages"), (outline, "Outline"), (results, "Matches")):
             self.sidebar.addTab(widget, title)
         self.sidebar.hide()
-        split = QSplitter()
+        split = self.split = QSplitter()
         split.addWidget(self.sidebar)
         split.addWidget(self.view)
         split.setStretchFactor(1, 1)
+        self.sidebar.tabBar().setExpanding(False)
 
         self.page = QSpinBox(minimum=1, maximum=1)
         self.page.setAccessibleName("Page number")
@@ -96,6 +100,13 @@ class PdfPane(QWidget):
         self.status = QLabel("Build or open a document to see a PDF.")
         layout.addWidget(self.status)
         layout.addWidget(split, 1)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        direction = Qt.Orientation.Vertical if self.width() < 560 else Qt.Orientation.Horizontal
+        if self.split.orientation() != direction:
+            self.split.setOrientation(direction)
+            self.split.setSizes([150, 500] if direction == Qt.Orientation.Vertical else [195, 500])
 
     def add_action(self, label, callback):
         button = QToolButton()
@@ -202,57 +213,118 @@ class PdfPane(QWidget):
             self.open_match((self.view.currentSearchResultIndex() + 1) % count)
 
 
+class SheetDiagram(QWidget):
+    """Draw the same scaled faces, cuts and folds as the sheet SVG export."""
+
+    def __init__(self):
+        super().__init__()
+        self.renderer = QSvgRenderer(self)
+        self.renderer.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
+        self.setMinimumHeight(190)
+        self.setAccessibleName("Scaled front and back sheet diagram")
+
+    def load(self, svg):
+        if svg:
+            self.renderer.load(QByteArray(svg.encode("utf-8")))
+        self.setVisible(bool(svg))
+        self.update()
+
+    def paintEvent(self, _event):
+        if self.renderer.isValid():
+            painter = QPainter(self)
+            self.renderer.render(painter, QRectF(self.rect().adjusted(6, 6, -6, -6)))
+            painter.end()
+
+
 class SheetMap(QWidget):
     """Navigate the shared imposition plan one face at a time."""
 
     reader_requested = Signal(int)
     sheet_requested = Signal(int)
+    assembly_requested = Signal()
 
     def __init__(self):
         super().__init__()
         self.faces = []
+        self.reader_available = False
+        self.plan = self.diagram_plan = self.job = None
+        self.sheets_for_faces = []
+        self.diagram = SheetDiagram()
+        self.type_guides = QCheckBox("Show type area")
+        self.type_guides.toggled.connect(self._update_diagram)
         self.face = QComboBox()
+        self.face.setEnabled(False)
         self.face.currentIndexChanged.connect(self.show_face)
         self.open_face = QPushButton("Open sheet PDF")
+        self.open_face.setEnabled(False)
         self.open_face.clicked.connect(lambda: self.sheet_requested.emit(self.face.currentIndex()))
+        self.assembly = QPushButton("Assembly steps")
+        self.assembly.setEnabled(False)
+        self.assembly.clicked.connect(self.assembly_requested)
         toolbar = QHBoxLayout()
         toolbar.addWidget(self.face, 1)
         toolbar.addWidget(self.open_face)
+        toolbar.addWidget(self.assembly)
+        toolbar.addWidget(self.type_guides)
         self.note = QLabel("Add Markdown to see the sheet plan.")
         self.note.setWordWrap(True)
         self.cells = QGridLayout()
         layout = QVBoxLayout(self)
         layout.addLayout(toolbar)
         layout.addWidget(self.note)
-        layout.addLayout(self.cells, 1)
+        layout.addWidget(self.diagram, 1)
+        layout.addLayout(self.cells)
         self.set_plan(None)
 
-    def set_plan(self, plan, exact=False, reader=False, flip=""):
+    def set_plan(self, plan, exact=False, reader=False, flip="", *, job=None, provisional=None):
+        same = self.plan is plan and self.reader_available == (reader and exact)
+        self.diagram_plan = plan or provisional
+        self.job = job
+        self.type_guides.setEnabled(self.diagram_plan is not None)
+        if same:
+            self._update_diagram()
+            return
+        self.plan = plan
         previous = self.face.currentIndex()
         self.face.blockSignals(True)
         self.face.clear()
         self.faces = []
+        self.sheets_for_faces = []
         self.reader_available = reader and exact
         self.open_face.setEnabled(bool(exact and plan))
+        self.assembly.setEnabled(bool(exact and plan and (plan.fold_lines or plan.cut_lines)))
         if plan:
             for index, sheet in enumerate(plan.sheets, 1):
                 for side, face in enumerate(sheet.faces):
                     suffix = (" · Front" if side == 0 else " · Back") if plan.geom.duplex else ""
-                    self.face.addItem(f"Sheet {index}{suffix}")
+                    group = f"Signature {sheet.signature} · " if plan.signature_pages else ""
+                    self.face.addItem(f"{group}Sheet {index}{suffix}")
                     self.faces.append(face)
+                    self.sheets_for_faces.append(index - 1)
         self.face.setEnabled(bool(self.faces))
         self.face.setCurrentIndex(max(0, min(len(self.faces) - 1, previous)))
         self.face.blockSignals(False)
         if plan and exact:
             edge = f" Flip on the {flip} edge." if plan.geom.duplex else ""
             link = " Select a numbered cell to open its reading page." if reader else ""
-            self.note.setText(f"{plan.sheet_count} sheets · {plan.blank_slots} blank slots.{edge}{link}")
+            legend = " Red lines mark cuts. Grey lines mark folds." if plan.cut_lines and plan.fold_lines else ""
+            self.note.setText(f"{plan.sheet_count} sheets · {plan.blank_slots} blank slots.{edge}{link}{legend}")
         else:
             self.note.setText("Estimated placement · build to verify the page order." if plan
                               else "Add Markdown to see the sheet plan.")
         self.show_face(self.face.currentIndex())
 
+    def _update_diagram(self):
+        if self.diagram_plan is None or self.job is None:
+            self.diagram.load("")
+            return
+        index = self.face.currentIndex()
+        sheet = self.sheets_for_faces[index] if index >= 0 else 0
+        self.diagram.load(sheet_svg(self.diagram_plan, self.job, sheet_index=sheet,
+                                    show_type_area=self.type_guides.isChecked(), show_numbers=bool(self.plan)))
+
     def show_face(self, index):
+        self._update_diagram()
         while item := self.cells.takeAt(0):
             widget = item.widget()
             if widget is not None:

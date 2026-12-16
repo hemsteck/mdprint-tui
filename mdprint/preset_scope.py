@@ -7,8 +7,9 @@ from .spec import PRESET_KINDS, Job
 
 # Storage paths are deliberately independent of the GUI's tab arrangement.
 _LAYOUT = frozenset("""
-paper orientation duplex flip sheet_margin_mm rows cols pages_per_sheet label_count
-gap_mm paper_thickness_mm creep_mm bleed_mm crop_marks signature_pages pad_to_even
+paper orientation duplex flip sheet_margin_mm rows cols pages_per_sheet label_count label_start_slot label_fill
+trim_width_mm trim_height_mm fit
+gap_mm paper_thickness_mm creep_mm bleed_mm crop_marks signature_pages equal_signatures pad_to_even
 guides marks cover_page auto_rotate guides_overlay
 """.split())
 _DECORATION = frozenset("""

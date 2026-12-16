@@ -1,5 +1,5 @@
 """Run PDF and printer operations serially, then deliver results on the Qt main thread."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, Signal
@@ -17,17 +17,23 @@ class Request:
     job: Job
     revision: tuple
     source: str
+    result_revisions: dict[str, tuple]
 
     @classmethod
-    def capture(cls, job, source):
-        return cls(Job.from_dict(job.to_dict()), revision(job), source)
+    def capture(cls, job, source, *, all_files=False):
+        snapshot = Job.from_dict(job.to_dict())
+        if not job.combine and not all_files:
+            snapshot.inputs = [source]
+        sources = snapshot.inputs if all_files and not job.combine else [source]
+        revisions = {name: revision(job, source=name) for name in sources}
+        return cls(snapshot, revisions[source], source, revisions)
 
 
-def draft(request):
+def draft(request, cancelled=None):
     job, source = request.job, request.source
     dependencies = []
     path = pipeline.render_first_page(job, source, style=style_for(job), char_limit=9000,
-                                      pages=2, dependencies=dependencies)
+                                      pages=2, dependencies=dependencies, cancelled=cancelled)
     return path, tuple(dependencies)
 
 
@@ -57,6 +63,8 @@ class Worker(QObject):
                 return
             try:
                 payload = result.result()
+            except CancelledError:
+                self.finished.emit(action, request, None, "")
             except Exception as error:
                 self.finished.emit(action, request, None, str(error) or type(error).__name__)
             else:

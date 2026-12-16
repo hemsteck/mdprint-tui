@@ -402,6 +402,7 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     markup_out = main_open + prelude + markup + "</main>"
     # the caller needs the outline (PDF bookmarks) and the front matter (PDF metadata)
     stats.outline = [[level, label] for level, _slug, label in outline]
+    stats.outline_ids = [slug for _level, slug, _label in outline]
     stats.frontmatter = dict(meta)
     return markup_out, body, stats.as_dict()
 

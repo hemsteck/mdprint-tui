@@ -570,12 +570,13 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
                          ) -> tuple[str, list[tuple[int, str, str]], str]:
     """Assign stable ids to h1..h3, collect them for the PDF outline, optionally build a TOC.
 
-    ``toc_pages`` maps a heading's label to the page it lands on; while it is missing the
+    ``toc_pages`` maps a heading ID to the page it lands on; while it is missing the
     page column is filled with a fixed-width placeholder, so the TOC keeps its height and
     the real numbers cannot shift the layout when they are filled in later.
     """
     entries: list[tuple[int, str, str]] = []
-    seen: dict[str, int] = {}
+    seen: set[str] = set()
+    suffixes: dict[str, int] = {}
     # `chapter_breaks` cannot be a CSS `break-before: page` on h1: every element lives
     # inside `main`, which is a multicol container even at one column, and Chromium
     # demotes a page break there to a *column* break.  The column-spanning break element
@@ -588,12 +589,13 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
         level, inner = int(m.group(1)), m.group(2)
         label = re.sub(r"<[^>]+>", "", inner)
         label = _html.unescape(label).strip()
-        slug = slugify(label)
-        if slug in seen:
-            seen[slug] += 1
-            slug = f"{slug}-{seen[slug]}"
-        else:
-            seen[slug] = 0
+        base = slug = slugify(label)
+        next_suffix = suffixes.get(base, 1)
+        while slug in seen:
+            slug = f"{base}-{next_suffix}"
+            next_suffix += 1
+        suffixes[base] = next_suffix
+        seen.add(slug)
         entries.append((level, slug, label))
         prefix = ""
         if level == 1 and break_before_h1:
@@ -612,7 +614,7 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
             cls = f' class="mdp-toc-l{level}"' if level > 1 else ""
             page = ""
             if numbered:
-                value = "00" if toc_pages is None else toc_pages.get(label, "??")
+                value = "00" if toc_pages is None else toc_pages.get(slug, toc_pages.get(label, "??"))
                 page = f'<span class="mdp-toc-page">{value}</span>'
             items.append(f'<li{cls}><a href="#{slug}">{_html.escape(label)}</a>{page}</li>')
         # the title is generated after the heading pass, so it never appears in the TOC

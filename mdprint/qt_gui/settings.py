@@ -37,11 +37,18 @@ from ..validation import parse_entry
 
 GROUPS = {"output": "Imposition", "format": "Style", "job": "Output"}
 COMMON = frozenset("""
-mode sheet.paper sheet.orientation sheet.pages_per_sheet sheet.duplex sheet.flip
+mode sheet.paper sheet.orientation sheet.pages_per_sheet sheet.duplex sheet.flip sheet.gap_mm
+sheet.trim_width_mm sheet.trim_height_mm sheet.fit
 sheet.guides sheet.bleed_mm sheet.crop_marks content.columns content.body_size_pt
 content.margin_mm css.style_id content.leading sheet.page_numbers sheet.running_head
 output_dir renderer combine name_suffix sheet.reader_pdf
 """.split())
+MODE_SETTINGS = {
+    "booklet": {"sheet.signature_pages", "sheet.equal_signatures", "sheet.creep_mm",
+                "sheet.paper_thickness_mm"},
+    "labels": {"sheet.label_count", "sheet.label_start_slot", "sheet.label_fill", "sheet.cols", "sheet.rows"},
+    "nup": {"sheet.auto_rotate", "sheet.cols", "sheet.rows"},
+}
 MODE_LAYOUTS = {"pages": "a4-1sheet", "booklet": "a7-booklet-a4", "nup": "nup-4-handout",
                 "zine": "zine-a4", "pocketfold": "pocketfold-a4"}
 MODE = fields.Field("mode", "Layout mode", "enum", MODES, "How pages are placed on sheets.")
@@ -163,6 +170,7 @@ class SettingsPanel(QWidget):
         self.style_dir = None
         self.applied = {}
         self.errors = {}
+        self.layout_error = ""
         self.rows = {}
         self.pickers = {}
         self.summaries = {}
@@ -203,7 +211,6 @@ class SettingsPanel(QWidget):
             self.tabs.addTab(tab, name)
         self.refresh_catalog()
         self.bind_job(job)
-        self._filter()
 
     def _preset_picker(self, layout, group):
         combo = QComboBox()
@@ -239,10 +246,12 @@ class SettingsPanel(QWidget):
     def _filter(self, *_):
         words = self.search.text().lower().split()
         counts = dict.fromkeys(GROUPS, 0)
+        common = COMMON | MODE_SETTINGS.get(self.job.mode, set())
         for key, row in self.rows.items():
             f = row.field
             matched = all(word in f"{key} {f.label} {f.help}".lower() for word in words)
-            shown = matched and bool(words or self.advanced.isChecked() or key in COMMON or key in self.errors)
+            shown = matched and bool(words or self.advanced.isChecked() or key in common
+                                     or key in self.errors or key == self.layout_error)
             row.setVisible(shown)
             counts[f.group] += shown
         for index, (group, title) in enumerate(GROUPS.items()):
@@ -255,12 +264,22 @@ class SettingsPanel(QWidget):
     def focus_field(self, key):
         row = self.rows[key]
         self.search.clear()
-        if key not in COMMON:
+        if key not in COMMON and key not in MODE_SETTINGS.get(self.job.mode, ()):
             self.advanced.setChecked(True)
         index = list(GROUPS).index(row.field.group)
         self.tabs.setCurrentIndex(index)
         self.tabs.widget(index).findChild(QScrollArea).ensureWidgetVisible(row)
         row.control.setFocus()
+
+    def show_layout_error(self, key="", message=""):
+        previous = self.layout_error
+        self.layout_error = key
+        if previous and previous != key:
+            self.rows[previous].set_error(self.errors.get(previous, ""))
+        if key:
+            self.rows[key].set_error(self.errors.get(key, message))
+        if previous != key:
+            self._filter()
 
     def bind_job(self, job: Job):
         self.job = job
@@ -269,6 +288,7 @@ class SettingsPanel(QWidget):
         for key, row in self.rows.items():
             row.set_value(fields.get_value(job, key), key in self.locks)
         self._update_comparisons()
+        self._filter()
 
     def _style_suggestions(self):
         folder = self.job.css.style_dir or ""
@@ -313,6 +333,8 @@ class SettingsPanel(QWidget):
                 self._sync_related(key)
         row.set_error(self.errors.get(key, ""))
         self._update_comparisons()
+        if key == "mode":
+            self._filter()
         self.job_changed.emit()
 
     def _sync_related(self, key):

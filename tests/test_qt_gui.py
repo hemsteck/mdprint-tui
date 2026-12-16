@@ -253,6 +253,35 @@ class TestQtWorkbench(unittest.TestCase):
         dialog.copies.setValue(3)
         self.assertEqual(dialog.paper_use.text(), "6 sheets (2 per copy)")
 
+    def test_editing_another_document_keeps_the_selected_proof_current(self):
+        window = self.window
+        second = self.root / "other.md"
+        second.write_text("# Other\n")
+        window.add_paths([second])
+        window.scope.setCurrentIndex(1)
+        self.fake_build()
+        proof = window._current()
+        second.write_text("# An unrelated chapter changed\n")
+        window._poll()
+        self.assertIs(window._current(), proof)
+
+    def test_geometry_only_diagram_and_narrow_proof_pane(self):
+        from PySide6.QtCore import Qt
+
+        window = self.window
+        self.assertTrue(window.map.diagram.renderer.isValid())
+        self.assertEqual(window.map.face.count(), 0)
+        window.resize(920, 660)
+        window.show()
+        self.app.processEvents()
+        window.sheet.browse.setChecked(True)
+        self.app.processEvents()
+        self.assertEqual(window.sheet.split.orientation(), Qt.Orientation.Vertical)
+        self.assertGreater(window.sheet.view.viewport().width(), 200)
+        window._toggle_proof_focus()
+        self.assertTrue(window.settings.isHidden())
+        self.assertTrue(window.documents_panel.isHidden())
+
     def test_comparison_links_pages_and_zoom(self):
         from PySide6.QtWidgets import QSplitter
 
