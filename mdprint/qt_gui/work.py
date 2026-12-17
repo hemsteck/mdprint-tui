@@ -14,6 +14,17 @@ from ..spec import Job
 from ..styles import get_style
 
 
+def canonical(path) -> str:
+    """One spelling for a source path across inputs, results and revision keys.
+
+    Windows temp folders come back in 8.3 form (`ADMINI~1`) while the renderer
+    resolves them to the long path.  Comparing the raw strings produced a
+    completed build that could not be matched to its request (KeyError in the
+    window and a proof that instantly looked stale).
+    """
+    return str(Path(path).expanduser().resolve())
+
+
 @dataclass(frozen=True)
 class Request:
     job: Job
@@ -23,7 +34,9 @@ class Request:
 
     @classmethod
     def capture(cls, job, source, *, all_files=False):
+        source = canonical(source)
         snapshot = Job.from_dict(job.to_dict())
+        snapshot.inputs = [canonical(name) for name in snapshot.inputs]
         if not job.combine and not all_files:
             snapshot.inputs = [source]
         sources = snapshot.inputs if all_files and not job.combine else [source]
