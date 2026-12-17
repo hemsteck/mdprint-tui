@@ -624,3 +624,27 @@ class TestQtWorkbench(unittest.TestCase):
                       return_value=__import__("PySide6.QtWidgets", fromlist=["QMessageBox"]).QMessageBox.StandardButton.Yes):
             window.delete_preset()
         self.assertNotIn("my-look-2", presets.all_presets())
+
+    def test_style_sidebar_tabs_variables_panel_live_type_and_preset_lists(self):
+        from mdprint import presets
+
+        window = self.window
+        titles = [window.settings.tabs.tabText(i) for i in range(window.settings.tabs.count())]
+        self.assertEqual(titles, ["Imposition", "Output", "Type", "Page", "Blocks",
+                                  "Style", "Document", "Variables"])
+        for group in ("output", "format"):
+            listing = window.preset_lists[group]
+            self.assertEqual(listing.count(), len(presets.all_presets(group)))
+        panel = window.settings.variables_panel
+        self.assertIsNotNone(panel)
+        panel.refresh(window.job)
+        self.assertGreater(panel.table.rowCount(), 10)
+        self.assertIn("variables", panel.count.text())
+        self.assertIn("--mdp-", panel.table.item(0, 0).text())
+        self.assertTrue(panel.table.item(0, 1).text())
+        self.assertGreaterEqual(window.preview.indexOf(window.live), 0)
+        self.assertEqual(window.preview.tabText(window.preview.indexOf(window.live)), "Live type (1:1)")
+        self.assertGreaterEqual(window.live.view.zoomFactor(), 1.0)
+        window.settings.search.setText("heading")
+        self.assertIn("(", window.settings.tabs.tabText(titles.index("Type")))
+        window.settings.search.clear()

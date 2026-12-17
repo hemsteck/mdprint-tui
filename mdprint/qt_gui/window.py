@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import impose, pipeline, printout
+from .. import impose, pipeline, presets, printout
 from ..desktop_state import revision, stamps_current
 from ..geometry import LayoutError
 from . import budget, calibration
@@ -83,6 +83,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.settings = SettingsPanel(job)
         self.settings.job_changed.connect(self.refresh)
         self.settings.title.connect(self._report)
+        self.settings.catalog_changed.connect(self._refresh_preset_lists)
         self.items = QListWidget()
         self.items.setAccessibleName("Markdown documents")
         self.items.currentRowChanged.connect(lambda _: self.refresh())
@@ -98,6 +99,8 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.doc_label.setObjectName("document")
         self.sheet = PdfPane()
         self.reader = PdfPane()
+        self.live = PdfPane()
+        self.live.set_actual_size()
         self.reader.add_action("Find on sheet", self._find_on_sheet)
         self.map = SheetMap()
         self.map.reader_requested.connect(self._open_reader)
@@ -110,6 +113,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
             self.preview.addTab(widget, title)
         self.proof_pair = ProofPair()
         self.pair_tab = self.preview.addTab(self.proof_pair, "Reader & sheet")
+        self.live_tab = self.preview.addTab(self.live, "Live type (1:1)")
         self.proof_progress = QProgressBar(visible=False, textVisible=False, maximum=0)
         self.proof_progress.setAccessibleName("Rendering the reader and sheet proofs")
         self.proof_progress.setFixedHeight(5)
@@ -187,6 +191,19 @@ class MainWindow(FileActionsMixin, QMainWindow):
         activity = QCheckBox("Build activity")
         activity.toggled.connect(self.log.setVisible)
         documents.addWidget(activity)
+        documents.addSpacing(6)
+        self.preset_lists = {}
+        for title, group in (("Imposition presets", "output"), ("Style presets", "format")):
+            documents.addWidget(QLabel(title))
+            listing = QListWidget()
+            listing.setAccessibleName(f"{title} list")
+            listing.setMaximumHeight(118)
+            listing.setToolTip("Double-click a preset to apply it")
+            listing.itemDoubleClicked.connect(
+                lambda item, g=group: self.settings.apply_preset(g, item.text()))
+            documents.addWidget(listing)
+            self.preset_lists[group] = listing
+        self._refresh_preset_lists()
 
         center = QWidget()
         center_layout = QVBoxLayout(center)
@@ -205,6 +222,19 @@ class MainWindow(FileActionsMixin, QMainWindow):
         outer.addWidget(self.log)
         outer.addWidget(self.status)
         self.setCentralWidget(root)
+
+    def _refresh_preset_lists(self):
+        if not hasattr(self, "preset_lists"):
+            return
+        for group, listing in self.preset_lists.items():
+            current = listing.currentItem().text() if listing.currentItem() else ""
+            listing.blockSignals(True)
+            listing.clear()
+            listing.addItems(sorted(presets.all_presets(group)))
+            matches = listing.findItems(current, Qt.MatchFlag.MatchExactly)
+            if matches:
+                listing.setCurrentItem(matches[0])
+            listing.blockSignals(False)
 
     def _menu(self):
         file_menu = self.menuBar().addMenu("File")
@@ -258,6 +288,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         focus.setShortcut(QKeySequence("F11"))
         view_menu.addAction("Sheet layout", lambda: self.preview.setCurrentWidget(self.map))
         view_menu.addAction("Inspect text flow…", self.show_text_flow)
+        view_menu.addAction("Live type (1:1)", lambda: self.preview.setCurrentWidget(self.live))
 
     def _toggle_proof_focus(self):
         show_panels = not (self.show_documents.isChecked() or self.show_settings.isChecked())
@@ -480,6 +511,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         keep = source == self.presented_source
         self.sheet.open(sheet, keep_position=keep)
         self.reader.open(reader, keep_position=keep)
+        self.live.open(reader or sheet, keep_position=keep)
         if not reader:
             self.reader_geometry = None
         if self.job.renderer == "vivliostyle" or self.proof_pair.sheet.path:
@@ -726,6 +758,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
                     if was_empty or not self.sheet.path:
                         self.sheet.status.setText("Build & preview to see the exact sheet PDF.")
                     self.reader.open(path, keep_position=not was_empty)
+                    self.live.open(path, keep_position=not was_empty)
                     self.reader_geometry = self.plan_geometry
                     if was_empty and self.preview.currentWidget() == self.sheet:
                         self.preview.setCurrentWidget(self.reader)
@@ -839,6 +872,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.worker.shutdown()
         self.sheet.open(None)
         self.reader.open(None)
+        self.live.open(None)
         self.proof_pair.open(None, None, keep_position=False)
         self._discard_automatic_proof()
         self.proofs.cleanup()

@@ -4,6 +4,15 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Style & CSS sidebar rebuilt**: right panel now has grouped tabs **Imposition, Output,
+  Type, Page, Blocks, Style, Document, Variables**; each tab carries its own preset bar
+  (Apply/Details/Save/Rename/Delete) and the full searchable setting list.
+- **Variables tab** embeds the live CSS variable inspector (Variable / Setting / Value /
+  Source, search, source filter, copy variable, copy visible CSS) with a button to open
+  the full CSS workspace; it refreshes as settings change.
+- **Visible left-side preset lists** for Imposition and Style presets; double-click applies.
+- **Live type (1:1)** preview tab renders the current draft/proof at physical scale
+  (96/72 zoom, logical DPI) and updates with settings and builds.
 - **245 settings, every stylesheet variable covered**: remaining 73 `--mdp-*` variables now
   have generated controls in `mdprint/css_keys.py` (grouped under Headings, Paragraphs,
   Code, Tables, Lists, Quotes & figures, Layout, Colour, Body text) stored in
