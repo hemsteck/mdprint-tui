@@ -120,6 +120,13 @@ def _box(x0: float, y0: float, x1: float, y1: float) -> str:
     return f"[{x0:.4f} {y0:.4f} {x1:.4f} {y1:.4f}]"
 
 
+def translate(doc, page, dx: float, dy: float) -> None:
+    """Translate the page content in PDF coordinates without changing its boxes."""
+    for xref in page.get_contents()[:1]:
+        stream = doc.xref_stream(xref) or b""
+        doc.update_stream(xref, b"1 0 0 1 %.4f %.4f cm\n" % (dx, dy) + stream)
+
+
 def grow(doc, page, *, margin_pt: float, bleed_pt: float = 0.0) -> None:
     """Grow the page's boxes by ``margin_pt`` and move its content out with them.
 
@@ -144,9 +151,7 @@ def grow(doc, page, *, margin_pt: float, bleed_pt: float = 0.0) -> None:
         return
     width, height = page.rect.width, page.rect.height
     media_w, media_h = width + 2 * margin, height + 2 * margin
-    for xref in page.get_contents()[:1]:
-        stream = doc.xref_stream(xref) or b""
-        doc.update_stream(xref, b"1 0 0 1 %.4f %.4f cm\n" % (margin, margin) + stream)
+    translate(doc, page, margin, margin)
     doc.xref_set_key(page.xref, "MediaBox", _box(0, 0, media_w, media_h))
     doc.xref_set_key(page.xref, "CropBox", _box(0, 0, media_w, media_h))
     doc.xref_set_key(page.xref, "TrimBox", _box(margin, margin, margin + width, margin + height))

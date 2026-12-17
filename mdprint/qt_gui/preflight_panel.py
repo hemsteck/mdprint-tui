@@ -44,6 +44,8 @@ def findings(job, geometry, result):
                     for note in planinfo.bleed_notes(job, geometry))
     if result and result.plan:
         rows.extend(Finding("Layout", note) for note in result.plan.notes)
+    if result:
+        rows.extend(Finding("Content", message, page) for page, message in result.content_findings)
     return list(dict.fromkeys(rows))
 
 

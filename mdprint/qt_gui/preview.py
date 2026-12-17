@@ -213,6 +213,33 @@ class PdfPane(QWidget):
             self.open_match((self.view.currentSearchResultIndex() + 1) % count)
 
 
+class ProofPair(QSplitter):
+    """Keep reading and imposed views on the same snapshot."""
+
+    def __init__(self):
+        super().__init__()
+        self.reader, self.sheet = PdfPane(), PdfPane()
+        self.plan = None
+        for title, pane in (("Reading PDF", self.reader), ("Imposed sheet PDF", self.sheet)):
+            panel = QWidget()
+            layout = QVBoxLayout(panel)
+            layout.addWidget(QLabel(title))
+            layout.addWidget(pane, 1)
+            self.addWidget(panel)
+        self.reader.add_action("Find on sheet", self.find_on_sheet)
+        self.setSizes([500, 500])
+
+    def open(self, sheet, reader, *, keep_position):
+        self.reader.open(reader, keep_position=keep_position)
+        self.sheet.open(sheet, keep_position=keep_position)
+
+    def find_on_sheet(self):
+        if self.plan:
+            faces = self.plan.faces_by_page.get(self.reader.nav.currentPage() + 1, ())
+            if faces:
+                self.sheet.jump(faces[0])
+
+
 class SheetDiagram(QWidget):
     """Draw the same scaled faces, cuts and folds as the sheet SVG export."""
 

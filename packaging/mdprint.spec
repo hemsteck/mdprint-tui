@@ -40,6 +40,15 @@ datas = [
     (str(ROOT / "mdprint" / "qt_gui" / "icon-256.png"), "mdprint/qt_gui"),
 ]
 
+vivliostyle_bundle = os.environ.get("MDPRINT_VIVLIOSTYLE_BUNDLE")
+if vivliostyle_bundle:
+    bundle_path = Path(vivliostyle_bundle).resolve()
+    node_name, chrome_name = ("node.exe", "chrome.exe") if os.name == "nt" else ("node", "chrome")
+    required = (node_name, f"browser/{chrome_name}", "node_modules/@vivliostyle/cli/dist/cli.js")
+    if any(not (bundle_path / name).is_file() for name in required):
+        raise ValueError(f"Incomplete Vivliostyle bundle: {bundle_path}")
+    datas.append((str(bundle_path), "vivliostyle"))
+
 # `mdprint audit` — and the audit line of `mdprint doctor` — is the package checking its
 # *own* source: it walks `*.py` files to count silent excepts, oversized modules and
 # settings that nothing reads.  A frozen build keeps the code in the PYZ archive where no

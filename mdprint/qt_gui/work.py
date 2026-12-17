@@ -1,10 +1,12 @@
 """Run PDF and printer operations serially, then deliver results on the Qt main thread."""
 from concurrent.futures import CancelledError, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QObject, Signal
 
-from .. import pipeline
+from .. import impose, pipeline
 from ..desktop_state import Finished as Finished
 from ..desktop_state import revision
 from ..geometry import resolve
@@ -37,6 +39,23 @@ def draft(request, cancelled=None):
     return path, tuple(dependencies)
 
 
+def full_proof(request, workspace, cancelled):
+    """Keep automatic full proofs in a scratch directory owned by the UI."""
+    scratch = TemporaryDirectory(dir=workspace, ignore_cleanup_errors=True)
+    try:
+        job = request.job
+        job.open_after = False
+        job.sheet.reader_pdf = True
+        result = pipeline.build_file(job, request.source, outdir=Path(scratch.name),
+                                     emit_extras=False, log_build=False, cancelled=cancelled)
+        if cancelled():
+            raise CancelledError()
+        return Finished.capture(result), scratch
+    except BaseException:
+        scratch.cleanup()
+        raise
+
+
 def style_for(job):
     return get_style(job.effective_style_id(), job.css.style_dir or None)
 
@@ -44,6 +63,24 @@ def style_for(job):
 def geometry_for(job):
     job.validate()
     return resolve(job, style_for(job))
+
+
+def density_options(request):
+    """Measure reader pages and imposed sheets for nearby column counts."""
+    job = request.job
+    style = style_for(job)
+    current = resolve(job, style).content_columns
+    options = []
+    for columns in sorted({3, 4, 5, current}):
+        trial = replace(job, content=replace(job.content, columns=columns))
+        geom = resolve(trial, style)
+        if geom.content_columns != columns:
+            continue
+        pages, _ = pipeline.count_logical_pages(trial, request.source, style=style, max_chars=0)
+        pages += int(bool(trial.sheet.cover_page))
+        plan = impose.build_plan(pages, geom, trial)
+        options.append((columns, geom.column_w_mm, pages, plan.sheet_count, columns == current))
+    return options
 
 
 class Worker(QObject):

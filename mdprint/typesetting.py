@@ -12,6 +12,7 @@ from urllib.request import url2pathname
 
 from . import cssbuild, mdrender, render
 from .merge import merge_sources
+from .units import PT_PER_MM, css_len, parse_mm
 
 # Keep raw, unstamped bytes only in this process. A printed document never trusts
 # an old scratch file, and trimming a preview cannot truncate a subsequent build.
@@ -64,6 +65,10 @@ def render_key(html, md, renderer):
     browser = render.find_browser() if renderer in ("auto", "chromium") else None
     digest = hashlib.sha256(html.encode("utf-8"))
     digest.update(repr((renderer, file_stamp(browser) if browser else None)).encode())
+    if renderer == "vivliostyle":
+        from .vivliostyle import fingerprint
+
+        digest.update(repr(fingerprint()).encode())
     for resource in _resources.findall(html):
         if resource.startswith(("data:", "#")):
             continue
@@ -75,7 +80,7 @@ def render_key(html, md, renderer):
     return digest.hexdigest()
 
 
-def render_raw(html, key, renderer, html_path, pdf_path):
+def render_raw(html, key, renderer, html_path, pdf_path, *, cancelled=None):
     """Serialize identical requests, including a count racing the automatic draft."""
     with _render_locks[int(key[:2], 16) % len(_render_locks)]:
         with _lock:
@@ -87,7 +92,8 @@ def render_raw(html, key, renderer, html_path, pdf_path):
             pdf_path.write_bytes(data)
             return engine
         html_path.write_text(html, encoding="utf-8")
-        info = render.render_html_to_pdf(html_path, pdf_path, renderer=renderer)
+        options = {"cancelled": cancelled} if cancelled else {}
+        info = render.render_html_to_pdf(html_path, pdf_path, renderer=renderer, **options)
         if pdf_path.stat().st_size <= _budget:
             data = pdf_path.read_bytes()
             with _lock:
@@ -123,15 +129,47 @@ class Document:
         self.job, self.style, self.geom = job, style, geom
         self.base = md.resolve().parent.as_uri() + "/"
         self.source = read_source(source_paths(job, md), limit or None, notes)
-        self.css = cssbuild.build_css(job, style, geom)
-        code_size = cssbuild.override_vars(job, style, geom)["--mdp-code-size"]
-        self.code_pt = float(str(code_size).removesuffix("pt") or 3.5)
+        self.dense = None
+        if job.renderer == "dense":
+            from .dense_content import Settings
+
+            self.dense = Settings.from_job(job, geom)
+            self.css = self.dense.stylesheet()
+            self.code_pt = self.dense.code
+        else:
+            self.css = cssbuild.build_css(job, style, geom)
+            code_size = cssbuild.override_vars(job, style, geom)["--mdp-code-size"]
+            try:
+                # The estimate accepts absolute lengths. The CSS engine resolves
+                # relative lengths and expressions when painting the actual type.
+                absolute = css_len(code_size)
+                length = f"{absolute[0]}{absolute[1]}" if absolute else code_size
+                self.code_pt = max(0.1, parse_mm(length) * PT_PER_MM)
+            except ValueError:
+                measured = cssbuild.override_vars(job, style, geom, include_raw=False)
+                self.code_pt = max(0.1, float(measured["--mdp-code-size"].removesuffix("pt")))
 
     def typeset(self, toc_pages=None, toc=None):
         markup, _, stats = mdrender.build_html(
             self.source, self.geom, self.style, self.job, self.code_pt,
             toc_pages=toc_pages, toc=toc)
+        if self.job.renderer == "vivliostyle":
+            from .flow import plan_markup
+
+            markup, spans = plan_markup(markup, self.job, self.geom, code_pt=self.code_pt)
+            if spans:
+                stats["table_spans"] = spans
+                stats["span_widths"] = [span for span in spans if span > 1]
+                stats["wide_tables"] = len(stats["span_widths"])
         html = mdrender.html_document(markup, self.css, base_url=self.base,
                                       lang=stats.get("lang") or "en",
                                       direction=self.job.content.text_direction)
+        if self.dense:
+            from .dense_content import table_spans
+
+            html = html.replace("</head>", self.dense.metadata() + "</head>", 1)
+            spans = table_spans(markup, self.dense) if stats["tables"] else []
+            stats["table_spans"] = spans
+            stats["span_widths"] = [span for span in spans if span > 1]
+            stats["wide_tables"] = len(stats["span_widths"])
         return html, stats

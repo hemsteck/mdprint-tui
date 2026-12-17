@@ -349,7 +349,9 @@ def resolve(job, style: Style) -> Geometry:
         notes.append("column width under 12 mm")
 
     # ------------------------------------------------------------ typographic scale
-    if content.scale_override:
+    if job.renderer == "dense":
+        scale = 1.0
+    elif content.scale_override:
         scale = float(content.scale_override)
     elif content.auto_scale:
         ref = get_paper(style.ref or "A7")
@@ -360,7 +362,7 @@ def resolve(job, style: Style) -> Geometry:
         scale = 1.0
     scale = _clamp(scale, 0.45, 2.6)
     # keep the resulting body size inside a printable window unless asked otherwise
-    if content.body_size_pt is None and not content.scale_override:
+    if job.renderer != "dense" and content.body_size_pt is None and not content.scale_override:
         base_pt = style.base_pt() or 5.0
         if base_pt * scale > 16.0:
             scale = 16.0 / base_pt

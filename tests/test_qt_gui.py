@@ -54,6 +54,61 @@ class TestQtWorkbench(unittest.TestCase):
         self.window.deleteLater()
         self.app.processEvents()
 
+    def test_css_workspace_applies_edits_together_and_updates_sources(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+
+        from mdprint.qt_gui.css_workspace import CssWorkspace
+
+        job = self.window.job
+        job.content.variables = {"ink": "navy"}
+        job.css.variables = {"--mdp-ink": "teal !important"}
+        job.css.extra_css = ":root { --mdp-ink: pink }"
+        changes = []
+        self.window.settings.job_changed.connect(lambda: changes.append(job.css.extra_css))
+
+        def edit_and_apply():
+            dialog = QApplication.activeModalWidget()
+            if not isinstance(dialog, CssWorkspace):
+                return
+            dialog.search.setText("--mdp-ink")
+            row = next(i for i in range(dialog.effective.rowCount())
+                       if dialog.effective.item(i, 0).text() == "--mdp-ink")
+            self.search_hit = not dialog.effective.isRowHidden(row)
+            self.checked_origin = dialog.effective.item(row, 3).text()
+            dialog.overrides.add("ink", "orange")
+            dialog.refresh()
+            self.rejected_duplicate = not dialog.buttons.button(dialog.buttons.StandardButton.Ok).isEnabled()
+            dialog.overrides.table.removeRow(1)
+            dialog.overrides.table.item(0, 1).setText('"quoted; value"')
+            dialog.inline.setPlainText("@page { size: A5; }\n:root { --mdp-ink: #123456 }")
+            dialog.refresh()
+            self.page_warning = dialog.diagnostics.toPlainText()
+            self.stylesheet = dialog.assembled.toPlainText()
+            dialog.accept()
+
+        QTimer.singleShot(0, edit_and_apply)
+        self.window.settings.show_css()
+        self.assertTrue(self.search_hit)
+        self.assertEqual(self.checked_origin, "CSS overrides")
+        self.assertTrue(self.rejected_duplicate)
+        self.assertIn("Line 1", self.page_warning)
+        self.assertIn("--mdp-ink: #123456", self.stylesheet)
+        self.assertEqual(job.content.variables, {"ink": "navy"})
+        self.assertEqual(job.css.variables, {"--mdp-ink": '"quoted; value"'})
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(self.window.settings.rows["css.extra_css"].control.toPlainText(), job.css.extra_css)
+
+        def edit_and_cancel():
+            dialog = QApplication.activeModalWidget()
+            dialog.inline.clear()
+            dialog.reject()
+
+        QTimer.singleShot(0, edit_and_cancel)
+        self.window.settings.show_css()
+        self.assertEqual(changes, [job.css.extra_css])
+        self.assertIn("#123456", job.css.extra_css)
+
     def wait_for(self, test):
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
@@ -101,6 +156,24 @@ class TestQtWorkbench(unittest.TestCase):
         self.assertIn("Out of date", self.window.doc_label.text())
         self.assertIsNone(self.window._current())
 
+    def test_density_comparison_measures_and_applies_selected_columns(self):
+        window = self.window
+        window.settings.rows["renderer"].control.setCurrentText("dense")
+        window.settings.rows["sheet.cover_page"].control.setChecked(True)
+        with patch("mdprint.qt_gui.window.QInputDialog.getItem") as choose:
+            def choose_five(_parent, _title, _label, options, current, editable):
+                self.assertIn("· current", options[current])
+                option = next(option for option in options if option.startswith("5 columns"))
+                self.assertIn("2 pages · 2 sheets", option)
+                self.assertFalse(editable)
+                return option, True
+
+            choose.side_effect = choose_five
+            window.compare_density()
+            self.wait_for(lambda: not window.active)
+        choose.assert_called_once()
+        self.assertEqual(window.job.content.columns, 5)
+
     def test_preset_scope_pins_and_invalid_entry(self):
         window = self.window
         window.settings.rows["content.columns"].control.setText("4")
@@ -142,6 +215,34 @@ class TestQtWorkbench(unittest.TestCase):
             self.window.print_current()
             printer.assert_not_called()
             self.assertIn("changed", self.window.status.text())
+
+    def test_content_finding_requires_confirmation_before_printing(self):
+        built = self.fake_build()
+        built.content_findings.append((0, "A table row is missing from this proof."))
+        with patch("mdprint.qt_gui.window.PrintConfirmation") as dialog, \
+                patch("mdprint.qt_gui.window.QMessageBox.question") as confirm, \
+                patch.object(printout, "print_job_results", return_value=[]) as printer:
+            from PySide6.QtWidgets import QMessageBox
+
+            dialog.return_value.exec.return_value = 1
+            dialog.return_value.values.return_value = None, 1, "A4"
+            confirm.return_value = QMessageBox.StandardButton.No
+            self.window.print_current()
+            printer.assert_not_called()
+            self.assertIn("table row", confirm.call_args.args[2])
+            confirm.return_value = QMessageBox.StandardButton.Yes
+            self.window.print_current()
+            self.wait_for(lambda: not self.window.active)
+            printer.assert_called_once()
+
+    def test_span_editor_preserves_fenced_comments_and_CRLF(self):
+        from mdprint.qt_gui.span_editor import blocks, with_span
+
+        source = "```\r\n<!-- mdprint:span=1 -->\r\n```\r\n\r\n| A |\r\n|---|\r\n| B |\r\n"
+        line = list(blocks(source))[-1][0]
+        updated = with_span(source, line, 3)
+        self.assertIn("<!-- mdprint:span=3 -->\r\n\r\n| A |", updated)
+        self.assertIn("```\r\n<!-- mdprint:span=1 -->", updated)
 
     def test_build_scope_and_opt_in_extras(self):
         window = self.window
@@ -242,6 +343,43 @@ class TestQtWorkbench(unittest.TestCase):
             window.rebuild.trigger()
             self.wait_for(lambda: not window.active)
             build.assert_called_once()
+
+    def test_paired_proof_keeps_its_page_map_while_rebuilding(self):
+        from threading import Event
+
+        from mdprint.desktop_state import Finished
+
+        window = self.window
+        window.settings.rows["renderer"].control.setCurrentText("vivliostyle")
+        previous = self.fake_build()
+        plan = window.proof_pair.plan
+        self.assertIsNotNone(plan)
+        next_sheet, next_reader = self.pdf("next-sheet", 1), self.pdf("next-reader", 1)
+        updated = pipeline.BuildResult(source=str(self.source), mode="pages", style="", style_name="",
+                                       print_pdf=str(next_sheet), reader_pdf=str(next_reader), logical_pages=1)
+        window.settings.rows["mode"].control.setCurrentText("pages")
+        release = Event()
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+
+        def finish(*_):
+            release.wait(5)
+            return Finished.capture(updated), scratch
+
+        with patch("mdprint.qt_gui.window.full_proof", side_effect=finish):
+            window._start_draft()
+            try:
+                self.assertFalse(window.proof_progress.isHidden())
+                self.assertEqual(window.proof_pair.sheet.path, Path(previous.print_pdf))
+                self.assertEqual(window.proof_pair.reader.path, Path(previous.reader_pdf))
+                self.assertIs(window.proof_pair.plan, plan)
+            finally:
+                release.set()
+            self.wait_for(lambda: not window.active)
+        self.assertTrue(window.proof_progress.isHidden())
+        self.assertEqual(window.proof_pair.sheet.path, next_sheet)
+        self.assertEqual(window.proof_pair.reader.path, next_reader)
+        self.assertIsNot(window.proof_pair.plan, plan)
 
     def test_print_confirmation_updates_sheet_count_for_copies(self):
         from mdprint.qt_gui.print_dialog import PrintConfirmation

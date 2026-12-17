@@ -393,7 +393,7 @@ def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
         seen["n"] += 1
         colgroup = ""
         counts = (widths or [])[index] if widths and index < len(widths) else []
-        if counts and c.table_width_from_dashes:
+        if counts and c.table_width_from_dashes and job.renderer != "dense":
             # the dashes of the delimiter row as a proportion of the type width: a
             # discoverable hint, and the only one plain Markdown gives you
             total = sum(counts) or 1
@@ -419,9 +419,9 @@ def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
         # A floated table cannot also span columns (column-span and float fight in
         # Chromium) — text-wrap mode wins over widening: the table keeps its own
         # part of the column and the paragraphs flow around it.
-        if c.table_wrap in ("left", "right"):
+        if job.renderer != "dense" and c.table_wrap in ("left", "right"):
             classes = f' class="mdp-table-wrap-{c.table_wrap}"'
-        elif (c.span_wide_tables and geom.content_columns > 1
+        elif (job.renderer not in ("dense", "vivliostyle") and c.span_wide_tables and geom.content_columns > 1
                 and ncols >= max(2, c.span_min_table_cols)):
             # the full width needs no width rule: `table{width:100%}` already spans it
             grade = f" mdp-span-{span}" if span < geom.content_columns else ""

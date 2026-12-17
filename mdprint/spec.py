@@ -138,6 +138,7 @@ class ContentSpec:
     table_banding: str = "off"          # off|shade|accent — zebra rows
     table_spacing: str = ""             # extra margin AROUND tables, e.g. "1.5mm"
     table_wrap: str = "off"             # off|left|right — text flows around the table
+    table_page_floats: bool = True      # allow compact captioned tables at the foot of a page
     toc: bool = False
     toc_page_numbers: bool = False      # page numbers in the TOC (needs extra renders)
     toc_title: str = ""                 # heading printed above the TOC (e.g. "Contents")
@@ -323,7 +324,10 @@ class Job:
     open_after: bool = False
     combine: bool = False                 # build all inputs as ONE document
     keep_html: bool = False
-    renderer: str = "auto"              # auto|chromium|weasyprint
+    renderer: str = "auto"              # dense|vivliostyle|auto|chromium|weasyprint
+    calibration_printer: str = ""
+    calibration_x_mm: float = 0.0
+    calibration_y_mm: float = 0.0
 
     # ---------------------------------------------------------------- helpers
     def effective_style_id(self) -> str:
@@ -388,6 +392,9 @@ class Job:
     def validate(self) -> list[str]:
         """Return human-readable warnings; raise only on impossible geometry."""
         warn: list[str] = []
+        if any(not -10 <= float(offset) <= 10
+               for offset in (self.calibration_x_mm, self.calibration_y_mm)):
+            raise ValueError("Printer calibration offsets must be between −10 and 10 mm")
         if self.mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         get_paper(self.sheet.paper)

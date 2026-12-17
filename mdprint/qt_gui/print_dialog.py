@@ -34,6 +34,8 @@ class PrintConfirmation(QDialog):
         self.paper.addItems([key for key in printout.PAPER_NAMES if key != "A4L"])
         self.paper.setCurrentText(printout.PAPER_NAMES[paper_lookup(job.sheet.paper).key].upper())
         sides = printout.job_sides(job)
+        if sides != "one-sided" and job.calibration_printer and (job.calibration_x_mm or job.calibration_y_mm):
+            self.printer.setCurrentText(job.calibration_printer)
         sided_label = {"one-sided": "Single-sided", "two-sided-short-edge": "Duplex · short edge",
                        "two-sided-long-edge": "Duplex · long edge"}[sides]
         form = QFormLayout()

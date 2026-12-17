@@ -468,7 +468,7 @@ META_MAP: dict[str, tuple[str, ...]] = {
 
 
 def metadata_from_frontmatter(source: str | Path, frontmatter: dict | None,
-                             *, mode: str = "", style: str = "") -> dict:
+                             *, mode: str = "", style: str = "", engine: str = "") -> dict:
     """PDF metadata: the document's own front matter first, mdprint facts as fallback."""
     stem = Path(source).stem
     meta = dict(frontmatter or {})
@@ -483,7 +483,7 @@ def metadata_from_frontmatter(source: str | Path, frontmatter: dict | None,
     out.setdefault("title", stem)
     out.setdefault("subject", f"mdprint {mode} ({style})" if mode else "mdprint")
     out["creator"] = f"mdprint · {out.get('creator', '')}".strip(" ·")
-    out["producer"] = "mdprint (Chromium + PyMuPDF)"
+    out["producer"] = f"mdprint ({engine} + PyMuPDF)" if engine else "mdprint (PyMuPDF)"
     return out
 
 
@@ -500,7 +500,8 @@ def native_outline_pages(pdf: str | Path, outline: list) -> list[list]:
 
 
 def resolve_outline_pages(pdf: str | Path, outline: list,
-                          *, min_prefix: int = 8, after_contents: bool = False) -> list[list]:
+                          *, min_prefix: int = 8, after_contents: bool = False,
+                          column_bands: bool = False) -> list[list]:
     """Find the page of every heading in a logical PDF: [[level, title, page], …].
 
     Headings are located by searching their text in document order (the cursor only ever
@@ -513,6 +514,8 @@ def resolve_outline_pages(pdf: str | Path, outline: list,
     native = native_outline_pages(pdf, outline)
     if native:
         return native
+
+    seen = set()
 
     def search(doc, cursor_page=-1, cursor_y=-1.0):
         entries: list[list] = []
@@ -528,8 +531,11 @@ def resolve_outline_pages(pdf: str | Path, outline: list,
             for prefix in _prefixes(title, min_prefix):
                 for index in range(max(cursor_page, 0), doc.page_count):
                     for rect in doc[index].search_for(prefix, quads=False):
-                        if index == cursor_page and rect.y0 <= cursor_y + 1.0:
+                        position = (index, round(rect.x0), round(rect.y0))
+                        if position in seen or (
+                                not column_bands and index == cursor_page and rect.y0 <= cursor_y + 1.0):
                             continue                # already used this occurrence
+                        seen.add(position)
                         found = (index, rect.y0)
                         break
                     if found:

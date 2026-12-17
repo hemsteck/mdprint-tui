@@ -57,6 +57,7 @@ class BuildResult:
     dependency_stamps: tuple = field(default=(), repr=False)
     plan: impose.Plan | None = field(default=None, repr=False)
     proof_report: preflight.Report | None = field(default=None, repr=False)
+    content_findings: list[tuple[int | None, str]] = field(default_factory=list)
     font_notes: list[str] = field(default_factory=list, repr=False)
 
     def as_dict(self) -> dict:
@@ -200,9 +201,9 @@ def _toc_page_numbers(stats, entries):
             for slug, (_, title) in zip(stats["outline_ids"], stats["outline"]) if pages[title]}
 
 
-def _find_toc_headings(typeset, render_pdf, raw_pdf, stats):
+def _find_toc_headings(typeset, render_pdf, raw_pdf, stats, *, column_bands=False):
     headings = stats["outline"]
-    entries = pdfops.resolve_outline_pages(raw_pdf, headings, after_contents=True)
+    entries = pdfops.resolve_outline_pages(raw_pdf, headings, after_contents=True, column_bands=column_bands)
     if entries or not headings:
         return entries
     with_contents = pdfops.count_pages(raw_pdf)
@@ -210,12 +211,13 @@ def _find_toc_headings(typeset, render_pdf, raw_pdf, stats):
     render_pdf(plain_html)
     shift = max(0, with_contents - pdfops.count_pages(raw_pdf))
     return [[level, title, page + shift]
-            for level, title, page in pdfops.resolve_outline_pages(raw_pdf, headings)]
+            for level, title, page in pdfops.resolve_outline_pages(raw_pdf, headings, column_bands=column_bands)]
 
 
 def build_file(job: Job, md: str | Path, *, style: Style | None = None,
                progress=None, emit_extras: bool = True, base: str | None = None,
-               outdir: str | Path | None = None, proof_dir: Path | None = None) -> BuildResult:
+               outdir: str | Path | None = None, proof_dir: Path | None = None,
+               log_build: bool = True, cancelled=None) -> BuildResult:
     """Build one Markdown file into PDF(s).  Raises on hard errors.
 
     ``outdir`` is an explicit destination for the artifacts.  It exists so a caller that
@@ -270,30 +272,36 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         raw_pdf = tmpdir / "raw.pdf"
 
         def render_pdf(html):
-            return render_raw(html, render_key(html, md, job.renderer), job.renderer, html_path, raw_pdf)
+            if cancelled and cancelled():
+                raise CancelledError()
+            options = {"cancelled": cancelled} if cancelled else {}
+            return render_raw(html, render_key(html, md, job.renderer), job.renderer, html_path, raw_pdf, **options)
 
         have_toc = bool(job.content.toc and stats["outline"])
+        column_bands = job.renderer == "vivliostyle"
         engine = render_pdf(html_text)
         toc_entries = []
         if have_toc and job.content.toc_page_numbers:
-            toc_entries = _find_toc_headings(typeset, render_pdf, raw_pdf, stats)
+            toc_entries = _find_toc_headings(typeset, render_pdf, raw_pdf, stats, column_bands=column_bands)
             numbers = _toc_page_numbers(stats, toc_entries)
             html_text, stats = typeset(toc_pages=numbers)
             engine = render_pdf(html_text)
             say("toc", f"{len(numbers)} TOC entries with page numbers")
-        outline_pages = pdfops.resolve_outline_pages(raw_pdf, stats["outline"], after_contents=have_toc)
+        outline_pages = pdfops.resolve_outline_pages(
+            raw_pdf, stats["outline"], after_contents=have_toc, column_bands=column_bands)
         if have_toc and not outline_pages:
             if toc_entries:
                 outline_pages = toc_entries
             else:
-                outline_pages = _find_toc_headings(typeset, render_pdf, raw_pdf, stats)
+                outline_pages = _find_toc_headings(typeset, render_pdf, raw_pdf, stats, column_bands=column_bands)
                 engine = render_pdf(html_text)
         if have_toc and job.content.toc_page_numbers and outline_pages != toc_entries:
             # Some renderer/font combinations can repaginate after the numbers are filled.
             numbers = _toc_page_numbers(stats, outline_pages)
             html_text, stats = typeset(toc_pages=numbers)
             engine = render_pdf(html_text)
-            resolved = pdfops.resolve_outline_pages(raw_pdf, stats["outline"], after_contents=True)
+            resolved = pdfops.resolve_outline_pages(
+                raw_pdf, stats["outline"], after_contents=True, column_bands=column_bands)
             if resolved:
                 outline_pages = resolved
             if _toc_page_numbers(stats, outline_pages) != numbers:
@@ -306,6 +314,13 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             pdfops.normalize_to(raw_pdf, logical_raw, geom.page_w_mm, geom.page_h_mm)
         else:
             logical_raw = raw_pdf
+
+        content_findings = []
+        if job.renderer == "vivliostyle":
+            from .vivliostyle import inspect_content
+
+            content_findings = inspect_content(html_text, raw_pdf)
+            warnings.extend(message for _, message in content_findings)
 
         logical = tmpdir / "logical.pdf"
         # the resolved outline is needed when a running head names the chapter *and* when page
@@ -360,8 +375,12 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         # sheet gets them mapped onto the face that actually carries the chapter
         cover = int(bool(job.sheet.cover_page))
         entries = [[level, title, page + cover] for level, title, page in outline_pages]
+        content_findings = [
+            (next(iter(plan.faces_by_page.get(page + cover + 1, ())), None) if page is not None else None, message)
+            for page, message in content_findings
+        ]
         pdf_meta = pdfops.metadata_from_frontmatter(
-            md, stats.get("frontmatter"), mode=job.mode, style=style.id)
+            md, stats.get("frontmatter"), mode=job.mode, style=style.id, engine=engine)
         if entries:
             say("outline", f"{len(entries)} bookmarks")
         if impose.can_copy_logical_pdf(plan, job):
@@ -379,7 +398,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             result_sheets = plan.sheet_count
         say("impose", f"{plan.sheet_count} sheets, {plan.blank_slots} empty slots")
 
-        if reader_pdf and job.mode != "pages":
+        if reader_pdf and (job.mode != "pages" or job.renderer == "vivliostyle"):
             reader_pdf.write_bytes(Path(logical).read_bytes())
             pdfops.apply_outline(reader_pdf, entries, metadata=pdf_meta)
         else:
@@ -439,6 +458,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         dependency_stamps=dependencies,
         plan=plan,
         proof_report=report,
+        content_findings=content_findings,
     )
     result.instructions = instructions
     if job.open_after:
@@ -448,10 +468,11 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             result.warnings.append(f"PDF could not be opened automatically: {exc}")
     # one record per build.  The log must never break a build: a full disk or a read-only
     # folder is a warning, not a failure.
-    try:
-        printlog.record_build(result, job)
-    except OSError as exc:
-        print(f"mdprint: warning: print-run log not written ({exc})", file=sys.stderr)
+    if log_build:
+        try:
+            printlog.record_build(result, job)
+        except OSError as exc:
+            print(f"mdprint: warning: print-run log not written ({exc})", file=sys.stderr)
     return result
 
 
@@ -500,8 +521,8 @@ def check_preflight(job: Job, style: Style, geom: Geometry, pdf: str | Path) -> 
     checked, so nobody mistakes "no findings" for "verified clean".
     """
     try:
-        stacks = preflight.stacks_from_vars(cssbuild.effective_vars(job, style, geom),
-                                           style.id)
+        stacks = (() if job.renderer == "dense" else
+                  preflight.stacks_from_vars(cssbuild.effective_vars(job, style, geom), style.id))
         return preflight.read(pdf, stacks=stacks)
     except preflight.READ_ERRORS as exc:
         return preflight.Report(str(pdf), error=f"PyMuPDF error: {exc}")
@@ -518,6 +539,8 @@ def font_warnings(job: Job, style: Style) -> list[str]:
 
     Nothing here is fatal, and nothing here is silent: a wrong face is a fact about the print.
     """
+    if job.renderer == "dense":
+        return []
     from . import fonts as fontlib
     try:
         geom = geometry.resolve(job, style)
@@ -630,7 +653,8 @@ def render_first_page(job: Job, md: str | Path, *, style: Style | None = None,
             progress("preview", "rendering first page")
         with tempfile.TemporaryDirectory(dir=cache, ignore_cleanup_errors=True) as tmp:
             raw = Path(tmp) / "raw.pdf"
-            render_raw(html, key, job.renderer, raw.with_suffix(".html"), raw)
+            options = {"cancelled": cancelled} if cancelled else {}
+            render_raw(html, key, job.renderer, raw.with_suffix(".html"), raw, **options)
             if cancelled and cancelled():
                 raise CancelledError()
             _trim_pdf(raw, pages)

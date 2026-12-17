@@ -243,12 +243,14 @@ class TestFlipRenderPath(unittest.TestCase):
                               "from": fitz.Rect(70, 130, 220, 150)})
         return doc
 
-    def _render(self, flip: str):
+    def _render(self, flip: str, offsets=(0, 0)):
         import tempfile
 
         from mdprint import impose
         job, style = make_job("nup", paper="A4", orientation="portrait",
                               duplex=True, flip=flip, pages_per_sheet=8)
+        job.calibration_printer = "Test printer"
+        job.calibration_x_mm, job.calibration_y_mm = offsets
         geom = resolve(job, style)
         plan = build_plan(8, geom, job)
         src = self._src()
@@ -294,6 +296,18 @@ class TestFlipRenderPath(unittest.TestCase):
         self.assertEqual(doc[1].rotation, 0, "short-edge back is not turned")
         self.assertEqual(doc.page_count, 2)
         doc.close()
+
+    def test_registration_moves_only_the_back_in_visible_coordinates(self):
+        from mdprint.paper import PT_PER_MM
+
+        for flip in ("short", "long"):
+            with self.subTest(flip=flip), self._render(flip) as before, self._render(flip, (2, 1)) as adjusted:
+                self.assertEqual(before[0].search_for("PAGE1"), adjusted[0].search_for("PAGE1"))
+                old, new = (
+                    doc[1].search_for("PAGE8")[0] * doc[1].rotation_matrix for doc in (before, adjusted)
+                )
+                self.assertAlmostEqual(new.x0 - old.x0, 2 * PT_PER_MM, places=2)
+                self.assertAlmostEqual(new.y0 - old.y0, PT_PER_MM, places=2)
 
 
 class PagesPlacementTest(unittest.TestCase):

@@ -497,7 +497,16 @@ def can_copy_logical_pdf(plan: Plan, job) -> bool:
             and guides == "none" and job.sheet.marks == "none"
             and not bleed_settings(job)[2] and not job.sheet.gap_mm and not job.sheet.sheet_margin_mm
             and not job.sheet.trim_width_mm and job.sheet.fit == "auto"
-            and not overlay.overlay_enabled(job))
+            and not overlay.overlay_enabled(job) and not calibration_shift(plan, job))
+
+
+def calibration_shift(plan: Plan, job) -> tuple[float, float] | None:
+    """Convert offsets seen on the finished back to the unrotated PDF axes."""
+    if not (plan.geom.duplex and job.calibration_printer
+            and (job.calibration_x_mm or job.calibration_y_mm)):
+        return None
+    sign = -1 if back_rotation_required(plan, job) else 1
+    return sign * PT_PER_MM * job.calibration_x_mm, -sign * PT_PER_MM * job.calibration_y_mm
 
 
 def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
@@ -511,6 +520,7 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
     gap_pt, arm_pt = marks.gap_arm_pt(margin_pt)
     rotate_map = _slot_rotations(plan, job)
     draw_overlay = overlay.overlay_enabled(job)
+    calibration = calibration_shift(plan, job)
     if getattr(geom, "rotate_page", False) and plan.mode == "nup" and not rotate_map:
         # a portrait logical page turned onto a landscape cell: every cell holds it 90°
         rotate_map = {(f, r, c): 90
@@ -558,6 +568,9 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
                 # so cells, guides, marks and placed pages all move out with it
                 marks.grow(out, page, margin_pt=margin_pt, bleed_pt=bleed_pt)
                 _shift_annotations(out, page, margin_pt, margin_pt)
+            if face_index == 1 and calibration:
+                marks.translate(out, page, *calibration)
+                _shift_annotations(out, page, *calibration)
     flip = job.sheet.flip
     if back_rotation_required(plan, job):
         # Back faces of a long-edge (side-bound) pack must carry a half-turn so the

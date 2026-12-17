@@ -128,13 +128,21 @@ class SpanRenderTest(unittest.TestCase):
 
     def test_partial_spans_reach_the_pdf(self):
         import pymupdf
+
+        from mdprint.warmbrowser import DocumentLoadError
+
         mm = 72 / 25.4
         style = get_style("01-ieee-compact")
-        job = Job(mode="pages", style_id=style.id, content=ContentSpec(columns=4),
+        job = Job(mode="pages", style_id=style.id, renderer="chromium", content=ContentSpec(columns=4),
                   css=CssSpec(style_id=style.id), sheet=SheetSpec(paper="A4"))
         source = Path(self.dir) / "spans.md"
         source.write_text(table_doc((2, 3, 4)), encoding="utf-8")
-        result = pipeline.build_file(job, source, style=style)
+        try:
+            result = pipeline.build_file(job, source, style=style)
+        except DocumentLoadError as error:
+            if "ERR_BLOCKED_BY_ADMINISTRATOR" in str(error):
+                self.skipTest("Chromium policy blocks local print documents")
+            raise
         doc = pymupdf.open(result.print_pdf)
         try:
             page = doc[0]

@@ -2,8 +2,10 @@
 from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QCompleter,
     QDialog,
@@ -20,6 +22,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSlider,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -30,10 +33,11 @@ from PySide6.QtWidgets import (
 
 from .. import fields, presets
 from ..preset_scope import compose
-from ..setting_info import explain
+from ..setting_info import explain, renderer_note
 from ..spec import MODES, Job
 from ..styles import load_styles
 from ..validation import parse_entry
+from .css_workspace import CssWorkspace
 
 GROUPS = {"output": "Imposition", "format": "Style", "job": "Output"}
 COMMON = frozenset("""
@@ -58,6 +62,7 @@ class SettingRow(QWidget):
     changed = Signal(str, object)
     pin_changed = Signal(str, bool)
     explain_requested = Signal(str)
+    reset_requested = Signal(str)
 
     def __init__(self, field):
         super().__init__()
@@ -74,6 +79,7 @@ class SettingRow(QWidget):
         self.pin.setVisible(field.group != "job")
         path = None
         self.control: QCheckBox | QLineEdit | QComboBox | QPlainTextEdit
+        self.slider = None
         if field.kind == "bool":
             self.control = QCheckBox()
             self.control.toggled.connect(self._edited)
@@ -93,6 +99,17 @@ class SettingRow(QWidget):
                 path.setText("…")
                 path.setAccessibleName(f"Browse for {field.label}")
                 path.clicked.connect(self._browse)
+            elif field.kind == "slider":
+                self.slider = QSlider(Qt.Orientation.Horizontal)
+                self.slider.setRange(0, round((field.hi - field.lo) / field.step))
+                self.slider.setAccessibleName(f"Adjust {field.label}")
+                self.slider.valueChanged.connect(self._slider_moved)
+                self.control.textChanged.connect(self._sync_slider)
+            elif field.kind == "color":
+                path = QToolButton()
+                path.setText("Colour…")
+                path.setAccessibleName(f"Choose {field.label}")
+                path.clicked.connect(self._choose_color)
         self.control.setAccessibleName(field.label)
         self.control.setToolTip(field.help)
         self.control.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -101,6 +118,8 @@ class SettingRow(QWidget):
         row = QHBoxLayout(holder)
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.control, 1)
+        if self.slider:
+            row.addWidget(self.slider, 1)
         if path:
             row.addWidget(path)
         row.addWidget(self.pin)
@@ -119,6 +138,9 @@ class SettingRow(QWidget):
                 if isinstance(self.control, (QLineEdit, QPlainTextEdit)) else QMenu(self))
         action = menu.addAction("Explain setting")
         action.triggered.connect(lambda: self.explain_requested.emit(self.field.key))
+        if self.field.group == "format":
+            reset = menu.addAction("Restore field default")
+            reset.triggered.connect(lambda: self.reset_requested.emit(self.field.key))
         menu.exec(self.control.mapToGlobal(pos))
         menu.deleteLater()
 
@@ -135,6 +157,30 @@ class SettingRow(QWidget):
     def _edited(self, value):
         self.changed.emit(self.field.key, value)
 
+    def _slider_moved(self, step):
+        value = self.field.lo + step * self.field.step
+        self.control.setText(f"{value:.8g}")
+
+    def _sync_slider(self, value):
+        if self.slider is None:
+            return
+        try:
+            parsed = parse_entry(self.field, value)
+        except (ValueError, TypeError):
+            return
+        number = self.field.default if parsed in ("", None) else float(parsed)
+        with QSignalBlocker(self.slider):
+            self.slider.setValue(round((number - self.field.lo) / self.field.step))
+
+    def _choose_color(self):
+        value = self.control.text().strip()
+        color = QColor(value)
+        if not color.isValid():
+            color = QColor(f"#{value}")
+        chosen = QColorDialog.getColor(color if color.isValid() else QColor("black"), self, self.field.label)
+        if chosen.isValid():
+            self.control.setText(chosen.name())
+
     def set_value(self, value, pinned):
         text = "" if value is None else str(value)
         with QSignalBlocker(self.control), QSignalBlocker(self.pin):
@@ -149,6 +195,7 @@ class SettingRow(QWidget):
             else:
                 self.control.setText(text)
             self.pin.setChecked(pinned)
+        self._sync_slider(text)
         self.set_error("")
 
     def set_error(self, error):
@@ -203,6 +250,7 @@ class SettingsPanel(QWidget):
                 row.changed.connect(self._edit)
                 row.pin_changed.connect(self._pin)
                 row.explain_requested.connect(self._explain)
+                row.reset_requested.connect(self._reset)
                 form.addWidget(row)
             form.addStretch(1)
             scroll = QScrollArea(widgetResizable=True)
@@ -287,8 +335,16 @@ class SettingsPanel(QWidget):
         self._style_suggestions()
         for key, row in self.rows.items():
             row.set_value(fields.get_value(job, key), key in self.locks)
+        self._show_renderer_notes()
         self._update_comparisons()
         self._filter()
+
+    def _show_renderer_notes(self):
+        for key, row in self.rows.items():
+            note = renderer_note(self.job.renderer, key)
+            help_text = f"{row.field.help}\n\n{note}" if note else row.field.help
+            row.setToolTip(help_text)
+            row.control.setToolTip(help_text)
 
     def _style_suggestions(self):
         folder = self.job.css.style_dir or ""
@@ -328,6 +384,8 @@ class SettingsPanel(QWidget):
             self.errors.pop(key, None)
             if key == "css.style_dir":
                 self._style_suggestions()
+            if key == "renderer":
+                self._show_renderer_notes()
             if key in {"content.scale_mode", "content.scale_override",
                        "content.margin_mm", "content.margins_explicit"}:
                 self._sync_related(key)
@@ -430,7 +488,31 @@ class SettingsPanel(QWidget):
         current = fields.FIELDS_BY_KEY[key]
         try:
             value, source, _ = explain(self.job, key, self.applied.get(current.group, ""))
-            details = f"{current.label} · {value}\n{source}\n\n{current.help}"
+            details = f"{current.label} · {value}\n{source}\n\n{self.rows[key].toolTip()}"
         except (OSError, ValueError, KeyError) as error:
             details = str(error)
         QMessageBox.information(self, current.label, details)
+
+    def _reset(self, key):
+        baseline = fields.get_value(Job(), key)
+        row = self.rows[key]
+        row.set_value(baseline, key in self.locks)
+        self._edit(key, baseline)
+
+    def show_css(self):
+        dialog = CssWorkspace(self, self.job)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            edited = dialog.edited_job
+            if (edited.content, edited.css) == (self.job.content, self.job.css):
+                return
+            self.job.content.variables = edited.content.variables
+            self.job.css.variables = edited.css.variables
+            self.job.css.extra_css = edited.css.extra_css
+            key = "css.extra_css"
+            self.rows[key].set_value(edited.css.extra_css, key in self.locks)
+            self._update_comparisons()
+            self.job_changed.emit()
+        finally:
+            dialog.deleteLater()

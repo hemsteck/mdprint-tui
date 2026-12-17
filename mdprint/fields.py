@@ -208,8 +208,8 @@ FIELDS: tuple[Field, ...] = (
          "empty = next to the input file"),
     _out("name_suffix", "Name suffix", "text", (),
          "appended to every file name"),
-    _out("renderer", "PDF renderer", "enum", ("auto", "chromium", "weasyprint"),
-         "auto = the shared Edge/Chrome renderer; WeasyPrint only as a fallback"),
+    _out("renderer", "PDF renderer", "enum", ("dense", "vivliostyle", "auto", "chromium", "weasyprint"),
+         "Dense measures and packs columns; auto uses Edge/Chrome with a WeasyPrint fallback"),
     _out("open_after", "Open the PDF after building", "bool", (),
          "open the finished PDF in the system viewer as soon as the build ends"),
     _out("combine", "Combine files", "bool", (),
@@ -458,6 +458,8 @@ FIELDS: tuple[Field, ...] = (
          "\"Figure 1.\" / \"Table 3.\" in front of every caption — document counts through the "
          "whole file, section numbers by chapter (Figure 2.1); a caption ending in {#fig:name} "
          "or {#tbl:name} can then be referred to as @fig:name / @tbl:name"),
+    _fmt("content.table_page_floats", "Float short captioned tables", "Tables", "bool", (),
+         "Vivliostyle can put a compact wide table at the foot of a nearby reading page"),
     _fmt("content.table_wrap", "Wrap text around tables", "Tables", "enum",
          ("off", "left", "right"),
          "off = the table fills the column · left/right = the table floats there and the "

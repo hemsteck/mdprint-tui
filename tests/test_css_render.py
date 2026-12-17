@@ -88,7 +88,7 @@ class TestCssBuild(unittest.TestCase):
 
     def test_spacing_scales_with_page(self):
         style = get_style("t-plain", FIXTURES)
-        job = Job(mode="pages", style_id=style.id, content=ContentSpec(columns=1),
+        job = Job(mode="pages", style_id=style.id, content=ContentSpec(columns=1, para_gap_mm=None),
                   css=CssSpec(style_id=style.id, style_dir=str(FIXTURES)),
                   sheet=SheetSpec(paper="A4", orientation="portrait"))
         geom = resolve(job, style)
@@ -259,20 +259,20 @@ class TestMarkdownRender(unittest.TestCase):
         self.assertAlmostEqual(size, 3.5, places=3)
 
     def test_long_code_is_shrunk_or_wide(self):
-        markup, stats, geom, _ = self.render()
+        markup, stats, geom, _ = self.render(code_wrap=False)
         self.assertGreaterEqual(stats["wide_code_blocks"], 1)
         # the class list grows (mdp-hl when the block is syntax-coloured): match the prefix
         self.assertIn('class="mdp-code mdp-wide', markup)
 
     def test_very_long_code_shrinks_with_explicit_size(self):
         source = "# T\n\n```text\n" + "X" * 220 + "\n```\n"
-        markup, stats, _, _ = self.render(source=source)
+        markup, stats, _, _ = self.render(source=source, code_wrap=False)
         self.assertIn("font-size:", markup)
         self.assertEqual(stats["shrunk_code_blocks"], 1)
 
     def test_code_min_pt_is_respected(self):
         source = "# T\n\n```text\n" + "Y" * 900 + "\n```\n"
-        markup, stats, _, _ = self.render(source=source, code_min_pt=2.5)
+        markup, stats, _, _ = self.render(source=source, code_min_pt=2.5, code_wrap=False)
         self.assertIn("font-size:2.500pt", markup)
 
     def test_code_wrap_option(self):

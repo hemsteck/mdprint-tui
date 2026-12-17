@@ -307,6 +307,34 @@ def export_presets(path: str | Path, names: list[str] | None = None) -> Path:
     return path
 
 
+def export_style_archive(job: Job, path: str | Path) -> Path:
+    """Export a style recipe and its CSS catalogue without job paths or font files."""
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    from .styles import base_css_text, get_style
+
+    style = get_style(job.effective_style_id(), job.css.style_dir or None)
+    blob = as_blob(job, "format")
+    css = blob.setdefault("css", {})
+    css["style_id"] = style.id
+    if job.css.extra_css_file:
+        extra = Path(job.css.extra_css_file).expanduser().read_text(encoding="utf-8")
+        css["extra_css"] = extra + "\n" + job.css.extra_css
+    recipe = {"version": STORE_VERSION, "presets": {style.name: blob}}
+    catalogue = {**style.as_dict(), "file": "style.css"}
+    destination = Path(path).expanduser()
+    with ZipFile(destination, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("preset.json", json.dumps(recipe, indent=2, ensure_ascii=False))
+        archive.writestr("styles/catalog.json", json.dumps([catalogue], indent=2, ensure_ascii=False))
+        archive.writestr("styles/style.css", style.text)
+        archive.writestr("styles/00_base.css", base_css_text(style.path.parent if style.path else None))
+        archive.writestr("README.txt",
+                         "Point the job's Style folder at the styles directory. "
+                         "Import preset.json with mdprint preset-import and apply the style preset.\n"
+                         "Use the Font folder setting to locate any custom families on this machine.\n")
+    return destination
+
+
 def import_presets(path: str | Path, *, overwrite: bool = True) -> list[str]:
     """Merge presets from a JSON file; returns the names that were touched."""
     data = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))

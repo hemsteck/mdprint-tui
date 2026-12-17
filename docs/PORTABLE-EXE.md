@@ -87,11 +87,28 @@ keeps working unmodified.
   data (nothing imports from `mdprint/src/`, so it cannot shadow the frozen package) makes
   the exe's audit output **identical** to a source checkout's.
 
-## What is NOT bundled
+## Vivliostyle offline runtime
 
-* **Microsoft Edge / Chromium — an external dependency the CDP renderer needs.** The exe
-  does not ship a browser. On first use the renderer locates Edge (or Chrome) on the
-  machine; if none is found, `mdprint doctor` reports:
+The Windows packaging job stages Node, Vivliostyle CLI 11.6.1 and Chromium in the
+portable build. The packaged renderer runs from those files. For a local Windows
+package, prepare the same directory with an unpacked Chromium distribution that
+contains chrome.exe and the Node executable you want to ship.
+
+```bash
+.venv/Scripts/python.exe packaging/stage_vivliostyle.py --node path/to/node.exe --browser-dir path/to/chromium --out path/to/staged-vivliostyle
+MDPRINT_VIVLIOSTYLE_BUNDLE=path/to/staged-vivliostyle bash packaging/build.sh --onefolder
+```
+
+Staging downloads npm packages on the build machine. The finished bundle is the
+unit to distribute. For a source checkout, install the CLI separately and put
+vivliostyle on PATH, or set MDPRINT_VIVLIOSTYLE to its executable and
+MDPRINT_VIVLIOSTYLE_BROWSER to Chromium.
+
+## External renderer dependencies
+
+* **Microsoft Edge or Chrome for the CDP renderer.** Chromium in the Vivliostyle
+  runtime is reserved for that renderer. The original CDP path locates Edge or Chrome
+  on the machine. If none is found, `mdprint doctor` reports:
 
   ```
     renderer        no — no Edge/Chrome and no WeasyPrint
@@ -205,7 +222,8 @@ one-folder when start-up matters.
   a self-extracting, self-modifying exe — is also a malware technique. Code-sign the exe,
   or distribute the one-folder build, if this matters. Users may also see a SmartScreen
   "unknown publisher" prompt.
-* **A browser is required and is not bundled.** See *What is NOT bundled* above.
+* **Renderer dependencies vary.** See [Vivliostyle offline runtime](#vivliostyle-offline-runtime)
+  and [external renderer dependencies](#external-renderer-dependencies) above.
 * **The scratch cache.** `mdprint` writes previews and the warm-browser profile under a
   `.cache` folder resolved from the package location — for a bundle that is inside
   `_MEIPASS`. For one-file that folder is the per-run temp extraction (cleared on exit,

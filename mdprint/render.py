@@ -133,13 +133,24 @@ def render_weasyprint(html_path: str | Path, out_pdf: str | Path) -> dict:
 
 def render_html_to_pdf(html_path: str | Path, out_pdf: str | Path, *,
                        renderer: str = "auto", browser: str | Path | None = None,
-                       timeout: int = 420, warm: bool | None = None) -> dict:
+                       timeout: int = 420, warm: bool | None = None, cancelled=None) -> dict:
     """Pick a renderer: auto → Chromium on Windows, else WeasyPrint if present.
 
     ``warm`` (default: on, unless ``MDPRINT_WARM_BROWSER=0``) prints through the shared
     long-lived browser; any failure there silently falls back to the one-shot path, so a
     warm-browser problem can never cost a build.
     """
+    if renderer == "vivliostyle":
+        from . import vivliostyle
+
+        return vivliostyle.render_pdf(Path(html_path), Path(out_pdf), browser=browser,
+                                      timeout=timeout, cancelled=cancelled)
+    if renderer == "dense":
+        from . import dense
+
+        source, target = Path(html_path), Path(out_pdf)
+        dense.render_document(source.read_text(encoding="utf-8"), target)
+        return {"engine": dense.ENGINE, "path": target, "bytes": target.stat().st_size, "stderr": ""}
     if renderer == "weasyprint":
         return render_weasyprint(html_path, out_pdf)
     if renderer in ("auto", "chromium"):

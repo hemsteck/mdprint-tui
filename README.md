@@ -30,15 +30,16 @@ desktop dependencies and open the Qt window. To run from a source checkout in a
 graphical session, create a virtual environment and install the Qt and renderer extras.
 
 ```sh
-python -m pip install -e '.[qt,weasyprint]'
-python -m mdprint gui examples/demo.md
+python -m pip install -e '.[qt]'
+python -m mdprint gui examples/dense-print-sample.md
 ```
 
-For headless automation, install `.[weasyprint]` and run
-`python -m mdprint build examples/demo.md --renderer weasyprint`.
+For headless automation, run
+`python -m mdprint build examples/dense-print-sample.md --renderer dense --columns 4`.
 The CLI and `serve` run without Qt. The portable Windows executable includes Qt.
 See [packaging instructions](docs/PORTABLE-EXE.md) and
-[30 proposed improvements](docs/IMPROVEMENTS.md).
+[30 proposed improvements](docs/IMPROVEMENTS.md). The [Qt roadmap](docs/QT-ROADMAP.md)
+covers layout, missing desktop controls, and print verification.
 
 ## Plan, build, and print in Qt
 
@@ -68,6 +69,30 @@ See [packaging instructions](docs/PORTABLE-EXE.md) and
 The Build menu can save CSS, job JSON, and assembly instructions with the next build.
 Enable **Reading PDF** in Output to save a separate reading copy. The reading-order tab
 is also available for imposed jobs when their reading copy is only needed for proofing.
+
+### Dense Markdown layouts
+
+New Qt jobs use the Dense renderer. It measures table cells before pagination and gives
+each table one, two, three, or all text columns. Prose can use the space alongside a wide
+table. Table headers repeat on continuations, and long code lines wrap within the column.
+**Build › Compare column counts** estimates reader pages and printed sheets for 3, 4,
+and 5 columns and lets you apply a count to the job.
+
+Dense uses its own compact typography with adjustable type sizes, spacing, margins, and
+column gap. It supports local images and rectangular Markdown tables. Select a CSS
+renderer in Output for custom stylesheets, font stacks, or syntax colors.
+
+Choose **Vivliostyle** in Output for a CSS-based layout with measured table spans.
+Compact captioned tables can move to the foot of the same or following reading page.
+The style gallery renders a sample with the active renderer before you apply a style.
+Qt opens the reader and imposed sheets together and refreshes the full proof after
+edits pause. **Build › Compare layouts for a sheet budget** tries nearby column counts
+at the type and spacing limits you set. **Style › CSS workspace** shows declared values
+and their sources, edits overrides, and exports the assembled stylesheet.
+**Style › Set Markdown block span** writes a portable
+annotation into the source. **Build & preview** saves the print PDF.
+See the [Vivliostyle packaging instructions](docs/PORTABLE-EXE.md#vivliostyle-offline-runtime)
+and [implementation roadmap](docs/VIVLIOSTYLE-ROADMAP.md).
 
 In **Imposition**, use **Panel width**, **Panel height**, and **Panel fitting** to size the
 finished piece independently of its stock. A booklet can end in a shorter signature.

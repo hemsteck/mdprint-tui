@@ -281,6 +281,15 @@ def print_job_results(job, results, *, printer: str | None = None, copies: int =
     """
     stock = paper or job.sheet.paper
     files = [Path(r.print_pdf) for r in results or [] if getattr(r, "print_pdf", "")]
+    sides = job_sides(job)
+    if sides != "one-sided" and job.calibration_printer and (job.calibration_x_mm or job.calibration_y_mm):
+        calibrated = job.calibration_printer
+        if printer and printer != calibrated:
+            return [{"ok": False, "pdf": path.name, "tool": "", "printer": printer, "paper": stock,
+                     "command": "", "dry_run": bool(dry_run), "status": "refused: printer calibration mismatch",
+                     "message": f"{path.name} is calibrated for {calibrated}, but {printer} was selected."}
+                    for path in files]
+        printer = calibrated
     checks = [(path, stock_mismatch(path, stock)) for path in files]
     if any(problem for _, problem in checks):
         return [{"ok": False, "pdf": path.name, "tool": "", "printer": printer or "",
@@ -290,7 +299,6 @@ def print_job_results(job, results, *, printer: str | None = None, copies: int =
                              else f"{path.name} held because another PDF in the batch failed stock preflight")}
                 for path, problem in checks]
     reports: list[dict] = []
-    sides = job_sides(job)
     for path in files:
         name = path.name
         try:

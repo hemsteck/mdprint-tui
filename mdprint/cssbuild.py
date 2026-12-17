@@ -217,15 +217,16 @@ code,pre,kbd,samp{font-family:var(--mdp-mono-font)}
 nav.mdp-toc li{display:flex;justify-content:space-between;align-items:baseline;gap:1em}
 nav.mdp-toc .mdp-toc-page{font-variant-numeric:tabular-nums;white-space:nowrap}
 nav.mdp-toc .mdp-toc-title{font-size:1.05em;margin:0 0 .15mm;padding:0;background:none;border:0;break-after:avoid;bookmark-level:none}
-h1,h2,h3,h4,h5,h6{break-after:avoid}
+h1,h2,h3,h4,h5,h6{break-after:var(--mdp-keep-heading,avoid)}
 p.mdp-dropcap::first-letter{font-size:var(--mdp-dropcap-size,2.6em);
   line-height:var(--mdp-dropcap-leading,.82);font-weight:var(--mdp-dropcap-weight,700);
   color:var(--mdp-dropcap-color,currentColor);font-family:var(--mdp-dropcap-font,inherit);
   float:left;padding:0 .08em 0 0}
-figure{break-inside:avoid;margin:var(--mdp-block-gap,0.3mm) 0}
+figure{break-inside:var(--mdp-keep-figure,avoid);margin:var(--mdp-block-gap,0.3mm) 0}
 figcaption{font-size:var(--mdp-figure-size,.82em);color:var(--mdp-figure-color,var(--mdp-ink-2));
   font-style:var(--mdp-figure-style,italic);margin-top:.1mm}
-tr,figure,blockquote,li{break-inside:avoid}
+tr,li{break-inside:avoid}
+blockquote{break-inside:var(--mdp-keep-quote,avoid)}
 /* break-inside is safe as a variable; a page break inside main's columns is not. */
 table{break-inside:var(--mdp-table-break,auto)}
 table{width:100%;border-collapse:collapse;margin:var(--mdp-table-spacing,var(--mdp-block-gap,0.3mm)) 0}
@@ -234,7 +235,7 @@ table.mdp-table-wrap-right{float:right;width:48%;margin:var(--mdp-table-spacing,
 td.mdp-num,th.mdp-num{text-align:right;font-variant-numeric:tabular-nums}
 td.mdp-center,th.mdp-center{text-align:center}
 li.mdp-task{list-style:none}
-ul,ol{font-size:var(--mdp-list-size,1em)}
+ul,ol{font-size:var(--mdp-list-size,1em);break-inside:var(--mdp-keep-list,auto)}
 .mdp-box{display:inline-block;width:1.6mm;height:1.6mm;border:0.35pt solid currentColor;
   margin-right:0.5mm;vertical-align:-0.1mm}
 li.mdp-done-item>.mdp-box{background:currentColor}
@@ -271,7 +272,7 @@ def _rule_style(kind: str, style: Style) -> str | None:
     return None
 
 
-def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
+def override_vars(job: Job, style: Style, geom: Geometry, *, include_raw: bool = True) -> dict[str, str]:
     """The effective :root override map for a job."""
     c = job.content
     out: dict[str, str] = {}
@@ -515,13 +516,15 @@ def override_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
         out["--mdp-table-break"] = "avoid"
 
     # ---- raw user variables win over everything derived above
-    for k, v in (c.variables or {}).items():
-        name = k if k.startswith("--") else f"--mdp-{k}"
-        out[name] = str(v)
-    for k, v in (job.css.variables or {}).items():
-        name = k if k.startswith("--") else f"--mdp-{k}"
-        out[name] = str(v)
+    if include_raw:
+        for variables in (c.variables, job.css.variables):
+            out.update((custom_property_name(key), str(value))
+                       for key, value in (variables or {}).items())
     return out
+
+
+def custom_property_name(key: str) -> str:
+    return key if key.startswith("--") else f"--mdp-{key}"
 
 
 def _vars_block(variables: dict[str, str]) -> str:
@@ -544,32 +547,46 @@ def effective_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
 def build_css(job: Job, style: Style, geom: Geometry, *,
               include_base: bool | None = None) -> str:
     """Full stylesheet text for a job."""
+    return assemble_stylesheet(*stylesheet_parts(job, style, geom, include_base=include_base))
+
+
+def assemble_stylesheet(foundation, engine) -> str:
+    parts = [text for _, text in foundation] + ["\n".join(text for _, text in engine)]
+    return "\n\n".join(p for p in parts if p.strip()) + "\n"
+
+
+def stylesheet_parts(job: Job, style: Style, geom: Geometry, *, include_base: bool | None = None):
+    """Ordered, labeled stylesheet fragments shared by the renderer and CSS workspace."""
     include_base = (not job.css.disable_base_css) if include_base is None else include_base
-    parts: list[str] = []
+    foundation = []
     faces = _face_rules(job.css.font_dir)
     if faces:
-        parts.append("/* --- locally embedded font files (css.font_dir) --- */\n" + faces)
+        foundation.append(("Font folder", "/* --- locally embedded font files (css.font_dir) --- */\n" + faces))
     if include_base:
-        parts.append("/* --- 00_base.css --- */\n" + strip_at_page(base_css_text(style.path.parent
-                     if style.path else None)))
+        foundation.append(("Base stylesheet", "/* --- 00_base.css --- */\n"
+                           + strip_at_page(base_css_text(style.path.parent if style.path else None))))
     if not job.css.disable_style_css:
-        parts.append(f"/* --- style: {style.id} {style.name} --- */\n"
-                     + strip_at_page(style.text))
+        foundation.append(("Selected style", f"/* --- style: {style.id} {style.name} --- */\n"
+                           + strip_at_page(style.text)))
 
-    engine = [at_page_rule(geom), behaviour_rules(job), ENGINE_BEHAVIOUR.strip()]
+    engine = [("Generated rules", text) for text in
+              (at_page_rule(geom), behaviour_rules(job), ENGINE_BEHAVIOUR.strip())]
+    if job.renderer == "vivliostyle":
+        from .flow import CSS
+
+        engine.append(("Generated rules", CSS.strip()))
     overrides = _vars_block(override_vars(job, style, geom))
     if overrides:
-        engine.append("/* --- job overrides (spec) --- */\n" + overrides)
+        engine.append(("Job settings", "/* --- job overrides (spec) --- */\n" + overrides))
     if job.css.extra_css_file:
         p = Path(job.css.extra_css_file).expanduser()
         if not p.is_file():
             raise FileNotFoundError(f"extra_css_file not found: {p}")
-        engine.append(f"/* --- extra_css_file: {p.name} --- */\n"
-                      + p.read_text(encoding="utf-8"))
+        engine.append(("CSS file", f"/* --- extra_css_file: {p.name} --- */\n"
+                       + p.read_text(encoding="utf-8")))
     if job.css.extra_css.strip():
-        engine.append("/* --- extra_css (user) --- */\n" + job.css.extra_css.strip())
-    parts.append("\n".join(engine))
-    return "\n\n".join(p for p in parts if p.strip()) + "\n"
+        engine.append(("Inline CSS", "/* --- extra_css (user) --- */\n" + job.css.extra_css.strip()))
+    return foundation, engine
 
 
 def css_summary(job: Job, style: Style, geom: Geometry) -> list[tuple[str, str]]:
