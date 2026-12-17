@@ -205,6 +205,9 @@ class ContentSpec:
 
     # ---- code --------------------------------------------------------------
     code_bg: str = ""                   # --mdp-code-bg
+    code_ink: str = ""                  # --mdp-code-ink: code block text colour
+    link_color: str = ""                # --mdp-link-color: links and cross references
+    hr_color: str = ""                  # --mdp-hr-color: thematic break rule
     code_border: str = "style"          # style|none|left|full
     highlight: bool = True              # syntax colour in fenced code blocks (needs pygments)
     highlight_theme: str = "auto"       # auto | a Pygments style name (inline colours)
@@ -227,6 +230,7 @@ class ContentSpec:
     # ---- boxes around blocks (quotes, figures, rules) ----------------------
     quote_pad_mm: float | None = 0.8    # --mdp-quote-pad, all sides
     quote_pad: str = ""                 # --mdp-quote-pad, "T,R,B,L" in mm (wins)
+    quote_bg: str = ""                  # --mdp-quote-bg: block quote background
     block_gap_mm: float | None = 0.9    # --mdp-block-gap: space around a block
 
     # ---- document ----------------------------------------------------------
@@ -325,7 +329,7 @@ class Job:
     open_after: bool = False
     combine: bool = False                 # build all inputs as ONE document
     keep_html: bool = False
-    renderer: str = "auto"              # dense|vivliostyle|auto|chromium|weasyprint
+    renderer: str = "auto"              # vivliostyle|auto|chromium|weasyprint
     calibration_printer: str = ""
     calibration_x_mm: float = 0.0
     calibration_y_mm: float = 0.0

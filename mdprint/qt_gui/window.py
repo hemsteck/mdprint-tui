@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 
 from PySide6.QtCore import QSettings, Qt, QTimer, Slot
-from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
+from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtPrintSupport import QPrinterInfo
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -27,23 +27,31 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import impose, pipeline, presets, printout, swatch
-from ..cache import cache_dir
+from .. import impose, pipeline, printout
 from ..desktop_state import revision, stamps_current
 from ..geometry import LayoutError
-from ..spec import Job
-from . import budget, calibration, recipes, span_editor, style_tools
+from . import budget, calibration
+from .file_tools import FileActionsMixin
 from .preflight_panel import PreflightPanel
 from .preview import PdfPane, ProofPair, SheetMap
 from .print_dialog import PrintConfirmation
 from .settings import SettingsPanel
-from .work import Finished, Request, Worker, canonical, density_options, draft, full_proof, geometry_for
+from .work import (
+    Finished,
+    Request,
+    Worker,
+    canonical,
+    density_options,
+    draft,
+    full_proof,
+    geometry_for,
+)
 
 MARKDOWN_FILTER = "Documents (*.md *.markdown *.mdown *.mkd *.txt);;All files (*)"
 EXCLUSIVE_WORK = frozenset({"build", "print", "density", "budget"})
 
 
-class MainWindow(QMainWindow):
+class MainWindow(FileActionsMixin, QMainWindow):
     def __init__(self, job):
         super().__init__()
         self.setWindowTitle("mdprint")
@@ -223,6 +231,15 @@ class MainWindow(QMainWindow):
         self.rebuild = build_menu.addAction("Rebuild & preview", lambda: self._start_build())
         file_menu.addAction("Printer calibration…", self.configure_calibration)
         file_menu.addAction("Print recipes…", self.choose_recipe)
+        file_menu.addAction("Recent jobs…", self.open_recent_job)
+        file_menu.addAction("Open current proof PDF", self.open_current_pdf)
+        file_menu.addAction("Export sheet map SVG…", self.export_map_svg)
+        file_menu.addAction("Export rebuild bundle…", self.export_bundle)
+        file_menu.addSeparator()
+        file_menu.addAction("Rename preset…", self.rename_preset)
+        file_menu.addAction("Delete preset…", self.delete_preset)
+        file_menu.addAction("Import presets…", self.import_presets)
+        file_menu.addAction("Export presets…", self.export_presets)
         self.rebuild.setShortcut(QKeySequence("Ctrl+Shift+B"))
         self.build_all = build_menu.addAction("Build all separate PDFs", lambda: self._start_build(all_files=True))
         self.density = build_menu.addAction("Compare column counts…", self.compare_density)
@@ -246,96 +263,6 @@ class MainWindow(QMainWindow):
         show_panels = not (self.show_documents.isChecked() or self.show_settings.isChecked())
         self.show_documents.setChecked(show_panels)
         self.show_settings.setChecked(show_panels)
-
-    def edit_markdown_span(self):
-        item = self.items.currentItem()
-        if item and span_editor.edit(self, item.toolTip()):
-            self._report("Saved span in Markdown")
-            self.refresh()
-
-    def export_style(self):
-        if self.settings.errors:
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "Export portable style", "mdprint-style.zip", "ZIP (*.zip)")
-        if path:
-            try:
-                output = presets.export_style_archive(self.job, path)
-            except (OSError, ValueError, KeyError) as error:
-                QMessageBox.warning(self, "Could not export style", str(error))
-                return
-            self._report(f"Exported style · {output.name}")
-
-    def choose_style(self):
-        try:
-            dialog = style_tools.StyleGallery(self, self.job)
-        except (OSError, ValueError, KeyError) as error:
-            QMessageBox.warning(self, "Style catalogue unavailable", str(error))
-            return
-        dialog.preview_requested.connect(lambda style: self._render_style_sample(dialog, style))
-        try:
-            if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected():
-                self.settings.rows["css.style_id"].control.setText(dialog.selected().id)
-        finally:
-            self.style_sample_cancel.set()
-            self.style_sample_request = None
-            dialog.proof.open(None)
-            dialog.deleteLater()
-
-    def _render_style_sample(self, dialog, style):
-        self.style_sample_cancel.set()
-        cancel = self.style_sample_cancel = Event()
-        request = object()
-        self.style_sample_request = request, dialog, style.id
-        job = Job.from_dict(self.job.to_dict())
-        job.css.style_id = style.id
-        source = self.source()
-        directory = cache_dir() / "style-gallery"
-
-        def render_sample(_):
-            path = Path(source) if source else swatch.sample_path(directory)
-            return pipeline.render_first_page(job, path, style=style, char_limit=9000,
-                                              cache_dir=directory, cancelled=cancel.is_set)
-
-        self.worker.start("style-sample", request, render_sample)
-
-    def choose_font(self):
-        dialog = style_tools.FontBrowser(self, self.job)
-        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected():
-            self.settings.rows[dialog.role.currentData()].control.setText(dialog.selected().stack)
-
-    def configure_calibration(self):
-        dialog = calibration.CalibrationDialog(self, self.job, self.preferences)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            try:
-                job = dialog.updated_job()
-            except ValueError as error:
-                QMessageBox.warning(self, "Printer calibration", str(error))
-                return
-            self.settings.bind_job(job)
-            self.refresh()
-
-    def choose_recipe(self):
-        if self.settings.errors:
-            self._report("Correct highlighted settings before applying a print recipe.")
-            return
-        try:
-            dialog = recipes.RecipeDialog(self, self.job, self.preferences, self.settings.locks,
-                                          self.settings.applied)
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            QMessageBox.warning(self, "Could not open print recipes", str(error))
-            return
-        try:
-            if dialog.exec() == QDialog.DialogCode.Accepted:
-                recipe = dialog.applied_recipe
-                self.settings.applied.update(format=recipe.style, output=recipe.imposition)
-                self.settings.bind_job(dialog.updated_job)
-                for group, name in self.settings.applied.items():
-                    self.settings.pickers[group].setCurrentText(name)
-                self.refresh()
-                self._report(f"Applied {recipe.style} · {recipe.imposition} · "
-                             f"{recipe.printer or 'System default printer'}")
-        finally:
-            dialog.deleteLater()
 
     def _set_scope(self):
         separate_or_combined = bool(self.scope.currentData())
@@ -393,46 +320,6 @@ class MainWindow(QMainWindow):
     def dropEvent(self, event):
         self.add_paths(url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile())
         event.acceptProposedAction()
-
-    def open_job(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Open job", filter="mdprint job (*.json)")
-        if not path:
-            return
-        try:
-            job = Job.load(path)
-        except (OSError, ValueError, TypeError) as error:
-            QMessageBox.warning(self, "Could not open job", str(error))
-            return
-        job.inputs = [canonical(item) for item in job.inputs]
-        self.settings.applied.clear()
-        self.settings.bind_job(job)
-        self._sync_inputs()
-        self.refresh()
-
-    def save_job(self):
-        if self.settings.errors:
-            self._report("Correct highlighted settings before saving.")
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "Save job", "mdprint.job.json", "mdprint job (*.json)")
-        if path:
-            try:
-                self.job.save(path)
-            except OSError as error:
-                self._report(str(error))
-            else:
-                self._report(f"Saved {Path(path).name}")
-
-    def open_output(self):
-        from PySide6.QtCore import QUrl
-        folder = Path(self.job.output_dir or (Path(self.source()).parent if self.source() else "."))
-        if folder.is_dir():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder.resolve())))
-        else:
-            self._report("The output folder will be created during the build.")
-
-    def _report(self, text):
-        self.status.setText(text)
-        self.log.appendPlainText(text)
 
     def _poll(self):
         source = self.source()
@@ -531,7 +418,7 @@ class MainWindow(QMainWindow):
         self.build_button.setEnabled(not blocked)
         self.rebuild.setEnabled(not blocked)
         self.build_all.setEnabled(not blocked and not self.job.combine and len(self.job.inputs) > 1)
-        self.density.setEnabled(not blocked and self.job.renderer == "dense")
+        self.density.setEnabled(not blocked)
         self.budget.setEnabled(not blocked and paired)
         self.print_button.setEnabled(not blocked)
         self.preview.setTabEnabled(1, bool(self.reader.path) or not current)

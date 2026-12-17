@@ -1,4 +1,6 @@
 """CSS variable and stylesheet diagnostics for the desktop workspace."""
+from functools import lru_cache
+
 import tinycss2 as css
 
 from .. import cssbuild
@@ -9,7 +11,9 @@ PAGE_GEOMETRY = {"size", "page-orientation", "bleed", "marks"}
 RULE_GROUPS = {"media", "supports", "layer", "container", "scope", "starting-style"}
 
 
+@lru_cache(maxsize=64)
 def rules(text):
+    """Parse a stylesheet once per text (the workspace refreshes on each edit)."""
     return css.parse_stylesheet(text, skip_comments=True, skip_whitespace=True)
 
 

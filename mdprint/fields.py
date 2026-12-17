@@ -208,8 +208,8 @@ FIELDS: tuple[Field, ...] = (
          "empty = next to the input file"),
     _out("name_suffix", "Name suffix", "text", (),
          "appended to every file name"),
-    _out("renderer", "PDF renderer", "enum", ("dense", "vivliostyle", "auto", "chromium", "weasyprint"),
-         "Dense measures and packs columns; auto uses Edge/Chrome with a WeasyPrint fallback"),
+    _out("renderer", "PDF renderer", "enum", ("vivliostyle", "auto", "chromium", "weasyprint"),
+         "auto uses Edge/Chrome with a WeasyPrint fallback"),
     _out("open_after", "Open the PDF after building", "bool", (),
          "open the finished PDF in the system viewer as soon as the build ends"),
     _out("combine", "Combine files", "bool", (),
@@ -405,6 +405,8 @@ FIELDS: tuple[Field, ...] = (
             integral=True),
     _color("content.code_bg", "Code background", "Code",
            "empty = the style's value; transparent for none"),
+    _color("content.code_ink", "Code text", "Code",
+           "text colour inside fenced and inline code; empty = the style's value"),
     _fmt("content.code_border", "Code border", "Code", "enum", BORDER_CHOICES,
          "style = what the style defines · none · left bar · full frame"),
     _slider("content.code_pad_mm", "Code padding (mm)", "Code", 0, 4, 0.01, 0.8,
@@ -488,6 +490,8 @@ FIELDS: tuple[Field, ...] = (
     _fmt("content.quote_pad", "Padding T,R,B,L", "Quotes & figures", "text", (),
          "four values, comma or space separated (top,right,bottom,left); one value = all "
          "sides, two = vertical,horizontal — this beats the uniform padding above"),
+    _color("content.quote_bg", "Quote background", "Quotes & figures",
+           "background tint of a block quote; empty = the style's value"),
     _fmt("content.figure_captions", "Figure captions", "Quotes & figures", "bool", (),
          "an image with alt text becomes a captioned figure (its alt text is the caption; "
          "a title in the link wins)"),
@@ -500,6 +504,10 @@ FIELDS: tuple[Field, ...] = (
            "captions, page numbers, meta text"),
     _color("content.rule_color", "Rules & hairlines", "Colour",
            "the colour of generic rules (table cell borders keep their own)"),
+    _color("content.link_color", "Link colour", "Colour",
+           "colours links and cross references; empty = the style's value"),
+    _color("content.hr_color", "Horizontal rule", "Colour",
+           "colour of the thematic break (---) line; empty = the style's value"),
 
     # --------------------------------------------------- format · Scaling
     _fmt("content.scale_mode", "Scaling", "Scaling", "enum", ("auto", "manual", "none"),
@@ -571,6 +579,94 @@ FIELDS: tuple[Field, ...] = (
     _fmt("css.disable_style_css", "Disable style CSS", "CSS", "bool", (),
          "drops the selected style, keeping the base and your overrides"),
 )
+
+#: CSS variables a field feeds.  Keep this in step with ``cssbuild.override_vars``:
+#: the variables inspector uses it for the Setting column and for jumping from a
+#: variable back to the control that owns it.  A field may own several variables
+#: (the column-rule choice drives width, style and colour together).
+FIELD_VARS: dict[str, tuple[str, ...]] = {
+    "content.body_font": ("--mdp-body-font",),
+    "content.mono_font": ("--mdp-mono-font",),
+    "content.font_features": ("--mdp-font-features",),
+    "content.letter_spacing": ("--mdp-letter-spacing",),
+    "content.small_caps": ("--mdp-small-caps",),
+    "content.justify": ("--mdp-text-align",),
+    "content.hyphenate": ("--mdp-hyphens",),
+    "content.heading_font": ("--mdp-heading-font",),
+    "content.heading_transform": ("--mdp-heading-transform",),
+    "content.ink_color": ("--mdp-ink",),
+    "content.muted_color": ("--mdp-ink-2",),
+    "content.accent_color": ("--mdp-accent",),
+    "content.rule_color": ("--mdp-rule",),
+    "content.link_color": ("--mdp-link-color",),
+    "content.hr_color": ("--mdp-hr-color",),
+    "content.heading_color": ("--mdp-heading-color",),
+    "content.marker_color": ("--mdp-marker-color",),
+    "content.code_bg": ("--mdp-code-bg",),
+    "content.code_ink": ("--mdp-code-ink",),
+    "content.quote_bg": ("--mdp-quote-bg",),
+    "content.head_bg": ("--mdp-head-bg",),
+    "content.measure": ("--mdp-measure",),
+    "content.list_marker": ("--mdp-marker-char",),
+    "content.first_line_indent_mm": ("--mdp-first-indent",),
+    "content.list_scale": ("--mdp-list-size",),
+    "content.column_rule": ("--mdp-column-rule-width", "--mdp-column-rule-style",
+                            "--mdp-column-rule-color"),
+    "content.table_rules": ("--mdp-table-rule-h", "--mdp-table-rule-v"),
+    "content.table_spacing": ("--mdp-table-spacing",),
+    "content.table_layout": ("--mdp-table-layout",),
+    "content.table_banding": ("--mdp-row-stripe",),
+    "content.keep_tables_together": ("--mdp-table-break",),
+    "content.keep_headings_with_next": ("--mdp-keep-heading",),
+    "content.keep_figures_together": ("--mdp-keep-figure",),
+    "content.keep_quotes_together": ("--mdp-keep-quote",),
+    "content.keep_lists_together": ("--mdp-keep-list",),
+    "content.footnote_numbers": ("--mdp-footnote-numbers",),
+    "content.footnote_separator": ("--mdp-footnote-sep",),
+    "content.dl_style": ("--mdp-dl-display", "--mdp-dl-item-display"),
+    "content.code_border": ("--mdp-code-border", "--mdp-code-border-left"),
+    "content.text_direction": ("--mdp-text-align",),
+    "content.column_gap_mm": ("--mdp-column-gap",),
+    "content.columns": ("--mdp-columns",),
+    "content.margin_mm": ("--mdp-margin-t", "--mdp-margin-r",
+                          "--mdp-margin-b", "--mdp-margin-l"),
+    "content.block_gap_mm": ("--mdp-block-gap",),
+    "content.para_gap_mm": ("--mdp-para-gap",),
+    "content.heading_gap_mm": ("--mdp-heading-gap-above",),
+    "content.heading_gap_below_mm": ("--mdp-heading-gap-below",),
+    "content.list_indent_mm": ("--mdp-list-indent",),
+    "content.list_step_mm": ("--mdp-list-step",),
+    "content.list_item_gap_mm": ("--mdp-item-gap",),
+    "content.body_size_pt": ("--mdp-body-size",),
+    "content.leading": ("--mdp-leading",),
+    "content.weight": ("--mdp-body-weight",),
+    "content.heading_weight": ("--mdp-heading-weight",),
+    "content.heading_leading": ("--mdp-heading-leading",),
+    "content.code_pad_mm": ("--mdp-code-pad",),
+    "content.cell_pad_mm": ("--mdp-cell-pad",),
+    "content.quote_pad_mm": ("--mdp-quote-pad",),
+    "content.image_scale": ("--mdp-img-scale",),
+    "content.tab_size": ("--mdp-tab-size",),
+    "content.widows": ("--mdp-widows",),
+    "content.orphans": ("--mdp-orphans",),
+}
+#: Reverse index: CSS variable → the field label shown in the variables inspector.
+VARIABLE_FIELDS: dict[str, Field] = {}
+for _field in FIELDS:
+    for _name in FIELD_VARS.get(_field.key, ()):
+        VARIABLE_FIELDS.setdefault(_name, _field)
+
+
+def label_for_var(name: str) -> str:
+    """Human setting label for a CSS variable; empty for computed variables."""
+    field = VARIABLE_FIELDS.get(name)
+    return field.label if field is not None else ""
+
+
+def field_for_var(name: str) -> Field | None:
+    """The control that owns a CSS variable, or None for derived/base-only vars."""
+    return VARIABLE_FIELDS.get(name)
+
 
 FIELDS_BY_KEY = {f.key: f for f in FIELDS}
 SECTION_GROUP = {name: "output" for name in SECTIONS_OUTPUT}

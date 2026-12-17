@@ -1,6 +1,6 @@
 # Style and CSS in mdprint Qt
 
-Qt is the desktop interface. **Dense** is mdprint’s built-in PDF renderer. It measures and places blocks in explicit columns, including tables that span two or three columns. New Qt jobs use Dense. Select **Output → PDF renderer → Vivliostyle**, **Chromium**, or **WeasyPrint** for the stylesheet-based rendering path. **Auto** chooses an available CSS renderer. [Qt defaults](../mdprint/qt_gui/app.py) · [Typesetting paths](../mdprint/typesetting.py)
+Qt is the desktop interface. Every job uses the stylesheet rendering path: **Auto** chooses an available CSS renderer, **Chromium** and **WeasyPrint** are explicit choices, and **Vivliostyle** adds measured multi-column flow with wide-table spans. The former Dense renderer was removed so style, CSS and variable controls always reach the proof. [Qt defaults](../mdprint/qt_gui/app.py) · [Typesetting paths](../mdprint/typesetting.py)
 
 ## What Qt exposes today
 
@@ -35,7 +35,7 @@ Keys in the table use the `content.` prefix unless a full key is shown. The CSS 
 | **Document** | caption_numbers, title_block, frontmatter_mode, toc, toc_title, toc_page_numbers, footnotes, markdown_flavor, markdown_comments, markdown_embeds, footnote_marker, doc_lang, smart_quotes. named_blocks and sidenotes affect the markup. footnote_numbers affects inline references. The shared PDF stage applies sheet.page_numbers, sheet.page_labels, sheet.running_head, sheet.running_head_position, sheet.running_head_rule, sheet.page_offset, and sheet.watermark. | sidenote_side, footnote_separator, footnote list numbering, the margin placement of sidenotes, and custom presentation of named blocks and the contents list. |
 | **CSS and job paths** | css.style_dir chooses the catalogue. vault_dir is used by Markdown embed resolution. | css.font_dir, css.extra_css_file, css.extra_css, css.disable_base_css, css.disable_style_css, and the two variable maps css.variables and content.variables. |
 
-I tested the generated renderer input. With geometry fixed, changes to font stacks, raw CSS, a variable override, balancing, highlighting, and the selected style left Dense input identical. Type-size changes affected it. The CSS path included the test declarations in its stylesheet. [Dense settings](../mdprint/dense_content.py) · [Block placement](../mdprint/dense.py) · [Geometry](../mdprint/geometry.py) · [Markdown processing](../mdprint/mdrender.py) · [PDF finishing](../mdprint/pipeline.py)
+The generated renderer input includes font stacks, raw CSS, variable overrides, balancing, highlighting and the selected style; the assembled stylesheet and effective-variable table show the result. [Variables inspector](../mdprint/qt_gui/css_workspace.py) · [CSS inspection](../mdprint/qt_gui/css_inspection.py) · [Geometry](../mdprint/geometry.py) · [Markdown processing](../mdprint/mdrender.py) · [PDF finishing](../mdprint/pipeline.py)
 
 ## Verified on a combined Vivliostyle packet
 

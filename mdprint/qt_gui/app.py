@@ -44,7 +44,6 @@ def run(inputs=None, job_path=None, style_dir=None, theme_name=None):
     """Launch a Qt window from the local CLI with optional inputs or a saved job."""
     job = Job.load(job_path) if job_path else presets.default_job()
     if not job_path:
-        job.renderer = "dense"
         job.combine = True
         job.sheet.reader_pdf = False
     job.inputs = list(dict.fromkeys(str(Path(path).expanduser().resolve())

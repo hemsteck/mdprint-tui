@@ -143,7 +143,7 @@ def render_pdf(source: Path, target: Path, *, browser=None, timeout=420, cancell
 
 def inspect_content(html: str, path: Path) -> list[tuple[int | None, str]]:
     """Report likely loss using page boxes, tagged table rows, and text coverage."""
-    from .dense_content import DocumentParser, elements
+    from .measure import DocumentParser, elements
 
     def letters(text):
         return Counter(letter for letter in unicodedata.normalize("NFKC", text).casefold() if letter.isalnum())

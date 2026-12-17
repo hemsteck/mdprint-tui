@@ -159,7 +159,7 @@ class TestQtWorkbench(unittest.TestCase):
 
     def test_density_comparison_measures_and_applies_selected_columns(self):
         window = self.window
-        window.settings.rows["renderer"].control.setCurrentText("dense")
+        window.settings.rows["renderer"].control.setCurrentText("auto")
         window.settings.rows["sheet.cover_page"].control.setChecked(True)
         with patch("mdprint.qt_gui.window.QInputDialog.getItem") as choose:
             def choose_five(_parent, _title, _label, options, current, editable):
@@ -439,7 +439,7 @@ class TestQtWorkbench(unittest.TestCase):
 
         with patch.object(recipes.RecipeDialog, "exec", new=reopen):
             window.choose_recipe()
-        self.assertEqual(window.job.inputs, [str(self.source)])
+        self.assertEqual(window.job.inputs, [canonical(self.source)])
         self.assertEqual(window.job.sheet.paper, "A5")
         self.assertEqual(window.job.content.body_size_pt, 9.0)
         self.assertEqual(window.job.content.leading, leading)
@@ -536,3 +536,91 @@ class TestQtWorkbench(unittest.TestCase):
         previous.zoom.setCurrentIndex(3)
         self.assertEqual(current.view.zoomFactor(), 1.5)
         dialog.deleteLater()
+
+    def test_css_workspace_extended_inspector_labels_filters_and_override_removal(self):
+        from mdprint import cssbuild
+        from mdprint.qt_gui.css_workspace import CssWorkspace
+
+        job = presets.default_job()
+        job.content.link_color = "#123456"
+        job.content.quote_bg = "#f4f1e8"
+        values = cssbuild.override_vars(job, __import__("mdprint").styles.get_style(None),
+                                        __import__("mdprint").geometry.resolve(
+                                            job, __import__("mdprint").styles.get_style(None)))
+        self.assertEqual(values["--mdp-link-color"], "#123456")
+        self.assertEqual(values["--mdp-quote-bg"], "#f4f1e8")
+        job.css.variables = {"--mdp-custom-test": "7mm"}
+        workspace = CssWorkspace(self.window, job)
+        self.addCleanup(workspace.deleteLater)
+        table = workspace.effective
+
+        def row_for(name):
+            for row in range(table.rowCount()):
+                if table.item(row, 0).text() == name:
+                    return row
+            return -1
+
+        body = row_for("--mdp-body-font")
+        self.assertGreaterEqual(body, 0)
+        self.assertEqual(table.item(body, 1).text(), "Font family")
+        quote = row_for("--mdp-quote-bg")
+        self.assertGreaterEqual(quote, 0)
+        self.assertEqual(table.item(quote, 1).text(), "Quote background")
+        custom = row_for("--mdp-custom-test")
+        self.assertGreaterEqual(custom, 0)
+        self.assertEqual(table.item(custom, 3).text(), "CSS overrides")
+        workspace.source_filter.setCurrentText("CSS overrides")
+        self.assertFalse(table.isRowHidden(custom))
+        self.assertTrue(table.isRowHidden(body))
+        self.assertIn("shown", workspace.count.text())
+        workspace.source_filter.setCurrentText("All sources")
+        table.selectRow(custom)
+        workspace.remove_override()
+        self.assertNotIn("--mdp-custom-test", workspace.overrides.values())
+
+    def test_export_sheet_map_svg_and_rebuild_bundle(self):
+        import zipfile
+        from unittest.mock import patch
+
+        window = self.window
+        svg = self.root / "map.svg"
+        with patch("mdprint.qt_gui.window.QFileDialog.getSaveFileName", return_value=(str(svg), "")):
+            window.export_map_svg()
+        self.assertTrue(svg.is_file())
+        self.assertIn("<svg", svg.read_text(encoding="utf-8")[:200])
+
+        self.fake_build()
+        bundle = self.root / "bundle.zip"
+        with patch("mdprint.qt_gui.window.QFileDialog.getSaveFileName", return_value=(str(bundle), "")):
+            window.export_bundle()
+        self.assertTrue(bundle.is_file())
+        with zipfile.ZipFile(bundle) as archive:
+            self.assertIn("job.json", archive.namelist())
+            self.assertIn("README.txt", archive.namelist())
+        self.assertIn("Saved rebuild bundle", window.status.text())
+
+    def test_recent_jobs_and_preset_management_actions(self):
+        from unittest.mock import patch
+
+        window = self.window
+        job_path = self.root / "saved.job.json"
+        with patch("mdprint.qt_gui.window.QFileDialog.getSaveFileName", return_value=(str(job_path), "")):
+            window.save_job()
+        self.assertIn(canonical(job_path), window.preferences.value("recent_jobs"))
+        recent = window._recent_jobs()
+        option = Path(recent[0]).name + " — " + recent[0]
+        with patch("mdprint.qt_gui.window.QInputDialog.getItem", return_value=(option, True)):
+            window.open_recent_job()
+        self.assertTrue(job_path.is_file())
+
+        presets.save_preset("my-look", window.job, kind="format")
+        window.settings.refresh_catalog()
+        with patch("mdprint.qt_gui.window.QInputDialog.getItem", return_value=("my-look", True)), \
+                patch("mdprint.qt_gui.window.QInputDialog.getText", return_value=("my-look-2", True)):
+            window.rename_preset()
+        self.assertIn("my-look-2", presets.all_presets())
+        with patch("mdprint.qt_gui.window.QInputDialog.getItem", return_value=("my-look-2", True)), \
+                patch("mdprint.qt_gui.window.QMessageBox.question",
+                      return_value=__import__("PySide6.QtWidgets", fromlist=["QMessageBox"]).QMessageBox.StandardButton.Yes):
+            window.delete_preset()
+        self.assertNotIn("my-look-2", presets.all_presets())

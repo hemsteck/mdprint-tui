@@ -4,6 +4,19 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- Removed the built-in Dense renderer (`mdprint/dense.py`); every job now uses the
+  stylesheet renderers (Chromium/Edge, WeasyPrint fallback, Vivliostyle). Style, CSS
+  variable and colour controls always reach the proof. Measurement helpers shared with
+  the Vivliostyle flow planner live in `mdprint/measure.py`.
+- CSS workspace inspector: wider setting-label coverage via `fields.FIELD_VARS`
+  (font, colour, rule, padding, keep and marker variables), source filter, visible-row
+  count, copy variable / copy visible declarations as CSS, remove-override action,
+  preserved selection/sort and cached stylesheet parsing.
+- New colour controls: Link colour, Code text, Quote background and Horizontal rule
+  (`--mdp-link-color`, `--mdp-code-ink`, `--mdp-quote-bg`, `--mdp-hr-color`).
+- Qt File menu additions: Recent jobs, Open current proof PDF, Export sheet map SVG,
+  Export rebuild bundle, Rename/Delete/Import/Export presets.
+
 - Running `mdprint` opens the desktop window. Use `mdprint --help` for command help.
 - Removed the Textual terminal interface. The CLI and optional HTTP service remain available.
 - Desktop builds use the same file-combining logic as scripted builds. Preview page counts

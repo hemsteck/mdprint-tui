@@ -5,33 +5,15 @@ from . import presets as store
 from .geometry import resolve as resolve_geometry
 from .styles import get_style
 
-_DENSE_NOTES = {
-    "content.column_rule": "Dense leaves column gutters unruled.",
-    "content.heading_gap_mm": "Dense applies this spacing below headings.",
-    "content.table_caption": "Dense supports captions above the table and hiding them.",
-    "content.code_wrap": "Dense always wraps long code lines.",
-    "content.code_autofit": "Dense wraps code at its configured type size.",
-}
-_DENSE_STYLESHEET_FIELDS = frozenset({
-    "content.body_font", "content.heading_font", "content.mono_font",
-    "content.ink_color", "content.heading_color", "content.accent_color",
-    "content.highlight", "content.highlight_theme", "content.table_banding",
-    "css.font_dir", "css.extra_css", "css.extra_css_file", "css.disable_base_css", "css.disable_style_css",
-})
-
 
 def renderer_note(renderer, key):
     """Describe the engine-dependent behavior of controls with known differences."""
-    if key == "content.wide_table_flow" and renderer not in {"dense", "vivliostyle"}:
-        return "Choose Dense or Vivliostyle to control the flow around wide tables."
+    if key == "content.wide_table_flow" and renderer != "vivliostyle":
+        return "Choose Vivliostyle to control the flow around wide tables."
     if key == "content.table_page_floats":
         return "Vivliostyle can float a compact, captioned table that spans multiple columns."
     if renderer == "vivliostyle" and key == "content.column_rule":
         return "Vivliostyle draws rules between prose columns. Table bands use their own layout."
-    if renderer == "dense":
-        if key in _DENSE_STYLESHEET_FIELDS:
-            return "This control applies when a CSS renderer is selected. Dense uses its built-in style."
-        return _DENSE_NOTES.get(key, "")
     return ""
 
 

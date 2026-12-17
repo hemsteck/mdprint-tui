@@ -104,7 +104,8 @@ class GroupingTest(unittest.TestCase):
         self.assertEqual(sorted(colours), sorted([
             "content.accent_color", "content.ink_color", "content.muted_color",
             "content.rule_color", "content.heading_color", "content.marker_color",
-            "content.code_bg", "content.head_bg"]))
+            "content.code_bg", "content.head_bg", "content.code_ink",
+        "content.link_color", "content.hr_color", "content.quote_bg"]))
         self.assertIn("Colour", F.SECTIONS_FORMAT)
 
     def test_no_code_hard_codes_a_section_name(self):

@@ -1,4 +1,4 @@
-"""Semantic blocks and width measurements for the dense typesetter."""
+"""Semantic blocks and width measurements shared by the flow planner."""
 from __future__ import annotations
 
 import json
@@ -49,7 +49,7 @@ class Settings:
                    content.wide_table_flow)
 
     def metadata(self):
-        return f'<meta name="mdprint-dense" content="{escape(json.dumps(asdict(self)), quote=True)}">'
+        return f'<meta name="mdprint-flow" content="{escape(json.dumps(asdict(self)), quote=True)}">'
 
     @property
     def column_width(self):
@@ -116,7 +116,7 @@ class DocumentParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = {key: value or "" for key, value in attrs}
-        if tag == "meta" and attrs.get("name") == "mdprint-dense":
+        if tag == "meta" and attrs.get("name") == "mdprint-flow":
             self.settings = Settings(**json.loads(attrs["content"]))
         elif tag == "base":
             self.base = attrs.get("href", "")
