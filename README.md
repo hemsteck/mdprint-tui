@@ -74,7 +74,9 @@ is also available for imposed jobs when their reading copy is only needed for pr
 
 New Qt jobs use the Dense renderer. It measures table cells before pagination and gives
 each table one, two, three, or all text columns. Prose can use the space alongside a wide
-table. Table headers repeat on continuations, and long code lines wrap within the column.
+table. When consecutive paragraphs and the start of the table fit on the current page,
+Dense balances that prose across the table's columns. Table headers repeat on continuations,
+and long code lines wrap within the column.
 **Build › Compare column counts** estimates reader pages and printed sheets for 3, 4,
 and 5 columns and lets you apply a count to the job.
 
@@ -84,6 +86,12 @@ renderer in Output for custom stylesheets, font stacks, or syntax colors.
 
 Choose **Vivliostyle** in Output for a CSS-based layout with measured table spans.
 Compact captioned tables can move to the foot of the same or following reading page.
+Following paragraphs can use the remaining columns beside an inline table, with a
+following heading kept with its opening block.
+In **Style**, set **Wide-table flow** to **prose-below** to keep following text beneath
+each wide table, or use **compact** to fill the space beside it. Both choices work in Dense and Vivliostyle.
+**View › Inspect text flow** shows the reading proof with column guides, text block outlines,
+numbered PDF text order, or gaps in text and image coverage. The overlays are for review.
 The style gallery renders a sample with the active renderer before you apply a style.
 Qt opens the reader and imposed sheets together and refreshes the full proof after
 edits pause. **Build › Compare layouts for a sheet budget** tries nearby column counts
@@ -99,6 +107,11 @@ finished piece independently of its stock. A booklet can end in a shorter signat
 Enable **Equal-sized signatures** when the last signature needs the same number of sheets.
 In labels mode, **First label position** skips used positions and **Label contents** selects
 repeated or one-per-page labels. These controls are also available through CLI `--set`.
+
+Use **File › Print recipes** to save and reuse a style preset, an imposition preset,
+and a printer profile together. Applying a recipe reads the current presets and
+calibration, honors pinned settings, and selects the printer for print confirmation.
+Use **Printer calibration** to update a named profile for future jobs.
 
 ## Output modes
 

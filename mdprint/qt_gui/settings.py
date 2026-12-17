@@ -44,7 +44,7 @@ COMMON = frozenset("""
 mode sheet.paper sheet.orientation sheet.pages_per_sheet sheet.duplex sheet.flip sheet.gap_mm
 sheet.trim_width_mm sheet.trim_height_mm sheet.fit
 sheet.guides sheet.bleed_mm sheet.crop_marks content.columns content.body_size_pt
-content.margin_mm css.style_id content.leading sheet.page_numbers sheet.running_head
+content.margin_mm css.style_id content.leading content.wide_table_flow sheet.page_numbers sheet.running_head
 output_dir renderer combine name_suffix sheet.reader_pdf
 """.split())
 MODE_SETTINGS = {

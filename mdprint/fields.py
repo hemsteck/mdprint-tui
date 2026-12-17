@@ -458,6 +458,9 @@ FIELDS: tuple[Field, ...] = (
          "\"Figure 1.\" / \"Table 3.\" in front of every caption — document counts through the "
          "whole file, section numbers by chapter (Figure 2.1); a caption ending in {#fig:name} "
          "or {#tbl:name} can then be referred to as @fig:name / @tbl:name"),
+    _fmt("content.wide_table_flow", "Wide-table flow", "Tables", "enum", ("compact", "prose-below"),
+         "Compact uses the free columns beside a table. Prose below starts following text "
+         "beneath the table across the reading width. Applies to Dense and Vivliostyle."),
     _fmt("content.table_page_floats", "Float short captioned tables", "Tables", "bool", (),
          "Vivliostyle can put a compact wide table at the foot of a nearby reading page"),
     _fmt("content.table_wrap", "Wrap text around tables", "Tables", "enum",

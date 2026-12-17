@@ -31,6 +31,7 @@ class Settings:
     heading_scale: float
     paragraph_gap: float
     heading_gap: float
+    wide_table_flow: str = "compact"
 
     @classmethod
     def from_job(cls, job, geom):
@@ -44,7 +45,8 @@ class Settings:
                    geom.content_columns, geom.column_gap_mm * PT_PER_MM, body,
                    max(2.0, body * 0.92 * content.table_scale), code, float(content.leading or 1.14),
                    content.headings_scale, paragraph_gap * PT_PER_MM if paragraph_gap is not None else 2,
-                   heading_gap * PT_PER_MM if heading_gap is not None else 2.8)
+                   heading_gap * PT_PER_MM if heading_gap is not None else 2.8,
+                   content.wide_table_flow)
 
     def metadata(self):
         return f'<meta name="mdprint-dense" content="{escape(json.dumps(asdict(self)), quote=True)}">'

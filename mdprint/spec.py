@@ -138,6 +138,7 @@ class ContentSpec:
     table_banding: str = "off"          # off|shade|accent — zebra rows
     table_spacing: str = ""             # extra margin AROUND tables, e.g. "1.5mm"
     table_wrap: str = "off"             # off|left|right — text flows around the table
+    wide_table_flow: str = "compact"    # compact|prose-below
     table_page_floats: bool = True      # allow compact captioned tables at the foot of a page
     toc: bool = False
     toc_page_numbers: bool = False      # page numbers in the TOC (needs extra renders)
@@ -399,6 +400,8 @@ class Job:
             raise ValueError(f"mode must be one of {MODES}")
         get_paper(self.sheet.paper)
         c = self.content
+        if c.wide_table_flow not in ("compact", "prose-below"):
+            raise ValueError("Wide-table flow must be compact or prose-below")
         if c.columns < 0 or c.columns > 12:
             raise ValueError("columns must be between 0 (style default) and 12")
         if self.sheet.orientation not in ORIENTATIONS:

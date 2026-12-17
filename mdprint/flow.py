@@ -38,6 +38,12 @@ main.mdp-fluid { column-count: 1; column-width: auto; }
 .mdp-fluid-band > div { grid-column: span var(--mdp-fluid-span); min-width: 0; }
 .mdp-fluid-band > div > table { width: 100%; }
 .mdp-fluid-band pre.mdp-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mdp-fluid-companion {
+  column-count: var(--mdp-fluid-span);
+  column-gap: var(--mdp-column-gap);
+  column-fill: balance;
+}
+.mdp-fluid-section { break-inside: avoid; }
 .mdp-fluid-keep { break-inside: avoid; }
 .mdp-fluid-float {
   float-reference: page;
@@ -82,8 +88,43 @@ def adjacent_blocks(children, index):
     return []
 
 
+def measure_table_height(rows, widths, font, size):
+    return sum(4 + size * 1.15 * max(
+        max(1, ceil(font.text_length(value.text(), fontsize=size) / max(1, width - 2 * PADDING)))
+        for value, width in zip(row, widths))
+        for row in rows)
+
+
+def measure_prose_height(block, settings, font):
+    heading = HEADING.fullmatch(block.tag)
+    size = settings.heading_size(block.tag) if heading else settings.body
+    gap = settings.heading_gap if heading else settings.paragraph_gap
+    lines = [item.text() for item in elements(block, {"li"})] if block.tag in {"ol", "ul"} else [block.text()]
+    width = max(1, settings.column_width - (12 if block.tag in {"ol", "ul"} else 0))
+    count = sum(max(1, ceil(font.text_length(line, fontsize=size) / width)) for line in lines)
+    return gap + size * settings.leading * count
+
+
+def adjacent_flow(children, index, slots, height, settings, font):
+    """Reserve consecutive prose groups up to the estimated free column area."""
+    contents, used = [], 0
+    available = min(height, settings.height - settings.margins[0] - settings.margins[2]) * slots
+    while following := adjacent_blocks(children, index + used):
+        occupied = sum(measure_prose_height(block, settings, font) for block in following)
+        if occupied > available:
+            break
+        fragment = "".join(map(markup, following))
+        if len(following) > 1:
+            fragment = f'<div class="mdp-fluid-section">{fragment}</div>'
+        contents.append(fragment)
+        used += len(following)
+        available -= occupied
+    return "".join(contents), used
+
+
 def plan_markup(html, job, geom, *, code_pt):
     settings = Settings.from_job(job, geom)
+    compact = job.content.wide_table_flow == "compact"
     font = fitz.Font("hebo")
     if settings.columns < 2:
         return html, []
@@ -104,8 +145,8 @@ def plan_markup(html, job, geom, *, code_pt):
                 groups.append('<div class="mdp-fluid-flow">' + "".join(map(markup, flow)) + "</div>")
                 flow.clear()
 
-        def cell(span, contents, keep=False):
-            klass = ' class="mdp-fluid-keep"' if keep else ""
+        def cell(span, contents, kind=""):
+            klass = f' class="{kind}"' if kind else ""
             return f'<div{klass} style="--mdp-fluid-span:{span}">{contents}</div>'
 
         while index < len(children):
@@ -125,6 +166,7 @@ def plan_markup(html, job, geom, *, code_pt):
                     continue
 
             span = 1
+            natural_span, height = 1, 0
             short_table = False
             captioned = False
             if tag == "table":
@@ -133,13 +175,9 @@ def plan_markup(html, job, geom, *, code_pt):
                 rows = table.headers + table.rows
                 if (rows and job.content.span_wide_tables and job.content.table_wrap == "off"
                         and max(map(len, rows)) >= job.content.span_min_table_cols):
-                    span, widths = table.choose_widths(settings, font)
-                    height = sum(
-                        4 + settings.table * 1.15 * max(
-                            max(1, ceil(font.text_length(value.text(), fontsize=settings.table) / (width - 2 * PADDING)))
-                            for value, width in zip(row, widths))
-                        for row in rows
-                    )
+                    natural_span, widths = table.choose_widths(settings, font)
+                    span = natural_span
+                    height = measure_table_height(rows, widths, font, settings.table)
                     short_table = height < (settings.height - settings.margins[0] - settings.margins[2]) / 3
             elif tag == "pre" or tag == "figure" and "mdp-code-figure" in item.attrs.get("class", "").split():
                 code = item if tag == "pre" else next(elements(item, {"pre"}), None)
@@ -163,7 +201,7 @@ def plan_markup(html, job, geom, *, code_pt):
                 continue
             follows_heading = bool(flow and isinstance(flow[-1], Element) and HEADING.fullmatch(flow[-1].tag))
             has_anchor = bool(flow and isinstance(flow[-1], Element) and flow[-1].tag == "p")
-            if short_table and captioned and has_anchor and job.content.table_page_floats:
+            if compact and short_table and captioned and has_anchor and job.content.table_page_floats:
                 width = span * settings.column_width + (span - 1) * settings.gap
                 mark_float(flow[-1], item, len(chosen))
                 flush()
@@ -173,12 +211,17 @@ def plan_markup(html, job, geom, *, code_pt):
             if follows_heading:
                 heading.append(flow.pop())
             flush()
-            band = cell(span, "".join(map(markup, heading + [item])), keep=short_table)
-            if tag == "table" and span < settings.columns:
-                following = adjacent_blocks(children, index)
-                if following:
-                    band += cell(settings.columns - span, "".join(map(markup, following)), keep=len(following) > 1)
-                    index += len(following)
+            band = cell(span, "".join(map(markup, heading + [item])), "mdp-fluid-keep" if short_table else "")
+            if compact and tag == "table" and span < settings.columns:
+                if rows and span != natural_span:
+                    track = span * settings.column_width + (span - 1) * settings.gap
+                    count = max(map(len, rows))
+                    height = measure_table_height(rows, [track / count] * count, font, settings.table)
+                slots = settings.columns - span
+                companion, consumed = adjacent_flow(children, index, slots, height, settings, font)
+                if consumed:
+                    band += cell(slots, companion, "mdp-fluid-companion")
+                    index += consumed
             groups.append(f'<div class="mdp-fluid-band">{band}</div>')
         flush()
         attrs = "".join(f' {name}="{escape(value, quote=True)}"' for name, value in main.attrs.items())

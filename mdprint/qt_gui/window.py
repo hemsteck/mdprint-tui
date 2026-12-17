@@ -32,7 +32,7 @@ from ..cache import cache_dir
 from ..desktop_state import revision, stamps_current
 from ..geometry import LayoutError
 from ..spec import Job
-from . import budget, calibration, span_editor, style_tools
+from . import budget, calibration, recipes, span_editor, style_tools
 from .preflight_panel import PreflightPanel
 from .preview import PdfPane, ProofPair, SheetMap
 from .print_dialog import PrintConfirmation
@@ -70,6 +70,7 @@ class MainWindow(QMainWindow):
         self.presented_source = ""
         self.last_revision = None
         self.plan_geometry = None
+        self.reader_geometry = None
         self.settings = SettingsPanel(job)
         self.settings.job_changed.connect(self.refresh)
         self.settings.title.connect(self._report)
@@ -220,6 +221,7 @@ class MainWindow(QMainWindow):
             menu.addAction(action)
         self.rebuild = build_menu.addAction("Rebuild & preview", lambda: self._start_build())
         file_menu.addAction("Printer calibration…", self.configure_calibration)
+        file_menu.addAction("Print recipes…", self.choose_recipe)
         self.rebuild.setShortcut(QKeySequence("Ctrl+Shift+B"))
         self.build_all = build_menu.addAction("Build all separate PDFs", lambda: self._start_build(all_files=True))
         self.density = build_menu.addAction("Compare column counts…", self.compare_density)
@@ -237,6 +239,7 @@ class MainWindow(QMainWindow):
         focus = view_menu.addAction("Toggle proof focus", self._toggle_proof_focus)
         focus.setShortcut(QKeySequence("F11"))
         view_menu.addAction("Sheet layout", lambda: self.preview.setCurrentWidget(self.map))
+        view_menu.addAction("Inspect text flow…", self.show_text_flow)
 
     def _toggle_proof_focus(self):
         show_panels = not (self.show_documents.isChecked() or self.show_settings.isChecked())
@@ -309,6 +312,29 @@ class MainWindow(QMainWindow):
                 return
             self.settings.bind_job(job)
             self.refresh()
+
+    def choose_recipe(self):
+        if self.settings.errors:
+            self._report("Correct highlighted settings before applying a print recipe.")
+            return
+        try:
+            dialog = recipes.RecipeDialog(self, self.job, self.preferences, self.settings.locks,
+                                          self.settings.applied)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            QMessageBox.warning(self, "Could not open print recipes", str(error))
+            return
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                recipe = dialog.applied_recipe
+                self.settings.applied.update(format=recipe.style, output=recipe.imposition)
+                self.settings.bind_job(dialog.updated_job)
+                for group, name in self.settings.applied.items():
+                    self.settings.pickers[group].setCurrentText(name)
+                self.refresh()
+                self._report(f"Applied {recipe.style} · {recipe.imposition} · "
+                             f"{recipe.printer or 'System default printer'}")
+        finally:
+            dialog.deleteLater()
 
     def _set_scope(self):
         separate_or_combined = bool(self.scope.currentData())
@@ -499,6 +525,7 @@ class MainWindow(QMainWindow):
         self._update_plan(current or automatic, source)
         if current or automatic:
             self.proof_pair.plan = self.map.plan
+            self.reader_geometry = self.plan_geometry
         blocked = not source or self.plan_geometry is None or bool(EXCLUSIVE_WORK & self.active)
         self.build_button.setEnabled(not blocked)
         self.rebuild.setEnabled(not blocked)
@@ -559,6 +586,8 @@ class MainWindow(QMainWindow):
         keep = source == self.presented_source
         self.sheet.open(sheet, keep_position=keep)
         self.reader.open(reader, keep_position=keep)
+        if not reader:
+            self.reader_geometry = None
         if self.job.renderer == "vivliostyle" or self.proof_pair.sheet.path:
             self.proof_pair.open(sheet, reader, keep_position=keep)
             if not sheet:
@@ -585,6 +614,24 @@ class MainWindow(QMainWindow):
                             page=self.sheet.nav.currentPage())
         dialog.exec()
         dialog.deleteLater()
+
+    def show_text_flow(self):
+        from ..pdfops import open_pdf
+        from .flow_preview import FlowPreview
+
+        pane = self.proof_pair.reader if self.preview.currentWidget() == self.proof_pair else self.reader
+        if not pane.path:
+            self._report("Refresh or build a reading proof to inspect text flow.")
+            return
+        try:
+            with open_pdf(pane.path) as pdf:
+                dialog = FlowPreview(self, pdf, self.reader_geometry, pane.nav.currentPage())
+                try:
+                    dialog.exec()
+                finally:
+                    dialog.deleteLater()
+        except (OSError, ValueError, RuntimeError) as error:
+            self._report(f"Could not inspect text flow · {error}")
 
     def compare_density(self):
         if not self.density.isEnabled() or self.settings.errors:
@@ -785,6 +832,7 @@ class MainWindow(QMainWindow):
                     if was_empty or not self.sheet.path:
                         self.sheet.status.setText("Build & preview to see the exact sheet PDF.")
                     self.reader.open(path, keep_position=not was_empty)
+                    self.reader_geometry = self.plan_geometry
                     if was_empty and self.preview.currentWidget() == self.sheet:
                         self.preview.setCurrentWidget(self.reader)
                     self.displayed_draft = self.draft_key

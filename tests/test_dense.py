@@ -77,3 +77,35 @@ class DensePdfTest(unittest.TestCase):
             self.assertEqual(sum(word[4].count("x") for word in words), 110)
             for word in words:
                 self.assertLessEqual(word[2], self.settings.margins[3] + self.settings.column_width)
+
+    def test_prose_balances_above_a_wide_table_without_reordering(self):
+        source = self.root / "balanced.md"
+        paragraphs = "\n\n".join(f"Observation {number} records the field values checked before the review."
+                                   for number in range(1, 7))
+        source.write_text(
+            "# Review\n\n" + paragraphs + "\n\n## Measurements\n\n"
+            "| Measurement identifier | Long description of expected observations |\n"
+            "| --- | --- |\n| Last value | Check the measured reading with the rest of the figures |\n\n"
+            "Continue with the review notes.\n",
+            encoding="utf-8",
+        )
+        result = pipeline.build_file(self.job, source, style=self.style)
+        self.assertEqual(result.stats["table_spans"], [2])
+        with fitz.open(result.print_pdf) as pdf:
+            page = pdf[0]
+            hits = [page.search_for(f"Observation {number}")[0] for number in range(1, 7)]
+            self.assertGreater(hits[-1].x0 - hits[0].x0, self.settings.column_width)
+            self.assertLess(abs(hits[0].y0 - hits[3].y0), 28)
+            heading = page.search_for("Measurements")[0]
+            data = page.search_for("Last value")[0]
+            self.assertGreater(heading.y0, max(hit.y0 for hit in hits))
+            self.assertGreater(data.y0, heading.y0)
+            body = page.get_text()
+            self.assertEqual(re.findall(r"Observation (\d)", body), list("123456"))
+            self.assertGreater(page.search_for("Continue with the review")[0].x0, data.x1)
+        self.job.content.wide_table_flow = "prose-below"
+        result = pipeline.build_file(self.job, source, style=self.style)
+        with fitz.open(result.print_pdf) as pdf:
+            page = pdf[0]
+            self.assertGreater(page.search_for("Continue with the review")[0].y0,
+                               page.search_for("Last value")[0].y1)

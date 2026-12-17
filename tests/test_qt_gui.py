@@ -391,6 +391,64 @@ class TestQtWorkbench(unittest.TestCase):
         dialog.copies.setValue(3)
         self.assertEqual(dialog.paper_use.text(), "6 sheets (2 per copy)")
 
+    def test_print_recipe_reopens_with_updated_presets_and_printer_profile(self):
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QDialog
+
+        from mdprint.qt_gui import calibration, recipes
+        from mdprint.qt_gui.print_dialog import PrintConfirmation
+
+        window = self.window
+        store = self.root / "recipes.ini"
+        window.preferences = QSettings(str(store), QSettings.Format.IniFormat)
+        style = presets.default_job()
+        style.content.body_size_pt, style.content.leading = 8.5, 1.5
+        imposition = presets.default_job()
+        imposition.sheet.paper = "A5"
+        presets.save_preset("Letterpress text", style, "format")
+        presets.save_preset("A5 stock", imposition, "output")
+        window.settings.locks.add("content.leading")
+        leading = window.job.content.leading
+        printer = "Offset room printer"
+        key = calibration.profile_key(printer)
+        window.preferences.setValue(f"{key}/name", printer)
+        window.preferences.setValue(f"{key}/x", 0.5)
+
+        dialog = recipes.RecipeDialog(window, window.job, window.preferences, window.settings.locks, {})
+        dialog.name.setText("Room proofs")
+        dialog.style.setCurrentText("Letterpress text")
+        dialog.imposition.setCurrentText("A5 stock")
+        dialog.printer.setCurrentText(printer)
+        dialog.save.click()
+        references = recipes.saved_recipes(window.preferences)
+        self.assertEqual(references["Room proofs"], recipes.Recipe("Letterpress text", "A5 stock", printer))
+        self.assertEqual(window.job.calibration_printer, "")
+        self.assertIn("Saved Room proofs", dialog.summary.text())
+        dialog.deleteLater()
+
+        style.content.body_size_pt = 9.0
+        presets.save_preset("Letterpress text", style, "format")
+        window.preferences = QSettings(str(store), QSettings.Format.IniFormat)
+        window.preferences.setValue(f"{key}/x", -0.75)
+
+        def reopen(saved_dialog):
+            saved_dialog.pick.setCurrentText("Room proofs")
+            saved_dialog.accept()
+            return saved_dialog.result()
+
+        with patch.object(recipes.RecipeDialog, "exec", new=reopen):
+            window.choose_recipe()
+        self.assertEqual(window.job.inputs, [str(self.source)])
+        self.assertEqual(window.job.sheet.paper, "A5")
+        self.assertEqual(window.job.content.body_size_pt, 9.0)
+        self.assertEqual(window.job.content.leading, leading)
+        self.assertEqual(window.job.calibration_x_mm, -0.75)
+        with patch.object(printout, "available", return_value={"sumatrapdf": False, "lp": True}):
+            confirmation = PrintConfirmation(window, self.pdf("recipe-proof", 1), window.job)
+        self.assertEqual(confirmation.values()[0], printer)
+        confirmation.reject()
+        self.assertEqual(confirmation.result(), QDialog.DialogCode.Rejected)
+
     def test_editing_another_document_keeps_the_selected_proof_current(self):
         window = self.window
         second = self.root / "other.md"
@@ -402,6 +460,46 @@ class TestQtWorkbench(unittest.TestCase):
         second.write_text("# An unrelated chapter changed\n")
         window._poll()
         self.assertIs(window._current(), proof)
+
+    def test_flow_preview_uses_the_reader_snapshot_and_never_changes_the_pdf(self):
+        import pymupdf as fitz
+
+        from mdprint.qt_gui.flow_preview import MODES, FlowPreview
+        from mdprint.qt_gui.work import geometry_for
+        from mdprint.units import PT_PER_MM
+
+        window = self.window
+        window.settings.rows["content.columns"].control.setText("4")
+        geometry = geometry_for(window.job)
+        path = self.root / "flow.pdf"
+        with fitz.open() as pdf:
+            for label in ("First proof page", "Second proof page"):
+                page = pdf.new_page(width=geometry.page_w_mm * PT_PER_MM, height=geometry.page_h_mm * PT_PER_MM)
+                page.insert_text((330, 40), label)
+                page.insert_text((28, 180), "Read this next.")
+            pdf.save(path)
+        original = path.read_bytes()
+        window.reader.open(path)
+        window.reader.jump(1)
+        window.reader_geometry = geometry
+
+        def inspect(dialog):
+            self.assertEqual(dialog.page.value(), 2)
+            self.assertEqual(len(dialog.canvas.columns), 4)
+            self.assertEqual(len(dialog.canvas.blocks), 2)
+            self.assertGreater(dialog.canvas.blocks[0].x0, dialog.canvas.blocks[1].x0)
+            self.assertTrue(dialog.canvas.gaps)
+            for label in MODES:
+                dialog.mode.setCurrentText(label)
+                self.assertEqual(dialog.canvas.mode, label)
+                self.assertFalse(dialog.canvas.grab().isNull())
+            dialog.page.setValue(1)
+            self.assertEqual(len(dialog.canvas.blocks), 2)
+
+        with patch.object(FlowPreview, "exec", new=inspect):
+            window.show_text_flow()
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(window.reader.nav.currentPage(), 1)
 
     def test_geometry_only_diagram_and_narrow_proof_pane(self):
         from PySide6.QtCore import Qt

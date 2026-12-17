@@ -178,3 +178,30 @@ class VivliostyleTest(unittest.TestCase):
                     self.assertEqual(len(pdf), 2)
                     self.assertTrue(pdf[int(keep)].search_for("Review heading"))
                     self.assertTrue(pdf[1].search_for("Review paragraph."))
+
+    @unittest.skipUnless(os.environ.get("MDPRINT_RUN_VIVLIOSTYLE_TESTS"), "requires a local Vivliostyle runtime")
+    def test_several_prose_blocks_use_free_tracks_alongside_a_table(self):
+        source = self.path / "side-prose.md"
+        rows = "\n".join(f"| Evidence {i:02} | Follow-up needed after review |" for i in range(1, 17))
+        prose = "\n\n".join(f"Review note {i} has one detail to check before approval." for i in range(1, 7))
+        source.write_text("# Review\n\n<!-- mdprint:span=2 -->\n\n| Item | Status |\n| --- | --- |\n"
+                          + rows + "\n\n## Next section\n\n" + prose + "\n", encoding="utf-8")
+        result = pipeline.build_file(self.job, source, style=self.style, outdir=self.path, log_build=False)
+        self.assertFalse(result.content_findings)
+        with fitz.open(result.print_pdf) as pdf:
+            self.assertEqual(len(pdf), 1)
+            page = pdf[0]
+            last_row = page.search_for("Evidence 16")[0]
+            start = page.search_for("Evidence 01")[0]
+            hits = [page.search_for(f"Review note {i}")[0] for i in range(1, 7)]
+            self.assertTrue(all(hit.x0 > start.x1 and hit.y0 < last_row.y0 for hit in hits))
+            self.assertGreater(hits[-1].x0 - hits[0].x0, 100)
+            self.assertEqual(re.findall(r"Review note (\d)", page.get_text()), list("123456"))
+        self.job.content.wide_table_flow = "prose-below"
+        result = pipeline.build_file(self.job, source, style=self.style, outdir=self.path, log_build=False)
+        self.assertFalse(result.content_findings)
+        with fitz.open(result.print_pdf) as pdf:
+            page = pdf[0]
+            row = page.search_for("Evidence 16")[0]
+            self.assertGreater(page.search_for("Review note 1")[0].y0, row.y1)
+            self.assertEqual(re.findall(r"Review note (\d)", page.get_text()), list("123456"))

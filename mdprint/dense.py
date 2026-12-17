@@ -126,6 +126,61 @@ class Composer:
         story.element_positions(collect)
         story.draw(self.device)
 
+    def paragraph_story(self, block):
+        if block.tag == "pre":
+            text = wrap_code(block.text(), self.width, self.mono, self.settings.code)
+            return self.story(f"<pre>{escape(text)}</pre>")
+        width = self.width - (15 if block.tag in {"ol", "ul"} else 4)
+        size = self.settings.heading_size(block.tag) if HEADING.fullmatch(block.tag) else self.settings.body
+        markup = block.markup(self.image_source, lambda text: wrap_words(text, width, self.font, size))
+        return self.story(markup)
+
+    def balance_before_table(self, items, layout, heading):
+        """Fit consecutive whole paragraphs above a wide table on this page."""
+        span = layout.span
+        start = self.col
+        if span < 2 or self.band or start + span > self.column_count or len(items) < 2:
+            return False
+        floors = self.floors[start:start + span]
+        floors[0] = max(floors[0], self.y)
+        room = self.bottom - layout.first_segment_height
+        if heading:
+            story = self.paragraph_story(heading)
+            more, used = story.place(fitz.Rect(0, 0, self.width, self.bottom - self.top))
+            if more:
+                return False
+            room -= used[3] + self.settings.heading_gap
+        if room <= max(floors):
+            return False
+        measured = []
+        for item in items:
+            story = self.paragraph_story(item)
+            more, used = story.place(fitz.Rect(0, 0, self.width, room - self.top))
+            if more:
+                return False
+            measured.append((story, used[3] + self.settings.paragraph_gap))
+        height = sum(height for _, height in measured)
+        goal = max(floors) + height / span
+        column, positions = 0, []
+        for index, (story, height) in enumerate(measured):
+            low = floors[column]
+            if index and column + 1 < span and low + height / 2 > goal:
+                column += 1
+                low = floors[column]
+            positions.append((column, low, story))
+            floors[column] = low + height
+        if not column or max(floors) > room:
+            return False
+        for column, low, story in positions:
+            self.col = start + column
+            x = self.x()
+            story.reset()
+            story.place(fitz.Rect(x, low, x + self.width, room))
+            self.draw(story)
+        self.floors[start:start + span] = floors
+        self.col, self.y = start, max(floors)
+        return True
+
     def paragraph(self, block, next_block, following_table=None):
         if block.tag == "hr":
             if self.y + 4 < self.limit:
@@ -136,14 +191,7 @@ class Composer:
                 self.y += 1
             return
         is_heading = HEADING.fullmatch(block.tag)
-        if block.tag == "pre":
-            text = wrap_code(block.text(), self.width, self.mono, self.settings.code)
-            markup = f"<pre>{escape(text)}</pre>"
-        else:
-            width = self.width - (15 if block.tag in {"ol", "ul"} else 4)
-            size = self.settings.heading_size(block.tag) if is_heading else self.settings.body
-            markup = block.markup(self.image_source, lambda text: wrap_words(text, width, self.font, size))
-        story = self.story(markup)
+        story = self.paragraph_story(block)
         previous_column = None
         heading_recorded = False
         reserve = self.settings.body * self.settings.leading * 1.6
@@ -279,17 +327,35 @@ class Composer:
                 else:
                     self.start_page()
                 continue
-            if span > 1 and self.col + span < self.column_count:
-                self.band = self.col, self.y
-                self.col += span
-                self.y, self.limit = self.floors[self.col], self.band[1]
+            if span > 1:
+                if self.settings.wide_table_flow == "prose-below":
+                    self.floors = [max(floor, self.y) for floor in self.floors]
+                elif self.col + span < self.column_count:
+                    self.band = self.col, self.y
+                    self.col += span
+                    self.y, self.limit = self.floors[self.col], self.band[1]
             return
 
     def render(self, items, target):
         self.start_page()
         prepared = None
+        index = prose_end = 0
         try:
-            for index, item in enumerate(items):
+            while index < len(items):
+                item = items[index]
+                if index >= prose_end and item.tag == "p":
+                    prose_end = index + 1
+                    while prose_end < len(items) and items[prose_end].tag == "p":
+                        prose_end += 1
+                    heading = (items[prose_end] if prose_end < len(items)
+                               and HEADING.fullmatch(items[prose_end].tag) else None)
+                    table_index = prose_end + bool(heading)
+                    if (not self.band and 2 <= prose_end - index <= 64
+                            and table_index < len(items) and items[table_index].tag == "table"):
+                        layout = self.measure_table(items[table_index])
+                        if layout and self.balance_before_table(items[index:prose_end], layout, heading):
+                            prepared, index = layout, prose_end
+                            continue
                 following = items[index + 1] if index + 1 < len(items) else None
                 if "mdp-break" in item.attrs.get("class", "").split():
                     if self.y != self.top or self.col:
@@ -299,10 +365,11 @@ class Composer:
                     prepared = None
                 else:
                     if HEADING.fullmatch(item.tag) and following and following.tag == "table":
-                        prepared = self.measure_table(following)
+                        prepared = prepared or self.measure_table(following)
                         if prepared:
                             self.align_table(prepared.span)
                     self.paragraph(item, following, prepared)
+                index += 1
         finally:
             self.writer.end_page()
             self.writer.close()

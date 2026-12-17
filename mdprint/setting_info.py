@@ -22,6 +22,8 @@ _DENSE_STYLESHEET_FIELDS = frozenset({
 
 def renderer_note(renderer, key):
     """Describe the engine-dependent behavior of controls with known differences."""
+    if key == "content.wide_table_flow" and renderer not in {"dense", "vivliostyle"}:
+        return "Choose Dense or Vivliostyle to control the flow around wide tables."
     if key == "content.table_page_floats":
         return "Vivliostyle can float a compact, captioned table that spans multiple columns."
     if renderer == "vivliostyle" and key == "content.column_rule":

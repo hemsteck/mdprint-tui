@@ -20,6 +20,25 @@ from ..paper import PT_PER_MM
 from .work import geometry_for
 
 
+def profile_key(printer):
+    return "calibration/" + sha256(printer.encode()).hexdigest()
+
+
+def profile_names(preferences):
+    return {str(preferences.value(key)) for key in preferences.allKeys()
+            if key.startswith("calibration/") and key.endswith("/name") and preferences.value(key)}
+
+
+def profile_offsets(preferences, printer):
+    key = profile_key(printer)
+    return tuple(preferences.value(f"{key}/{axis}", 0.0, type=float) for axis in ("x", "y"))
+
+
+def apply_profile(job, preferences, printer):
+    x, y = profile_offsets(preferences, printer) if printer else (0.0, 0.0)
+    return replace(job, calibration_printer=printer, calibration_x_mm=x, calibration_y_mm=y)
+
+
 def write_pattern(path, job):
     geom = geometry_for(job)
     width, height = geom.sheet_w_mm * PT_PER_MM, geom.sheet_h_mm * PT_PER_MM
@@ -45,7 +64,7 @@ class CalibrationDialog(QDialog):
         self.setWindowTitle("Printer calibration")
         self.job, self.preferences = job, preferences
         self.printer = QComboBox(editable=True)
-        self.printer.addItems(QPrinterInfo.availablePrinterNames())
+        self.printer.addItems(sorted(set(QPrinterInfo.availablePrinterNames()) | profile_names(preferences)))
         self.printer.setCurrentText(job.calibration_printer or QPrinterInfo.defaultPrinterName())
         self.x = QDoubleSpinBox(minimum=-10, maximum=10, singleStep=0.1, suffix=" mm")
         self.y = QDoubleSpinBox(minimum=-10, maximum=10, singleStep=0.1, suffix=" mm")
@@ -63,14 +82,10 @@ class CalibrationDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addRow(buttons)
 
-    def _key(self):
-        name = self.printer.currentText().strip()
-        return "calibration/" + sha256(name.encode()).hexdigest()
-
     def _load_profile(self):
-        key = self._key()
-        self.x.setValue(self.preferences.value(f"{key}/x", 0.0, type=float))
-        self.y.setValue(self.preferences.value(f"{key}/y", 0.0, type=float))
+        x, y = profile_offsets(self.preferences, self.printer.currentText().strip())
+        self.x.setValue(x)
+        self.y.setValue(y)
 
     def _pattern(self):
         path, _ = QFileDialog.getSaveFileName(self, "Save duplex test sheet", "duplex-test.pdf", "PDF (*.pdf)")
@@ -84,12 +99,11 @@ class CalibrationDialog(QDialog):
         printer = self.printer.currentText().strip()
         if not printer:
             raise ValueError("Choose or enter a printer name.")
-        x, y = self.x.value(), self.y.value()
-        self.preferences.setValue(f"{self._key()}/x", x)
-        self.preferences.setValue(f"{self._key()}/y", y)
-        if not self.apply_profile.isChecked():
-            return replace(self.job, calibration_printer="", calibration_x_mm=0, calibration_y_mm=0)
-        return replace(self.job, calibration_printer=printer, calibration_x_mm=x, calibration_y_mm=y)
+        key = profile_key(printer)
+        self.preferences.setValue(f"{key}/name", printer)
+        self.preferences.setValue(f"{key}/x", self.x.value())
+        self.preferences.setValue(f"{key}/y", self.y.value())
+        return apply_profile(self.job, self.preferences, printer if self.apply_profile.isChecked() else "")
 
 
 def applied_printer(job):
