@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **245 settings, every stylesheet variable covered**: remaining 73 `--mdp-*` variables now
+  have generated controls in `mdprint/css_keys.py` (grouped under Headings, Paragraphs,
+  Code, Tables, Lists, Quotes & figures, Layout, Colour, Body text) stored in
+  `job.css.variables` via `css.var.<name>` keys. All 136 CSS variables in the stylesheet
+  catalogue map to a labelled setting; the historical 154 Tk-interoperable keys remain.
+- CSS workspace labels now use `VARIABLE_FIELDS` for all of them.
 - Removed the built-in Dense renderer (`mdprint/dense.py`); every job now uses the
   stylesheet renderers (Chromium/Edge, WeasyPrint fallback, Vivliostyle). Style, CSS
   variable and colour controls always reach the proof. Measurement helpers shared with

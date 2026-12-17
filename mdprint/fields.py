@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
+from .css_keys import CSS_FIELD_VARS, CSS_VARIABLE_FIELDS
 from .paper import PAPERS
 from .spec import ContentSpec, CssSpec, SheetSpec
 
@@ -580,79 +581,23 @@ FIELDS: tuple[Field, ...] = (
          "drops the selected style, keeping the base and your overrides"),
 )
 
-#: CSS variables a field feeds.  Keep this in step with ``cssbuild.override_vars``:
-#: the variables inspector uses it for the Setting column and for jumping from a
-#: variable back to the control that owns it.  A field may own several variables
-#: (the column-rule choice drives width, style and colour together).
-FIELD_VARS: dict[str, tuple[str, ...]] = {
-    "content.body_font": ("--mdp-body-font",),
-    "content.mono_font": ("--mdp-mono-font",),
-    "content.font_features": ("--mdp-font-features",),
-    "content.letter_spacing": ("--mdp-letter-spacing",),
-    "content.small_caps": ("--mdp-small-caps",),
-    "content.justify": ("--mdp-text-align",),
-    "content.hyphenate": ("--mdp-hyphens",),
-    "content.heading_font": ("--mdp-heading-font",),
-    "content.heading_transform": ("--mdp-heading-transform",),
-    "content.ink_color": ("--mdp-ink",),
-    "content.muted_color": ("--mdp-ink-2",),
-    "content.accent_color": ("--mdp-accent",),
-    "content.rule_color": ("--mdp-rule",),
-    "content.link_color": ("--mdp-link-color",),
-    "content.hr_color": ("--mdp-hr-color",),
-    "content.heading_color": ("--mdp-heading-color",),
-    "content.marker_color": ("--mdp-marker-color",),
-    "content.code_bg": ("--mdp-code-bg",),
-    "content.code_ink": ("--mdp-code-ink",),
-    "content.quote_bg": ("--mdp-quote-bg",),
-    "content.head_bg": ("--mdp-head-bg",),
-    "content.measure": ("--mdp-measure",),
-    "content.list_marker": ("--mdp-marker-char",),
-    "content.first_line_indent_mm": ("--mdp-first-indent",),
-    "content.list_scale": ("--mdp-list-size",),
-    "content.column_rule": ("--mdp-column-rule-width", "--mdp-column-rule-style",
-                            "--mdp-column-rule-color"),
-    "content.table_rules": ("--mdp-table-rule-h", "--mdp-table-rule-v"),
-    "content.table_spacing": ("--mdp-table-spacing",),
-    "content.table_layout": ("--mdp-table-layout",),
-    "content.table_banding": ("--mdp-row-stripe",),
-    "content.keep_tables_together": ("--mdp-table-break",),
-    "content.keep_headings_with_next": ("--mdp-keep-heading",),
-    "content.keep_figures_together": ("--mdp-keep-figure",),
-    "content.keep_quotes_together": ("--mdp-keep-quote",),
-    "content.keep_lists_together": ("--mdp-keep-list",),
-    "content.footnote_numbers": ("--mdp-footnote-numbers",),
-    "content.footnote_separator": ("--mdp-footnote-sep",),
-    "content.dl_style": ("--mdp-dl-display", "--mdp-dl-item-display"),
-    "content.code_border": ("--mdp-code-border", "--mdp-code-border-left"),
-    "content.text_direction": ("--mdp-text-align",),
-    "content.column_gap_mm": ("--mdp-column-gap",),
-    "content.columns": ("--mdp-columns",),
-    "content.margin_mm": ("--mdp-margin-t", "--mdp-margin-r",
-                          "--mdp-margin-b", "--mdp-margin-l"),
-    "content.block_gap_mm": ("--mdp-block-gap",),
-    "content.para_gap_mm": ("--mdp-para-gap",),
-    "content.heading_gap_mm": ("--mdp-heading-gap-above",),
-    "content.heading_gap_below_mm": ("--mdp-heading-gap-below",),
-    "content.list_indent_mm": ("--mdp-list-indent",),
-    "content.list_step_mm": ("--mdp-list-step",),
-    "content.list_item_gap_mm": ("--mdp-item-gap",),
-    "content.body_size_pt": ("--mdp-body-size",),
-    "content.leading": ("--mdp-leading",),
-    "content.weight": ("--mdp-body-weight",),
-    "content.heading_weight": ("--mdp-heading-weight",),
-    "content.heading_leading": ("--mdp-heading-leading",),
-    "content.code_pad_mm": ("--mdp-code-pad",),
-    "content.cell_pad_mm": ("--mdp-cell-pad",),
-    "content.quote_pad_mm": ("--mdp-quote-pad",),
-    "content.image_scale": ("--mdp-img-scale",),
-    "content.tab_size": ("--mdp-tab-size",),
-    "content.widows": ("--mdp-widows",),
-    "content.orphans": ("--mdp-orphans",),
-}
+
+# Every remaining stylesheet variable gets a control.  These rows store their value in
+# job.css.variables, so they feed the stylesheet directly (last in the cascade).
+_EXTRA_CSS_FIELDS: tuple[Field, ...] = tuple(
+    Field(key, label, "text", (), help, section, 22, var=var)
+    for key, label, help, section, var in CSS_VARIABLE_FIELDS
+)
+FIELDS = FIELDS + _EXTRA_CSS_FIELDS
+
+# CSS-variable ownership lives in css_keys.py (imported below as CSS_FIELD_VARS).
+FIELD_VARS: dict[str, tuple[str, ...]] = CSS_FIELD_VARS
+
 #: Reverse index: CSS variable → the field label shown in the variables inspector.
 VARIABLE_FIELDS: dict[str, Field] = {}
 for _field in FIELDS:
+    if _field.var:
+        VARIABLE_FIELDS.setdefault(_field.var, _field)
     for _name in FIELD_VARS.get(_field.key, ()):
         VARIABLE_FIELDS.setdefault(_name, _field)
 
@@ -722,6 +667,7 @@ VIRTUAL_KEYS = (
     "content.margins_explicit",
     "content.scale_mode",
     "sheet.pages_per_sheet_preview",
+    *(f.key for f in _EXTRA_CSS_FIELDS),
 )
 
 
@@ -746,6 +692,9 @@ def spec_default(key: str) -> str:
 
 def get_value(job, key: str, session=None):
     """Read a dotted job attribute, normalising the composite UI-only fields."""
+    if key.startswith("css.var."):
+        name = "--" + key.split(".", 2)[2]
+        return (job.css.variables or {}).get(name, (job.content.variables or {}).get(name, ""))
     if key == "content.margin_mm":
         m = job.content.margins_mm
         return m[0] if m else None
@@ -767,6 +716,14 @@ def get_value(job, key: str, session=None):
 def set_value(job, key: str, raw, session=None) -> None:
     """Write a dotted job attribute, parsing the way the field type demands."""
     f = FIELDS_BY_KEY.get(key)
+    if key.startswith("css.var."):
+        name = "--" + key.split(".", 2)[2]
+        value = str(raw or "").strip()
+        if value:
+            job.css.variables[name] = value
+        else:
+            job.css.variables.pop(name, None)
+        return
     if key == "sheet.pages_per_sheet_preview":
         pages = int(raw or 8)
         if session is not None:
