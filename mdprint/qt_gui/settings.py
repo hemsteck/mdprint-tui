@@ -499,8 +499,10 @@ class SettingsPanel(QWidget):
         row.set_value(baseline, key in self.locks)
         self._edit(key, baseline)
 
-    def show_css(self):
+    def show_css(self, *, configure=None):
         dialog = CssWorkspace(self, self.job)
+        if configure:
+            configure(dialog)
         try:
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 return

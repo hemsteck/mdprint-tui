@@ -1,0 +1,159 @@
+# mdprint feature roadmap
+
+Print Markdown packets in as few physical sheets as practical while preserving legibility, source order, table rows, and code. Use Qt for **Plan → compare proofs → build → print**. Keep the CLI and `mdprint serve` available for automation. Style presets own logical margins, typography, and CSS. Imposition presets own stock, duplex, folding, and physical marks. A print recipe references the two presets and a printer profile.
+
+## Current baseline
+
+| State | What is available |
+|---|---|
+| Fetched GitHub `main` at `d7e69e1` | Qt uses stylesheet renderers. Vivliostyle provides measured wide-table spans, compact and prose-below layouts, adjacent-page table floats, and Markdown span annotations. Auto, Chromium, and WeasyPrint remain available. Qt has grouped Style and CSS controls, an embedded variables inspector, inline editing, a rendered style gallery, font search, and a live 1:1 reading pane. Dense was removed upstream. |
+| Proof and file handling | Qt combines or separately builds Markdown files, opens linked reader and imposed views, shows stale state and preflight findings, and can inspect column guides, text blocks, PDF extraction order, and gaps. GitHub's workbench also has recent jobs, preset rename/delete/import/export, opening the current print PDF, sheet-map SVG export, and rebuild-bundle export. |
+| Print | The current confirmation shows stock, copies, sheet use, duplex edge, and scaling. Named recipes resolve separate style and imposition presets and printer profiles. Saved printer offsets and a duplex test PDF provide the starting point for registration. |
+| Local work based on `d1ba97d` | The in-progress budget comparison renders candidate reading and imposed PDFs, lists differences at thumbnail resolution, and asks for approval before applying a tighter trial. Integrate it with the fetched workbench and remove its Dense assumptions before counting it as shipped. |
+
+The fetched revision passed 75 Qt, CSS, Vivliostyle, and packaging tests on Linux. The tighter-layout approval test passed in the local working tree. These runs give the current baseline for the work below.
+
+## Next release · Layout, Markdown, and CSS
+
+The editing loop is **Inspect element → adjust size or style → compare the proof → apply**. Keep the final print PDF as the source of truth for measurements and sheet counts. Use the same parsed blocks and source locations for the inspector, the Markdown feature report, and the layout planner.
+
+### 1. Inspect an element on the page
+
+**Available in the working tree.** Open **View → Inspect element** in Qt and select a text run or image on the reading proof. The inspector shows its measured bounding box and page coordinates. Text exposes the PDF font, size, and color. Images expose their pixel dimensions. Arrow keys move through the page’s inspectable elements. The inspection overlay stays outside the print PDF.
+
+**Next.** Carry a source map from Markdown tokens through chapter merging, embeds, HTML rendering, and pagination. Report the source file and line, block kind, reading page, columns occupied, and corresponding imposed sheet face. Show each continuation under the same source block. Let the user switch between a whole block, a table row or cell, a figure and caption, and an individual text run. Add **Go to source**, **Adjust sizing**, and **Edit rule** actions. Show planned constraints beside measured dimensions and explain keeps, wraps, clipping, and empty space. Label details inferred from PDFs separately from renderer-provided facts.
+
+**Acceptance.** Click a continued table row and an embedded callout in a combined packet. Each selection finds its original source, the other proof fragments, and the correct sheet face. Selection stays accurate at every zoom and for rotated pages. Changing the proof invalidates obsolete selections.
+
+### 2. Advanced sizing for all content
+
+Provide book-wide defaults, defaults by element kind, and optional per-block overrides. A sizing control should expose a preferred value, an allowed minimum and maximum, and what the planner may do when the value cannot fit. Use physical units where a print dimension matters, relative units where type scaling matters, and column spans for the page grid. Keep requested and measured values visible together.
+
+| Elements | Sizing and layout controls |
+|---|---|
+| Paragraphs, headings, quotes, callouts | Type size and minimum, line height, text measure, first-line and hanging indents, padding and spacing, column span, widows and orphans, keep rules, line breaks, and hyphenation. Provide level-specific heading sizes, per-callout overrides, and sizing for nested content. |
+| Ordered, unordered, definition, and task lists | Type size, marker width, nesting indent, item spacing and line height, tight or loose spacing, wrapping of long items, and page-break rules. Keep markers and items aligned across continuations. |
+| Tables and cells | Auto or explicit column span, table width, column and cell width limits, type floor, padding, wrapping and alignment, repeated headers, row splitting, caption position and size, and whether following prose can occupy adjacent columns. Compare wrap, widen, and shrink before applying a choice. |
+| Inline code, fenced code, and folder trees | Separate type sizes and floors, tab stops, line spacing, padding, wrap or shrink limits, span, line-number width, horizontal alignment, and split rules that retain indentation. |
+| Images, figures, linked media, and diagrams | Natural size, width and height caps, span, aspect ratio, contain or crop, raster resolution or scale, figure padding, and caption size and placement. Allow float and keep behavior to be set independently. |
+| Math, links, tags, highlights, and inline marks | Inline versus display sizing, equation limits and overflow handling, emphasis without unwanted line-height growth, and word-break behavior for long links, tags, identifiers, and unit values. |
+| Footnotes, sidenotes, captions, and contents | Separate type floors, leading and spacing, note width and placement, marker and leader widths, indentation, and keeping each note or caption with its reference or figure. |
+| Embedded notes, HTML blocks, collapsible sections, and separators | Inherit type and measure from the host or set scoped overrides. Control indentation, open or closed print style, thickness and gaps for dividers, and break behavior for embedded blocks. Apply the same sizing rules to recognized children. |
+
+Store a per-block override in an explicit Markdown annotation or a job-local override, with a choice in the UI and a preview before any source edit. Use `inherit` and `auto` consistently. Show the effective value and its layer. Offer a reset for a single property, a block, or the document’s temporary layout overrides. Resolve constraints before rendering and name the affected block when the minimum type size, available width, or permitted break rules make the request impossible. Sizes belong to the style and logical document. Paper stock, fold, duplex, and physical marks stay with imposition.
+
+**Acceptance.** A combined packet exercises every element family with its default and at least one override. A constrained table gains a column or wraps before it shrinks below the chosen type floor. Every table row, code line, caption, and navigation target remains findable in the proof. Save, reopen, and build the job from the CLI with equivalent sizes and page placement.
+
+### 3. Edit and diagnose CSS in Qt
+
+- **From element to rule.** From an inspector selection, show the matching editable rule, computed value, and winning declaration where the renderer exposes it. Include selector, file and line, inheritance, specificity and priority, and applicable print media or page rules. Keep the current declared-variable table useful for job-wide editing.
+- **From rule to proof.** Provide an editor with line numbers, search and replace, completions for variables and properties, color and unit controls, undo, and file reload conflict handling. Distinguish the editable job override, preset CSS, and external CSS from generated and packaged stylesheets. Offer a scoped override for the selected block without modifying a source stylesheet automatically.
+- **Preview and apply.** Parse locally, highlight malformed CSS, missing fonts or resources, unsupported print selectors, and declarations that alter page boxes or conflict with sizing floors. Debounce edits and retain the prior valid reading and imposed PDFs until the replacement finishes. Compare selected regions and sheet counts before applying. Export assembled CSS or save the editable rules to the job or style preset.
+- **Verify with the actual renderer.** Where computed or paged values are unavailable, show declared values and measured output with their provenance. Keep CSS and asset resolution consistent for a Qt build, the saved CLI job, and an extracted rebuild bundle. Let users examine the source of a discrepancy when Chromium, WeasyPrint, or Vivliostyle place a block differently.
+
+**Acceptance.** Select a table cell affected by an inherited CSS variable and a print rule, edit its padding, see the resulting width and any changed sheets, then revert. Invalid edits leave the last usable proof visible. The same saved CSS affects the standalone CLI build.
+
+### 4. GitHub and Obsidian Markdown profiles
+
+The current parser already has dialect selection and several corresponding features. These include GFM tables, tasks, strikethrough, links, and alerts, plus Obsidian wikilinks, note and image embeds, highlights, tags, comments, callouts, and task states. Build a verified support matrix from the published syntax rather than counting a feature solely because it parsed successfully. Audit baseline CommonMark, the formal GFM extensions, GitHub’s additional rendering features, Obsidian’s core syntax, and supported built-in embed types separately.
+
+| Coverage | Options and print behavior to ship |
+|---|---|
+| CommonMark | Verify headings and IDs, paragraphs, breaks, nested lists and quotes, reference and inline links and images, fenced and indented code, escapes, entities, thematic breaks, and raw HTML. Add a report for ambiguous constructs and validate links through to PDF destinations. |
+| GitHub Flavored Markdown | Verify table alignment, escaped pipes and pipes in code spans, extended autolinks, strikethrough, nested task lists, and tag filtering. Add options for checkbox appearance and unchecked, checked, or hidden tasks. |
+| GitHub rendering features | Handle footnote references and backlinks, alerts, anchors and section links, emoji shortcodes, and related issue, pull request, commit, and user references. Resolve repository-relative references when a repository base is supplied, with a readable fallback for missing context. Offer site-style versus plain print presentation where useful. |
+| GitHub rich blocks | Add print choices for inline and display math, Mermaid, GeoJSON, TopoJSON and STL blocks, collapsible HTML, screenshots and figure captions, and code highlighting. Use static figures or readable source fallbacks for interactive content and preserve captions and dimensions. Cover supported HTML attributes and element handling with fixtures. |
+| Obsidian links, metadata, and embeds | Verify aliases, headings, block IDs, relative and vault links, image dimensions, YAML properties and tags, note and block transclusion, and PDF page references. Handle duplicate note names, missing targets, cycles, and same-name assets across chapters. Surface unresolved embeds with their source locations. |
+| Obsidian formatting and media | Verify callout aliases, nested and foldable callouts, tasks and custom states, comment handling inside code spans, highlights, tags, footnotes, tables, LaTeX, and Mermaid. Define static print forms for images, PDFs, audio and video, and separately inventory core app embeds such as Canvas and Bases. Track community plugin syntaxes as named extensions with explicit support status. |
+
+Keep **Auto**, **CommonMark**, **GitHub**, **Obsidian**, and **Both** as profile choices. Offer overrides per feature for **Render**, **Show source**, **Hide** where hiding is intentional, or **Report** for review. In mixed packets, show the detected profile and feature choices per chapter. Add a preflight Markdown report of parsed, preserved, unresolved, and unsupported constructs with links to the source file and line. Keep code, escaped syntax, and comments distinguishable through the parsing pipeline.
+
+**Acceptance.** Maintain a fixture and expected output for every row of the detailed feature matrix, including nesting, malformed input, and conflicting dialect syntax. Test both profiles and mixed mode on the same packet. Verify that every supported construct prints or follows its selected fallback explicitly, and that running the same job from Qt and the CLI yields equivalent content.
+
+### Implementation order
+
+1. Integrate the current comparison and inspector on the fetched Qt branch. Add source locations and define the sizing schema and Markdown support matrix.
+2. Ship the first end-to-end loop for one table, one image, and one code block. Inspect, select a sizing constraint, edit a scoped CSS rule, compare, save, reopen, and build from the CLI.
+3. Extend the loop across the sizing families, add element-level CSS diagnostics, and fill gaps across continued tables without losing rows or reading order.
+4. Close core Markdown coverage gaps first, then add offline-capable math, diagrams, and static media representations. Run renderer parity and packaging checks on the combined regression packet.
+
+Markdown scope references [GFM specification](https://github.github.com/gfm/) · [GitHub writing docs](https://docs.github.com/en/get-started/writing-on-github) · [Obsidian syntax](https://help.obsidian.md/syntax) · [Obsidian embeds](https://help.obsidian.md/embeds).
+
+## Implementation audit
+
+The focused suite passed 190 tests with 4 skipped, including Qt, CSS, Markdown, Vivliostyle, preset, and imposition checks. Full discovery stopped at the standalone Chromium fallback timeout. Separate Vivliostyle PDF checks verified MathML fractions and superscripts and measured the ASCII-art font at 9 pt.
+
+| Area | Verified in this pass | Remaining work |
+|---|---|---|
+| Sizing | The CSS workspace generates scoped width, height, min/max, font-size, line-height, spacing, padding and margin declarations. Content presets and custom selectors use the same stylesheet path. | Resolve per-element limits in the pagination planner and map overrides to stable Markdown block IDs. Current sizing relies on CSS layout rules. |
+| Proof and CSS | The inspector opens the selected Markdown document and the CSS workspace. Selector lookup tests the first matching draft HTML element and lists declarations with their assembled CSS line and conditional context. PDF inspection measures glyph size and position. The CSS draft can be compared on the first two reading pages and undone in the editor. | Map proof fragments to exact source lines through merged chapters and embeds. Retrieve the renderer's computed cascade, including inheritance and pagination-specific rules. Extend CSS comparison to all pages and imposed faces. |
+| Markdown | Separate settings control GFM tables, task boxes and alerts, and Obsidian wikilinks, comments, transclusions and local attachments. MathML, static Mermaid image substitution, and source, hide and report policies are available. | Verify MathML across the supported renderers. Automatic offline rendering of Mermaid source remains open. Local media produces links. PDF-page embeds, rich media snapshots, block-target transclusion, and the complete published syntax matrix remain open. |
+| Code | Code blocks have a separate font stack, point-size override and fallback lexer. Dedicated ASCII-art fences can preserve horizontal alignment and bypass syntax coloring. A Vivliostyle PDF verified the requested 9 pt size. | Make the width estimator account for the selected font’s true glyph metrics and test boxes and line art at fragment boundaries. Preserving an ASCII grid in the older local Dense renderer remains limited by its wrapping behavior. |
+| Integration | This checkout retains the prior roadmap consolidation, element inspector, and candidate comparison edits. | Port the feature commit onto the fetched stylesheet-only branch and verify the packaged desktop on Windows. |
+
+## Related roadmap and release work
+
+### 0. Integrate and verify the fetched workbench
+
+- Bring the local budget comparison onto the fetched Qt layout. Keep the grouped sidebar, embedded variables inspector, live pane, preset lists, and canonical source path handling. Preserve the QBuffer-based PDF loading used to avoid file locks on Windows.
+- Keep the user's renderer selection explicit and show the actual engine and version on the proof. Audit remaining references to the retired Dense path. Test first-run renderer discovery with a real A4 page and usable text. Show actionable errors and let the user choose an available renderer.
+- Run the Qt, print, combine, CSS, and real Vivliostyle tests after integration. Check repeated builds, old proof retention during edits, and stale-result rejection. Include a Windows path fixture whose short and long spellings resolve to the same job.
+
+### 1. Finish style and CSS parity
+
+- Audit the earlier Tkinter controls and the expanded Qt field registry by visible PDF effect. Start with body, heading and code fonts, spacing, table captions and rules, heading and block keeps, and explicit page breaks. Follow with asymmetric margins, spine allowance, column balance, direction and hyphenation, lists, figures, footnotes, sidenotes, and contents.
+- Show a renderer-specific explanation at each affected control. Trace the value from base CSS, style, preset, job, override map, file, or inline CSS. Extend inspection to the resolved values of selected proof elements so selector specificity, conditional CSS, and page rules are visible. Diagnose custom page geometry that diverges from the sheet plan.
+- Show inherited values beside empty inputs. Verify unit-aware controls, per-field reset to the preset value, and release-all-pins. Check style and font samples at real type size, optional sample prewarming, and display of requested, substituted, and embedded faces. Round-trip a style plus CSS and font names on a clean profile.
+- Accept a field when changing it produces the expected PDF font, glyph position, drawing, or page break. Run the same packet through Qt and the saved CLI job. Use a small licensed fixture font to separate layout regressions from platform font discovery.
+
+### 2. Compare layouts and choose a wide-block treatment
+
+- Show the current layout beside a selected candidate with linked page and zoom. Switch between reader pages and imposed faces. Label actual sheets, blank backs, and budget misses. When every regular candidate misses, show a bounded tighter trial and ask before applying it.
+- Add a comparison for one table, tree, code block, or figure. Locate the block in its original source. For tables, compare wrapping prose cells, using additional columns, and shrinking table type within a user-set floor. Keep numbers with their units where width permits. Persist approved span and layout choices as Markdown annotations and check for source edits before writing them.
+- Extend comparison to independently chosen PDFs and prior builds. Show the first changed page, a text summary, raster difference regions, added or missing pages, and changed page boxes. Expose comparison resolution and tolerance. Keep a changed-page jump useful when one side has fewer pages.
+- Verify a two- and three-column table in a four-column packet. Compare candidates with identical text but changed positions or color, a candidate that meets a budget, and a packet that cannot meet it. Confirm that closing or rejecting a trial preserves job settings and removes scratch files.
+
+### 3. Fill gaps around continued tables
+
+- Measure neighboring blocks and their legal breakpoints before placing a wide table. Fill space above the table and let later prose use free columns across continuations. Keep headings with their opening paragraphs and stop at chapter or explicit page breaks. Maintain predictable reading order.
+- Repeat headers on continuation pages. Handle a row taller than the printable region with a clear fallback or precise finding. Give long code and folder trees appropriate widths and split at real line boundaries. Preserve captions, `<details>` summaries and contents, figures, footnotes, and links.
+- Extend the text-flow inspector from extracted order and gap bands to source-aware explanations. Show why a block moved, which keep or break reserved an empty region, and where a reported defect lands in the source and imposed face. Preserve the last valid proof when an invalid edit prevents a build.
+- Compare occupied column area and physical sheets on the same fixtures, at the same stock, margins, and minimum type size. Verify all source rows, headings, code lines, text order, links, and overflow. Report the cost in readability alongside any sheet savings.
+
+### 4. Make planning and preview faster
+
+- Share one settled document and render across reader, sheet proof, count, and 1:1 sample where they use identical input. Offer a manual planning count and distinguish it from both an estimate and the exact proof count. Keep the previous pair and its page map visible with progress while it renders. Make long comparison runs cancellable.
+- Reuse logical pages for imposition-only changes when page boxes, CSS, fonts, and dependencies match. Key candidate and raster caches by the rendered inputs or page content and bound their memory and disk use. Measure progressive painting, lazy settings widgets, and CSS caching before expanding them. Keep the PDF path as the reference for actual size.
+- Add dependency-aware watch to CLI builds and optional rebuild-on-save in Qt. Use the existing Qt proof dependency stamps as the starting point. Track chapters, job files, referenced local assets, and stylesheet imports, including missing files that later appear. Coalesce editor saves, explain the trigger, and keep generated output outside the watch set.
+- Record cold startup, time to first readable and full proofs, comparison time, navigation latency, and peak memory on small, combined, and fixed large fixtures. Prove that a changed image or font invalidates its proof, a PDF output write does not rebuild the job, and an imposition-only edit reuses compatible pages.
+
+### 5. Finish print and repeat-job workflows
+
+- Extend preflight from findings to named policies that warn or block dispatch of the exact final PDF. Use stable rule identifiers, affected faces, and actionable asset, font, trim, bleed, overflow, and stock values. Keep PDF export available when dispatch is blocked. Run the same policy for Qt, CLI, and `serve`.
+- Check a device's printable area as well as nominal paper. Extend calibration acceptance to measured front/back placement by printer, stock, orientation, and flip. Preserve boxes, links, and marks. Carry recipe references through preset renames, report broken references after deletions, and provide relinking and preset-import collision review.
+- Reprint selected physical sheets from the exact stored PDF, with their original faces, intentional blanks, signature numbers, and marks. Add a guided manual-duplex export with separate front and back passes, a test pattern, and confirmed feed direction. Share the existing imposition map for both workflows.
+- Expose the printable control or verification sheet from Qt, add raster sheet-map export where needed, and show blank backs, spoilage, physical stock, impressions, and optional user-entered costs. Check simplex, booklet, and partly used label stock against hand-checked plans.
+- Test on a real duplex device with a second calibration target and a reprinted inner sheet. Keep physical checks separate from simulated dispatch and PDF coordinate tests.
+
+### 6. Portable jobs, batch operations, and distribution
+
+- Add a versioned rebuild manifest with ordered chapter paths, local asset mappings and digests, normalized settings, stylesheet references, and renderer information. Open and review a bundle in Qt and replay it from an extracted folder with a fresh destination. Report missing assets and font substitutions and keep installed font redistribution explicit.
+- Show input order and planned destinations with collision warnings before a batch. Add per-document progress, cancel, open completed outputs, retry failures, and resume interrupted batches from unchanged inputs and existing outputs. Add unsaved-job recovery and build/print history with links to the exact saved PDFs and settings.
+- Verify the portable runtime offline on Windows and Linux with a clean environment. Add renderer smoke coverage for Chromium/Edge, WeasyPrint, and Vivliostyle, test the supported Python floor, document third-party licenses, and check distribution sizes and startup. Verify the 1:1 view using a known screen measure.
+- Offer cache management and a copyable diagnostic report with a preview and redaction of file paths and printer identifiers. Extend existing type-check coverage at the job, build-result, and printer-report boundaries.
+
+### Later product extensions
+
+- **Publication assembly** with chapter titles and numbering, recto starts, divider pages, optional separate cover stock, and consistent TOC, page labels, and bookmarks after inserted blanks.
+- **Data-driven labels** with CSV mapping into Markdown, per-row quantity, partial-stock starts, duplicate names, overflow reports, and later paired backs with physical flip tests. Sequential PDF labels and an unused starting cell already exist.
+- **More proof aids** including grayscale, facing-page and front/back views, step-by-step folds, a keyboard shortcut reference, live themes, and named panel layouts. Verify controls at narrow window widths and with keyboard navigation.
+- **Layout and Markdown refinements** including rotation beyond the existing N-up path where applicable, explicit diagnostics for unbound figure captions, preserving inline code from Obsidian comment processing, styled callout titles, and evaluating math and Mermaid rendering. Reproduce historical issues on the current code before scheduling fixes.
+- **Renderer research** for an optional local Prince adapter after per-block width decisions and reading order are stable. Keep Antenna House as an unverified comparison path until the runtime is available.
+
+## Release fixtures and handoff
+
+The primary fixture is a combined packet with chapter-local assets, a continuing wide table, a folder tree or code listing, and figures and footnotes. Keep the [small layout sample](examples/dense-print-sample.md) for fast checks and a fixed long packet for timing. Include same-name images in different chapter directories, clipped or missing content, a duplex booklet with blank faces, and a font fallback case.
+
+For each release candidate, record reader pages, imposed faces, sheets, font sizes and substitutions, occupied column area, overflow, row and tree-line counts, linked bookmarks, and what the physical printer verified. Preserve the CLI JSON stream, failure and exit-status behavior, and original source paths during combine and bundle builds. Use pixel and geometry assertions for rendering claims, keep test inputs synthetic for uploaded diagnostics, and investigate new failures against the same baseline.
+
+See [settings](docs/SETTINGS.md), [portable packaging](docs/PORTABLE-EXE.md), [folding](docs/folding.md), [typing](docs/MYPY.md), and the [CSS contract](mdprint/styles/CONTRACT.md) for operational references. The earlier analysis and benchmark notes remain available in Git history, including the Tk idle-loop reproduction and the old preview measurements. The Qt roadmap uses those measurements to prioritize work and takes a fresh baseline before setting performance targets.

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from markdown_it import MarkdownIt
 from mdit_py_plugins.deflist import deflist_plugin
+from mdit_py_plugins.dollarmath import dollarmath_plugin
 from mdit_py_plugins.footnote import footnote_plugin
 
 from . import dialects
@@ -219,7 +220,7 @@ def _fence_extras(info: str) -> tuple[str, list[int], str]:
                 lines.append(int(part))
             elif re.fullmatch(r"\d+\s*-\s*\d+", part):
                 start, end = (int(n) for n in part.split("-"))
-                lines.extend(range(min(start, end), max(start, end) + 1))
+                lines.extend(range(max(1, min(start, end)), min(max(start, end), 10000) + 1))
     title = ""
     title_match = re.search(r'title\s*=\s*"([^"]*)"', info or "")
     if not title_match:
@@ -250,11 +251,28 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
         longest = max((code_cells(line) for line in lines), default=1)
         stats.code_blocks += 1
         lang, mark_lines, title = _fence_extras(info)
+        if lang.lower() == "mermaid":
+            if c.markdown_mermaid == "hide":
+                return ""
+            if c.markdown_mermaid == "image":
+                image = re.search(r'\bimage="([^"]+)"', info)
+                if image:
+                    base = Path(job.inputs[0]).expanduser().parent if job.inputs else Path.cwd()
+                    path = base / image[1]
+                    if path.suffix.lower() in {".svg", ".png", ".jpg", ".jpeg", ".webp"} and path.is_file():
+                        src = _html.escape(path.resolve().as_uri())
+                        caption = _html.escape(title or path.stem)
+                        return f'<figure><img src="{src}" alt="{caption}"><figcaption>{caption}</figcaption></figure>'
+                stats.markdown_warnings.append("Mermaid image unavailable. The diagram printed as source.")
+            if c.markdown_mermaid == "report":
+                stats.markdown_warnings.append("Mermaid diagram printed as source.")
+        art = lang.lower() in {"ascii", "asciiart", "ascii-art"}
+        lang = lang or c.code_auto_language.strip()
         if not mark_lines and c.code_highlight:
             mark_lines = _fence_extras("x {" + str(c.code_highlight) + "}")[1]
         classes = ["mdp-code"]
         style_attr = ""
-        if job.renderer == "dense" or c.code_wrap:
+        if job.renderer == "dense" or (c.code_ascii_art == "wrap" if art else c.code_wrap):
             classes.append("mdp-wrap")
         else:
             size, wide = fit_code_size(longest, narrow_pt, wide_pt, base_pt, ratio,
@@ -271,7 +289,7 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
             classes.append("mdp-long")
         attr = f' data-lang="{_html.escape(lang)}"' if lang else ""
         inner = _html.escape(code)
-        if c.highlight and job.renderer != "dense":
+        if c.highlight and not art and job.renderer != "dense":
             marked = highlight_code(code, lang, c.highlight_theme, style, job,
                                     linenos=bool(c.code_line_numbers),
                                     hl_lines=mark_lines)
@@ -322,8 +340,9 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     if obsidian and getattr(c, "markdown_comments", True):
         body = dialects.strip_comments(body, stats)
     if obsidian and getattr(c, "markdown_embeds", True):
-        body = dialects.resolve_embeds(body, base=base_dir, vault=vault, stats=stats)
-    if obsidian:
+        body = dialects.resolve_embeds(body, base=base_dir, vault=vault, stats=stats,
+                                       attachments=c.markdown_attachments, comments=c.markdown_comments)
+    if obsidian and c.markdown_tasks:
         body = dialects.convert_checkboxes(body)
     # document language: front matter wins, then the job field, then the English default.
     # Chromium uses it for hyphenation and line breaking, so a German default on an
@@ -336,7 +355,7 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     if getattr(c, "smart_quotes", False):
         body = smart_quote_body(body, stats.lang, stats)
     # caption lines leave the flow here, before anything parses them into paragraphs
-    body, table_captions, figure_captions = _caption_lines(body, stats)
+    body, table_captions, figure_captions = _caption_lines(body, stats, include_tables=c.markdown_tables)
 
     prelude = ""
     if meta:
@@ -349,14 +368,43 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
 
     parser = (MarkdownIt("default", {"html": False, "typographer": obsidian, "breaks": False,
                                      "linkify": gfm})
-              .enable(["table", "strikethrough"]))
+              .enable(["strikethrough"]))
+    if c.markdown_tables:
+        parser.enable("table")
+    else:
+        parser.disable("table")
+    if c.markdown_math != "source":
+        parser.use(dollarmath_plugin)
+
+        def math_source(_renderer, tokens, index, _options, _env):
+            if c.markdown_math == "hide":
+                return ""
+            token = tokens[index]
+            if c.markdown_math == "mathml":
+                from latex2mathml.converter import convert
+
+                try:
+                    if len(token.content) <= 4096:
+                        display = "block" if token.block else "inline"
+                        return convert(token.content, display=display)
+                except (ValueError, KeyError, IndexError, RecursionError):
+                    pass
+                except Exception as error:
+                    if type(error).__module__ != "latex2mathml.exceptions":
+                        raise
+            stats.markdown_warnings.append("Equation printed as source.")
+            tag, delimiter = ("pre", "$$") if token.block else ("code", "$")
+            return f'<{tag} class="mdp-math-source">{delimiter}{_html.escape(token.content)}{delimiter}</{tag}>'
+
+        parser.add_render_rule("math_inline", math_source)
+        parser.add_render_rule("math_block", math_source)
     if c.footnotes:
         parser.use(footnote_plugin)
     parser.use(deflist_plugin)
     if getattr(c, "named_blocks", True):
         _use_named_blocks(parser)
     if obsidian:
-        dialects.inline_plugin(parser, stats=stats)
+        dialects.inline_plugin(parser, stats=stats, wikilinks=c.markdown_wikilinks)
     _reference_plugin(parser)
     if getattr(c, "sidenotes", False):
         _sidenote_plugin(parser, job, stats)
@@ -366,10 +414,11 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     markup = parser.render(body)
     if getattr(c, "named_blocks", True):
         markup = _named_classes(markup)
-    if gfm or obsidian:
+    if (gfm or obsidian) and c.markdown_alerts:
         markup = dialects.render_callouts(markup, stats)
 
-    markup = _tasks(markup, stats)
+    if c.markdown_tasks:
+        markup = _tasks(markup, stats)
     table_widths = _table_widths(body) if job.renderer != "dense" else None
     markup = _tables(markup, job, geom, stats, widths=table_widths, captions=table_captions)
     markup = _figures(markup, job, figure_captions)

@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 
-from PySide6.QtCore import QSettings, Qt, QTimer, Slot
+from PySide6.QtCore import QSettings, Qt, QTimer, QUrl, Slot
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtPrintSupport import QPrinterInfo
 from PySide6.QtWidgets import (
@@ -37,7 +37,16 @@ from .preflight_panel import PreflightPanel
 from .preview import PdfPane, ProofPair, SheetMap
 from .print_dialog import PrintConfirmation
 from .settings import SettingsPanel
-from .work import Finished, Request, Worker, canonical, density_options, draft, full_proof, geometry_for
+from .work import (
+    Finished,
+    Request,
+    Worker,
+    canonical,
+    density_options,
+    draft,
+    full_proof,
+    geometry_for,
+)
 
 MARKDOWN_FILTER = "Documents (*.md *.markdown *.mdown *.mkd *.txt);;All files (*)"
 EXCLUSIVE_WORK = frozenset({"build", "print", "density", "budget"})
@@ -67,6 +76,7 @@ class MainWindow(QMainWindow):
         self.automatic_proof = None
         self.style_sample_cancel = Event()
         self.style_sample_request = None
+        self.css_review = None
         self.presented_source = ""
         self.last_revision = None
         self.plan_geometry = None
@@ -203,7 +213,7 @@ class MainWindow(QMainWindow):
         build_menu = self.menuBar().addMenu("Build")
         style_menu = self.menuBar().addMenu("Style")
         view_menu = self.menuBar().addMenu("View")
-        style_menu.addAction("CSS workspace…", self.settings.show_css)
+        style_menu.addAction("CSS workspace…", self.open_css_workspace)
         style_menu.addAction("Choose style…", self.choose_style)
         style_menu.addAction("Choose font…", self.choose_font)
         self.edit_span = style_menu.addAction("Set Markdown block span…", self.edit_markdown_span)
@@ -240,7 +250,8 @@ class MainWindow(QMainWindow):
         focus = view_menu.addAction("Toggle proof focus", self._toggle_proof_focus)
         focus.setShortcut(QKeySequence("F11"))
         view_menu.addAction("Sheet layout", lambda: self.preview.setCurrentWidget(self.map))
-        view_menu.addAction("Inspect text flow…", self.show_text_flow)
+        view_menu.addAction("Inspect text flow…", lambda: self.show_text_flow())
+        view_menu.addAction("Inspect element…", lambda: self.show_text_flow("Inspect element"))
 
     def _toggle_proof_focus(self):
         show_panels = not (self.show_documents.isChecked() or self.show_settings.isChecked())
@@ -532,7 +543,7 @@ class MainWindow(QMainWindow):
         self.rebuild.setEnabled(not blocked)
         self.build_all.setEnabled(not blocked and not self.job.combine and len(self.job.inputs) > 1)
         self.density.setEnabled(not blocked and self.job.renderer == "dense")
-        self.budget.setEnabled(not blocked and paired)
+        self.budget.setEnabled(not blocked and self.job.renderer in {"dense", "vivliostyle"})
         self.print_button.setEnabled(not blocked)
         self.preview.setTabEnabled(1, bool(self.reader.path) or not current)
         if previous_revision is None:
@@ -622,7 +633,38 @@ class MainWindow(QMainWindow):
         dialog.exec()
         dialog.deleteLater()
 
-    def show_text_flow(self):
+    def open_css_workspace(self):
+        def configure(dialog):
+            dialog.source = self.source()
+            dialog.compare.setVisible(bool(dialog.source))
+            dialog.compare_requested.connect(lambda draft: self._compare_css(dialog, draft))
+            dialog.finished.connect(self._cancel_css_review)
+        self.settings.show_css(configure=configure)
+
+    def _cancel_css_review(self, *_):
+        if self.css_review:
+            self.css_review[2].set()
+            self.css_review = None
+
+    def _compare_css(self, dialog, draft):
+        self._cancel_css_review()
+        source = self.source()
+        if not source:
+            return
+        token, cancelled = object(), Event()
+        self.css_review = token, dialog, cancelled
+        current = Job.from_dict(self.job.to_dict())
+        dialog.compare.setEnabled(False)
+        dialog.status.setText("Rendering the first two reading pages…")
+
+        def render(_):
+            return tuple(pipeline.render_first_page(job, source, char_limit=0, pages=2,
+                                                    cancelled=cancelled.is_set)
+                         for job in (current, draft))
+
+        self.worker.start("css-review", token, render)
+
+    def show_text_flow(self, mode="Columns"):
         from ..pdfops import open_pdf
         from .flow_preview import FlowPreview
 
@@ -632,7 +674,13 @@ class MainWindow(QMainWindow):
             return
         try:
             with open_pdf(pane.path) as pdf:
-                dialog = FlowPreview(self, pdf, self.reader_geometry, pane.nav.currentPage())
+                dialog = FlowPreview(self, pdf, self.reader_geometry, pane.nav.currentPage(), mode)
+                if mode == "Inspect element":
+                    source = self.source()
+                    if source:
+                        dialog.add_inspector_action("Open Markdown", lambda: QDesktopServices.openUrl(
+                            QUrl.fromLocalFile(source)))
+                    dialog.add_inspector_action("Edit CSS and sizing…", self.open_css_workspace)
                 try:
                     dialog.exec()
                 finally:
@@ -672,27 +720,39 @@ class MainWindow(QMainWindow):
         self.timer.stop()
         self.draft_cancel.set()
         request = Request.capture(self.job, self.source())
+        cancel = self.draft_cancel = Event()
         self.active.add("budget")
-        self._report("Measuring candidate layouts…")
+        self._report("Rendering candidate layout proofs…")
         self.refresh()
-        self.worker.start("budget", request, lambda queued: budget.compare(queued, limits))
+        workspace = self.proofs.name
+        self.worker.start("budget", request, lambda queued: budget.compare(
+            queued, limits, workspace, cancelled=cancel.is_set,
+            progress=lambda step, detail: self.worker.progress.emit(f"{step} · {detail}")))
 
     def _choose_budget(self, request, payload):
-        limit, candidates = payload
-        if not candidates:
-            self._report("No column counts in this comparison fit the selected paper.")
+        from .comparison import BudgetReview
+
+        if not payload.options:
+            detail = payload.failures[0] if payload.failures else "No candidate fits the selected paper."
+            self._report(f"Comparison unavailable · {detail}")
             return
-        labels = []
-        for sheets, pages, columns, body, gap in candidates:
-            status = f"{sheets - limit} over budget" if sheets > limit else "within budget"
-            labels.append(f"{sheets} sheets · {pages} pages · {columns} columns · {body:g} pt · "
-                          f"{gap:g} mm paragraph gap · {status}")
-        choice, accepted = QInputDialog.getItem(self, "Layout estimates", f"Target {limit} physical sheets",
-                                               labels, 0, False)
-        if accepted and self.source() == request.source and revision(self.job, source=request.source) == request.revision:
-            _, _, columns, body, gap = candidates[labels.index(choice)]
-            self.settings.bind_job(replace(self.job, content=replace(
-                self.job.content, columns=columns, body_size_pt=body, para_gap_mm=gap)))
+        dialog = BudgetReview(self, payload)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            choice = dialog.chosen
+            if (self.settings.errors or self.source() != request.source
+                    or revision(self.job, source=request.source) != request.revision
+                    or not choice.proof.files_current()):
+                self._report("The job or one of its resources changed during comparison.")
+                return
+            if not choice.current:
+                self.settings.bind_job(replace(self.job, content=replace(
+                    self.job.content, columns=choice.columns, body_size_pt=choice.body, para_gap_mm=choice.gap)))
+                self._report(f"Applied layout · {choice.columns} columns · {choice.sheets} sheets in the proof")
+        finally:
+            dialog.proofs.close_documents()
+            dialog.deleteLater()
 
     def _find_on_sheet(self):
         if not self._current():
@@ -801,6 +861,20 @@ class MainWindow(QMainWindow):
 
     @Slot(str, object, object, str)
     def _work_finished(self, action, request, payload, error):
+        if action == "css-review":
+            if self.css_review and self.css_review[0] is request:
+                dialog = self.css_review[1]
+                self.css_review = None
+                dialog.compare.setEnabled(True)
+                dialog.status.setText(error or "Draft comparison ready.")
+                if payload:
+                    from .comparison import Comparison
+
+                    review = Comparison(dialog, *payload)
+                    review.setWindowTitle("Current and draft CSS · first two pages")
+                    review.exec()
+                    review.deleteLater()
+            return
         if action == "style-sample":
             pending = self.style_sample_request
             if pending and pending[0] is request:
@@ -886,10 +960,16 @@ class MainWindow(QMainWindow):
         elif action == "budget":
             if error:
                 self._report(f"Comparison unavailable · {error}")
-            elif matches and self.source() == request.source:
-                self._report("Sheet-budget layouts measured")
-                self._choose_budget(request, payload)
-            else:
+            elif payload:
+                try:
+                    if matches and self.source() == request.source:
+                        self._report("Layout proofs ready to compare")
+                        self._choose_budget(request, payload)
+                    else:
+                        self._report("The job changed during comparison.")
+                finally:
+                    payload.close()
+            elif not matches:
                 self._report("The job changed during comparison.")
         elif action == "print":
             if error:

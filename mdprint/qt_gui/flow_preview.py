@@ -1,6 +1,8 @@
-"""Inspect planned columns and extracted PDF text without modifying the proof."""
+"""Inspect columns, text flow, and elements without modifying the proof."""
+from dataclasses import dataclass
+
 import pymupdf as fitz
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PySide6.QtWidgets import (
     QComboBox,
@@ -8,6 +10,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QScrollArea,
     QSpinBox,
     QVBoxLayout,
@@ -21,8 +24,21 @@ MODES = {
     "Text blocks": "Outlines show text blocks extracted from the PDF.",
     "PDF text order": "Numbers follow the PDF’s extracted text sequence on this page.",
     "Gaps": "Shaded bands have no detected text or images. Some gaps are intentional.",
+    "Inspect element": "Select text or an image on the PDF. Use the arrow keys to browse elements.",
 }
 ACCENT = QColor("#007d83")
+
+
+@dataclass(frozen=True)
+class PageElement:
+    box: fitz.Rect
+    description: str
+
+    def details(self):
+        x, y = self.box.x0 / PT_PER_MM, self.box.y0 / PT_PER_MM
+        width, height = self.box.width / PT_PER_MM, self.box.height / PT_PER_MM
+        return (f"{self.description}\n"
+                f"From page top-left · x {x:.1f} mm · y {y:.1f} mm · {width:.1f} × {height:.1f} mm")
 
 
 def planned_columns(page, geometry):
@@ -39,10 +55,10 @@ def planned_columns(page, geometry):
 
 
 def text_regions(page):
-    """Return block boxes in extraction order and individual line boxes for coverage."""
+    """Return block and line boxes plus inspectable PDF text runs."""
     flags = fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES
     rotation = page.rotation_matrix
-    blocks, lines = [], []
+    blocks, lines, elements = [], [], []
     for block in page.get_text("dict", flags=flags)["blocks"]:
         rectangles = [fitz.Rect(line["bbox"]) * rotation & page.rect for line in block.get("lines", ())
                       if any(span["text"].strip() for span in line["spans"])]
@@ -53,7 +69,14 @@ def text_regions(page):
                 bounds.include_rect(rect)
             blocks.append(bounds)
             lines.extend(rectangles)
-    return blocks, lines
+        for line in block.get("lines", ()):
+            for span in line["spans"]:
+                value = span["text"].strip()
+                box = fitz.Rect(span["bbox"]) * rotation & page.rect
+                if value and not box.is_empty:
+                    font, size, color = span["font"], span["size"], span["color"]
+                    elements.append(PageElement(box, f"PDF text · {font} · {size:.2f} pt · #{color:06x}\n{value[:160]}"))
+    return blocks, lines, elements
 
 
 def empty_bands(columns, occupied):
@@ -70,12 +93,17 @@ def empty_bands(columns, occupied):
 
 
 class FlowCanvas(QWidget):
+    element_selected = Signal(str)
+
     def __init__(self):
         super().__init__()
         self.setAccessibleName("Reading proof with text flow overlay")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.image = QImage()
         self.page_rect = fitz.Rect()
         self.columns = self.blocks = self.gaps = []
+        self.elements = []
+        self.selected = None
         self.mode = "Columns"
         self.scale = 0
 
@@ -86,9 +114,15 @@ class FlowCanvas(QWidget):
                             QImage.Format.Format_RGB888).copy()
         self.page_rect = page.rect
         self.columns = planned_columns(page, geometry)
-        self.blocks, lines = text_regions(page)
-        images = [fitz.Rect(image["bbox"]) * page.rotation_matrix for image in page.get_image_info()]
+        self.blocks, lines, self.elements = text_regions(page)
+        images = []
+        for image in page.get_image_info():
+            box = fitz.Rect(image["bbox"]) * page.rotation_matrix & page.rect
+            if not box.is_empty:
+                images.append(box)
+                self.elements.append(PageElement(box, f"PDF image · {image['width']} × {image['height']} px"))
         self.gaps = empty_bands(self.columns, lines + images)
+        self._select(None)
         self.set_scale(self.scale)
 
     def set_scale(self, scale):
@@ -96,14 +130,44 @@ class FlowCanvas(QWidget):
         self.setMinimumSize(round(self.page_rect.width * scale), round(self.page_rect.height * scale))
         self.update()
 
+    def page_transform(self):
+        scale = self.scale or min(self.width() / self.page_rect.width, self.height() / self.page_rect.height)
+        width, height = self.page_rect.width * scale, self.page_rect.height * scale
+        return QPointF((self.width() - width) / 2, (self.height() - height) / 2), scale
+
+    def _select(self, index):
+        self.selected = index
+        self.element_selected.emit(self.elements[index].details() if index is not None else "")
+        self.update()
+
+    def mousePressEvent(self, event):
+        if self.mode == "Inspect element" and not self.image.isNull() and event.button() == Qt.MouseButton.LeftButton:
+            offset, scale = self.page_transform()
+            point = (event.position() - offset) / scale
+            hit = fitz.Point(point.x(), point.y())
+            matches = [index for index, element in enumerate(self.elements)
+                       if hit in element.box]
+            self._select(min(matches, key=lambda index: self.elements[index].box.get_area()) if matches else None)
+            self.setFocus()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        steps = {Qt.Key.Key_Left: -1, Qt.Key.Key_Up: -1, Qt.Key.Key_Right: 1, Qt.Key.Key_Down: 1}
+        if self.mode == "Inspect element" and self.elements and event.key() in steps:
+            step = steps[event.key()]
+            index = self.selected if self.selected is not None else (-1 if step > 0 else 0)
+            self._select((index + step) % len(self.elements))
+            return
+        super().keyPressEvent(event)
+
     def paintEvent(self, _event):
         if self.image.isNull():
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        scale = self.scale or min(self.width() / self.page_rect.width, self.height() / self.page_rect.height)
-        width, height = self.page_rect.width * scale, self.page_rect.height * scale
-        painter.translate((self.width() - width) / 2, (self.height() - height) / 2)
+        offset, scale = self.page_transform()
+        painter.translate(offset)
         painter.scale(scale, scale)
         page = QRectF(0, 0, self.page_rect.width, self.page_rect.height)
         painter.setClipRect(page)
@@ -113,6 +177,8 @@ class FlowCanvas(QWidget):
         painter.setPen(pen)
         painter.setFont(QFont("Sans Serif", 8))
         regions = {"Columns": self.columns, "Gaps": self.gaps}.get(self.mode, self.blocks)
+        if self.mode == "Inspect element":
+            regions = [] if self.selected is None else [self.elements[self.selected].box]
         for index, box in enumerate(regions, start=1):
             rect = QRectF(box.x0, box.y0, box.width, box.height)
             painter.setBrush(QColor(246, 184, 70, 105) if self.mode == "Gaps" else Qt.BrushStyle.NoBrush)
@@ -129,7 +195,7 @@ class FlowCanvas(QWidget):
 
 
 class FlowPreview(QDialog):
-    def __init__(self, parent, pdf, geometry, page=0):
+    def __init__(self, parent, pdf, geometry, page=0, mode="Columns"):
         super().__init__(parent)
         self.setWindowTitle("Text flow")
         self.resize(930, 780)
@@ -140,13 +206,18 @@ class FlowPreview(QDialog):
         self.page = QSpinBox(minimum=1, maximum=len(pdf), value=min(max(1, page + 1), len(pdf)))
         self.mode = QComboBox()
         self.mode.addItems(list(MODES))
+        self.mode.setCurrentText(mode)
         self.mode.setAccessibleName("Text flow overlay")
         self.zoom = QComboBox()
         for label, scale in (("Fit page", 0), ("100%", 1), ("150%", 1.5), ("200%", 2)):
             self.zoom.addItem(label, scale)
         self.zoom.setAccessibleName("Text flow zoom")
         self.status = QLabel(wordWrap=True)
-        controls = QHBoxLayout()
+        self.details = QLabel(wordWrap=True)
+        self.details.setTextFormat(Qt.TextFormat.PlainText)
+        self.details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.canvas.element_selected.connect(self.details.setText)
+        controls = self.controls = QHBoxLayout()
         page_label = QLabel("Reading page")
         page_label.setBuddy(self.page)
         for widget in (page_label, self.page, self.mode, self.zoom):
@@ -158,11 +229,17 @@ class FlowPreview(QDialog):
         layout.addLayout(controls)
         layout.addWidget(self.status)
         layout.addWidget(scroll, 1)
+        layout.addWidget(self.details)
         layout.addWidget(close)
         self.page.valueChanged.connect(self._load_page)
         self.mode.currentTextChanged.connect(self._update_mode)
         self.zoom.currentIndexChanged.connect(lambda _: self.canvas.set_scale(self.zoom.currentData()))
         self._load_page()
+
+    def add_inspector_action(self, label, action):
+        button = QPushButton(label)
+        button.clicked.connect(action)
+        self.controls.insertWidget(self.controls.count() - 1, button)
 
     def _load_page(self):
         self.canvas.load(self.pdf[self.page.value() - 1], self.geometry)
@@ -176,4 +253,5 @@ class FlowPreview(QDialog):
         elif mode in {"Text blocks", "PDF text order"} and not self.canvas.blocks:
             text = "This proof page has no extractable text."
         self.status.setText(text)
+        self.details.setVisible(mode == "Inspect element")
         self.canvas.update()

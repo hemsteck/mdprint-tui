@@ -124,7 +124,7 @@ small thing.
 ## 1.32.0
 
 Two preview-pipeline wins chosen from `tools/preview_probe.py` measurements (A and F in
-`docs/PLAN-PREVIEW-PERF.md`).
+the [historical performance plan](https://github.com/hemsteck/mdprint-tui/blob/d1ba97d/docs/PLAN-PREVIEW-PERF.md)).
 
 ### A — the live 1:1 pane takes page 1 from the sheet render's raw PDF
 `render_first_sheet` wrote the full logical document to `sheet_<stamp>_raw.pdf`, imposed
@@ -765,7 +765,7 @@ Every swallowed exception accounted for, the Figure: line made visible, and the 
   neutralising `SLIDER_CHROME` makes it return, removing the binding makes the window return in
   ~0.3 s.  The theme correlation is explained too: the dark theme's end-of-init re-theme walk re-lays
   the tree first, which is why the real `gui.json` survived while the redirected (default-light) one
-  hung.  `docs/TK-IDLE-LOOP.md` has the minimal reproduction, the evidence and the eliminated list
+  hung. The [historical Tk idle-loop notes](https://github.com/hemsteck/mdprint-tui/blob/d1ba97d/docs/TK-IDLE-LOOP.md) have the minimal reproduction, the evidence and the eliminated list
   (scrollframe re-arms, option DB, named fonts, one-window-per-process, PanedWindow).
 - **The patch in that document is deliberately NOT applied.**  Deleting the binding does fix the loop
   — the 98 tests that used to hang now run in 46 s — but it breaks **53 slider tests**, because the

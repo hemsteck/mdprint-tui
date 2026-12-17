@@ -37,9 +37,8 @@ python -m mdprint gui examples/dense-print-sample.md
 For headless automation, run
 `python -m mdprint build examples/dense-print-sample.md --renderer dense --columns 4`.
 The CLI and `serve` run without Qt. The portable Windows executable includes Qt.
-See [packaging instructions](docs/PORTABLE-EXE.md) and
-[30 proposed improvements](docs/IMPROVEMENTS.md). The [Qt roadmap](docs/QT-ROADMAP.md)
-covers layout, missing desktop controls, and print verification.
+See the [packaging instructions](docs/PORTABLE-EXE.md) and the [roadmap](ROADMAP.md)
+for layout, missing desktop controls, and print verification.
 
 ## Plan, build, and print in Qt
 
@@ -92,15 +91,23 @@ In **Style**, set **Wide-table flow** to **prose-below** to keep following text 
 each wide table, or use **compact** to fill the space beside it. Both choices work in Dense and Vivliostyle.
 **View › Inspect text flow** shows the reading proof with column guides, text block outlines,
 numbered PDF text order, or gaps in text and image coverage. The overlays are for review.
+**View › Inspect element** lets you select text or images on the reading proof to see
+their printed bounds, PDF type properties, or image pixel size.
+Open **Edit CSS and sizing** from that view to add a sizing rule for a content type
+or custom selector. Look up matching declarations in the draft HTML, or compare the
+first two reading pages before applying edits. The inline editor supports undo.
 The style gallery renders a sample with the active renderer before you apply a style.
 Qt opens the reader and imposed sheets together and refreshes the full proof after
-edits pause. **Build › Compare layouts for a sheet budget** tries nearby column counts
-at the type and spacing limits you set. **Style › CSS workspace** shows declared values
+edits pause. **Build › Compare layouts for a sheet budget** builds temporary proofs for
+nearby column counts and the type and spacing limits you set. Compare reading pages or
+imposed faces side by side, jump to changed pages, and apply either layout. If every
+candidate is over budget, a tighter trial needs your approval before it can be applied.
+**Style › CSS workspace** shows declared values
 and their sources, edits overrides, and exports the assembled stylesheet.
 **Style › Set Markdown block span** writes a portable
 annotation into the source. **Build & preview** saves the print PDF.
 See the [Vivliostyle packaging instructions](docs/PORTABLE-EXE.md#vivliostyle-offline-runtime)
-and [implementation roadmap](docs/VIVLIOSTYLE-ROADMAP.md).
+and [roadmap](ROADMAP.md).
 
 In **Imposition**, use **Panel width**, **Panel height**, and **Panel fitting** to size the
 finished piece independently of its stock. A booklet can end in a shorter signature.
@@ -441,8 +448,17 @@ meant to see, which is why the syntax is applied by parser rules and fence-aware
 than one substitution over the document.
 
 `--vault DIR` (or the *Vault folder* setting) is where `[[Note]]` and `![[Note]]` are looked
-for besides the source file's own folder. Not typeset, and never silently: `$math$` and mermaid
-fences stay code blocks, because a browser print path cannot render them.
+for besides the source file's own folder. Document settings individually control tables,
+task boxes, alerts, wikilinks and transclusions. Math can use MathML in a compatible
+renderer. Mermaid can use a supplied static image, such as a fence with
+`image="diagram.svg"`. Both offer source, hide, or report. Report keeps the source visible
+and adds a build notice. Local Obsidian media
+attachments can be printed as links, kept as source, or hidden.
+
+In **Code** settings, set a separate font stack and point size for block code, or a
+default Pygments lexer for unlabeled fences. The existing monospace stack sets inline
+code and the block fallback. Fences labeled `ascii`, `asciiart`, or `ascii-art` use the
+ASCII-art wrapping setting and skip syntax coloring to preserve the drawn grid.
 
 ## Styles
 

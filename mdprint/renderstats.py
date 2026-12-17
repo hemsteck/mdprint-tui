@@ -35,6 +35,7 @@ class RenderStats:
     embeds: int = 0
     comments: int = 0
     blockrefs: int = 0
+    markdown_warnings: list[str] = field(default_factory=list)
     embed_warnings: list[str] = field(default_factory=list)
     embed_stamps: dict = field(default_factory=dict)
     # ---- caption numbers and the references to them -----------------------------------

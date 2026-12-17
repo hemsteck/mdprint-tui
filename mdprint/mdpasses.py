@@ -333,7 +333,7 @@ def _is_image_only(line: str) -> bool:
     return bool(re.fullmatch(r"\s*!\[[^\]]*\]\([^)]*\)\s*", line or ""))
 
 
-def _caption_lines(source: str, stats: RenderStats) -> tuple[str, dict[int, str], dict[int, str]]:
+def _caption_lines(source: str, stats: RenderStats, *, include_tables=True) -> tuple[str, dict[int, str], dict[int, str]]:
     """Lift the caption lines out of the source: (source, table captions, figure captions).
 
     Two conventions, both pandoc's: `Table: …` directly *above* a table, `Figure: …` directly
@@ -355,7 +355,7 @@ def _caption_lines(source: str, stats: RenderStats) -> tuple[str, dict[int, str]
     tables = figures = 0
     for index, line in enumerate(lines):
         # a table's caption sits above its header row, whose next line is the delimiter row
-        if index + 1 < len(lines) and "|" in line and _is_delimiter_row(lines[index + 1]):
+        if include_tables and index + 1 < len(lines) and "|" in line and _is_delimiter_row(lines[index + 1]):
             tables += 1
             if index and _CAPTION_LINE.match(lines[index - 1]):
                 table_captions[tables - 1] = \

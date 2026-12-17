@@ -206,7 +206,7 @@ main .mdp-span-6{width:calc(6*var(--mdp-column-width) + 5*var(--mdp-column-gap))
 main .mdp-span-7{width:calc(7*var(--mdp-column-width) + 6*var(--mdp-column-gap))}
 main .mdp-span-8{width:calc(8*var(--mdp-column-width) + 7*var(--mdp-column-gap))}
 pre.mdp-code{white-space:pre;break-inside:avoid;overflow-wrap:normal;word-break:normal;
-  hyphens:none;font-family:var(--mdp-mono-font);tab-size:var(--mdp-tab-size,4)}
+  hyphens:none;font-family:var(--mdp-code-block-font,var(--mdp-mono-font));tab-size:var(--mdp-tab-size,4)}
 pre.mdp-code.mdp-wrap{white-space:pre-wrap;overflow-wrap:anywhere}
 pre.mdp-code.mdp-long{break-inside:auto}
 pre.mdp-code.mdp-wide{column-span:all}
@@ -400,7 +400,9 @@ def override_vars(job: Job, style: Style, geom: Geometry, *, include_raw: bool =
 
     code_parsed = parse_len(val("--mdp-code-size"))
     code_base = (code_parsed[0] if code_parsed else style.base_pt() * 0.7) * fs * c.code_scale
-    out["--mdp-code-size"] = f"{_fmt(code_base)}pt"
+    out["--mdp-code-size"] = f"{_fmt(c.code_block_pt or code_base)}pt"
+    if c.code_block_font:
+        out["--mdp-code-block-font"] = c.code_block_font
     out["--mdp-code-leading"] = val("--mdp-code-leading", "1.06")
     inline = parse_relative(val("--mdp-inline-code-size"))
     if inline:

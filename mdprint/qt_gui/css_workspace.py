@@ -2,9 +2,10 @@
 from dataclasses import replace
 from pathlib import Path
 
+from cssselect2 import SelectorError
 from pygments.lexers import CssLexer
 from pygments.token import Comment, Keyword, Name, Number, String
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
     QDialog,
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -30,10 +32,12 @@ from .css_inspection import (
     CONTENT,
     OVERRIDES,
     inline_diagnostics,
+    matched_declarations,
     read_variables,
     root_values,
     rules,
 )
+from .sizing import SizingEditor
 
 
 class VariableGrid(QWidget):
@@ -98,11 +102,14 @@ class InlineHighlighter(QSyntaxHighlighter):
 
 
 class CssWorkspace(QDialog):
+    compare_requested = Signal(object)
+
     def __init__(self, parent, job):
         super().__init__(parent)
         self.setWindowTitle("CSS workspace")
         self.resize(880, 630)
         self.job = job
+        self.source = None
         self.edited_job = None
         self.tabs = QTabWidget()
         self.effective = QTableWidget(0, 4)
@@ -135,6 +142,12 @@ class CssWorkspace(QDialog):
         layout.addWidget(self.inline, 1)
         layout.addWidget(self.diagnostics)
         self.tabs.addTab(inline_tab, "Inline CSS")
+        sizing = SizingEditor()
+        sizing.rule_added.connect(self._append_rule)
+        sizing.rules_requested.connect(self._find_matches)
+        sizing_scroll = QScrollArea(widgetResizable=True)
+        sizing_scroll.setWidget(sizing)
+        self.tabs.addTab(sizing_scroll, "Sizing")
         self.assembled = QPlainTextEdit(readOnly=True)
         self.assembled.setFont(self.inline.font())
         assembled_tab = QWidget()
@@ -149,6 +162,9 @@ class CssWorkspace(QDialog):
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
                                         QDialogButtonBox.StandardButton.Cancel)
+        self.compare = self.buttons.addButton("Compare draft proof", QDialogButtonBox.ButtonRole.ActionRole)
+        self.compare.hide()
+        self.compare.clicked.connect(self._compare_draft)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
@@ -165,6 +181,51 @@ class CssWorkspace(QDialog):
             table.model().rowsRemoved.connect(lambda *_: self.timer.start())
         self.inline.textChanged.connect(lambda: self.timer.start())
         self.refresh()
+
+    def _append_rule(self, rule):
+        self.inline.appendPlainText(rule)
+        self.tabs.setCurrentIndex(3)
+
+    def _find_matches(self, selector):
+        if not self.source:
+            self.status.setText("Open Markdown to look up rules in the draft HTML.")
+            return
+        from ..typesetting import Document
+
+        try:
+            job = self.draft()
+            style = get_style(job.effective_style_id(), job.css.style_dir or None)
+            geom = geometry.resolve(job, style)
+            document = Document(job, Path(self.source), style, geom)
+            html, _ = document.typeset()
+            matches = matched_declarations(html, selector, document.css)
+        except (OSError, ValueError, SelectorError) as error:
+            self.status.setText(str(error))
+            return
+        if matches is None:
+            self.status.setText("No element in the draft HTML matches that selector.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Matching CSS rules")
+        dialog.resize(700, 500)
+        detail = QPlainTextEdit(readOnly=True)
+        detail.setPlainText("\n\n".join(
+            f"Line {line} of assembled CSS · {pattern}\n"
+            + (" → ".join(context) + "\n" if context else "") + declarations
+            for line, pattern, context, declarations in matches) or "The first matching element has no direct rules.")
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel("First matching HTML element. Conditional rules are listed with their context."))
+        layout.addWidget(detail)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _compare_draft(self):
+        try:
+            snapshot = self.draft()
+        except ValueError as error:
+            self.status.setText(str(error))
+        else:
+            self.compare_requested.emit(snapshot)
 
     def draft(self):
         values = []

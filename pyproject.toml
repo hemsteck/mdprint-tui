@@ -15,11 +15,12 @@ dependencies = [
     "mdit-py-plugins>=0.4,<1",
     "PyMuPDF>=1.24,<2",
     "pygments>=2.16",
+    "latex2mathml>=3.77,<4",
 ]
 
 [project.optional-dependencies]
 weasyprint = ["weasyprint>=62"]
-qt = ["PySide6-Pdf>=6.12.1.140,<7", "tinycss2>=1.4,<2"]
+qt = ["PySide6-Pdf>=6.12.1.140,<7", "tinycss2>=1.4,<2", "cssselect2>=0.7,<1"]
 dev = ["ruff>=0.6", "mypy>=1.11"]
 
 [project.scripts]

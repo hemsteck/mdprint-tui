@@ -117,6 +117,10 @@ class ContentSpec:
     code_autofit: bool = True           # shrink overlong code lines to fit
     code_min_pt: float = 3.0            # shrinking never goes below this size
     code_font_ratio: float = 0.60       # monospace advance width in em
+    code_block_font: str = ""
+    code_block_pt: float | None = None
+    code_ascii_art: str = "preserve"   # preserve|wrap
+    code_auto_language: str = ""       # default lexer for fences without a language
     code_wrap: bool = True              # wrap long code lines by default
     tab_size: int = 4
     auto_scale: bool = True             # scale type with the logical page size
@@ -148,6 +152,13 @@ class ContentSpec:
     # ---- markdown dialect --------------------------------------------------------------
     markdown_flavor: str = "auto"        # auto|commonmark|gfm|obsidian|both
     markdown_comments: bool = True       # drop %%comments%% (Obsidian's hidden text)
+    markdown_tables: bool = True
+    markdown_tasks: bool = True
+    markdown_alerts: bool = True
+    markdown_wikilinks: bool = True
+    markdown_math: str = "source"      # source|hide|report|mathml
+    markdown_mermaid: str = "source"   # source|hide|report|image
+    markdown_attachments: str = "link" # link|source|hide
     markdown_embeds: bool = True         # resolve ![[note]] and ![[image.png]] (Obsidian)
     vault_dir: str = ""                  # where [[…]]/![[…]] are looked for, besides the
     #                                      source file's own folder
@@ -400,6 +411,8 @@ class Job:
             raise ValueError(f"mode must be one of {MODES}")
         get_paper(self.sheet.paper)
         c = self.content
+        if c.code_block_pt is not None and not 1 <= c.code_block_pt <= 72:
+            raise ValueError("Code block type size must be between 1 and 72 pt")
         if c.wide_table_flow not in ("compact", "prose-below"):
             raise ValueError("Wide-table flow must be compact or prose-below")
         if c.columns < 0 or c.columns > 12:

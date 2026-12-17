@@ -187,7 +187,8 @@ def _transform_outside_fences(text: str, transform) -> str:
 
 
 def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
-                   depth: int = 0, seen: set[str] | None = None) -> str:
+                   depth: int = 0, seen: set[str] | None = None,
+                   attachments="link", comments=True) -> str:
     """`![[note]]`, `![[note#section]]`, `![[image.png|alt]]` → Markdown the engine knows.
 
     An image becomes a normal `![alt](path)`, so it goes through the same figure/caption
@@ -215,6 +216,14 @@ def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
             label = alias or found.stem
             stats.embeds += 1
             return f"![{label}]({_relative(found)})"
+        if found.suffix.lower() not in {".md", ".markdown", ".txt"}:
+            if attachments == "hide":
+                return ""
+            if attachments == "source":
+                return match.group(0)
+            stats.embeds += 1
+            label = (alias or found.name).replace("[", r"\[").replace("]", r"\]")
+            return f"[{label}](<{_relative(found)}>)"
         key = str(found)
         if key in seen:
             stats.embed_warnings.append(f"embed cycle stopped at {found.name}")
@@ -234,12 +243,13 @@ def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
                 stats.embed_warnings.append(f"section not found: {target}#{section}")
                 return f"[embed: {target}#{section}]"
             inner = section_body
-        inner = strip_comments(inner, stats)
+        if comments:
+            inner = strip_comments(inner, stats)
         # counted only once it really resolved: a found file whose section is missing is a
         # warning, not an embed, and counting it would make the number mean nothing
         stats.embeds += 1
         return resolve_embeds(inner, base=found.parent, vault=vault, stats=stats,
-                              depth=depth + 1, seen=seen | {key})
+                              depth=depth + 1, seen=seen | {key}, attachments=attachments, comments=comments)
 
     return _transform_outside_fences(text, lambda chunk: _EMBED.sub(repl, chunk))
 
@@ -337,7 +347,7 @@ def _callout_head(inner: str) -> tuple[str, str] | None:
     return kind, "".join(parts)
 
 
-def inline_plugin(parser, *, stats) -> None:
+def inline_plugin(parser, *, stats, wikilinks=True) -> None:
     """`==highlight==`, `#tag`, `[[wikilink]]`, `^blockref` as real parser tokens.
 
     Tokens, not text surgery: the parser has already taken code spans and escapes out of
@@ -374,6 +384,8 @@ def inline_plugin(parser, *, stats) -> None:
         return f'<span class="mdp-tag">{_esc(text)}</span>'
 
     def wikilink(text: str, meta: dict) -> str:
+        if not wikilinks:
+            return _esc(text)
         stats.wikilinks += 1
         label = meta.get("alias") or meta.get("target") or ""
         if meta.get("section"):

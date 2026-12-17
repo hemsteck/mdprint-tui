@@ -290,6 +290,42 @@ class DialectBuildTest(DialectTestBase):
 
 
 class DialectPrintTest(DialectTestBase):
+    def test_mathml_and_mermaid_image_use_static_print_markup(self):
+        self.src.write_text(
+            'Area $x^2$.\n\n```mermaid image="shot.png" title="Flow"\ngraph TD\n```\n',
+            encoding="utf-8",
+        )
+        _, stats, html, _ = self.build(markdown_math="mathml", markdown_mermaid="image")
+        self.assertIn("<math ", html)
+        self.assertIn("<msup>", html)
+        self.assertIn(self.dir.joinpath("shot.png").as_uri(), html)
+        self.assertIn("<figcaption>Flow</figcaption>", html)
+        self.assertNotIn("graph TD", html)
+        self.assertFalse(stats["markdown_warnings"])
+
+    def test_feature_switches_and_code_policies(self):
+        self.src.write_text(
+            "> [!TIP] An alert\n\n- [x] A task\n\n[[Note|Alias]]\n\n"
+            "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
+            "Inline $x+1$.\n\n```mermaid\ngraph TD\n```\n\n"
+            "```ascii\n+---+   +---+\n```\n\n```\nprint(12)\n```\n",
+            encoding="utf-8",
+        )
+        _, stats, html, css = self.build(
+            markdown_flavor="both", markdown_alerts=False, markdown_tasks=False,
+            markdown_wikilinks=False, markdown_tables=False, markdown_math="report",
+            markdown_mermaid="hide", code_auto_language="python", code_block_pt=9,
+            code_block_font="Courier, monospace",
+        )
+        for absent in ("mdp-callout", "mdp-wikilink", "<table", 'type="checkbox"', "graph TD"):
+            self.assertNotIn(absent, html)
+        self.assertIn("$x+1$", html)
+        self.assertEqual(stats["markdown_warnings"], ["Equation printed as source."])
+        self.assertRegex(html, r'<pre class="mdp-code mdp-(narrow|wide)" data-lang="ascii"')
+        self.assertIn('data-lang="python"', html)
+        self.assertIn("--mdp-code-size: 9pt", css)
+        self.assertIn("--mdp-code-block-font: Courier, monospace", css)
+
     def test_everything_prints(self):
         import pymupdf as fitz
 
@@ -298,7 +334,8 @@ class DialectPrintTest(DialectTestBase):
         result = pipeline.build_job(job)[0]
         doc = fitz.open(result.print_pdf)
         try:
-            text = "\n".join(page.get_text() for page in doc)
+            # Column wrapping can split a phrase across extracted PDF lines.
+            text = " ".join(" ".join(page.get_text() for page in doc).split())
         finally:
             doc.close()
         for needle in ("A GitHub alert.", "Custom title", "important phrase", "#tag",

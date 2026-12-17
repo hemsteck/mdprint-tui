@@ -1,11 +1,23 @@
-"""Choose bounded layout trials against a physical sheet budget."""
+"""Build reviewable PDF layout trials against a physical sheet budget."""
+from concurrent.futures import CancelledError
 from dataclasses import dataclass, replace
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QSpinBox
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QLabel,
+    QSpinBox,
+)
 
-from .. import impose, pipeline
+from .. import pipeline
 from ..geometry import resolve
-from .work import style_for
+from ..pdfops import open_pdf
+from .work import Finished, style_for
 
 
 @dataclass(frozen=True)
@@ -38,6 +50,9 @@ class BudgetDialog(QDialog):
                 ("Largest body type", self.type_max), ("Smallest paragraph gap", self.gap_min),
                 ("Largest paragraph gap", self.gap_max)):
             form.addRow(label, control)
+        hint = QLabel("If every layout misses the target, review one option up to 0.5 pt "
+                      "smaller and 0.1 mm tighter. Applying it requires confirmation.", wordWrap=True)
+        form.addRow(hint)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -48,21 +63,106 @@ class BudgetDialog(QDialog):
                         (self.sheets, self.type_min, self.type_max, self.gap_min, self.gap_max)))
 
 
-def compare(request, budget):
-    """Try both ends of the requested type and rhythm range in nearby columns."""
-    job = request.job
-    style = style_for(job)
-    current = resolve(job, style).content_columns
-    sizes = dict.fromkeys(((budget.type_min, budget.gap_min), (budget.type_max, budget.gap_max)))
-    options = []
-    for columns in sorted({3, 4, 5, current}):
-        for body, gap in sizes:
-            trial = replace(job, content=replace(job.content, columns=columns, body_size_pt=body, para_gap_mm=gap))
-            geom = resolve(trial, style)
-            if geom.content_columns != columns:
-                continue
-            pages, _ = pipeline.count_logical_pages(trial, request.source, style=style, max_chars=0)
-            pages += int(bool(trial.sheet.cover_page))
-            sheets = impose.build_plan(pages, geom, trial).sheet_count
-            options.append((sheets, pages, columns, body, gap))
-    return budget.sheets, sorted(options, key=lambda row: (max(0, row[0] - budget.sheets), -row[3], row[0]))
+@dataclass(frozen=True)
+class Trial:
+    columns: int
+    body: float | None
+    gap: float | None
+    proof: Finished
+    reader_pages: tuple
+    sheet_faces: tuple
+    current: bool = False
+    tighter: bool = False
+
+    @property
+    def sheets(self):
+        return self.proof.result.sheets
+
+    def label(self, target):
+        result = self.proof.result
+        status = f"{self.sheets - target} over target" if self.sheets > target else "Within target"
+        body = "style type" if self.body is None else f"{self.body:g} pt"
+        gap = "style gap" if self.gap is None else f"{self.gap:g} mm gap"
+        prefix = "Current · " if self.current else "Tighter · " if self.tighter else ""
+        return (f"{prefix}{self.columns} cols · {body} · {gap} · "
+                f"{result.logical_pages} pp · {self.sheets} sheets · {status}")
+
+
+@dataclass
+class Trials:
+    target: int
+    options: list[Trial]
+    failures: list[str]
+    scratch: TemporaryDirectory
+
+    def close(self):
+        self.scratch.cleanup()
+
+
+def page_signatures(path, cancelled):
+    """Fingerprint rendered thumbnails, including geometry, images and text position."""
+    signatures = []
+    with open_pdf(path) as pdf:
+        for page in pdf:
+            if cancelled():
+                raise CancelledError()
+            pixmap = page.get_pixmap(dpi=24, alpha=False, annots=False)
+            size = round(page.rect.width, 2), round(page.rect.height, 2)
+            signatures.append((size, sha256(pixmap.samples_mv).digest()))
+    return tuple(signatures)
+
+
+def compare(request, budget, workspace, *, cancelled, progress=None):
+    """Keep candidate outputs in temporary storage until the user finishes reviewing."""
+    scratch = TemporaryDirectory(dir=workspace, ignore_cleanup_errors=True)
+    trials = Trials(budget.sheets, [], [], scratch)
+    try:
+        job = request.job
+        style = style_for(job)
+        current = resolve(job, style).content_columns
+        base = current, job.content.body_size_pt, job.content.para_gap_mm
+        sizes = tuple(dict.fromkeys(((budget.type_min, budget.gap_min), (budget.type_max, budget.gap_max))))
+        candidates = [base, *((columns, body, gap) for columns in sorted({3, 4, 5, current})
+                               for body, gap in sizes if (columns, body, gap) != base)]
+
+        def render(candidate, number, *, current_layout=False, tighter=False):
+            if cancelled():
+                raise CancelledError()
+            columns, body, gap = candidate
+            content = replace(job.content, columns=job.content.columns if current_layout else columns,
+                              body_size_pt=body, para_gap_mm=gap)
+            trial_job = replace(job, content=content, sheet=replace(job.sheet, reader_pdf=True), open_after=False)
+            try:
+                if resolve(trial_job, style).content_columns != columns:
+                    return
+                if progress:
+                    progress("Layout proof", f"Tighter option · {columns} columns" if tighter
+                             else f"{number} of {len(candidates)} · {columns} columns")
+                result = pipeline.build_file(trial_job, request.source, style=style,
+                                             outdir=Path(scratch.name) / str(number),
+                                             emit_extras=False, log_build=False, cancelled=cancelled)
+                reader = result.reader_pdf or result.print_pdf
+                sheet = page_signatures(result.print_pdf, cancelled)
+                reading = page_signatures(reader, cancelled) if reader != result.print_pdf else sheet
+                trials.options.append(Trial(columns, body, gap, Finished.capture(result), reading, sheet,
+                                            current_layout, tighter))
+            except (OSError, ValueError, RuntimeError) as error:
+                message = f"{columns} columns, {body or 'style'} pt, {gap if gap is not None else 'style'} mm · {error}"
+                trials.failures.append(message)
+
+        for index, candidate in enumerate(candidates, 1):
+            render(candidate, index, current_layout=index == 1)
+        trials.options.sort(key=lambda t: (max(0, t.sheets - budget.sheets), -(t.body or 0), t.sheets))
+        eligible = [trial for trial in trials.options if
+                    trial.body is not None and budget.type_min <= trial.body <= budget.type_max
+                    and trial.gap is not None and budget.gap_min <= trial.gap <= budget.gap_max]
+        if trials.options and not any(trial.sheets <= budget.sheets for trial in eligible):
+            best = min(eligible or trials.options, key=lambda t: (t.sheets, len(t.reader_pages)))
+            body, gap = max(2, round(budget.type_min - 0.5, 2)), max(0, round(budget.gap_min - 0.1, 2))
+            proposal = best.columns, body, gap
+            if proposal not in candidates:
+                render(proposal, len(candidates) + 1, tighter=True)
+        return trials
+    except BaseException:
+        trials.close()
+        raise

@@ -55,6 +55,20 @@ class TestQtWorkbench(unittest.TestCase):
         self.window.deleteLater()
         self.app.processEvents()
 
+    def test_sizing_rule_and_matched_declarations_keep_print_context(self):
+        from mdprint.qt_gui.css_inspection import matched_declarations
+        from mdprint.qt_gui.sizing import sizing_rule
+
+        rule = sizing_rule("table td", {"min-width": "8mm", "font-size": "7pt"})
+        html = "<html><body><table><tr><td>Cell</td></tr></table></body></html>"
+        clauses = matched_declarations(html, "td", f"@media print {{{rule}}}\np {{color: blue}}")
+        self.assertEqual(len(clauses), 1)
+        self.assertEqual(clauses[0][2], ("@media print",))
+        self.assertIn("min-width: 8mm", clauses[0][3])
+        self.assertIsNone(matched_declarations(html, "h2", rule))
+        with self.assertRaises(ValueError):
+            sizing_rule("td", {"width": "4mm; color: red"})
+
     def test_css_workspace_applies_edits_together_and_updates_sources(self):
         from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import QApplication
@@ -462,8 +476,69 @@ class TestQtWorkbench(unittest.TestCase):
         window._poll()
         self.assertIs(window._current(), proof)
 
+    def test_budget_proofs_require_confirmation_for_a_tighter_layout(self):
+        import shutil
+
+        from PySide6.QtWidgets import QDialog, QMessageBox
+
+        from mdprint.qt_gui import budget
+        from mdprint.qt_gui.comparison import BudgetReview
+        from mdprint.qt_gui.work import Request
+
+        window = self.window
+        window.settings.rows["renderer"].control.setCurrentText("dense")
+        window.settings.rows["content.body_size_pt"].control.setText("8")
+        window.settings.rows["content.para_gap_mm"].control.setText("0.8")
+        request = Request.capture(window.job, str(self.source))
+        limits = budget.Budget(1, 8, 8, 0.8, 0.8)
+        printed = []
+
+        def fake_build(job, source, *, outdir, **_):
+            candidate = len(printed)
+            outdir.mkdir(parents=True)
+            path, reader = outdir / "sheet.pdf", outdir / "reader.pdf"
+            shutil.copyfile(self.pdf(f"trial-{candidate}", 2 if job.content.body_size_pt == 8 else 1), path)
+            shutil.copyfile(self.pdf(f"reader-{candidate}", 3 if job.content.body_size_pt == 8 else 2), reader)
+            printed.append(Path(outdir).parent)
+            return pipeline.BuildResult(source, "pages", "", "", str(path), reader_pdf=str(reader),
+                                        logical_pages=3 if job.content.body_size_pt == 8 else 2,
+                                        sheets=2 if job.content.body_size_pt == 8 else 1)
+
+        with patch.object(pipeline, "build_file", side_effect=fake_build):
+            trials = budget.compare(request, limits, self.root, cancelled=lambda: False)
+        path = Path(trials.scratch.name)
+        self.addCleanup(trials.close)
+        self.assertTrue(all(scratch == path for scratch in printed))
+        self.assertEqual(len([option for option in trials.options if option.tighter]), 1)
+        self.assertEqual(window.job.content.body_size_pt, 8)
+
+        def review(dialog):
+            tighter = next(i for i, option in enumerate(trials.options) if option.tighter)
+            dialog.right.setCurrentIndex(tighter)
+            self.assertEqual(dialog.changes.count(), 2)
+            self.assertIn("Page 3 · Only in left", dialog.changes.itemText(1))
+            dialog.display.setCurrentText("Imposed faces")
+            self.assertIn("Face 2 · Only in left", dialog.changes.itemText(1))
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
+                dialog._apply(dialog.right)
+            self.assertIsNone(dialog.chosen)
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                dialog._apply(dialog.right)
+            self.assertEqual(dialog.chosen.sheets, 1)
+            self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+            return dialog.result()
+
+        with patch.object(BudgetReview, "exec", new=review):
+            window._work_finished("budget", request, trials, "")
+        self.assertEqual(window.job.content.body_size_pt, 7.5)
+        self.assertAlmostEqual(window.job.content.para_gap_mm, 0.7)
+        self.assertFalse(path.exists())
+        self.assertIsNone(window._current())
+
     def test_flow_preview_uses_the_reader_snapshot_and_never_changes_the_pdf(self):
         import pymupdf as fitz
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtTest import QTest
 
         from mdprint.qt_gui.flow_preview import MODES, FlowPreview
         from mdprint.qt_gui.work import geometry_for
@@ -474,10 +549,12 @@ class TestQtWorkbench(unittest.TestCase):
         geometry = geometry_for(window.job)
         path = self.root / "flow.pdf"
         with fitz.open() as pdf:
+            image = fitz.Pixmap(fitz.csRGB, 6, 6, bytes((0, 100, 120)) * 36, False)
             for label in ("First proof page", "Second proof page"):
                 page = pdf.new_page(width=geometry.page_w_mm * PT_PER_MM, height=geometry.page_h_mm * PT_PER_MM)
                 page.insert_text((330, 40), label)
                 page.insert_text((28, 180), "Read this next.")
+                page.insert_image(fitz.Rect(34, 250, 90, 306), pixmap=image)
             pdf.save(path)
         original = path.read_bytes()
         window.reader.open(path)
@@ -486,6 +563,7 @@ class TestQtWorkbench(unittest.TestCase):
 
         def inspect(dialog):
             self.assertEqual(dialog.page.value(), 2)
+            self.assertEqual(dialog.canvas.mode, "Inspect element")
             self.assertEqual(len(dialog.canvas.columns), 4)
             self.assertEqual(len(dialog.canvas.blocks), 2)
             self.assertGreater(dialog.canvas.blocks[0].x0, dialog.canvas.blocks[1].x0)
@@ -494,11 +572,21 @@ class TestQtWorkbench(unittest.TestCase):
                 dialog.mode.setCurrentText(label)
                 self.assertEqual(dialog.canvas.mode, label)
                 self.assertFalse(dialog.canvas.grab().isNull())
+            for zoom, selection, detail in (("Fit page", 0, "Second proof page"), ("150%", 2, "6 × 6 px")):
+                dialog.zoom.setCurrentText(zoom)
+                offset, scale = dialog.canvas.page_transform()
+                center = (dialog.canvas.elements[selection].box.tl + dialog.canvas.elements[selection].box.br) / 2
+                position = offset + QPointF(center.x * scale, center.y * scale)
+                QTest.mouseClick(dialog.canvas, Qt.MouseButton.LeftButton, pos=position.toPoint())
+                self.assertIn(detail, dialog.details.text())
+            QTest.keyClick(dialog.canvas, Qt.Key.Key_Left)
+            self.assertIn("Read this next.", dialog.details.text())
             dialog.page.setValue(1)
             self.assertEqual(len(dialog.canvas.blocks), 2)
+            self.assertEqual(dialog.details.text(), "")
 
         with patch.object(FlowPreview, "exec", new=inspect):
-            window.show_text_flow()
+            window.show_text_flow("Inspect element")
         self.assertEqual(path.read_bytes(), original)
         self.assertEqual(window.reader.nav.currentPage(), 1)
 

@@ -1,4 +1,7 @@
 """CSS variable and stylesheet diagnostics for the desktop workspace."""
+from xml.etree import ElementTree as ET
+
+import cssselect2
 import tinycss2 as css
 
 from .. import cssbuild
@@ -87,3 +90,41 @@ def inline_diagnostics(nodes):
                    and (decl.lower_name in PAGE_GEOMETRY or decl.lower_name.startswith("margin"))
                    for decl in contents):
                 yield f"Line {node.source_line} — @page overrides the planned print geometry."
+
+
+def matched_declarations(html, selector, stylesheet):
+    """Match selectors against the draft HTML and identify conditional rule contexts."""
+    from ..dense_content import DocumentParser, Element
+
+    def element(node):
+        result = ET.Element(node.tag, node.attrs)
+        result.extend(element(child) for child in node.children if isinstance(child, Element))
+        return result
+
+    def collect(nodes, matcher, context=()):
+        for node in nodes:
+            if node.type == "qualified-rule":
+                pattern = css.serialize(node.prelude).strip()
+                try:
+                    compiled = cssselect2.compile_selector_list(node.prelude)
+                except cssselect2.SelectorError:
+                    continue
+                payload = (node.source_line, pattern, context, css.serialize(node.content).strip())
+                for item in compiled:
+                    matcher.add_selector(item, payload)
+            elif node.type == "at-rule" and node.content is not None and node.lower_at_keyword in RULE_GROUPS:
+                group = f"@{node.lower_at_keyword} {css.serialize(node.prelude).strip()}"
+                collect(css.parse_rule_list(node.content, skip_comments=True, skip_whitespace=True),
+                        matcher, (*context, group))
+
+    parser = DocumentParser()
+    parser.feed(html)
+    parser.close()
+    root = next(child for child in parser.root.children if isinstance(child, Element) and child.tag == "html")
+    wrapped = cssselect2.ElementWrapper.from_html_root(element(root))
+    target = wrapped.query(selector)
+    if target is None:
+        return None
+    matcher = cssselect2.Matcher()
+    collect(rules(stylesheet), matcher)
+    return list(dict.fromkeys(payload for _, _, _, payload in matcher.match(target)))

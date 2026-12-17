@@ -22,7 +22,7 @@ absent, which is the honest answer for this bundle.
 import os
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 # --- paths ---------------------------------------------------------------------------
 # SPECPATH is injected by PyInstaller and points at this file's directory.
@@ -39,6 +39,7 @@ datas = [
     (str(ROOT / "mdprint" / "styles"), "mdprint/styles"),
     (str(ROOT / "mdprint" / "qt_gui" / "icon-256.png"), "mdprint/qt_gui"),
 ]
+datas.extend(collect_data_files("latex2mathml", includes=["unimathsymbols.txt"]))
 
 vivliostyle_bundle = os.environ.get("MDPRINT_VIVLIOSTYLE_BUNDLE")
 if vivliostyle_bundle:

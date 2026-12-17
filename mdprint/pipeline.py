@@ -411,6 +411,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
     pdfops.normalise_ids(print_pdf)
     if reader_pdf:
         pdfops.normalise_ids(reader_pdf)
+    warnings.extend(dict.fromkeys(stats.get("markdown_warnings", ())))
     report = check_preflight(job, style, geom, print_pdf)
     warnings.extend(preflight.build_warnings(report))
 
