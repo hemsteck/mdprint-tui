@@ -10,7 +10,18 @@ from concurrent.futures import CancelledError
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cssbuild, geometry, impose, overlay, pdfops, preflight, printlog, render, source_map
+from . import (
+    cssbuild,
+    geometry,
+    impose,
+    overlay,
+    pdfops,
+    preflight,
+    printlog,
+    render,
+    source_map,
+    table_preflight,
+)
 from .geometry import Geometry
 from .geometry import default_pages_per_sheet as default_pages_per_sheet
 from .keys import stable_key
@@ -60,10 +71,11 @@ class BuildResult:
     content_findings: list[tuple[int | None, str]] = field(default_factory=list)
     font_notes: list[str] = field(default_factory=list, repr=False)
     table_hits: tuple[source_map.TableHit, ...] = field(default=(), repr=False)
+    table_findings: tuple[table_preflight.TableFinding, ...] = field(default=(), repr=False)
 
     def as_dict(self) -> dict:
         return {key: value for key, value in vars(self).items()
-                if key not in {"dependency_stamps", "plan", "proof_report", "font_notes", "table_hits"}}
+                if key not in {"dependency_stamps", "plan", "proof_report", "font_notes", "table_hits", "table_findings"}}
 
     def summary(self) -> str:
         g = self.geometry
@@ -312,6 +324,9 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         table_hits = source_map.take_table_hits(
             raw_pdf, document.table_prefix, document.table_cells, cover=job.sheet.cover_page,
         ) if document.table_cells else ()
+        table_findings = table_preflight.inspect_tables(
+            html_text, raw_pdf, document.table_prefix, document.table_cells, table_hits, cover=job.sheet.cover_page,
+        )
         if document.table_cells:
             html_text = source_map.clean_html(html_text, document.table_prefix)
         if not pdfops.size_matches(raw_pdf, geom.page_w_mm, geom.page_h_mm):
@@ -387,6 +402,11 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             (next(iter(plan.faces_by_page.get(page + cover + 1, ())), None) if page is not None else None, message)
             for page, message in content_findings
         ]
+        for issue in table_findings:
+            face = next(iter(plan.faces_by_page.get(issue.page + 1, ())), None) if issue.page is not None else None
+            message = issue.message()
+            content_findings.append((face, message))
+            warnings.append(message)
         pdf_meta = pdfops.metadata_from_frontmatter(
             md, stats.get("frontmatter"), mode=job.mode, style=style.id, engine=engine)
         if entries:
@@ -469,6 +489,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         proof_report=report,
         content_findings=content_findings,
         table_hits=table_hits,
+        table_findings=table_findings,
     )
     result.instructions = instructions
     if job.open_after:

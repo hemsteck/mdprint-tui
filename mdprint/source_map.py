@@ -34,6 +34,7 @@ class TableHit:
     page: int
     box: tuple[float, float, float, float]
     cell: TableCell
+    key: int = 0
 
 
 def register_table_sources(parser, origins, prefix, cells):
@@ -87,7 +88,7 @@ def take_table_hits(pdf_path, prefix, cells, *, cover=False):
                     key = int(value)
                     box = link["from"] & page.rect
                     if 1 <= key <= len(cells) and not box.is_empty:
-                        hits.append(TableHit(page.number + int(cover), tuple(box), cells[key - 1]))
+                        hits.append(TableHit(page.number + int(cover), tuple(box), cells[key - 1], key))
                 page.delete_link(link)
                 changed = True
         if changed:

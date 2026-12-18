@@ -125,7 +125,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.map.sheet_requested.connect(self._open_sheet)
         self.map.assembly_requested.connect(self._show_assembly)
         self.preview = QTabWidget()
-        self.preflight = PreflightPanel(self._open_finding, self.settings.focus_field)
+        self.preflight = PreflightPanel(self._open_finding, self.settings.focus_field, self._open_table_finding)
         for widget, title in ((self.sheet, "Sheet PDF"), (self.reader, "Reading PDF"),
                               (self.map, "Sheet map"), (self.preflight, "Preflight")):
             self.preview.addTab(widget, title)
@@ -774,6 +774,22 @@ class MainWindow(FileActionsMixin, QMainWindow):
         if finding.region:
             self.sheet.show_issue(finding.face, finding.region, finding.text)
 
+    def _open_table_finding(self, cell):
+        from .flow_preview import show_table_source
+
+        source = self.source()
+        state = revision(self.job, source=source)
+        item = self._current(state)
+        if not item and self.automatic_proof and self.displayed_draft == (state, source):
+            item, _ = self.automatic_proof
+        if not item or not item.files_current() or not any(issue.cell == cell for issue in item.result.table_findings):
+            self._report("Refresh the proof before opening its table source.")
+            return
+        try:
+            show_table_source(self, cell)
+        except (OSError, UnicodeError) as error:
+            self._report(f"Could not open the table source · {error}")
+
     def _show_assembly(self):
         proof = self._current()
         if proof and proof.result.instructions:
@@ -1004,7 +1020,10 @@ class MainWindow(FileActionsMixin, QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         if item.result.content_findings:
-            messages = "\n".join(message for _, message in item.result.content_findings)
+            findings = item.result.content_findings
+            messages = "\n".join(message for _, message in findings[:8])
+            if len(findings) > 8:
+                messages += f"\nSee Preflight for {len(findings) - 8} more findings."
             confirm = QMessageBox.question(self, "Print despite proof findings?",
                                            f"{messages}\n\nSend this PDF to the selected printer?",
                                            defaultButton=QMessageBox.StandardButton.No)

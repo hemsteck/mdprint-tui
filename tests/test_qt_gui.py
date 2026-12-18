@@ -970,6 +970,7 @@ class TestQtWorkbench(unittest.TestCase):
         from mdprint.desktop_state import Finished, revision
         from mdprint.qt_gui.flow_preview import FlowPreview
         from mdprint.source_map import TableCell, TableHit
+        from mdprint.table_preflight import TableFinding
         from mdprint.typesetting import file_stamp
 
         window = self.window
@@ -977,9 +978,12 @@ class TestQtWorkbench(unittest.TestCase):
         source = self.root / "table.md"
         source.write_text("# Table\n\n| A | B |\n| --- | --- |\n| Ink | 4 ml |\n", encoding="utf-8")
         table_hit = TableHit(0, (60, 55, 180, 90), TableCell(str(source), 5, 2))
+        finding = TableFinding(table_hit.cell, None, "row-unlocated")
         primary = window.source()
         result = pipeline.BuildResult(primary, "pages", "", "", str(path), reader_pdf=str(path),
-                                      table_hits=(table_hit,), dependency_stamps=(file_stamp(source),))
+                                      table_hits=(table_hit,), table_findings=(finding,),
+                                      content_findings=[(None, finding.message())],
+                                      dependency_stamps=(file_stamp(source),))
         window.finished[primary] = Finished.capture(result)
         window.finished_revisions[primary] = revision(window.job, source=primary)
         window.reader.open(path)
@@ -989,6 +993,12 @@ class TestQtWorkbench(unittest.TestCase):
             self.assertEqual(dialog.windowTitle(), "table.md · line 5")
             selected.append(dialog.findChild(QPlainTextEdit).textCursor().selectedText())
             return 0
+
+        window.preflight.show_findings(window.job, result=result)
+        window.preflight.items.setCurrentRow(0)
+        self.assertTrue(window.preflight.source_button.isEnabled())
+        with patch.object(QDialog, "exec", new=editor):
+            window.preflight.source_button.click()
 
         def inspect(dialog):
             dialog.canvas.resize(600, 800)
@@ -1006,7 +1016,7 @@ class TestQtWorkbench(unittest.TestCase):
 
         with patch.object(FlowPreview, "exec", new=inspect):
             window.show_text_flow("Inspect element")
-        self.assertEqual(selected, ["| Ink | 4 ml |"])
+        self.assertEqual(selected, ["| Ink | 4 ml |"] * 2)
 
     def test_geometry_only_diagram_and_narrow_proof_pane(self):
         from PySide6.QtCore import Qt

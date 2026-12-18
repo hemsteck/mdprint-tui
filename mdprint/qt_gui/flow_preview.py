@@ -96,6 +96,33 @@ def empty_bands(columns, occupied):
     return gaps
 
 
+def show_table_source(parent, cell):
+    text = Path(cell.path).read_text(encoding="utf-8-sig")
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(f"{Path(cell.path).name} · line {cell.line}")
+    dialog.resize(780, 520)
+    edit = QPlainTextEdit(text, readOnly=True)
+    edit.setAccessibleName("Markdown source with the table row selected")
+    edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+    cursor = edit.textCursor()
+    block = edit.document().findBlockByNumber(cell.line - 1)
+    if block.isValid():
+        cursor.setPosition(block.position())
+        cursor.movePosition(cursor.MoveOperation.EndOfBlock, cursor.MoveMode.KeepAnchor)
+        edit.setTextCursor(cursor)
+        edit.centerCursor()
+    close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+    close.rejected.connect(dialog.reject)
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(QLabel(f"Markdown line {cell.line} · table column {cell.column}"))
+    layout.addWidget(edit, 1)
+    layout.addWidget(close)
+    try:
+        dialog.exec()
+    finally:
+        dialog.deleteLater()
+
+
 class FlowCanvas(QWidget):
     element_selected = Signal(str)
 
@@ -276,33 +303,9 @@ class FlowPreview(QDialog):
             self.status.setText("The proof or its source changed. Refresh the proof to use original row locations.")
             return
         try:
-            text = Path(cell.path).read_text(encoding="utf-8-sig")
+            show_table_source(self, cell)
         except (OSError, UnicodeError) as error:
             self.status.setText(f"Could not open the table source · {error}")
-            return
-        dialog = QDialog(self)
-        dialog.setWindowTitle(f"{Path(cell.path).name} · line {cell.line}")
-        dialog.resize(780, 520)
-        edit = QPlainTextEdit(text, readOnly=True)
-        edit.setAccessibleName("Markdown source with the table row selected")
-        edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        cursor = edit.textCursor()
-        block = edit.document().findBlockByNumber(cell.line - 1)
-        if block.isValid():
-            cursor.setPosition(block.position())
-            cursor.movePosition(cursor.MoveOperation.EndOfBlock, cursor.MoveMode.KeepAnchor)
-            edit.setTextCursor(cursor)
-            edit.centerCursor()
-        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        close.rejected.connect(dialog.reject)
-        layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel(f"Markdown line {cell.line} · table column {cell.column}"))
-        layout.addWidget(edit, 1)
-        layout.addWidget(close)
-        try:
-            dialog.exec()
-        finally:
-            dialog.deleteLater()
 
     def _update_mode(self):
         mode = self.canvas.mode = self.mode.currentText()

@@ -115,6 +115,7 @@ class VivliostyleTest(unittest.TestCase):
         headers = [hit.page for hit in result.table_hits if hit.cell.line == 8 and hit.cell.column == 2]
         self.assertGreater(row.page, min(headers))
         self.assertIn(row.page, headers)
+        self.assertFalse(result.table_findings, result.table_findings)
         self.assertNotIn("table_hits", result.as_dict())
         self.assertNotIn(TABLE_SOURCE_PREFIX, Path(result.html_path).read_text(encoding="utf-8"))
         with fitz.open(result.reader_pdf) as pdf:
@@ -125,6 +126,18 @@ class VivliostyleTest(unittest.TestCase):
         with fitz.open(result.print_pdf) as pdf:
             self.assertFalse(any(link.get("uri", "").startswith(TABLE_SOURCE_PREFIX)
                                  for page in pdf for link in page.get_links()))
+
+    @unittest.skipUnless(os.environ.get("MDPRINT_RUN_VIVLIOSTYLE_TESTS"), "requires a local Vivliostyle runtime")
+    def test_preflight_names_the_markdown_line_of_a_hidden_table_row(self):
+        source = self.path / "hidden-row.md"
+        source.write_text("# Records\n\n| Id | Value |\n| --- | --- |\n"
+                          "| first | retained |\n| second | hidden |\n| third | retained |\n", encoding="utf-8")
+        self.job.inputs = [str(source)]
+        self.job.css.extra_css = "tbody tr:nth-child(2) { display: none; }"
+        proof = pipeline.build_file(self.job, source, outdir=self.path, emit_extras=False,
+                                    log_build=False, track_table_sources=True)
+        self.assertEqual([(issue.cell.line, issue.reason) for issue in proof.table_findings], [(6, "row-unlocated")])
+        self.assertIn((None, proof.table_findings[0].message()), proof.content_findings)
 
     @unittest.skipUnless(os.environ.get("MDPRINT_RUN_VIVLIOSTYLE_TESTS"), "requires a local Vivliostyle runtime")
     def test_global_callout_colours_override_both_kind_presets(self):

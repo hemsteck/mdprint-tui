@@ -86,6 +86,8 @@ each wide table, or use **compact** to fill the space beside it.
 numbered PDF text order, or gaps in text and image coverage. The overlays are for review.
 In **View › Inspect element**, a mapped Vivliostyle table cell shows its source file,
 line, and column. **Open source row…** selects that row in a read-only Markdown view.
+The **Preflight** panel also opens source rows for table findings. It distinguishes
+unlocated rows, cell text that could not be verified, and text outside the reading page.
 **View › Inspect element** lets you select text or images on the reading proof to see
 their printed bounds, PDF type properties, or image pixel size.
 During **Build & preview**, the progress bar shows the current PDF and build stage.

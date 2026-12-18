@@ -25,6 +25,8 @@ The editing loop is **Inspect element → adjust size or style → compare the p
 
 **Table source links.** On a Vivliostyle reading proof, click a mapped table cell and choose **Open source row…**. The inspector gives the original filename, line, and table column, and selects the row in a read-only Markdown view. This covers single files and combined chapters, including continued tables and repeated headers. Proofs with expanded note transclusions or corrected page geometry have generic element inspection available.
 
+**Table preflight.** For mapped Vivliostyle tables, Qt reports unlocated rows and cells by Markdown line, uncertain text extraction by cell, and measured text outside the reading page. The panel offers a source jump and opens an imposed face when its reading page is known. Printing preserves the existing review prompt for content findings.
+
 **Next.** Preserve source provenance through note expansion and extend the table mappings to other block kinds and imposed sheet faces. Link fragments from the same source block. Add **Adjust sizing** and **Edit rule** actions. Show planned constraints beside measured dimensions and explain keeps, wraps, clipping, and empty space. Label details inferred from PDFs separately from renderer-provided facts.
 
 **Acceptance.** Click a continued table row and an embedded callout in a combined packet. Each selection finds its original source, the other proof fragments, and the correct sheet face. Selection stays accurate at every zoom and for rotated pages. Changing the proof invalidates obsolete selections.
