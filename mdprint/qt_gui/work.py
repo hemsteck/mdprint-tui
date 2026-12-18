@@ -1,6 +1,7 @@
 """Run PDF and printer operations serially, then deliver results on the Qt main thread."""
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -10,6 +11,7 @@ from .. import impose, pipeline
 from ..desktop_state import Finished as Finished
 from ..desktop_state import revision
 from ..geometry import resolve
+from ..pdfops import open_pdf
 from ..spec import Job
 from ..styles import get_style
 
@@ -64,6 +66,63 @@ def full_proof(request, workspace, cancelled):
         if cancelled():
             raise CancelledError()
         return Finished.capture(result), scratch
+    except BaseException:
+        scratch.cleanup()
+        raise
+
+
+def proof_signatures(result, cancelled):
+    """Fingerprint reading pages and imposed faces at thumbnail resolution."""
+    def pages(path):
+        signatures = []
+        with open_pdf(path) as pdf:
+            for page in pdf:
+                if cancelled():
+                    raise CancelledError()
+                pixmap = page.get_pixmap(dpi=24, alpha=False, annots=False)
+                size = round(page.rect.width, 2), round(page.rect.height, 2)
+                signatures.append((size, sha256(pixmap.samples_mv).digest()))
+        return tuple(signatures)
+
+    faces = pages(result.print_pdf)
+    reading = pages(result.reader_pdf) if result.reader_pdf and result.reader_pdf != result.print_pdf else faces
+    return reading, faces
+
+
+@dataclass(frozen=True)
+class ProofVersion:
+    proof: Finished
+    reading: tuple
+    faces: tuple
+
+
+@dataclass(frozen=True)
+class ProofVersions:
+    current: ProofVersion
+    proposed: ProofVersion
+    scratch: TemporaryDirectory
+
+    def files_current(self):
+        return self.current.proof.files_current() and self.proposed.proof.files_current()
+
+    def close(self):
+        self.scratch.cleanup()
+
+
+def compare_style_proofs(current, proposed, workspace, cancelled):
+    """Build complete comparison proofs in scratch space, using the normal layout pipeline."""
+    scratch = TemporaryDirectory(dir=workspace, ignore_cleanup_errors=True)
+    try:
+        versions = []
+        for label, request in (("current", current), ("proposed", proposed)):
+            if cancelled():
+                raise CancelledError()
+            job = replace(request.job, sheet=replace(request.job.sheet, reader_pdf=True), open_after=False)
+            source = job.inputs[0] if job.combine and job.inputs else request.source
+            result = pipeline.build_file(job, source, outdir=Path(scratch.name) / label,
+                                         emit_extras=False, log_build=False, cancelled=cancelled)
+            versions.append(ProofVersion(Finished.capture(result), *proof_signatures(result, cancelled)))
+        return ProofVersions(*versions, scratch)
     except BaseException:
         scratch.cleanup()
         raise

@@ -175,7 +175,9 @@ watermarks, and inline CSS. The job controls inputs, file paths, output options,
 
 Open **Style → Modular style presets** to save or apply settings for tables, code,
 blocks and figures, typography, or reading layout. The dialog previews each changed
-setting and preserves pinned values. Modules leave other style settings, custom CSS,
+setting, identifies the source of the proposed value, and preserves pinned values.
+Choose **Compare proofs** to jump through changed, added, or removed reading pages
+and imposed faces before applying the module. Modules leave other style settings, custom CSS,
 file paths, and imposition intact. Saved modules use the same JSON import and export
 as full presets.
 

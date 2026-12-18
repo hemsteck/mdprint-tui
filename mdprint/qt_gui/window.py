@@ -42,6 +42,7 @@ from .work import (
     Request,
     Worker,
     canonical,
+    compare_style_proofs,
     density_options,
     draft,
     full_proof,
@@ -90,6 +91,7 @@ class MainWindow(QMainWindow):
         self.style_sample_cancel = Event()
         self.style_sample_request = None
         self.css_review = None
+        self.module_review = None
         self.presented_source = ""
         self.last_revision = None
         self.plan_geometry = None
@@ -297,14 +299,65 @@ class MainWindow(QMainWindow):
         if self.settings.errors:
             self._report("Correct highlighted settings before applying a style module.")
             return
-        dialog = style_modules.StyleModules(self, self.job, self.settings.locks)
+        dialog = style_modules.StyleModules(self, self.job, self.settings.locks, can_compare=bool(self.source()))
+        dialog.compare_requested.connect(lambda: self._compare_module(dialog))
+        dialog.selection_changed.connect(self._cancel_module_review)
         try:
             if dialog.exec() == QDialog.DialogCode.Accepted and dialog.updated_job is not None:
                 self.settings.bind_job(dialog.updated_job)
                 self._report(f"Applied style module · {dialog.preset.currentText()}")
                 self.refresh()
         finally:
+            self._cancel_module_review()
             dialog.deleteLater()
+
+    def _cancel_module_review(self):
+        if self.module_review:
+            self.module_review[2].set()
+            self.module_review = None
+
+    def _compare_module(self, dialog):
+        source = self.source()
+        if not source or not dialog.updated_job or EXCLUSIVE_WORK & self.active:
+            dialog.status.setText("Wait for the current operation before comparing proofs.")
+            return
+        self._cancel_module_review()
+        current = Request.capture(self.job, source)
+        proposed = Request.capture(dialog.updated_job, source)
+        cancel = Event()
+        self.module_review = current, dialog, cancel
+        dialog.compare.setEnabled(False)
+        dialog.status.setText("Rendering the current and proposed proofs…")
+        workspace = self.proofs.name
+        self.worker.start("module-review", current, lambda request: compare_style_proofs(
+            request, proposed, workspace, cancel.is_set))
+
+    def _show_module_review(self, request, payload, error):
+        try:
+            if not self.module_review or self.module_review[0] is not request:
+                return
+            dialog = self.module_review[1]
+            self.module_review = None
+            dialog.compare.setEnabled(True)
+            if error or payload is None:
+                dialog.status.setText(error or "Comparison cancelled.")
+                return
+            if (self.source() != request.source or revision(self.job, source=request.source) != request.revision
+                    or not payload.files_current()):
+                dialog.status.setText("The document or a dependency changed. Compare the proofs again.")
+                return
+            from .comparison import StyleProofReview
+
+            review = StyleProofReview(dialog, payload, dialog.preset.currentText())
+            dialog.status.setText("Comparison ready.")
+            try:
+                review.exec()
+            finally:
+                review.proofs.close_documents()
+                review.deleteLater()
+        finally:
+            if payload:
+                payload.close()
 
     def choose_style(self):
         try:
@@ -911,6 +964,9 @@ class MainWindow(QMainWindow):
 
     @Slot(str, object, object, str)
     def _work_finished(self, action, request, payload, error):
+        if action == "module-review":
+            self._show_module_review(request, payload, error)
+            return
         if action == "css-review":
             if self.css_review and self.css_review[0] is request:
                 dialog = self.css_review[1]
@@ -1077,6 +1133,7 @@ class MainWindow(QMainWindow):
         self.timer.stop()
         self.draft_cancel.set()
         self.style_sample_cancel.set()
+        self._cancel_module_review()
         self.watch.stop()
         self.preferences.setValue("geometry", self.saveGeometry())
         self.preferences.setValue("panels", self.panels.saveState())

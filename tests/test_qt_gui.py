@@ -224,6 +224,54 @@ class TestQtWorkbench(unittest.TestCase):
         self.assertTrue(dialog.apply.isEnabled())
         self.assertEqual(job.content.table_rules, "none")
 
+    def test_module_proof_compares_reading_pages_and_faces_without_applying(self):
+        from shutil import copyfile
+
+        from mdprint.qt_gui.comparison import StyleProofReview
+        from mdprint.qt_gui.style_modules import StyleModules
+
+        window = self.window
+        window.job.content.table_rules = "none"
+        reader, longer, sheet = self.pdf("current", 1), self.pdf("proposed", 2), self.pdf("sheet", 1)
+        outputs, views = [], []
+
+        def build(job, source, *, outdir, emit_extras, log_build, cancelled):
+            self.assertTrue(job.sheet.reader_pdf)
+            self.assertFalse(job.open_after or emit_extras or log_build or cancelled())
+            outdir.mkdir()
+            candidate = job.content.table_rules == "all"
+            print_pdf, reader_pdf = outdir / "sheet.pdf", outdir / "reader.pdf"
+            copyfile(sheet, print_pdf)
+            copyfile(longer if candidate else reader, reader_pdf)
+            outputs.append(outdir)
+            return pipeline.BuildResult(source=source, mode="pages", style="", style_name="",
+                                        print_pdf=str(print_pdf), reader_pdf=str(reader_pdf),
+                                        logical_pages=2 if candidate else 1, padded_pages=2,
+                                        sheets=1, blank_slots=0)
+
+        def inspect(dialog):
+            views.append((dialog.changes.itemText(1), dialog.proofs.panes[1].doc.pageCount()))
+            dialog.changes.setCurrentIndex(1)
+            views.append(dialog.proofs.panes[1].nav.currentPage())
+            dialog.display.setCurrentIndex(1)
+            views.append((dialog.changes.isEnabled(), dialog.proofs.panes[1].doc.pageCount()))
+            return dialog.result()
+
+        def select(dialog):
+            dialog.preset.setCurrentText("Ruled tables")
+            dialog.compare.click()
+            self.wait_for(lambda: bool(views))
+            self.assertEqual(dialog.status.text(), "Comparison ready.")
+            return dialog.result()
+
+        with patch.object(pipeline, "build_file", side_effect=build), \
+                patch.object(StyleModules, "exec", new=select), patch.object(StyleProofReview, "exec", new=inspect):
+            window.choose_style_module()
+        self.assertEqual(views, [("Page 2 · Added", 2), 1, (False, 1)])
+        self.assertEqual(window.job.content.table_rules, "none")
+        self.assertEqual(len(outputs), 2)
+        self.assertFalse(any(path.exists() for path in outputs))
+
     def test_print_confirmation_rechecks_source_and_passes_options(self):
         self.fake_build()
         with patch("mdprint.qt_gui.window.PrintConfirmation") as dialog, \

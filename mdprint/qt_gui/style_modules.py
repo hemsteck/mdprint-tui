@@ -1,5 +1,5 @@
 """Save and preview independent groups of style settings."""
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -19,7 +19,10 @@ from .work import geometry_for
 
 
 class StyleModules(QDialog):
-    def __init__(self, parent, job, locks):
+    compare_requested = Signal()
+    selection_changed = Signal()
+
+    def __init__(self, parent, job, locks, *, can_compare=False):
         super().__init__(parent)
         self.setWindowTitle("Modular style presets")
         self.resize(690, 480)
@@ -33,14 +36,17 @@ class StyleModules(QDialog):
         self.status = QLabel(wordWrap=True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.preview = QTableWidget(0, 4)
-        self.preview.setHorizontalHeaderLabels(["Setting", "Current", "Preset", "Action"])
+        self.preview.setHorizontalHeaderLabels(["Setting", "Current", "Preset", "Source after applying"])
         self.preview.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.preview.horizontalHeader().setStretchLastSection(True)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.apply = self.buttons.addButton("Apply module", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.compare = self.buttons.addButton("Compare proofs", QDialogButtonBox.ButtonRole.ActionRole)
+        self.compare.setVisible(can_compare)
         save = self.buttons.addButton("Save current module…", QDialogButtonBox.ButtonRole.ActionRole)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
+        self.compare.clicked.connect(self.compare_requested)
         save.clicked.connect(self._save)
 
         form = QFormLayout()
@@ -65,9 +71,11 @@ class StyleModules(QDialog):
         self._review()
 
     def _review(self):
+        self.selection_changed.emit()
         recipe = self.preset.currentData()
         self.updated_job = None
         self.apply.setEnabled(False)
+        self.compare.setEnabled(False)
         self.preview.setRowCount(0)
         if recipe is None:
             self.status.setText("Select a preset to review its changes, or save the current settings for this scope.")
@@ -77,7 +85,7 @@ class StyleModules(QDialog):
         for row, change in enumerate(changes):
             field = fields.FIELDS_BY_KEY.get(change.key)
             cells = (field.label if field else change.key, change.before, change.after,
-                     "Keep pinned" if change.pinned else "Replace")
+                     "Pinned current value" if change.pinned else self.preset.currentText())
             for column, value in enumerate(cells):
                 self.preview.setItem(row, column, QTableWidgetItem("Default" if value is None else str(value)))
         try:
@@ -89,6 +97,7 @@ class StyleModules(QDialog):
         self.status.setText(f"{count} changes · {len(changes) - count} pinned")
         self.updated_job = candidate
         self.apply.setEnabled(bool(count))
+        self.compare.setEnabled(bool(count))
 
     def _save(self):
         name, accepted = QInputDialog.getText(self, "Save style module", "Name")

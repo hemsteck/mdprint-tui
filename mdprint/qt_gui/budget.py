@@ -1,7 +1,6 @@
 """Build reviewable PDF layout trials against a physical sheet budget."""
 from concurrent.futures import CancelledError
 from dataclasses import dataclass, replace
-from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,8 +15,7 @@ from PySide6.QtWidgets import (
 
 from .. import pipeline
 from ..geometry import resolve
-from ..pdfops import open_pdf
-from .work import Finished, style_for
+from .work import Finished, proof_signatures, style_for
 
 
 @dataclass(frozen=True)
@@ -99,19 +97,6 @@ class Trials:
         self.scratch.cleanup()
 
 
-def page_signatures(path, cancelled):
-    """Fingerprint rendered thumbnails, including geometry, images and text position."""
-    signatures = []
-    with open_pdf(path) as pdf:
-        for page in pdf:
-            if cancelled():
-                raise CancelledError()
-            pixmap = page.get_pixmap(dpi=24, alpha=False, annots=False)
-            size = round(page.rect.width, 2), round(page.rect.height, 2)
-            signatures.append((size, sha256(pixmap.samples_mv).digest()))
-    return tuple(signatures)
-
-
 def compare(request, budget, workspace, *, cancelled, progress=None):
     """Keep candidate outputs in temporary storage until the user finishes reviewing."""
     scratch = TemporaryDirectory(dir=workspace, ignore_cleanup_errors=True)
@@ -141,9 +126,7 @@ def compare(request, budget, workspace, *, cancelled, progress=None):
                 result = pipeline.build_file(trial_job, request.source, style=style,
                                              outdir=Path(scratch.name) / str(number),
                                              emit_extras=False, log_build=False, cancelled=cancelled)
-                reader = result.reader_pdf or result.print_pdf
-                sheet = page_signatures(result.print_pdf, cancelled)
-                reading = page_signatures(reader, cancelled) if reader != result.print_pdf else sheet
+                reading, sheet = proof_signatures(result, cancelled)
                 trials.options.append(Trial(columns, body, gap, Finished.capture(result), reading, sheet,
                                             current_layout, tighter))
             except (OSError, ValueError, RuntimeError) as error:

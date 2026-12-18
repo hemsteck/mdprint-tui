@@ -87,6 +87,59 @@ def changed_pages(left, right):
             for number, (first, second) in enumerate(zip_longest(left, right)) if first != second]
 
 
+class StyleProofReview(QDialog):
+    def __init__(self, parent, versions, module):
+        super().__init__(parent)
+        self.setWindowTitle("Compare style module proofs")
+        self.resize(1200, 780)
+        self.versions = versions
+        self.module = module
+        self.display = QComboBox()
+        self.display.addItems(["Reading pages", "Imposed faces"])
+        self.display.setAccessibleName("PDF view")
+        self.changes = QComboBox()
+        self.changes.setAccessibleName("Changed pages")
+        self.proofs = ProofComparison()
+        tools = QHBoxLayout()
+        tools.addWidget(self.display)
+        tools.addWidget(self.changes)
+        tools.addStretch()
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addLayout(tools)
+        layout.addWidget(self.proofs, 1)
+        layout.addWidget(buttons)
+        self.display.currentIndexChanged.connect(self._select)
+        self.changes.currentIndexChanged.connect(self._jump)
+        self._select()
+
+    def _select(self):
+        imposed = self.display.currentIndex() == 1
+        noun = "face" if imposed else "page"
+        paths, signatures, labels = [], [], []
+        for label, version in (("Current style", self.versions.current), (self.module, self.versions.proposed)):
+            result = version.proof.result
+            paths.append(result.print_pdf if imposed else result.reader_pdf or result.print_pdf)
+            signatures.append(version.faces if imposed else version.reading)
+            labels.append(f"{label} · {len(signatures[-1])} {noun}{'s' if len(signatures[-1]) != 1 else ''}"
+                          f" · {result.sheets} {'sheet' if result.sheets == 1 else 'sheets'}")
+        with QSignalBlocker(self.changes):
+            self.changes.clear()
+            changes = changed_pages(*signatures)
+            self.changes.addItem("Jump to a changed " + noun if changes else "No changes at preview resolution", None)
+            for index, description in changes:
+                status = {"Only in right": "Added", "Only in left": "Removed"}.get(description, description)
+                self.changes.addItem(f"{noun.capitalize()} {index + 1} · {status}", index)
+        self.changes.setEnabled(bool(changes))
+        self.proofs.open(*paths, labels=labels, page=self.proofs.panes[0].nav.currentPage())
+
+    def _jump(self):
+        page = self.changes.currentData()
+        if page is not None:
+            self.proofs.jump(page)
+
+
 class BudgetReview(QDialog):
     def __init__(self, parent, trials):
         super().__init__(parent)
