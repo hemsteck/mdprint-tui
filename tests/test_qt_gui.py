@@ -683,6 +683,69 @@ class TestQtWorkbench(unittest.TestCase):
         self.assertEqual(dialog.modules.item(0).text(), "Renamed tables")
         self.assertEqual(dialog.proposed_job.content.table_rules, "all")
 
+    def test_import_presets_reviews_keep_replace_and_rename_before_writing(self):
+        import json
+
+        from PySide6.QtWidgets import QDialog
+
+        from mdprint.qt_gui.preset_import import PresetImportDialog
+
+        job = self.window.job
+        job.content.columns = 4
+        for name in ("Keep this", "Replace this", "Rename this"):
+            presets.save_preset(name, job, "format")
+        original_id = presets.identity("Replace this", presets.get_preset("Replace this"))
+        path = self.root / "incoming.json"
+        path.write_text(json.dumps({"presets": {
+            "Keep this": {"kind": "format", "content": {"columns": 5}},
+            "Replace this": {"kind": "format", "content": {"columns": 2}},
+            "Rename this": {"kind": "format", "module": "tables", "content": {"table_rules": "all"}},
+            "New preset": {"kind": "format", "content": {"columns": 3}},
+        }}), encoding="utf-8")
+        store = presets.store_path()
+        original = store.read_bytes()
+
+        with (
+            patch("mdprint.qt_gui.file_tools.QFileDialog.getOpenFileName", return_value=(str(path), "")),
+            patch.object(PresetImportDialog, "exec", return_value=QDialog.DialogCode.Rejected),
+        ):
+            self.window.import_presets()
+        self.assertEqual(store.read_bytes(), original)
+
+        def choices(dialog):
+            row = dialog.received.index("Replace this")
+            dialog.table.setCurrentCell(row, 0)
+            differences = [(dialog.details.item(i, 1).text(), dialog.details.item(i, 2).text())
+                           for i in range(dialog.details.rowCount())]
+            self.assertIn(("4", "2"), differences)
+            action, _ = dialog.controls[row]
+            action.setCurrentIndex(action.findData("original"))
+            action, destination = dialog.controls[dialog.received.index("Rename this")]
+            self.assertEqual(action.findData("original"), -1)
+            action.setCurrentIndex(action.findData("copy"))
+            destination.setText("Rename this")
+            self.assertFalse(dialog.apply.isEnabled())
+            destination.setText("New preset")
+            self.assertFalse(dialog.apply.isEnabled())
+            destination.setText("Imported rules")
+            self.assertTrue(dialog.apply.isEnabled())
+            self.assertEqual(store.read_bytes(), original)
+            dialog.accept()
+            return dialog.result()
+
+        with (
+            patch("mdprint.qt_gui.file_tools.QFileDialog.getOpenFileName", return_value=(str(path), "")),
+            patch.object(PresetImportDialog, "exec", new=choices),
+        ):
+            self.window.import_presets()
+        saved = presets.all_presets()
+        self.assertEqual(saved["Keep this"].content.columns, 4)
+        self.assertEqual(saved["Replace this"].content.columns, 2)
+        self.assertEqual(presets.identity("Replace this", saved["Replace this"]), original_id)
+        self.assertEqual(saved["Rename this"].content.columns, 4)
+        self.assertEqual(saved["Imported rules"].content.table_rules, "all")
+        self.assertEqual(saved["New preset"].content.columns, 3)
+
     def test_editing_another_document_keeps_the_selected_proof_current(self):
         window = self.window
         second = self.root / "other.md"

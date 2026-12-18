@@ -534,7 +534,14 @@ def cmd_preset_delete(args) -> int:
 
 def cmd_preset_import(args) -> int:
     from . import presets as store
-    touched = store.import_presets(args.path, overwrite=not args.keep)
+    skipped = len(store.LAST_SKIPPED)
+    try:
+        touched = store.import_presets(args.path, overwrite=not args.keep)
+    except (OSError, ValueError, TypeError) as error:
+        print(f"Could not import presets · {error}", file=sys.stderr)
+        return 2
+    for name, reason in store.LAST_SKIPPED[skipped:]:
+        print(f"Skipped {name} · {reason}", file=sys.stderr)
     print(f"{len(touched)} preset(s) imported: {', '.join(touched) or '—'}")
     return 0 if touched else 1
 

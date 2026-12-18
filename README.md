@@ -117,6 +117,9 @@ calibration, honors pinned settings, and selects the printer for print confirmat
 Recipes follow preset and module renames. If a custom preset is deleted, reopen the
 recipe and choose a replacement. Use **Repair missing presets…** to review and replace
 a shared missing reference across several saved recipes.
+Use **File → Import presets…** to compare incoming settings and choose which presets
+to add, keep, replace, or import under a new name. Replacing a compatible custom
+preset preserves its links to saved recipes.
 Choose **Compare proofs** to review the complete recipe before applying it.
 **Highlight changed regions** marks differing tiles on the current reading page or
 imposed face in paired thumbnails.
@@ -261,6 +264,9 @@ python -m mdprint cache                           # show the size, --prune / --c
 python -m mdprint locks --lock content.columns  # presets must not overwrite this field
 python -m mdprint swatch --style swiss --out out/style-samples
 ```
+
+When a legacy combined preset replaces a style or imposition preset through the CLI,
+only settings from the destination scope are imported.
 
 ## Options (all also available as CLI flags and as GUI fields)
 

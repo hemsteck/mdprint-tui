@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
 from .. import bundle, pipeline, presets, svgexport, swatch
 from ..cache import cache_dir
 from ..spec import Job
-from . import calibration, recipes, span_editor, style_modules, style_tools
+from . import calibration, preset_import, recipes, span_editor, style_modules, style_tools
 from .work import canonical
 
 
@@ -129,7 +129,14 @@ class FileActionsMixin:
         if not path:
             return
         try:
-            names = presets.import_presets(path)
+            review = presets.review_import(path)
+            dialog = preset_import.PresetImportDialog(self, review)
+            try:
+                if dialog.exec() != QDialog.DialogCode.Accepted:
+                    return
+                names = presets.apply_import(review, dialog.destinations)
+            finally:
+                dialog.deleteLater()
         except (OSError, ValueError, TypeError) as error:
             self._report(f"Could not import presets · {error}")
         else:

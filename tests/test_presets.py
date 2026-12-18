@@ -325,12 +325,41 @@ class PresetStoreTest(unittest.TestCase):
         self.assertEqual(presets.get_preset("p").content.columns, 2)
         self.assertEqual(presets.import_presets(share, overwrite=True), ["p"])
         self.assertEqual(presets.get_preset("p").content.columns, 7)
+        self.assertEqual(presets.kind_of(job=presets.get_preset("p")), "format")
         self.assertEqual(presets.identity("p", presets.get_preset("p")), original)
 
     def test_corrupt_store_is_ignored(self):
         Path(os.environ["MDPRINT_PRESETS"]).write_text("{ not json", encoding="utf-8")
         self.assertEqual(presets.user_presets(), {})
         self.assertIn("a7-booklet-a4", presets.all_presets())
+
+    def test_import_review_validates_the_whole_batch_against_the_current_store(self):
+        source = Path(self._tmp.name) / "import.json"
+        source.write_text(json.dumps({"presets": {
+            "Existing": {"kind": "format", "content": {"columns": 5}},
+            "Fresh": {"kind": "format", "module": "tables", "content": {"table_rules": "all"}},
+            "Malformed": "invalid",
+        }}), encoding="utf-8")
+        job = presets.default_job()
+        presets.save_preset("Existing", job, "output")
+        review = presets.review_import(source)
+        self.assertEqual([name for name, _ in review.rejected], ["Malformed"])
+        self.assertIn("another preset scope", review.conflict("Existing"))
+        with self.assertRaisesRegex(ValueError, "another preset scope"):
+            presets.apply_import(review, {"Existing": "Existing", "Fresh": "Fresh"})
+        with self.assertRaisesRegex(ValueError, "More than one preset"):
+            presets.apply_import(review, {"Existing": "Fresh", "Fresh": "Fresh"})
+        self.assertNotIn("Fresh", presets.all_presets())
+
+        presets.save_preset("Copy", job, "format")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            presets.apply_import(review, {"Existing": "Copy", "Fresh": "Fresh"})
+        self.assertNotIn("Fresh", presets.all_presets())
+        self.assertEqual(presets.apply_import(review, {"Existing": "New style", "Fresh": "Fresh"}),
+                         ["Fresh", "New style"])
+        self.assertEqual(presets.kind_of(job=presets.get_preset("Existing")), "output")
+        self.assertEqual(presets.get_preset("New style").content.columns, 5)
+        self.assertEqual(presets.style_module(presets.get_preset("Fresh")), "tables")
 
     def test_describe_mentions_mode_and_kind(self):
         text = presets.describe("a4-1sheet", presets.get_preset("a4-1sheet"))
