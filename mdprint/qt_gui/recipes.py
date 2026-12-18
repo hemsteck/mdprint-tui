@@ -1,5 +1,6 @@
-"""Save and apply named references to a style, an imposition and a printer."""
+"""Save and apply named references to style layers, imposition and a printer."""
 import json
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 
@@ -10,13 +11,18 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
+    QPushButton,
+    QVBoxLayout,
 )
 
 from .. import presets
-from ..preset_scope import compose
+from ..preset_scope import STYLE_MODULES, compose
 from . import calibration
 from .work import geometry_for
 
@@ -28,6 +34,7 @@ class Recipe:
     style: str
     imposition: str
     printer: str
+    modules: tuple[str, ...] = ()
 
     def apply(self, job, preferences, locks, catalogs):
         changes = []
@@ -36,6 +43,12 @@ class Recipe:
                 label = "style" if kind == "format" else "imposition"
                 raise ValueError(f"Choose an available {label} preset.")
             job, change = compose(job, catalogs[kind][name], kind, locks)
+            changes.extend(change)
+        modules = catalogs.get("module", {})
+        for name in self.modules:
+            if name not in modules:
+                raise ValueError(f"Style module “{name}” is missing. Remove or replace it.")
+            job, change = presets.compose_module(job, modules[name], locks)
             changes.extend(change)
         job = calibration.apply_profile(job, preferences, self.printer)
         geometry_for(job)
@@ -48,6 +61,7 @@ def saved_recipes(preferences):
         if key.startswith(STORAGE_PREFIX):
             entry = json.loads(preferences.value(key, type=str))
             name = entry.pop("name")
+            entry["modules"] = tuple(entry.get("modules", ()))
             recipes[name] = Recipe(**entry)
     return recipes
 
@@ -58,6 +72,8 @@ class RecipeDialog(QDialog):
         self.setWindowTitle("Print recipes")
         self.job, self.preferences, self.locks = job, preferences, locks
         self.catalogs = {kind: presets.all_presets(kind) for kind in ("format", "output")}
+        self.catalogs["module"] = {name: job for name, job in presets.all_presets().items()
+                                   if presets.style_module(job)}
         self.saved = saved_recipes(preferences)
         self.updated_job = None
         self.applied_recipe = None
@@ -71,6 +87,27 @@ class RecipeDialog(QDialog):
         self.style.addItems(list(self.catalogs["format"]))
         self.imposition = QComboBox()
         self.imposition.addItems(list(self.catalogs["output"]))
+        self.module_choice = QComboBox()
+        self.module_choice.setAccessibleName("Available style modules")
+        for name, module in self.catalogs["module"].items():
+            self.module_choice.addItem(f"{name} · {STYLE_MODULES[presets.style_module(module)][0]}", name)
+        self.modules = QListWidget()
+        self.modules.setAccessibleName("Style modules in application order")
+        self.modules.setMaximumHeight(110)
+        self.add_module = QPushButton("Add")
+        self.remove_module = QPushButton("Remove")
+        self.module_up = QPushButton("Move up")
+        self.module_down = QPushButton("Move down")
+        choose_module = QHBoxLayout()
+        choose_module.addWidget(self.module_choice, 1)
+        choose_module.addWidget(self.add_module)
+        order_modules = QHBoxLayout()
+        for button in (self.module_up, self.module_down, self.remove_module):
+            order_modules.addWidget(button)
+        stack = QVBoxLayout()
+        stack.addLayout(choose_module)
+        stack.addWidget(self.modules)
+        stack.addLayout(order_modules)
         self.printer = QComboBox(editable=True)
         self.printer.addItem("System default printer", "")
         names = set(QPrinterInfo.availablePrinterNames()) | calibration.profile_names(preferences)
@@ -81,9 +118,11 @@ class RecipeDialog(QDialog):
 
         form = QFormLayout(self)
         for label, widget in (("Saved recipe", self.pick), ("Name", self.name),
-                              ("Style preset", self.style), ("Imposition preset", self.imposition),
-                              ("Printer profile", self.printer)):
+                              ("Style preset", self.style)):
             form.addRow(label, widget)
+        form.addRow("Style module order", stack)
+        form.addRow("Imposition preset", self.imposition)
+        form.addRow("Printer profile", self.printer)
         form.addRow(self.summary)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.save = buttons.addButton("Save recipe", QDialogButtonBox.ButtonRole.ActionRole)
@@ -95,6 +134,12 @@ class RecipeDialog(QDialog):
 
         self.defaults = Recipe(applied.get("format", ""), applied.get("output", ""), job.calibration_printer)
         self.pick.currentIndexChanged.connect(self._select)
+        self.module_choice.currentIndexChanged.connect(self._review)
+        self.modules.currentRowChanged.connect(self._review)
+        self.add_module.clicked.connect(self._add_module)
+        self.remove_module.clicked.connect(self._remove_module)
+        self.module_up.clicked.connect(lambda: self._move_module(-1))
+        self.module_down.clicked.connect(lambda: self._move_module(1))
         for signal in (self.name.textChanged, self.style.currentTextChanged, self.imposition.currentTextChanged,
                        self.printer.currentTextChanged):
             signal.connect(self._review)
@@ -103,7 +148,10 @@ class RecipeDialog(QDialog):
     def _select(self):
         name = self.pick.currentData()
         recipe = self.saved[name] if name else self.defaults
-        with QSignalBlocker(self.name), QSignalBlocker(self.style), QSignalBlocker(self.imposition), QSignalBlocker(self.printer):
+        controls = (self.name, self.style, self.imposition, self.printer, self.modules)
+        with ExitStack() as stack:
+            for control in controls:
+                stack.enter_context(QSignalBlocker(control))
             self.name.setText(name)
             for box, key, value in ((self.style, "format", recipe.style),
                                     (self.imposition, "output", recipe.imposition)):
@@ -119,18 +167,55 @@ class RecipeDialog(QDialog):
             self.printer.setCurrentIndex(0)
             if recipe.printer:
                 self.printer.setCurrentText(recipe.printer)
+            self.modules.clear()
+            for module in recipe.modules:
+                self.modules.addItem(self._module_item(module))
         self._review()
+
+    def _module_item(self, name):
+        label = name if name in self.catalogs["module"] else f"{name} (missing)"
+        item = QListWidgetItem(label)
+        item.setData(Qt.ItemDataRole.UserRole, name)
+        return item
+
+    def _add_module(self):
+        name = self.module_choice.currentData()
+        if name and name not in self._recipe().modules:
+            self.modules.addItem(self._module_item(name))
+            self.modules.setCurrentRow(self.modules.count() - 1)
+
+    def _remove_module(self):
+        self.modules.takeItem(self.modules.currentRow())
+        self._review()
+
+    def _move_module(self, offset):
+        row = self.modules.currentRow()
+        target = row + offset
+        if row >= 0 and 0 <= target < self.modules.count():
+            with QSignalBlocker(self.modules):
+                self.modules.insertItem(target, self.modules.takeItem(row))
+                self.modules.setCurrentRow(target)
+            self._review()
 
     def _recipe(self):
         printer = self.printer.currentText().strip()
         if printer == self.printer.itemText(0):
             printer = ""
-        return Recipe(self.style.currentData(), self.imposition.currentData(), printer)
+        modules = tuple(self.modules.item(row).data(Qt.ItemDataRole.UserRole)
+                        for row in range(self.modules.count()))
+        return Recipe(self.style.currentData(), self.imposition.currentData(), printer, modules)
 
     def _review(self):
         recipe = self._recipe()
+        row = self.modules.currentRow()
+        choice = self.module_choice.currentData()
+        self.add_module.setEnabled(bool(choice) and choice not in recipe.modules)
+        self.remove_module.setEnabled(row >= 0)
+        self.module_up.setEnabled(row > 0)
+        self.module_down.setEnabled(0 <= row < len(recipe.modules) - 1)
         references_exist = (recipe.style in self.catalogs["format"] and
-                            recipe.imposition in self.catalogs["output"])
+                            recipe.imposition in self.catalogs["output"] and
+                            all(name in self.catalogs["module"] for name in recipe.modules))
         self.save.setEnabled(references_exist and bool(self.name.text().strip()))
         try:
             job, changes = recipe.apply(self.job, self.preferences, self.locks, self.catalogs)

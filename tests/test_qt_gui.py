@@ -518,6 +518,45 @@ class TestQtWorkbench(unittest.TestCase):
         confirmation.reject()
         self.assertEqual(confirmation.result(), QDialog.DialogCode.Rejected)
 
+    def test_print_recipe_reorders_modules_and_reports_a_missing_reference(self):
+        from PySide6.QtCore import QSettings
+
+        from mdprint.qt_gui.recipes import RecipeDialog, saved_recipes
+
+        settings = QSettings(str(self.root / "recipes.ini"), QSettings.Format.IniFormat)
+        job = self.window.job
+        job.content.table_banding = "off"
+        custom = presets.default_job()
+        custom.content.table_rules = "none"
+        custom.content.table_banding = "accent"
+        presets.save_preset("Quiet tables", custom, "format", module="tables")
+        locks = {"content.table_banding"}
+        dialog = RecipeDialog(self.window, job, settings, locks, {})
+        self.addCleanup(dialog.deleteLater)
+        dialog.name.setText("Table proof")
+        dialog.style.setCurrentText("a4-4column")
+        dialog.imposition.setCurrentText("a4-1sheet")
+        for name in ("Ruled tables", "Quiet tables"):
+            dialog.module_choice.setCurrentIndex(dialog.module_choice.findData(name))
+            dialog.add_module.click()
+        dialog.module_up.click()
+        dialog.save.click()
+        self.assertEqual(saved_recipes(settings)["Table proof"].modules, ("Quiet tables", "Ruled tables"))
+        dialog.accept()
+        self.assertEqual(dialog.updated_job.content.table_rules, "all")
+        self.assertEqual(dialog.updated_job.content.table_banding, "off")
+
+        presets.delete_preset("Quiet tables")
+        reopened = RecipeDialog(self.window, job, settings, locks, {})
+        self.addCleanup(reopened.deleteLater)
+        reopened.pick.setCurrentText("Table proof")
+        self.assertIn("Quiet tables” is missing", reopened.summary.text())
+        self.assertFalse(reopened.apply.isEnabled())
+        self.assertFalse(reopened.save.isEnabled())
+        reopened.modules.setCurrentRow(0)
+        reopened.remove_module.click()
+        self.assertTrue(reopened.apply.isEnabled())
+
     def test_editing_another_document_keeps_the_selected_proof_current(self):
         window = self.window
         second = self.root / "other.md"

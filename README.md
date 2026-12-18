@@ -118,7 +118,8 @@ In labels mode, **First label position** skips used positions and **Label conten
 repeated or one-per-page labels. These controls are also available through CLI `--set`.
 
 Use **File › Print recipes** to save and reuse a style preset, an imposition preset,
-and a printer profile together. Applying a recipe reads the current presets and
+an ordered stack of style modules, and a printer profile. The modules apply after
+the full style preset in the order shown. Applying a recipe reads the current presets and
 calibration, honors pinned settings, and selects the printer for print confirmation.
 Use **Printer calibration** to update a named profile for future jobs.
 
