@@ -2,6 +2,8 @@
 
 Print Markdown packets in as few physical sheets as practical while preserving legibility, source order, table rows, and code. Use Qt for **Plan → compare proofs → build → print**. Keep the CLI and `mdprint serve` available for automation. Style presets own logical margins, typography, and CSS. Imposition presets own stock, duplex, folding, and physical marks. A print recipe references the two presets, an ordered style module stack, and a printer profile.
 
+See the [missing features catalog](MISSING-FEATURES.md) for user priorities, researched alternatives, and acceptance checks.
+
 ## Current baseline
 
 | State | What is available |
@@ -124,7 +126,7 @@ The Linux integration audit reproduced existing caption extraction, imposition v
 
 ### 4. Make planning and preview faster
 
-- Share one settled document and render across reader, sheet proof, count, and 1:1 sample where they use identical input. Offer a manual planning count and distinguish it from both an estimate and the exact proof count. Keep the previous pair and its page map visible with progress while it renders. Make long comparison runs cancellable.
+- Style module and recipe comparisons reuse a compatible current saved proof. Extend reuse to automatic full proofs and share one settled render across reader, sheet proof, count, and 1:1 sample where inputs match. Distinguish manual estimates from exact proof counts. Keep the previous pair and its page map visible while it renders, and make long comparison runs cancellable.
 - Reuse logical pages for imposition-only changes when page boxes, CSS, fonts, and dependencies match. Key candidate and raster caches by the rendered inputs or page content and bound their memory and disk use. Measure progressive painting, lazy settings widgets, and CSS caching before expanding them. Keep the PDF path as the reference for actual size.
 - Add dependency-aware watch to CLI builds and optional rebuild-on-save in Qt. Use the existing Qt proof dependency stamps as the starting point. Track chapters, job files, referenced local assets, and stylesheet imports, including missing files that later appear. Coalesce editor saves, explain the trigger, and keep generated output outside the watch set.
 - Record cold startup, time to first readable and full proofs, comparison time, navigation latency, and peak memory on small, combined, and fixed large fixtures. Prove that a changed image or font invalidates its proof, a PDF output write does not rebuild the job, and an imposition-only edit reuses compatible pages.

@@ -331,13 +331,14 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self._cancel_proof_review()
         current = Request.capture(self.job, source)
         proposed = Request.capture(candidate, source)
+        cached_current = self._current(current.revision)
         cancel = Event()
         self.proof_review = current, dialog, cancel, label, title
         dialog.compare.setEnabled(False)
-        dialog.status.setText("Rendering the current and proposed proofs…")
+        dialog.status.setText("Preparing the current and proposed proofs…")
         workspace = self.proofs.name
         self.worker.start("candidate-review", current, lambda request: compare_candidate_proofs(
-            request, proposed, workspace, cancel.is_set))
+            request, proposed, workspace, cancel.is_set, cached_current=cached_current))
 
     def _show_proof_review(self, request, payload, error):
         try:

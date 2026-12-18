@@ -227,6 +227,7 @@ class TestQtWorkbench(unittest.TestCase):
     def test_candidate_proofs_compare_modules_and_recipes_without_applying(self):
         from shutil import copyfile
 
+        from mdprint.desktop_state import Finished, revision
         from mdprint.qt_gui.comparison import CandidateProofReview
         from mdprint.qt_gui.recipes import RecipeDialog
         from mdprint.qt_gui.style_modules import StyleModules
@@ -276,9 +277,22 @@ class TestQtWorkbench(unittest.TestCase):
         stock = presets.default_job()
         stock.sheet.paper = "A5"
         presets.save_preset("A5 stock", stock, "output")
-        for chooser, editor, paper in ((window.choose_style_module, StyleModules, "A4"),
-                                       (window.choose_recipe, RecipeDialog, "A5")):
-            with self.subTest(editor=editor.__name__):
+        source = window.source()
+        dependency = self.root / "proof-asset.txt"
+        dependency.write_text("original")
+        previous = pipeline.BuildResult(source=source, mode="pages", style="", style_name="",
+                                        print_pdf=str(sheet), reader_pdf=str(reader), logical_pages=1,
+                                        padded_pages=1, sheets=1, blank_slots=0, assets=[str(dependency)])
+        for chooser, editor, paper, cache in ((window.choose_style_module, StyleModules, "A4", "empty"),
+                                             (window.choose_recipe, RecipeDialog, "A5", "empty"),
+                                             (window.choose_style_module, StyleModules, "A4", "current"),
+                                             (window.choose_recipe, RecipeDialog, "A5", "stale")):
+            with self.subTest(editor=editor.__name__, cache=cache):
+                if cache == "current":
+                    window.finished[source] = Finished.capture(previous)
+                    window.finished_revisions[source] = revision(window.job, source=source)
+                elif cache == "stale":
+                    dependency.write_text("revised asset")
                 outputs.clear()
                 views.clear()
                 with patch.object(pipeline, "build_file", side_effect=build), \
@@ -288,8 +302,9 @@ class TestQtWorkbench(unittest.TestCase):
                                          (False, 1)])
                 self.assertEqual(window.job.content.table_rules, "none")
                 self.assertEqual(window.job.sheet.paper, "A4")
-                self.assertEqual([stock for _, stock in outputs], ["A4", paper])
+                self.assertEqual([stock for _, stock in outputs], [paper] if cache == "current" else ["A4", paper])
                 self.assertFalse(any(path.exists() for path, _ in outputs))
+                self.assertTrue(sheet.is_file() and reader.is_file())
 
     def test_proof_regions_mark_only_changed_tiles(self):
         from PySide6.QtCore import QRect

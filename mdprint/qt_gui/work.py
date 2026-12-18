@@ -109,14 +109,22 @@ class ProofVersions:
         self.scratch.cleanup()
 
 
-def compare_candidate_proofs(current, proposed, workspace, cancelled):
-    """Build complete comparison proofs in scratch space, using the normal layout pipeline."""
+def compare_candidate_proofs(current, proposed, workspace, cancelled, *, cached_current=None):
+    """Compare the proposal with a current build or render both in scratch space."""
     scratch = TemporaryDirectory(dir=workspace, ignore_cleanup_errors=True)
     try:
         versions = []
         for label, request in (("current", current), ("proposed", proposed)):
             if cancelled():
                 raise CancelledError()
+            finished = cached_current if label == "current" else None
+            if finished and (finished.result.reader_pdf or
+                             (finished.result.mode == "pages" and request.job.renderer != "vivliostyle")):
+                # The UI checked the job revision. Assets or output files may have
+                # changed while this comparison was waiting for the worker.
+                if finished.files_current():
+                    versions.append(ProofVersion(finished, *proof_signatures(finished.result, cancelled)))
+                    continue
             job = replace(request.job, sheet=replace(request.job.sheet, reader_pdf=True), open_after=False)
             source = job.inputs[0] if job.combine and job.inputs else request.source
             result = pipeline.build_file(job, source, outdir=Path(scratch.name) / label,
