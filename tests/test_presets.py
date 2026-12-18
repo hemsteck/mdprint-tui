@@ -176,6 +176,15 @@ class PresetStoreTest(unittest.TestCase):
         self.assertEqual(merged.sheet.paper, "A5")
         self.assertEqual(merged.content.columns, 5)
 
+        path = presets.store_path()
+        path.write_text(json.dumps({"presets": {"old": legacy}}), encoding="utf-8")
+        presets.rename_preset("old", "renamed")
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(stored["presets"]["renamed"], legacy)
+        for kind in ("format", "output"):
+            projected = presets.all_presets(kind)["renamed"]
+            self.assertEqual(presets.identity("renamed", projected), presets.legacy_identity("old"))
+
     def test_pocketmod_preset_is_gone(self):
         # the PocketMod is the zine preset; a stale preset name must not resolve
         self.assertNotIn("pocketmod-a4", presets.all_presets())
@@ -265,10 +274,14 @@ class PresetStoreTest(unittest.TestCase):
     def test_rename(self):
         job = presets.default_job()
         presets.save_preset("alt", job, "format")
+        original = presets.identity("alt", presets.get_preset("alt"))
         presets.rename_preset("alt", "neu")
         names = presets.all_presets()
         self.assertIn("neu", names)
         self.assertNotIn("alt", names)
+        self.assertEqual(presets.identity("neu", presets.all_presets("format")["neu"]), original)
+        presets.save_preset("alt", job, "format")
+        self.assertNotEqual(presets.identity("alt", presets.get_preset("alt")), original)
         with self.assertRaises(KeyError):
             presets.rename_preset("gibtsnicht", "egal")
 
@@ -288,6 +301,7 @@ class PresetStoreTest(unittest.TestCase):
         self.assertEqual(blob["version"], presets.STORE_VERSION)
         self.assertIn("vier-spalten", blob["presets"])
         self.assertNotIn("inputs", blob["presets"]["vier-spalten"])
+        self.assertNotIn("preset_ids", blob)
 
         presets.delete_preset("vier-spalten")
         touched = presets.import_presets(target)
@@ -300,6 +314,7 @@ class PresetStoreTest(unittest.TestCase):
         job = presets.default_job()
         job.content.columns = 2
         presets.save_preset("p", job, "format")
+        original = presets.identity("p", presets.get_preset("p"))
         other = presets.default_job()
         other.content.columns = 7
         share = Path(self._tmp.name) / "other.json"
@@ -310,6 +325,7 @@ class PresetStoreTest(unittest.TestCase):
         self.assertEqual(presets.get_preset("p").content.columns, 2)
         self.assertEqual(presets.import_presets(share, overwrite=True), ["p"])
         self.assertEqual(presets.get_preset("p").content.columns, 7)
+        self.assertEqual(presets.identity("p", presets.get_preset("p")), original)
 
     def test_corrupt_store_is_ignored(self):
         Path(os.environ["MDPRINT_PRESETS"]).write_text("{ not json", encoding="utf-8")

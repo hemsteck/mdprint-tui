@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from .preset_scope import STYLE_MODULES, compose, entries, module_keys, owner, project
 from .spec import (
@@ -21,6 +22,8 @@ SESSION_FIELDS = ("inputs", "output_dir", "open_after")
 KIND_KEY = "kind"
 KIND_ATTR = "_preset_kind"
 MODULE_ATTR = "_style_module"
+ID_ATTR = "_preset_id"
+IDENTITIES_KEY = "preset_ids"
 _BUILTIN_MODULES = {
     "Ruled tables": ("tables", {"table_rules": "all", "table_banding": "shade"}),
     "Compact tables": ("tables", {"table_scale": 0.9, "cell_pad_mm": 0.4}),
@@ -127,6 +130,8 @@ def capture(job: Job, kind: str | None = None) -> Job:
             setattr(copy, MODULE_ATTR, module)
         if hasattr(job, "_preset_fields"):
             copy.__dict__["_preset_fields"] = frozenset(key for key, _ in entries(data))
+        if identity := getattr(job, ID_ATTR, ""):
+            setattr(copy, ID_ATTR, identity)
     return copy
 
 
@@ -146,6 +151,15 @@ def as_blob(job: Job, kind: str | None = None) -> dict:
 
 def style_module(job: Job | None) -> str:
     return getattr(job, MODULE_ATTR, "")
+
+
+def legacy_identity(name: str) -> str:
+    """Give presets created before identities a repeatable starting identifier."""
+    return uuid5(NAMESPACE_URL, f"mdprint:preset:{name}").hex
+
+
+def identity(name: str, job: Job) -> str:
+    return getattr(job, ID_ATTR, f"builtin:{name}")
 
 
 def apply_to_job(job: Job, preset: Job, kind: str | None = None, *, locks=()) -> Job:
@@ -214,11 +228,17 @@ def _read_store() -> dict[str, Job]:
     except Exception:
         return {}
     entries = raw.get("presets", raw) if isinstance(raw, dict) else {}
+    identities = raw.get(IDENTITIES_KEY, {}) if isinstance(raw, dict) and "presets" in raw else {}
+    if not isinstance(identities, dict):
+        identities = {}
     out: dict[str, Job] = {}
     for name, data in (entries.items() if isinstance(entries, dict) else ()):
         if isinstance(data, dict):
             try:
                 job = _decode(data)
+                stored_id = identities.get(name)
+                setattr(job, ID_ATTR, stored_id if isinstance(stored_id, str) and stored_id
+                        else legacy_identity(name))
             except Exception as exc:            # a corrupt blob must not kill the store …
                 LAST_SKIPPED.append((str(name), str(exc)))
                 continue
@@ -229,8 +249,11 @@ def _read_store() -> dict[str, Job]:
 def _write_store(presets: dict[str, Job]) -> Path:
     path = store_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"version": STORE_VERSION,
-               "presets": {name: as_blob(job) for name, job in presets.items()}}
+    payload = {
+        "version": STORE_VERSION,
+        "presets": {name: as_blob(job) for name, job in presets.items()},
+        IDENTITIES_KEY: {name: identity(name, job) for name, job in presets.items()},
+    }
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
                                      prefix=".presets-", delete=False) as file:
         pending = Path(file.name)
@@ -314,8 +337,10 @@ def save_preset(name: str, job: Job, kind: str | None = None, *, module: str = "
         raise ValueError("Use Save as with a new name to preserve this mixed preset")
     if existing not in (kind, "both"):
         raise ValueError("This name belongs to the other preset group")
-    presets[name] = (_decode({**project(job, kind, module=module), KIND_KEY: kind, "module": module})
-                     if module else capture(job, kind))
+    snapshot = (_decode({**project(job, kind, module=module), KIND_KEY: kind, "module": module})
+                if module else capture(job, kind))
+    setattr(snapshot, ID_ATTR, identity(name, presets[name]) if name in presets else uuid4().hex)
+    presets[name] = snapshot
     return _write_store(presets)
 
 
@@ -336,7 +361,7 @@ def rename_preset(old: str, new: str) -> Path:
     new = new.strip()
     if not new:
         raise ValueError("preset name must not be empty")
-    if new != old and new in all_presets():
+    if new != old and (new in PRESET_ALIASES or new in all_presets()):
         raise ValueError(f"A preset named {new!r} already exists.")
     presets[new] = presets.pop(old)
     return _write_store(presets)
@@ -406,6 +431,7 @@ def import_presets(path: str | Path, *, overwrite: bool = True) -> list[str]:
         except Exception as exc:                # … but it must not vanish without a word
             LAST_SKIPPED.append((str(name), str(exc)))
             continue
+        setattr(job, ID_ATTR, identity(name, presets[name]) if name in presets else uuid4().hex)
         presets[name] = job
         touched.append(name)
     if touched:

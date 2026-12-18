@@ -572,12 +572,19 @@ class TestQtWorkbench(unittest.TestCase):
         dialog.printer.setCurrentText(printer)
         dialog.save.click()
         references = recipes.saved_recipes(window.preferences)
-        self.assertEqual(references["Room proofs"], recipes.Recipe("Letterpress text", "A5 stock", printer))
+        recipe = references["Room proofs"]
+        self.assertEqual((recipe.style.name, recipe.imposition.name, recipe.printer),
+                         ("Letterpress text", "A5 stock", printer))
+        self.assertTrue(recipe.style.identity and recipe.imposition.identity)
         self.assertEqual(window.job.calibration_printer, "")
         self.assertIn("Saved Room proofs", dialog.summary.text())
         dialog.deleteLater()
 
         style.content.body_size_pt = 9.0
+        presets.save_preset("Letterpress text", style, "format")
+        presets.rename_preset("Letterpress text", "Letterpress revision")
+        presets.rename_preset("A5 stock", "A5 house stock")
+        style.content.body_size_pt = 11.0
         presets.save_preset("Letterpress text", style, "format")
         window.preferences = QSettings(str(store), QSettings.Format.IniFormat)
         window.preferences.setValue(f"{key}/x", -0.75)
@@ -592,6 +599,7 @@ class TestQtWorkbench(unittest.TestCase):
         self.assertEqual(window.job.inputs, [canonical(self.source)])
         self.assertEqual(window.job.sheet.paper, "A5")
         self.assertEqual(window.job.content.body_size_pt, 9.0)
+        self.assertEqual(window.settings.applied, {"format": "Letterpress revision", "output": "A5 house stock"})
         self.assertEqual(window.job.content.leading, leading)
         self.assertEqual(window.job.calibration_x_mm, -0.75)
         with patch.object(printout, "available", return_value={"sumatrapdf": False, "lp": True}):
@@ -623,12 +631,23 @@ class TestQtWorkbench(unittest.TestCase):
             dialog.add_module.click()
         dialog.module_up.click()
         dialog.save.click()
-        self.assertEqual(saved_recipes(settings)["Table proof"].modules, ("Quiet tables", "Ruled tables"))
+        refs = saved_recipes(settings)["Table proof"].modules
+        self.assertEqual(tuple(ref.name for ref in refs), ("Quiet tables", "Ruled tables"))
+        self.assertTrue(all(ref.identity for ref in refs))
         dialog.accept()
         self.assertEqual(dialog.updated_job.content.table_rules, "all")
         self.assertEqual(dialog.updated_job.content.table_banding, "off")
 
-        presets.delete_preset("Quiet tables")
+        presets.rename_preset("Quiet tables", "Borderless tables")
+        renamed = RecipeDialog(self.window, job, settings, locks, {})
+        self.addCleanup(renamed.deleteLater)
+        renamed.pick.setCurrentText("Table proof")
+        self.assertEqual(renamed.modules.item(0).text(), "Borderless tables")
+        self.assertTrue(renamed.apply.isEnabled())
+        self.assertEqual(renamed.proposed_job.content.table_rules, "all")
+
+        presets.delete_preset("Borderless tables")
+        presets.save_preset("Quiet tables", custom, "format", module="tables")
         reopened = RecipeDialog(self.window, job, settings, locks, {})
         self.addCleanup(reopened.deleteLater)
         reopened.pick.setCurrentText("Table proof")
@@ -638,6 +657,31 @@ class TestQtWorkbench(unittest.TestCase):
         reopened.modules.setCurrentRow(0)
         reopened.remove_module.click()
         self.assertTrue(reopened.apply.isEnabled())
+
+    def test_legacy_recipe_resolves_presets_renamed_before_opening(self):
+        import json
+
+        from PySide6.QtCore import QSettings
+
+        from mdprint.qt_gui.recipes import STORAGE_PREFIX, RecipeDialog
+
+        settings = QSettings(str(self.root / "recipes.ini"), QSettings.Format.IniFormat)
+        job = self.window.job
+        path = presets.store_path()
+        path.write_text(json.dumps({"presets": {"Earlier tables": {
+            "kind": "format", "module": "tables", "content": {"table_rules": "all"},
+        }}}), encoding="utf-8")
+        settings.setValue(STORAGE_PREFIX + "old", json.dumps({
+            "name": "Earlier recipe", "style": "a4-4column", "imposition": "a4-1sheet",
+            "printer": "", "modules": ["Earlier tables"],
+        }))
+        presets.rename_preset("Earlier tables", "Renamed tables")
+        presets.save_preset("Earlier tables", job, "format", module="tables")
+        dialog = RecipeDialog(self.window, job, settings, set(), {})
+        self.addCleanup(dialog.deleteLater)
+        dialog.pick.setCurrentText("Earlier recipe")
+        self.assertEqual(dialog.modules.item(0).text(), "Renamed tables")
+        self.assertEqual(dialog.proposed_job.content.table_rules, "all")
 
     def test_editing_another_document_keeps_the_selected_proof_current(self):
         window = self.window

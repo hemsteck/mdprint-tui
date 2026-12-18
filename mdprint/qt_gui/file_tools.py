@@ -289,12 +289,12 @@ class FileActionsMixin:
         try:
             if dialog.exec() == QDialog.DialogCode.Accepted:
                 recipe = dialog.applied_recipe
-                self.settings.applied.update(format=recipe.style, output=recipe.imposition)
+                self.settings.applied.update(format=recipe.style.name, output=recipe.imposition.name)
                 self.settings.bind_job(dialog.updated_job)
                 for group, name in self.settings.applied.items():
                     self.settings.pickers[group].setCurrentText(name)
                 self.refresh()
-                self._report(f"Applied {recipe.style} · {recipe.imposition} · "
+                self._report(f"Applied {recipe.style.name} · {recipe.imposition.name} · "
                              f"{recipe.printer or 'System default printer'}")
         finally:
             self._cancel_proof_review()

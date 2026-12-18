@@ -30,24 +30,58 @@ STORAGE_PREFIX = "print/recipes/"
 
 
 @dataclass(frozen=True)
+class PresetRef:
+    """Keep the saved name for display when the preset cannot be resolved."""
+
+    name: str
+    identity: str = ""
+
+    @classmethod
+    def selected(cls, name, catalog):
+        name = name or ""
+        return cls(name, presets.identity(name, catalog[name])) if name in catalog else cls(name)
+
+    @classmethod
+    def read(cls, value):
+        return cls(value) if isinstance(value, str) else cls(**value)
+
+    def resolve(self, catalog):
+        if self.identity.startswith("builtin:"):
+            name = self.identity.removeprefix("builtin:")
+            return name if name in catalog else ""
+        identity = self.identity or presets.legacy_identity(self.name)
+        if self.name in catalog and presets.identity(self.name, catalog[self.name]) == identity:
+            return self.name
+        name = next((name for name, job in catalog.items() if presets.identity(name, job) == identity), "")
+        if name or self.identity:
+            return name
+        # Older recipes contain only a display name.
+        return self.name if self.name in catalog else ""
+
+
+@dataclass(frozen=True)
 class Recipe:
-    style: str
-    imposition: str
+    style: PresetRef
+    imposition: PresetRef
     printer: str
-    modules: tuple[str, ...] = ()
+    modules: tuple[PresetRef, ...] = ()
 
     def apply(self, job, preferences, locks, catalogs):
         changes = []
-        for kind, name in (("output", self.imposition), ("format", self.style)):
-            if name not in catalogs[kind]:
+        for kind, reference in (("output", self.imposition), ("format", self.style)):
+            name = reference.resolve(catalogs[kind])
+            if not name:
                 label = "style" if kind == "format" else "imposition"
+                if reference.name:
+                    raise ValueError(f"{label.capitalize()} preset “{reference.name}” is missing. Choose another preset.")
                 raise ValueError(f"Choose an available {label} preset.")
             job, change = compose(job, catalogs[kind][name], kind, locks)
             changes.extend(change)
         modules = catalogs.get("module", {})
-        for name in self.modules:
-            if name not in modules:
-                raise ValueError(f"Style module “{name}” is missing. Remove or replace it.")
+        for reference in self.modules:
+            name = reference.resolve(modules)
+            if not name:
+                raise ValueError(f"Style module “{reference.name}” is missing. Remove or replace it.")
             job, change = presets.compose_module(job, modules[name], locks)
             changes.extend(change)
         job = calibration.apply_profile(job, preferences, self.printer)
@@ -61,7 +95,9 @@ def saved_recipes(preferences):
         if key.startswith(STORAGE_PREFIX):
             entry = json.loads(preferences.value(key, type=str))
             name = entry.pop("name")
-            entry["modules"] = tuple(entry.get("modules", ()))
+            for kind in ("style", "imposition"):
+                entry[kind] = PresetRef.read(entry[kind])
+            entry["modules"] = tuple(PresetRef.read(value) for value in entry.get("modules", ()))
             recipes[name] = Recipe(**entry)
     return recipes
 
@@ -143,7 +179,11 @@ class RecipeDialog(QDialog):
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
 
-        self.defaults = Recipe(applied.get("format", ""), applied.get("output", ""), job.calibration_printer)
+        self.defaults = Recipe(
+            PresetRef.selected(applied.get("format", ""), self.catalogs["format"]),
+            PresetRef.selected(applied.get("output", ""), self.catalogs["output"]),
+            job.calibration_printer,
+        )
         self.pick.currentIndexChanged.connect(self._select)
         self.module_choice.currentIndexChanged.connect(self._review)
         self.modules.currentRowChanged.connect(self._review)
@@ -164,15 +204,16 @@ class RecipeDialog(QDialog):
             for control in controls:
                 stack.enter_context(QSignalBlocker(control))
             self.name.setText(name)
-            for box, key, value in ((self.style, "format", recipe.style),
-                                    (self.imposition, "output", recipe.imposition)):
+            for box, key, reference in ((self.style, "format", recipe.style),
+                                        (self.imposition, "output", recipe.imposition)):
                 box.clear()
                 box.addItem("Choose a preset", "")
-                for label in self.catalogs[key]:
+                catalog = self.catalogs[key]
+                for label in catalog:
                     box.addItem(label, label)
-                index = box.findData(value)
-                if value and index < 0:
-                    box.addItem(f"{value} (missing)", value)
+                index = box.findData(reference.resolve(catalog))
+                if reference.name and index == 0:
+                    box.addItem(f"{reference.name} (missing)", reference)
                     index = box.count() - 1
                 box.setCurrentIndex(max(0, index))
             self.printer.setCurrentIndex(0)
@@ -183,16 +224,20 @@ class RecipeDialog(QDialog):
                 self.modules.addItem(self._module_item(module))
         self._review()
 
-    def _module_item(self, name):
-        label = name if name in self.catalogs["module"] else f"{name} (missing)"
+    def _module_item(self, reference):
+        catalog = self.catalogs["module"]
+        name = reference.resolve(catalog)
+        label = name or f"{reference.name} (missing)"
         item = QListWidgetItem(label)
-        item.setData(Qt.ItemDataRole.UserRole, name)
+        item.setData(Qt.ItemDataRole.UserRole, PresetRef.selected(name, catalog) if name else reference)
         return item
 
     def _add_module(self):
         name = self.module_choice.currentData()
-        if name and name not in self._recipe().modules:
-            self.modules.addItem(self._module_item(name))
+        catalog = self.catalogs["module"]
+        reference = PresetRef.selected(name, catalog)
+        if name and reference not in self._recipe().modules:
+            self.modules.addItem(self._module_item(reference))
             self.modules.setCurrentRow(self.modules.count() - 1)
 
     def _remove_module(self):
@@ -214,7 +259,10 @@ class RecipeDialog(QDialog):
             printer = ""
         modules = tuple(self.modules.item(row).data(Qt.ItemDataRole.UserRole)
                         for row in range(self.modules.count()))
-        return Recipe(self.style.currentData(), self.imposition.currentData(), printer, modules)
+        style, imposition = (value if isinstance(value, PresetRef) else PresetRef.selected(value, self.catalogs[key])
+                             for value, key in ((self.style.currentData(), "format"),
+                                                (self.imposition.currentData(), "output")))
+        return Recipe(style, imposition, printer, modules)
 
     def _review(self):
         recipe = self._recipe()
@@ -225,13 +273,13 @@ class RecipeDialog(QDialog):
             self.status.clear()
         row = self.modules.currentRow()
         choice = self.module_choice.currentData()
-        self.add_module.setEnabled(bool(choice) and choice not in recipe.modules)
+        self.add_module.setEnabled(bool(choice) and PresetRef.selected(choice, self.catalogs["module"]) not in recipe.modules)
         self.remove_module.setEnabled(row >= 0)
         self.module_up.setEnabled(row > 0)
         self.module_down.setEnabled(0 <= row < len(recipe.modules) - 1)
-        references_exist = (recipe.style in self.catalogs["format"] and
-                            recipe.imposition in self.catalogs["output"] and
-                            all(name in self.catalogs["module"] for name in recipe.modules))
+        references_exist = (bool(recipe.style.resolve(self.catalogs["format"])) and
+                            bool(recipe.imposition.resolve(self.catalogs["output"])) and
+                            all(ref.resolve(self.catalogs["module"]) for ref in recipe.modules))
         self.save.setEnabled(references_exist and bool(self.name.text().strip()))
         try:
             job, changes = recipe.apply(self.job, self.preferences, self.locks, self.catalogs)
