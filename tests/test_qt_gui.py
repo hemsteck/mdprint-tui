@@ -208,6 +208,22 @@ class TestQtWorkbench(unittest.TestCase):
         self.assertTrue(window.build_button.isEnabled())
         self.assertEqual(window.job.sheet.bleed_mm, 3)
 
+    def test_module_dialog_shows_pinned_and_replaced_settings(self):
+        from mdprint.qt_gui.style_modules import StyleModules
+
+        job = self.window.job
+        job.content.table_banding = "off"
+        job.content.table_rules = "none"
+        dialog = StyleModules(self.window, job, {"content.table_banding"})
+        self.addCleanup(dialog.deleteLater)
+        dialog.preset.setCurrentText("Ruled tables")
+        self.assertEqual(dialog.status.text(), "1 changes · 1 pinned")
+        self.assertEqual(dialog.updated_job.content.table_rules, "all")
+        self.assertEqual(dialog.updated_job.content.table_banding, "off")
+        self.assertEqual(dialog.updated_job.sheet, job.sheet)
+        self.assertTrue(dialog.apply.isEnabled())
+        self.assertEqual(job.content.table_rules, "none")
+
     def test_print_confirmation_rechecks_source_and_passes_options(self):
         self.fake_build()
         with patch("mdprint.qt_gui.window.PrintConfirmation") as dialog, \
@@ -258,6 +274,44 @@ class TestQtWorkbench(unittest.TestCase):
         updated = with_span(source, line, 3)
         self.assertIn("<!-- mdprint:span=3 -->\r\n\r\n| A |", updated)
         self.assertIn("```\r\n<!-- mdprint:span=1 -->", updated)
+
+    def test_build_progress_tracks_batch_stages_and_ignores_late_updates(self):
+        from threading import Event
+
+        window = self.window
+        second = self.root / "other.md"
+        second.write_text("# Other\n")
+        window.add_paths([second])
+        window.scope.setCurrentIndex(1)
+        release = Event()
+
+        def fake_build(job, *, document_progress, **_):
+            document_progress(0, 2, Path(job.inputs[0]).name, "failed")
+            document_progress(1, 2, second.name, "render")
+            release.wait(5)
+            document_progress(1, 2, second.name, "done")
+            return [pipeline.BuildResult(
+                source=str(second), mode="pages", style="", style_name="",
+                print_pdf=str(self.pdf("other", 1)), logical_pages=1),
+                pipeline.BuildResult(source=str(self.source), mode="pages", style="",
+                                     style_name="", print_pdf="", warnings=["failed"])]
+
+        with patch.object(pipeline, "build_job", side_effect=fake_build):
+            window._start_build(all_files=True)
+            request = window.build_request
+            try:
+                self.wait_for(lambda: window.build_progress.format() == "PDF 2 of 2 · Rendering reading pages")
+                self.assertFalse(window.build_progress.isHidden())
+                self.assertEqual(window.build_progress.maximum(), 10)
+                self.assertEqual(window.build_progress.value(), 6)
+            finally:
+                release.set()
+            self.wait_for(lambda: "build" not in window.active)
+        self.assertTrue(window.build_progress.isHidden())
+        self.assertIn("1 failed", window.status.text())
+        window.worker.build_progress.emit(request, 0, 2, second.name, "start")
+        self.app.processEvents()
+        self.assertEqual(window.build_progress.format(), "PDF 2 of 2 · PDF saved")
 
     def test_build_scope_and_opt_in_extras(self):
         window = self.window

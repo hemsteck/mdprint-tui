@@ -32,7 +32,7 @@ from ..cache import cache_dir
 from ..desktop_state import revision, stamps_current
 from ..geometry import LayoutError
 from ..spec import Job
-from . import budget, calibration, recipes, span_editor, style_tools
+from . import budget, calibration, recipes, span_editor, style_modules, style_tools
 from .preflight_panel import PreflightPanel
 from .preview import PdfPane, ProofPair, SheetMap
 from .print_dialog import PrintConfirmation
@@ -50,6 +50,17 @@ from .work import (
 
 MARKDOWN_FILTER = "Documents (*.md *.markdown *.mdown *.mkd *.txt);;All files (*)"
 EXCLUSIVE_WORK = frozenset({"build", "print", "density", "budget"})
+BUILD_STAGES = {
+    "start": (0, "Preparing document"),
+    "layout": (0, "Preparing Markdown and CSS"),
+    "render": (1, "Rendering reading pages"),
+    "pdf": (2, "Checking page geometry"),
+    "pages": (3, "Imposing sheets"),
+    "impose": (4, "Checking and saving PDFs"),
+    "done": (5, "PDF saved"),
+    "failed": (5, "Build failed"),
+}
+BUILD_STEPS = 5
 
 
 class MainWindow(QMainWindow):
@@ -64,7 +75,9 @@ class MainWindow(QMainWindow):
         self.worker = Worker(self)
         self.worker.finished.connect(self._work_finished, Qt.ConnectionType.QueuedConnection)
         self.worker.progress.connect(self._report, Qt.ConnectionType.QueuedConnection)
+        self.worker.build_progress.connect(self._update_build_progress, Qt.ConnectionType.QueuedConnection)
         self.active = set()
+        self.build_request = None
         self.finished: dict[str, Finished] = {}
         self.previous: dict[str, Finished] = {}
         self.finished_revisions: dict[str, tuple] = {}
@@ -115,6 +128,8 @@ class MainWindow(QMainWindow):
         self.proof_progress = QProgressBar(visible=False, textVisible=False, maximum=0)
         self.proof_progress.setAccessibleName("Rendering the reader and sheet proofs")
         self.proof_progress.setFixedHeight(5)
+        self.build_progress = QProgressBar(visible=False, maximum=0)
+        self.build_progress.setAccessibleName("Build progress")
         self.scope = QComboBox()
         self.scope.setAccessibleName("Multiple document output")
         self.scope.addItem("Combine into one PDF", True)
@@ -195,6 +210,7 @@ class MainWindow(QMainWindow):
         center_layout.setContentsMargins(8, 0, 8, 0)
         center_layout.addWidget(self.doc_label)
         center_layout.addWidget(self.proof_progress)
+        center_layout.addWidget(self.build_progress)
         center_layout.addWidget(self.preview, 1)
         panels = self.panels = QSplitter()
         panels.setChildrenCollapsible(False)
@@ -213,6 +229,7 @@ class MainWindow(QMainWindow):
         build_menu = self.menuBar().addMenu("Build")
         style_menu = self.menuBar().addMenu("Style")
         view_menu = self.menuBar().addMenu("View")
+        style_menu.addAction("Modular style presets…", self.choose_style_module)
         style_menu.addAction("CSS workspace…", self.open_css_workspace)
         style_menu.addAction("Choose style…", self.choose_style)
         style_menu.addAction("Choose font…", self.choose_font)
@@ -275,6 +292,19 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "Could not export style", str(error))
                 return
             self._report(f"Exported style · {output.name}")
+
+    def choose_style_module(self):
+        if self.settings.errors:
+            self._report("Correct highlighted settings before applying a style module.")
+            return
+        dialog = style_modules.StyleModules(self, self.job, self.settings.locks)
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted and dialog.updated_job is not None:
+                self.settings.bind_job(dialog.updated_job)
+                self._report(f"Applied style module · {dialog.preset.currentText()}")
+                self.refresh()
+        finally:
+            dialog.deleteLater()
 
     def choose_style(self):
         try:
@@ -470,7 +500,8 @@ class MainWindow(QMainWindow):
         source = self.source()
         previous_revision = self.last_revision
         paired = self.job.renderer == "vivliostyle"
-        self.proof_progress.setVisible(paired and bool({"proof", "build"} & self.active))
+        self.proof_progress.setVisible(paired and "proof" in self.active and "build" not in self.active)
+        self.build_progress.setVisible("build" in self.active)
         was_paired = self.preview.isTabVisible(self.pair_tab)
         self.preview.setTabVisible(self.pair_tab, paired)
         self.edit_span.setEnabled(paired and bool(source))
@@ -841,7 +872,13 @@ class MainWindow(QMainWindow):
         self.draft_cancel.set()
         request = Request.capture(self.job, self.source(), all_files=all_files)
         self.print_after = print_after
+        self.build_request = request
         self.active.add("build")
+        count = 1 if request.job.combine else len(request.job.inputs)
+        self.build_progress.setRange(0, count * BUILD_STEPS)
+        self.build_progress.setValue(0)
+        self.build_progress.setFormat("Preparing build…")
+        self.build_progress.setToolTip("")
         self._report("Building PDF…")
         self.refresh()
         # Capture UI options before dispatching to the worker thread.
@@ -851,13 +888,26 @@ class MainWindow(QMainWindow):
     def _build_outputs(self, request, extras):
         request.job.open_after = False
         results = pipeline.build_job(request.job, emit_extras=extras, proof_dir=Path(self.proofs.name),
-                                     progress=lambda step, detail: self.worker.progress.emit(f"{step} · {detail}"))
+                                     progress=lambda step, detail: self.worker.progress.emit(f"{step} · {detail}"),
+                                     document_progress=lambda index, total, name, stage:
+                                     self.worker.build_progress.emit(request, index, total, name, stage))
         outputs = [Finished.capture(result) for result in results if result.print_pdf]
         warnings = [
             f"{Path(result.source).name} · {warning}"
             for result in results for warning in result.warnings
         ]
         return outputs, warnings, len(results) - len(outputs)
+
+    @Slot(object, int, int, str, str)
+    def _update_build_progress(self, request, index, total, name, stage):
+        if request is not self.build_request or "build" not in self.active or stage not in BUILD_STAGES:
+            return
+        step, label = BUILD_STAGES[stage]
+        value = index * BUILD_STEPS + step
+        if value >= self.build_progress.value():
+            self.build_progress.setValue(value)
+            self.build_progress.setFormat(f"PDF {index + 1} of {total} · {label}")
+            self.build_progress.setToolTip(name)
 
     @Slot(str, object, object, str)
     def _work_finished(self, action, request, payload, error):
@@ -920,6 +970,7 @@ class MainWindow(QMainWindow):
             if not EXCLUSIVE_WORK & self.active and (payload is not None or error):
                 self._report(f"Draft unavailable · {error}" if error else "Draft ready")
         elif action == "build":
+            self.build_request = None
             print_after, self.print_after = self.print_after, False
             if error:
                 self._report(f"Build failed · {error}")

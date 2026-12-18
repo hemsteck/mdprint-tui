@@ -430,7 +430,7 @@ def cmd_presets(args) -> int:
     print(f"Preset file: {store.store_path()}\n")
     for name, job in sorted(names.items()):
         print(f"{name:20} {store.describe(name, job)}")
-    print("\nApply presets:  mdprint build FILE.md --imposition NAME --format-preset NAME")
+    print("\nApply presets:  mdprint build FILE.md --imposition NAME --format-preset NAME --style-module NAME")
     print("Own presets:    mdprint preset-save NAME … · preset-delete NAME")
     return 0
 
@@ -473,7 +473,8 @@ def cmd_swatch(args) -> int:
     """Render style swatches to disk (the GUI does this in the background)."""
     from . import presets as store
     from . import swatch
-    job = store.selected(store.default_job(), args.imposition, args.format_preset)
+    job = store.selected(store.default_job(), args.imposition, args.format_preset,
+                         getattr(args, "style_module", ()))
     if args.paper:
         job.sheet.paper = args.paper
     if args.columns:
@@ -507,13 +508,14 @@ def cmd_preset_save(args) -> int:
     args.job = getattr(args, "job", "") or ""
     job = job_from_args(args)
     kind = "output" if args.kind == "imposition" else "format"
+    module = getattr(args, "module", "")
     try:
-        path = store.save_preset(args.name, job, kind)
+        path = store.save_preset(args.name, job, kind, module=module)
     except (ValueError, OSError) as exc:
         print(f"Could not save preset: {exc}", file=sys.stderr)
         return 2
     print(f"Preset saved: {args.name} → {path}")
-    print(f"  {store.describe(args.name, store.capture(job, kind))}")
+    print(f"  {store.describe(args.name, store.get_preset(args.name.strip()))}")
     return 0
 
 

@@ -83,6 +83,50 @@ class PresetStoreTest(unittest.TestCase):
         self.assertIn("a4-3column", fmt)
         self.assertNotIn("a4-3column", output)
 
+    def test_module_round_trip_keeps_pins_and_other_scopes(self):
+        source = Job()
+        source.content.table_scale = 0.82
+        source.content.table_banding = "accent"
+        source.content.body_size_pt = 13
+        source.css.extra_css = "p { color: red }"
+        source.sheet.paper = "A3"
+        presets.save_preset("Tuned tables", source, "format", module="tables")
+        archive = presets.export_presets(Path(self._tmp.name) / "export.json")
+        self.assertTrue(presets.delete_preset("Tuned tables"))
+        self.assertEqual(presets.import_presets(archive), ["Tuned tables"])
+        recipe = presets.get_preset("Tuned tables")
+        self.assertEqual(presets.style_module(recipe), "tables")
+        self.assertNotIn("Tuned tables", presets.all_presets("format"))
+        self.assertEqual(set(presets.as_blob(recipe)), {"kind", "module", "content"})
+
+        base = presets.default_job()
+        base.content.code_wrap = False
+        applied, changes = presets.compose_module(base, recipe, locks={"content.table_banding"})
+        self.assertEqual(applied.content.table_scale, 0.82)
+        self.assertEqual(applied.content.table_banding, base.content.table_banding)
+        self.assertTrue(next(change for change in changes if change.key == "content.table_banding").pinned)
+        self.assertEqual(applied.sheet, base.sheet)
+        self.assertEqual(applied.css, base.css)
+        self.assertEqual(applied.content.body_size_pt, base.content.body_size_pt)
+        self.assertFalse(applied.content.code_wrap)
+        with self.assertRaisesRegex(ValueError, "style module"):
+            presets.apply_to_job(base, recipe)
+
+    def test_modules_apply_in_order_and_keep_sparse_values(self):
+        base = presets.default_job()
+        base.content.table_banding = "accent"
+        base.content.code_wrap = False
+        applied = presets.selected(base, "a7-booklet-a4", "a4-3column",
+                                   ("Compact tables", "Ruled tables", "Wrapped code"))
+        self.assertEqual(applied.mode, "booklet")
+        self.assertEqual(applied.content.columns, 3)
+        self.assertEqual(applied.content.table_scale, 0.9)
+        self.assertEqual(applied.content.table_banding, "shade")
+        self.assertEqual(applied.content.cell_pad_mm, 0.4)
+        self.assertTrue(applied.content.code_wrap)
+        with self.assertRaisesRegex(ValueError, "another preset scope"):
+            presets.save_preset("Ruled tables", base, "format", module="code")
+
     def test_an_output_preset_leaves_the_look_alone(self):
         job = presets.default_job()                     # A4, 4 columns
         job.css.style_id = "13-zine-punk"

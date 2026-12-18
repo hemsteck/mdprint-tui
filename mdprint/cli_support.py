@@ -98,7 +98,7 @@ def job_from_args(args) -> Job:
         job.mode = mode
         job.sheet = SheetSpec()
     try:
-        job = presets.selected(job, args.imposition, args.format_preset)
+        job = presets.selected(job, args.imposition, args.format_preset, getattr(args, "style_module", ()))
     except (ValueError, KeyError) as exc:
         raise SystemExit(str(exc)) from None
     apply_sets(job, getattr(args, "sets", None))

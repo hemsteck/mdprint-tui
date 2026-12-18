@@ -50,6 +50,7 @@ from .cli_support import (
 )
 from .overlay import OVERLAY_CHOICES
 from .paper import PAPERS
+from .preset_scope import STYLE_MODULES
 from .printout import _print_report, print_job_results
 from .spec import MODES
 
@@ -104,6 +105,8 @@ __all__ = [
 def _preset_flags(p):
     p.add_argument("--imposition", default="", metavar="NAME", help="paper and physical layout")
     p.add_argument("--format-preset", default="", metavar="NAME", help="typography and page style")
+    p.add_argument("--style-module", action="append", default=[], metavar="NAME",
+                   help="apply a modular style preset after the full style, repeat for more modules")
 
 
 def _add_build_options(p: argparse.ArgumentParser) -> None:
@@ -405,6 +408,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_build_options(p_psave)
     p_psave.add_argument("name", help="name of the preset")
     p_psave.add_argument("--kind", choices=("imposition", "style"), required=True)
+    p_psave.add_argument("--module", choices=STYLE_MODULES,
+                         help="save just this scope of a style preset")
     p_psave.set_defaults(func=cmd_preset_save)
 
     p_pdel = sub.add_parser("preset-delete", help="delete a custom preset")

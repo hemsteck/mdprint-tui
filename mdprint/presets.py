@@ -6,7 +6,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from .preset_scope import compose, entries, owner, project
+from .preset_scope import STYLE_MODULES, compose, entries, module_keys, owner, project
 from .spec import (
     MODE_PRESETS,
     PRESET_ALIASES,
@@ -20,6 +20,15 @@ SESSION_FIELDS = ("inputs", "output_dir", "open_after")
 #: how a preset marks its kind inside the store
 KIND_KEY = "kind"
 KIND_ATTR = "_preset_kind"
+MODULE_ATTR = "_style_module"
+_BUILTIN_MODULES = {
+    "Ruled tables": ("tables", {"table_rules": "all", "table_banding": "shade"}),
+    "Compact tables": ("tables", {"table_scale": 0.9, "cell_pad_mm": 0.4}),
+    "Wrapped code": ("code", {"code_wrap": True, "code_line_numbers": False}),
+    "Keep blocks together": ("blocks", {
+        "keep_figures_together": True, "keep_quotes_together": True, "keep_lists_together": True,
+    }),
+}
 
 
 #: presets a load had to skip, with the reason — a silently dropped preset looks to the user
@@ -107,12 +116,15 @@ def kind_of(blob: dict | None = None, name: str = "", job: Job | None = None) ->
 
 def capture(job: Job, kind: str | None = None) -> Job:
     """Snapshot for a worker or capture one side of a recipe."""
-    data = project(job, kind) if kind else job.to_dict()
+    module = style_module(job)
+    data = project(job, kind, module=module) if kind else job.to_dict()
     for key in SESSION_FIELDS:
         data.pop(key, None)
     copy = Job.from_dict(data)
     if kind:
         setattr(copy, KIND_ATTR, kind)
+        if module:
+            setattr(copy, MODULE_ATTR, module)
         if hasattr(job, "_preset_fields"):
             copy.__dict__["_preset_fields"] = frozenset(key for key, _ in entries(data))
     return copy
@@ -125,21 +137,40 @@ def as_blob(job: Job, kind: str | None = None) -> dict:
         if "_legacy_blob" not in job.__dict__:
             raise ValueError("Choose imposition or style for a working job")
         return job.__dict__["_legacy_blob"]
-    return {**project(job, kind), KIND_KEY: kind}
+    module = style_module(job)
+    blob = {**project(job, kind, module=module), KIND_KEY: kind}
+    if module:
+        blob["module"] = module
+    return blob
+
+
+def style_module(job: Job | None) -> str:
+    return getattr(job, MODULE_ATTR, "")
 
 
 def apply_to_job(job: Job, preset: Job, kind: str | None = None, *, locks=()) -> Job:
     declared = kind_of(job=preset)
+    if style_module(preset):
+        raise ValueError("Apply this preset as a style module.")
     if kind and declared not in ("both", kind):
         raise ValueError(f"Expected {kind_text(kind)}, got {kind_text(declared)}")
     return compose(job, preset, kind or declared, locks)[0]
 
 
-def selected(job: Job, imposition: str = "", format_preset: str = "") -> Job:
+def selected(job: Job, imposition: str = "", format_preset: str = "", modules=()) -> Job:
     for kind, name in (("output", imposition), ("format", format_preset)):
         if name:
             job = apply_to_job(job, get_preset(name), kind)
+    for name in modules:
+        job, _ = compose_module(job, get_preset(name))
     return job
+
+
+def compose_module(job: Job, recipe: Job, locks=()):
+    module = style_module(recipe)
+    if not module:
+        raise ValueError("Choose a modular style preset.")
+    return compose(job, recipe, "format", locks)
 
 
 def _decode(data: dict) -> Job:
@@ -147,6 +178,14 @@ def _decode(data: dict) -> Job:
     job = Job.from_dict(data)
     actual = dict(entries(job.to_dict()))
     supplied = {key for key, _ in entries(data) if key in actual and owner(key) != "job"}
+    module = data.get("module", "")
+    if module:
+        if kind != "format":
+            raise ValueError("A style module must be a format preset.")
+        supplied &= module_keys(module)
+        if not supplied:
+            raise ValueError("The style module contains no settings in its scope.")
+        setattr(job, MODULE_ATTR, module)
     if kind in PRESET_KINDS:
         # Some version 2 output recipes had headers and other formatting in their
         # sheet fields. Retain the authored values in the style picker as well.
@@ -218,6 +257,8 @@ def builtin_presets() -> dict[str, Job]:
         copy = Job.from_dict(job.to_dict())
         copy.__dict__[KIND_ATTR] = PRESET_KIND.get(name, kind_of(job=job))
         out[name] = copy
+    for name, (module, settings) in _BUILTIN_MODULES.items():
+        out[name] = _decode({"kind": "format", "module": module, "content": settings})
     return out
 
 
@@ -234,7 +275,7 @@ def all_presets(kind: str | None = None) -> dict[str, Job]:
     if kind:
         want = str(kind).strip().lower()
         merged = {n: capture(j, want) for n, j in merged.items()
-                  if kind_of(job=j, name=n) in (want, "both")}
+                  if not style_module(j) and kind_of(job=j, name=n) in (want, "both")}
     return dict(sorted(merged.items()))
 
 
@@ -243,7 +284,7 @@ def presets_of_kind(kind: str) -> dict[str, Job]:
 
 
 def is_builtin(name: str) -> bool:
-    return name in MODE_PRESETS
+    return name in MODE_PRESETS or name in _BUILTIN_MODULES
 
 
 def get_preset(name: str) -> Job:
@@ -254,7 +295,7 @@ def get_preset(name: str) -> Job:
     return presets[name]
 
 
-def save_preset(name: str, job: Job, kind: str | None = None) -> Path:
+def save_preset(name: str, job: Job, kind: str | None = None, *, module: str = "") -> Path:
     """Create or update a user preset (a built-in name gets shadowed)."""
     name = name.strip()
     if not name:
@@ -263,12 +304,18 @@ def save_preset(name: str, job: Job, kind: str | None = None) -> Path:
     kind = kind or kind_of(job=job)
     if kind not in PRESET_KINDS:
         raise ValueError("Choose imposition or style when saving a preset")
+    if module and kind != "format":
+        raise ValueError("A style module must be a format preset.")
+    prior = all_presets().get(name)
+    if prior and style_module(prior) != module:
+        raise ValueError("This name belongs to another preset scope.")
     existing = kind_of(job=presets.get(name), name=name)
     if name in presets and existing == "both":
         raise ValueError("Use Save as with a new name to preserve this mixed preset")
     if existing not in (kind, "both"):
         raise ValueError("This name belongs to the other preset group")
-    presets[name] = capture(job, kind)
+    presets[name] = (_decode({**project(job, kind, module=module), KIND_KEY: kind, "module": module})
+                     if module else capture(job, kind))
     return _write_store(presets)
 
 
@@ -289,6 +336,8 @@ def rename_preset(old: str, new: str) -> Path:
     new = new.strip()
     if not new:
         raise ValueError("preset name must not be empty")
+    if new != old and new in all_presets():
+        raise ValueError(f"A preset named {new!r} already exists.")
     presets[new] = presets.pop(old)
     return _write_store(presets)
 
@@ -340,6 +389,7 @@ def import_presets(path: str | Path, *, overwrite: bool = True) -> list[str]:
     data = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
     entries = data.get("presets", data) if isinstance(data, dict) else {}
     presets = user_presets()
+    existing = all_presets()
     touched: list[str] = []
     if not isinstance(entries, dict):
         raise ValueError("Expected a mapping of preset names to settings")
@@ -350,6 +400,9 @@ def import_presets(path: str | Path, *, overwrite: bool = True) -> list[str]:
             continue
         try:
             job = _decode(blob)
+            prior = existing.get(name)
+            if prior and style_module(prior) != style_module(job):
+                raise ValueError("This name belongs to another preset scope.")
         except Exception as exc:                # … but it must not vanish without a word
             LAST_SKIPPED.append((str(name), str(exc)))
             continue
@@ -376,6 +429,8 @@ def describe(name: str, preset: Job) -> str:
     content = preset.content
     kind = kind_of(job=preset, name=name)
     origin = "built-in" if is_builtin(name) else "own"
+    if module := style_module(preset):
+        return f"{STYLE_MODULES[module][0]} style module · {origin}"
     if kind == "format":
         return (f"{columns_text(content.columns):15} {origin:8} "
                 f"{kind_text(kind):11} style {preset.css.style_id or 'catalogue default'}")

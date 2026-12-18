@@ -289,6 +289,31 @@ class DialectBuildTest(DialectTestBase):
                 self.assertIn(f".mdp-callout-{look}", css)
 
 
+class CombinedDialectSampleTest(unittest.TestCase):
+    def test_sample_exercises_paired_markdown_features(self):
+        from mdprint.typesetting import Document
+
+        source = ROOT / "examples" / "github-obsidian-markdown.md"
+        job = presets.default_job()
+        job.inputs = [str(source)]
+        job.renderer = "vivliostyle"
+        job.content.markdown_flavor = "both"
+        job.content.markdown_math = "mathml"
+        job.content.markdown_mermaid = "image"
+        style = get_style(job.effective_style_id())
+        html, stats = Document(job, source, style, geometry.resolve(job, style)).typeset()
+        self.assertEqual(stats["dialect"], "both")
+        for feature in ("tables", "tasks", "callouts", "footnotes", "highlights",
+                        "wikilinks", "embeds", "comments", "blockrefs", "images"):
+            with self.subTest(feature=feature):
+                self.assertGreaterEqual(stats[feature], 2)
+        for fence in ("geojson", "topojson", "stl"):
+            self.assertEqual(html.count(f'data-lang="{fence}"'), 2)
+        self.assertGreaterEqual(html.count("<math "), 4)
+        self.assertTrue(all(marker in html for marker in ("COMPANION-ONE", "COMPANION-TWO")))
+        self.assertTrue(any("missing-first.pdf" in warning for warning in stats["embed_warnings"]))
+
+
 class DialectPrintTest(DialectTestBase):
     def test_mathml_and_mermaid_image_use_static_print_markup(self):
         self.src.write_text(

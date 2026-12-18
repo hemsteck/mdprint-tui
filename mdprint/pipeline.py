@@ -555,7 +555,8 @@ def font_warnings(job: Job, style: Style) -> list[str]:
 
 
 def build_job(job: Job, *, progress=None, emit_extras: bool = True,
-              style: Style | None = None, proof_dir: Path | None = None) -> list[BuildResult]:
+              style: Style | None = None, proof_dir: Path | None = None,
+              document_progress=None) -> list[BuildResult]:
     """Build every input of a job; per-file errors are collected, not raised.
 
     With `job.combine` (and more than one input) all files are built as ONE document
@@ -569,25 +570,36 @@ def build_job(job: Job, *, progress=None, emit_extras: bool = True,
             progress("fonts", warning)
     results: list[BuildResult] = []
     errors: list[tuple[str, Exception]] = []
-    if job.combine and len(job.inputs) > 1:
-        first = Path(job.inputs[0]).expanduser()
-        try:
+    combined = job.combine and len(job.inputs) > 1
+    inputs = job.inputs[:1] if combined else job.inputs
+    for index, item in enumerate(inputs):
+        source = Path(item).expanduser()
+
+        def report(stage, detail):
             if progress:
+                progress(stage, detail)
+            if document_progress:
+                document_progress(index, len(inputs), source.name, stage)
+
+        if document_progress:
+            document_progress(index, len(inputs), source.name, "start")
+        try:
+            if combined and progress:
                 progress("combine", f"{len(job.inputs)} files → one document")
-            result = build_file(job, first, style=style, progress=progress,
+            result = build_file(job, item if not combined else source, style=style,
+                                progress=report if progress or document_progress else None,
                                 emit_extras=emit_extras,
-                                base=combined_base(job, first, style), proof_dir=proof_dir)
-            result.sources = [str(Path(item).expanduser()) for item in job.inputs]
+                                base=combined_base(job, source, style) if combined else None, proof_dir=proof_dir)
+            if combined:
+                result.sources = [str(Path(path).expanduser()) for path in job.inputs]
             results.append(result)
         except Exception as exc:
-            errors.append((str(job.inputs[0]), exc))
-    else:
-        for item in job.inputs:
-            try:
-                results.append(build_file(job, item, style=style, progress=progress,
-                                          emit_extras=emit_extras, proof_dir=proof_dir))
-            except Exception as exc:
-                errors.append((str(item), exc))
+            errors.append((str(item), exc))
+            if document_progress:
+                document_progress(index, len(inputs), source.name, "failed")
+        else:
+            if document_progress:
+                document_progress(index, len(inputs), source.name, "done")
     if errors and not results:
         raise errors[0][1]
     for src, error in errors:

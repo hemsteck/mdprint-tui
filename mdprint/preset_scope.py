@@ -22,6 +22,30 @@ _ALIASES = {
     "content.margins_explicit": ("content.margins_mm",),
     "content.scale_mode": ("content.auto_scale", "content.scale_override"),
 }
+STYLE_MODULES = {
+    "tables": ("Tables", ("Tables",)),
+    "code": ("Code", ("Code",)),
+    "blocks": ("Blocks and figures", ("Paragraphs", "Lists", "Quotes & figures")),
+    "type": ("Typography", ("Body text", "Headings", "Colour")),
+    "page": ("Reading layout", ("Layout", "Scaling")),
+}
+_BLOCK_KEEPS = frozenset({"content.keep_figures_together", "content.keep_quotes_together",
+                          "content.keep_lists_together"})
+
+
+def module_keys(module: str) -> frozenset[str]:
+    from .fields import FIELDS
+
+    if module not in STYLE_MODULES:
+        raise ValueError(f"Unknown style module {module!r}")
+    tabs = STYLE_MODULES[module][1]
+    keys = frozenset(
+        key for field in FIELDS if field.tab in tabs and field.group == "format"
+        for key in _ALIASES.get(field.key, (field.key,))
+    )
+    if module == "blocks":
+        return keys | _BLOCK_KEEPS
+    return keys - _BLOCK_KEEPS
 
 
 def owner(key: str) -> str:
@@ -49,11 +73,17 @@ def entries(data: dict):
             yield name, value
 
 
-def project(job: Job, kind: str) -> dict:
+def project(job: Job, kind: str, *, module: str = "") -> dict:
     """Return a sparse recipe. A working Job always has defaults for both groups."""
     if kind not in PRESET_KINDS:
         raise ValueError("Choose imposition or style")
     supplied = getattr(job, "_preset_fields", None)
+    module = module or getattr(job, "_style_module", "")
+    if module:
+        if kind != "format":
+            raise ValueError("A style module must be a format preset.")
+        allowed = module_keys(module)
+        supplied = allowed if supplied is None else supplied & allowed
     data: dict = {}
     for key, value in entries(job.to_dict()):
         if owner(key) == kind and (supplied is None or key in supplied):

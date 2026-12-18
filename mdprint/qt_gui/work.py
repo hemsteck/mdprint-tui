@@ -99,6 +99,7 @@ def density_options(request):
 class Worker(QObject):
     finished = Signal(str, object, object, str)
     progress = Signal(str)
+    build_progress = Signal(object, int, int, str, str)
 
     def __init__(self, parent):
         super().__init__(parent)

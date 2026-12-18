@@ -93,6 +93,8 @@ each wide table, or use **compact** to fill the space beside it. Both choices wo
 numbered PDF text order, or gaps in text and image coverage. The overlays are for review.
 **View › Inspect element** lets you select text or images on the reading proof to see
 their printed bounds, PDF type properties, or image pixel size.
+During **Build & preview**, the progress bar shows the current PDF and build stage.
+Combined documents count as one PDF and separate builds advance one PDF at a time.
 Open **Edit CSS and sizing** from that view to add a sizing rule for a content type
 or custom selector. Look up matching declarations in the draft HTML, or compare the
 first two reading pages before applying edits. The inline editor supports undo.
@@ -169,6 +171,20 @@ $ curl -s "http://127.0.0.1:8765/set?content.table_rulez=cols"
 Use an **Imposition** preset for paper, duplex, folding, grid placement, and physical
 marks. Use a **Style preset** for typography, columns, page margins, headers, numbering,
 watermarks, and inline CSS. The job controls inputs, file paths, output options, and the renderer.
+
+Open **Style → Modular style presets** to save or apply settings for tables, code,
+blocks and figures, typography, or reading layout. The dialog previews each changed
+setting and preserves pinned values. Modules leave other style settings, custom CSS,
+file paths, and imposition intact. Saved modules use the same JSON import and export
+as full presets.
+
+```bash
+python -m mdprint build document.md --format-preset a4-4column --style-module "Ruled tables" --style-module "Wrapped code"
+python -m mdprint preset-save "My tables" --kind style --module tables --style-module "Compact tables"
+```
+
+The CLI applies modules in the order given after the full style preset. Explicit
+build settings take precedence.
 
 Older mixed presets appear in both pickers. Each picker applies the fields it owns.
 Opening the store leaves the original mixed entries intact. To edit one group of a mixed
@@ -412,6 +428,10 @@ outlines, the page number in every cell, the fold creases (dashed grey) and the 
 rules. Pure geometry: no renderer and no PDF library are involved, so it costs milliseconds.
 
 ## Markdown dialects — GitHub and Obsidian
+
+The [GitHub and Obsidian sample](examples/github-obsidian-markdown.md) contains paired
+examples of dialect syntax, including supported print forms, source fallbacks, and
+intentionally missing attachment references. Choose **Both** to exercise both dialects.
 
 `mdprint` reads **GitHub-flavoured Markdown** and **Obsidian-flavoured Markdown** as well as
 CommonMark, and `markdown_flavor` decides which: `auto` (the default) follows what the document
