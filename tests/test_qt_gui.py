@@ -695,6 +695,81 @@ class TestQtWorkbench(unittest.TestCase):
         window._poll()
         self.assertIs(window._current(), proof)
 
+    def test_bulk_recipe_repair_previews_and_replaces_only_the_shared_missing_preset(self):
+        import json
+        from dataclasses import asdict, replace
+
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QDialog
+
+        from mdprint.qt_gui import recipes
+
+        job = self.window.job
+        settings = QSettings(str(self.root / "recipes.ini"), QSettings.Format.IniFormat)
+
+        def ref(name):
+            return recipes.PresetRef.selected(name, presets.all_presets())
+
+        presets.save_preset("Thin tables", job, "format", module="tables")
+        missing = ref("Thin tables")
+        first = recipes.Recipe(ref("a4-4column"), ref("a4-1sheet"), "Room A", (missing, ref("Wrapped code")))
+        second = replace(first, printer="Room B", modules=(ref("Wrapped code"), replace(missing, name="Old name")))
+        unrelated = replace(first, modules=(replace(missing, identity="another-preset"),))
+        originals = {"A proofs": first, "B proofs": second, "Unrelated": unrelated}
+        for name, recipe in originals.items():
+            settings.setValue(recipes.STORAGE_PREFIX + name, json.dumps({"name": name, **asdict(recipe)}))
+        settings.sync()
+        presets.delete_preset("Thin tables")
+
+        editor = recipes.RecipeDialog(self.window, job, settings, set(), {})
+        self.addCleanup(editor.deleteLater)
+        editor.pick.setCurrentText("A proofs")
+        self.assertTrue(editor.repair.isEnabled())
+        self.assertFalse(editor.apply.isEnabled())
+
+        with patch.object(recipes.RecipeRepairDialog, "exec", return_value=QDialog.DialogCode.Rejected):
+            editor.repair.click()
+        self.assertEqual(recipes.saved_recipes(settings), originals)
+
+        def preview_and_repair(dialog):
+            self.assertEqual(dialog.affected.toPlainText().splitlines(), ["A proofs", "B proofs"])
+            self.assertEqual(dialog.replacement.findData("Wrapped code"), -1)
+            self.assertFalse(dialog.repair.isEnabled())
+            dialog.replacement.setCurrentIndex(dialog.replacement.findData("Ruled tables"))
+            dialog.repair.click()
+            return dialog.result()
+
+        def change_during_review(dialog):
+            result = preview_and_repair(dialog)
+            settings.setValue(recipes.STORAGE_PREFIX + "B proofs",
+                              json.dumps({"name": "B proofs", **asdict(replace(second, printer="Room C"))}))
+            settings.sync()
+            return result
+
+        with patch.object(recipes.RecipeRepairDialog, "exec", new=change_during_review):
+            editor.repair.click()
+        self.assertIn("recipes changed", editor.status.text())
+        self.assertEqual(recipes.saved_recipes(settings)["A proofs"], first)
+        self.assertEqual(recipes.saved_recipes(settings)["B proofs"].printer, "Room C")
+        settings.setValue(recipes.STORAGE_PREFIX + "B proofs",
+                          json.dumps({"name": "B proofs", **asdict(second)}))
+        settings.sync()
+
+        with patch.object(recipes.RecipeRepairDialog, "exec", new=preview_and_repair):
+            editor.repair.click()
+        reopened = QSettings(str(self.root / "recipes.ini"), QSettings.Format.IniFormat)
+        saved = recipes.saved_recipes(reopened)
+        self.assertEqual(saved, {
+            "A proofs": replace(first, modules=(ref("Ruled tables"), ref("Wrapped code"))),
+            "B proofs": replace(second, modules=(ref("Wrapped code"), ref("Ruled tables"))),
+            "Unrelated": unrelated,
+        })
+        self.assertEqual(len(reopened.allKeys()), 3)
+        self.assertEqual(editor.modules.item(0).text(), "Ruled tables")
+        self.assertTrue(editor.apply.isEnabled())
+        self.assertEqual(editor.status.text(), "Repaired 2 recipes.")
+        self.assertTrue(editor.repair.isEnabled())
+
     def test_budget_proofs_require_confirmation_for_a_tighter_layout(self):
         import shutil
 

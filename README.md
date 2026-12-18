@@ -115,7 +115,8 @@ an ordered stack of style modules, and a printer profile. The modules apply afte
 the full style preset in the order shown. Applying a recipe reads the current presets and
 calibration, honors pinned settings, and selects the printer for print confirmation.
 Recipes follow preset and module renames. If a custom preset is deleted, reopen the
-recipe and choose a replacement.
+recipe and choose a replacement. Use **Repair missing presets…** to review and replace
+a shared missing reference across several saved recipes.
 Choose **Compare proofs** to review the complete recipe before applying it.
 **Highlight changed regions** marks differing tiles on the current reading page or
 imposed face in paired thumbnails.

@@ -1,7 +1,7 @@
 """Save and apply named references to style layers, imposition and a printer."""
 import json
 from contextlib import ExitStack
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
 )
@@ -27,6 +28,8 @@ from . import calibration
 from .work import geometry_for
 
 STORAGE_PREFIX = "print/recipes/"
+RECIPE_PRESETS = (("output", "imposition"), ("format", "style"))
+PRESET_LABELS = {"output": "Imposition preset", "format": "Style preset", "module": "Style module"}
 
 
 @dataclass(frozen=True)
@@ -35,11 +38,15 @@ class PresetRef:
 
     name: str
     identity: str = ""
+    scope: str = ""
 
     @classmethod
     def selected(cls, name, catalog):
         name = name or ""
-        return cls(name, presets.identity(name, catalog[name])) if name in catalog else cls(name)
+        if name not in catalog:
+            return cls(name)
+        preset = catalog[name]
+        return cls(name, presets.identity(name, preset), presets.style_module(preset))
 
     @classmethod
     def read(cls, value):
@@ -68,7 +75,8 @@ class Recipe:
 
     def apply(self, job, preferences, locks, catalogs):
         changes = []
-        for kind, reference in (("output", self.imposition), ("format", self.style)):
+        for kind, slot in RECIPE_PRESETS:
+            reference = getattr(self, slot)
             name = reference.resolve(catalogs[kind])
             if not name:
                 label = "style" if kind == "format" else "imposition"
@@ -89,8 +97,7 @@ class Recipe:
         return job, changes
 
 
-def saved_recipes(preferences):
-    recipes = {}
+def _recipe_entries(preferences):
     for key in preferences.allKeys():
         if key.startswith(STORAGE_PREFIX):
             entry = json.loads(preferences.value(key, type=str))
@@ -98,8 +105,129 @@ def saved_recipes(preferences):
             for kind in ("style", "imposition"):
                 entry[kind] = PresetRef.read(entry[kind])
             entry["modules"] = tuple(PresetRef.read(value) for value in entry.get("modules", ()))
-            recipes[name] = Recipe(**entry)
-    return recipes
+            yield key, name, Recipe(**entry)
+
+
+def saved_recipes(preferences):
+    return {name: recipe for _, name, recipe in _recipe_entries(preferences)}
+
+
+def _recipe_key(name):
+    return STORAGE_PREFIX + sha256(name.encode()).hexdigest()
+
+
+def _save_recipes(preferences, updates):
+    """Write the batch in one QSettings sync and retain existing storage keys."""
+    keys = {name: key for key, name, _ in _recipe_entries(preferences)}
+    encoded = {keys.get(name, _recipe_key(name)): json.dumps({"name": name, **asdict(recipe)}, ensure_ascii=False)
+               for name, recipe in updates.items()}
+    before = {key: preferences.value(key) for key in encoded}
+    for key, value in encoded.items():
+        preferences.setValue(key, value)
+    preferences.sync()
+    if preferences.status() != preferences.Status.NoError:
+        for key, value in before.items():
+            if value is None:
+                preferences.remove(key)
+            else:
+                preferences.setValue(key, value)
+        preferences.sync()
+        raise OSError("Could not save recipes in desktop preferences.")
+
+
+def _catalogs():
+    result = {kind: presets.all_presets(kind) for kind, _ in RECIPE_PRESETS}
+    result["module"] = {name: job for name, job in presets.all_presets().items() if presets.style_module(job)}
+    return result
+
+
+def _missing_key(kind, reference):
+    return kind, reference.identity or f"name:{reference.name}"
+
+
+def _missing_presets(saved, catalogs):
+    missing = {}
+    for name, recipe in sorted(saved.items(), key=lambda item: item[0].casefold()):
+        slots = [(kind, getattr(recipe, slot)) for kind, slot in RECIPE_PRESETS]
+        slots.extend(("module", ref) for ref in recipe.modules)
+        for kind, reference in slots:
+            if reference.name and not reference.resolve(catalogs[kind]):
+                key = _missing_key(kind, reference)
+                previous, affected = missing.setdefault(key, (reference, {}))
+                affected[name] = recipe
+                if reference.scope and not previous.scope:
+                    missing[key] = reference, affected
+    return missing
+
+
+def _repair_recipe(recipe, key, replacement):
+    def relink(kind, reference):
+        return replacement if _missing_key(kind, reference) == key else reference
+
+    return replace(recipe, style=relink("format", recipe.style),
+                   imposition=relink("output", recipe.imposition),
+                   modules=tuple(relink("module", ref) for ref in recipe.modules))
+
+
+class RecipeRepairDialog(QDialog):
+    def __init__(self, parent, missing, catalogs):
+        super().__init__(parent)
+        self.setWindowTitle("Repair print recipes")
+        self.resize(490, 360)
+        self.missing, self.catalogs = missing, catalogs
+        self.selected = None
+        self.reference = QComboBox()
+        for key, (ref, affected) in missing.items():
+            group = PRESET_LABELS[key[0]]
+            if ref.scope:
+                group = f"{STYLE_MODULES[ref.scope][0]} module" if ref.scope in STYLE_MODULES else group
+            self.reference.addItem(f"{ref.name} · {group} ({len(affected)})", key)
+        self.replacement = QComboBox()
+        self.summary = QLabel(wordWrap=True)
+        self.affected = QPlainTextEdit(readOnly=True)
+        self.affected.setAccessibleName("Affected print recipes")
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.repair = buttons.addButton("Repair recipes", QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form = QFormLayout(self)
+        form.addRow("Missing preset", self.reference)
+        form.addRow("Replacement", self.replacement)
+        form.addRow(self.summary)
+        form.addRow("Affected recipes", self.affected)
+        form.addRow(buttons)
+        self.reference.currentIndexChanged.connect(self._select)
+        self.replacement.currentIndexChanged.connect(self._enable_repair)
+        self._select()
+
+    def _select(self):
+        key = tuple(self.reference.currentData())
+        reference, affected = self.missing[key]
+        self.affected.setPlainText("\n".join(affected))
+        with QSignalBlocker(self.replacement):
+            self.replacement.clear()
+            self.replacement.addItem("Choose a replacement", "")
+            for name, job in self.catalogs[key[0]].items():
+                scope = presets.style_module(job)
+                if not reference.scope or scope == reference.scope:
+                    label = f"{name} · {STYLE_MODULES[scope][0]}" if scope else name
+                    self.replacement.addItem(label, name)
+        message = ""
+        if self.replacement.count() == 1:
+            message = "Create or import a compatible preset before repairing these recipes."
+        elif key[0] == "module" and not reference.scope:
+            message = "The original module’s scope is unavailable. Check the replacement’s scope before saving."
+        self.summary.setText(message)
+        self._enable_repair()
+
+    def _enable_repair(self):
+        self.repair.setEnabled(bool(self.replacement.currentData()))
+
+    def accept(self):
+        if self.repair.isEnabled():
+            key = tuple(self.reference.currentData())
+            self.selected = key, PresetRef.selected(self.replacement.currentData(), self.catalogs[key[0]])
+            super().accept()
 
 
 class RecipeDialog(QDialog):
@@ -110,9 +238,7 @@ class RecipeDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Print recipes")
         self.job, self.preferences, self.locks = job, preferences, locks
-        self.catalogs = {kind: presets.all_presets(kind) for kind in ("format", "output")}
-        self.catalogs["module"] = {name: job for name, job in presets.all_presets().items()
-                                   if presets.style_module(job)}
+        self.catalogs = _catalogs()
         self.saved = saved_recipes(preferences)
         self.updated_job = None
         self.applied_recipe = None
@@ -172,11 +298,15 @@ class RecipeDialog(QDialog):
         self.save = buttons.addButton("Save recipe", QDialogButtonBox.ButtonRole.ActionRole)
         self.apply = buttons.addButton("Apply to job", QDialogButtonBox.ButtonRole.AcceptRole)
         self.compare = buttons.addButton("Compare proofs", QDialogButtonBox.ButtonRole.ActionRole)
+        self.repair = QPushButton("Repair missing presets…")
+        self.repair.setEnabled(bool(_missing_presets(self.saved, self.catalogs)))
         self.compare.setVisible(can_compare)
         self.save.clicked.connect(self._save)
         self.apply.clicked.connect(self.accept)
         self.compare.clicked.connect(self.compare_requested)
+        self.repair.clicked.connect(self._repair)
         buttons.rejected.connect(self.reject)
+        form.addRow(self.repair)
         form.addRow(buttons)
 
         self.defaults = Recipe(
@@ -222,6 +352,7 @@ class RecipeDialog(QDialog):
             self.modules.clear()
             for module in recipe.modules:
                 self.modules.addItem(self._module_item(module))
+        self.loaded_recipe = self._recipe()
         self._review()
 
     def _module_item(self, reference):
@@ -303,17 +434,16 @@ class RecipeDialog(QDialog):
         if not name or not self.save.isEnabled():
             return
         recipe = self._recipe()
-        key = STORAGE_PREFIX + sha256(name.encode()).hexdigest()
-        if self.preferences.contains(key) and name != self.pick.currentData():
+        self.preferences.sync()
+        if name in saved_recipes(self.preferences) and name != self.pick.currentData():
             yes = QMessageBox.StandardButton.Yes
             if QMessageBox.question(self, "Replace print recipe?", f"Replace the saved recipe {name}?",
                                     defaultButton=QMessageBox.StandardButton.No) != yes:
                 return
-        encoded = json.dumps({"name": name, **asdict(recipe)}, ensure_ascii=False)
-        self.preferences.setValue(key, encoded)
-        self.preferences.sync()
-        if self.preferences.status() != self.preferences.Status.NoError:
-            self.summary.setText("Could not save this recipe in desktop preferences.")
+        try:
+            _save_recipes(self.preferences, {name: recipe})
+        except OSError as error:
+            self.summary.setText(str(error))
             return
         self.saved[name] = recipe
         index = self.pick.findData(name)
@@ -321,7 +451,51 @@ class RecipeDialog(QDialog):
             self.pick.addItem(name, name)
             index = self.pick.count() - 1
         self.pick.setCurrentIndex(index)
+        self.loaded_recipe = recipe
+        self.repair.setEnabled(bool(_missing_presets(self.saved, self.catalogs)))
         self.summary.setText(f"Saved {name}.")
+
+    def _repair(self):
+        self.preferences.sync()
+        missing = _missing_presets(saved_recipes(self.preferences), self.catalogs)
+        if not missing:
+            self.status.setText("All saved recipe references are available.")
+            self.repair.setEnabled(False)
+            return
+        dialog = RecipeRepairDialog(self, missing, self.catalogs)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            key, replacement = dialog.selected
+        finally:
+            dialog.deleteLater()
+
+        self.preferences.sync()
+        latest = saved_recipes(self.preferences)
+        current_catalog = _catalogs()
+        _, planned = missing[key]
+        _, affected = _missing_presets(latest, current_catalog).get(key, (None, {}))
+        catalog = current_catalog[key[0]]
+        current_replacement = PresetRef.selected(replacement.resolve(catalog), catalog)
+        if planned != affected or current_replacement != replacement:
+            self.status.setText("The selected preset or recipes changed. Review the repair again.")
+            return
+        updates = {name: _repair_recipe(recipe, key, replacement) for name, recipe in affected.items()}
+        try:
+            _save_recipes(self.preferences, updates)
+        except OSError as error:
+            self.status.setText(str(error))
+            return
+        selected = self.pick.currentData()
+        has_edits = self.name.text() != selected or self._recipe() != self.loaded_recipe
+        self.saved.update(updates)
+        if selected in updates and not has_edits:
+            self._select()
+        status = f"Repaired {len(updates)} {'recipe' if len(updates) == 1 else 'recipes'}."
+        if selected in updates and has_edits:
+            status += " Your unsaved edits are still open."
+        self.status.setText(status)
+        self.repair.setEnabled(bool(_missing_presets({**latest, **updates}, current_catalog)))
 
     def accept(self):
         recipe = self._recipe()
