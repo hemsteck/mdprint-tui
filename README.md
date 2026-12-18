@@ -84,6 +84,8 @@ In **Style**, set **Wide-table flow** to **prose-below** to keep following text 
 each wide table, or use **compact** to fill the space beside it.
 **View › Inspect text flow** shows the reading proof with column guides, text block outlines,
 numbered PDF text order, or gaps in text and image coverage. The overlays are for review.
+In **View › Inspect element**, a mapped Vivliostyle table cell shows its source file,
+line, and column. **Open source row…** selects that row in a read-only Markdown view.
 **View › Inspect element** lets you select text or images on the reading proof to see
 their printed bounds, PDF type properties, or image pixel size.
 During **Build & preview**, the progress bar shows the current PDF and build stage.

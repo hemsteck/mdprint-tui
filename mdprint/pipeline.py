@@ -10,7 +10,7 @@ from concurrent.futures import CancelledError
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cssbuild, geometry, impose, overlay, pdfops, preflight, printlog, render
+from . import cssbuild, geometry, impose, overlay, pdfops, preflight, printlog, render, source_map
 from .geometry import Geometry
 from .geometry import default_pages_per_sheet as default_pages_per_sheet
 from .keys import stable_key
@@ -59,10 +59,11 @@ class BuildResult:
     proof_report: preflight.Report | None = field(default=None, repr=False)
     content_findings: list[tuple[int | None, str]] = field(default_factory=list)
     font_notes: list[str] = field(default_factory=list, repr=False)
+    table_hits: tuple[source_map.TableHit, ...] = field(default=(), repr=False)
 
     def as_dict(self) -> dict:
         return {key: value for key, value in vars(self).items()
-                if key not in {"dependency_stamps", "plan", "proof_report", "font_notes"}}
+                if key not in {"dependency_stamps", "plan", "proof_report", "font_notes", "table_hits"}}
 
     def summary(self) -> str:
         g = self.geometry
@@ -217,7 +218,7 @@ def _find_toc_headings(typeset, render_pdf, raw_pdf, stats, *, column_bands=Fals
 def build_file(job: Job, md: str | Path, *, style: Style | None = None,
                progress=None, emit_extras: bool = True, base: str | None = None,
                outdir: str | Path | None = None, proof_dir: Path | None = None,
-               log_build: bool = True, cancelled=None) -> BuildResult:
+               log_build: bool = True, cancelled=None, track_table_sources: bool = False) -> BuildResult:
     """Build one Markdown file into PDF(s).  Raises on hard errors.
 
     ``outdir`` is an explicit destination for the artifacts.  It exists so a caller that
@@ -243,10 +244,11 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
 
     geom = geometry.resolve(job, style)
     say("layout", geom.describe())
-    document = Document(job, md, style, geom, notes=warnings)
+    document = Document(job, md, style, geom, notes=warnings,
+                        track_table_sources=track_table_sources and job.renderer == "vivliostyle")
     typeset = document.typeset
     html_text, stats = typeset()
-    dependencies = local_resource_stamps(html_text, document.base) + tuple(
+    dependencies = document.source_stamps + local_resource_stamps(html_text, document.base) + tuple(
         stats.get("embed_stamps", {}).values())
     say("render", f"{len(document.source):,} characters Markdown → {len(html_text):,} characters HTML")
 
@@ -307,11 +309,17 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             if _toc_page_numbers(stats, outline_pages) != numbers:
                 warnings.append("The renderer moved headings after numbering the contents. Check the TOC.")
         say("pdf", engine)
+        table_hits = source_map.take_table_hits(
+            raw_pdf, document.table_prefix, document.table_cells, cover=job.sheet.cover_page,
+        ) if document.table_cells else ()
+        if document.table_cells:
+            html_text = source_map.clean_html(html_text, document.table_prefix)
         if not pdfops.size_matches(raw_pdf, geom.page_w_mm, geom.page_h_mm):
             say("normalize", "renderer page size deviating, correcting")
             warnings.append("page size corrected in the PDF (links in the PDF are lost)")
             logical_raw = tmpdir / "logical_raw.pdf"
             pdfops.normalize_to(raw_pdf, logical_raw, geom.page_w_mm, geom.page_h_mm)
+            table_hits = ()
         else:
             logical_raw = raw_pdf
 
@@ -460,6 +468,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         plan=plan,
         proof_report=report,
         content_findings=content_findings,
+        table_hits=table_hits,
     )
     result.instructions = instructions
     if job.open_after:
@@ -553,7 +562,7 @@ def font_warnings(job: Job, style: Style) -> list[str]:
 
 def build_job(job: Job, *, progress=None, emit_extras: bool = True,
               style: Style | None = None, proof_dir: Path | None = None,
-              document_progress=None) -> list[BuildResult]:
+              document_progress=None, track_table_sources: bool = False) -> list[BuildResult]:
     """Build every input of a job; per-file errors are collected, not raised.
 
     With `job.combine` (and more than one input) all files are built as ONE document
@@ -586,7 +595,8 @@ def build_job(job: Job, *, progress=None, emit_extras: bool = True,
             result = build_file(job, item if not combined else source, style=style,
                                 progress=report if progress or document_progress else None,
                                 emit_extras=emit_extras,
-                                base=combined_base(job, source, style) if combined else None, proof_dir=proof_dir)
+                                base=combined_base(job, source, style) if combined else None, proof_dir=proof_dir,
+                                track_table_sources=track_table_sources)
             if combined:
                 result.sources = [str(Path(path).expanduser()) for path in job.inputs]
             results.append(result)

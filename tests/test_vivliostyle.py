@@ -10,6 +10,7 @@ import pymupdf as fitz
 from mdprint import pipeline, presets
 from mdprint.flow import FLOAT_LINK
 from mdprint.geometry import resolve
+from mdprint.source_map import TABLE_SOURCE_PREFIX
 from mdprint.styles import get_style
 from mdprint.typesetting import Document
 from mdprint.vivliostyle import check_float_pages
@@ -95,6 +96,35 @@ class VivliostyleTest(unittest.TestCase):
             self.assertGreater(pdf[1].search_for("Read the column headers again")[0].x0, 430)
         with fitz.open(result.reader_pdf) as reader:
             self.assertEqual(len(reader), result.logical_pages)
+
+    @unittest.skipUnless(os.environ.get("MDPRINT_RUN_VIVLIOSTYLE_TESTS"), "requires a local Vivliostyle runtime")
+    def test_table_sources_follow_continued_rows_in_a_combined_proof(self):
+        first, second = self.path / "first.md", self.path / "second.md"
+        first.write_text("# First chapter\n\nRead this before the table.\n", encoding="utf-8")
+        prelude = "---\ntitle: Details\n---\n\n# Second chapter\n\nTable: Amounts\n| Id | Amount |\n| --- | ---: |\n"
+        rows = ["| [Reference](https://example.com/) | 1 units |"]
+        rows += [f"| item-{index} | {index} units |" for index in range(2, 100)]
+        second.write_text(prelude + "\n".join(rows) + "\n", encoding="utf-8")
+        self.job.inputs = [str(first), str(second)]
+        self.job.combine = self.job.keep_html = self.job.sheet.cover_page = True
+        self.job.content.columns, self.job.content.body_size_pt = 1, 10.0
+        result = pipeline.build_file(self.job, first, style=self.style, outdir=self.path,
+                                     log_build=False, track_table_sources=True)
+        row = next(hit for hit in result.table_hits if hit.cell.line == 104 and hit.cell.column == 2)
+        self.assertEqual(row.cell.path, str(second))
+        headers = [hit.page for hit in result.table_hits if hit.cell.line == 8 and hit.cell.column == 2]
+        self.assertGreater(row.page, min(headers))
+        self.assertIn(row.page, headers)
+        self.assertNotIn("table_hits", result.as_dict())
+        self.assertNotIn(TABLE_SOURCE_PREFIX, Path(result.html_path).read_text(encoding="utf-8"))
+        with fitz.open(result.reader_pdf) as pdf:
+            self.assertIn("95 units", pdf[row.page].get_textbox(fitz.Rect(row.box)))
+            links = {link.get("uri", "") for page in pdf for link in page.get_links()}
+            self.assertIn("https://example.com/", links)
+            self.assertFalse(any(uri.startswith(TABLE_SOURCE_PREFIX) for uri in links))
+        with fitz.open(result.print_pdf) as pdf:
+            self.assertFalse(any(link.get("uri", "").startswith(TABLE_SOURCE_PREFIX)
+                                 for page in pdf for link in page.get_links()))
 
     @unittest.skipUnless(os.environ.get("MDPRINT_RUN_VIVLIOSTYLE_TESTS"), "requires a local Vivliostyle runtime")
     def test_global_callout_colours_override_both_kind_presets(self):

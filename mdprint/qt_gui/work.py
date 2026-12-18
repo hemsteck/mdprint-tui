@@ -62,7 +62,8 @@ def full_proof(request, workspace, cancelled):
         job.open_after = False
         job.sheet.reader_pdf = True
         result = pipeline.build_file(job, request.source, outdir=Path(scratch.name),
-                                     emit_extras=False, log_build=False, cancelled=cancelled)
+                                     emit_extras=False, log_build=False, cancelled=cancelled,
+                                     track_table_sources=True)
         if cancelled():
             raise CancelledError()
         return Finished.capture(result), scratch

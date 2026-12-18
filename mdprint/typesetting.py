@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from urllib.request import url2pathname
 
-from . import cssbuild, mdrender, render
+from . import cssbuild, mdrender, render, source_map
 from .merge import merge_sources
 from .units import PT_PER_MM, css_len, parse_mm
 
@@ -109,13 +109,16 @@ def source_paths(job, md):
     return [md]
 
 
-def read_source(paths, limit=None, notes=None):
+def read_source(paths, limit=None, notes=None, *, origins=None):
     """Read the selected file or join the required chapters before typesetting."""
     if len(paths) == 1:
         with paths[0].open(encoding="utf-8-sig") as file:
             source = file.read(limit + 1 if limit else -1)
+        if origins is not None:
+            path = str(paths[0].resolve())
+            origins.extend((path, line) for line in range(1, source.count("\n") + 2))
     else:
-        source = merge_sources(paths, notes=notes, limit=limit)
+        source = merge_sources(paths, notes=notes, limit=limit, line_origins=origins)
     if limit and len(source) > limit:
         cut = source.rfind("\n\n", 0, limit)
         return source[:cut if cut > 0 else limit]
@@ -125,10 +128,15 @@ def read_source(paths, limit=None, notes=None):
 class Document:
     """Prepare CSS and source once, even for the three-pass numbered TOC."""
 
-    def __init__(self, job, md, style, geom, limit=None, notes=None):
+    def __init__(self, job, md, style, geom, limit=None, notes=None, *, track_table_sources=False):
         self.job, self.style, self.geom = job, style, geom
         self.base = md.resolve().parent.as_uri() + "/"
-        self.source = read_source(source_paths(job, md), limit or None, notes)
+        paths = source_paths(job, md)
+        self.origins = [] if track_table_sources else None
+        self.source_stamps = tuple(file_stamp(path.resolve()) for path in paths) if track_table_sources else ()
+        self.source = read_source(paths, limit or None, notes, origins=self.origins)
+        self.table_prefix = source_map.marker_prefix(self.source) if track_table_sources else ""
+        self.table_cells = []
         self.css = cssbuild.build_css(job, style, geom)
         code_size = cssbuild.override_vars(job, style, geom)["--mdp-code-size"]
         try:
@@ -142,9 +150,11 @@ class Document:
             self.code_pt = max(0.1, float(measured["--mdp-code-size"].removesuffix("pt")))
 
     def typeset(self, toc_pages=None, toc=None):
+        self.table_cells = []
+        tracking = (self.origins, self.table_prefix, self.table_cells) if self.origins else None
         markup, _, stats = mdrender.build_html(
             self.source, self.geom, self.style, self.job, self.code_pt,
-            toc_pages=toc_pages, toc=toc)
+            toc_pages=toc_pages, toc=toc, table_sources=tracking)
         if self.job.renderer == "vivliostyle":
             from .flow import plan_markup
 
@@ -153,7 +163,8 @@ class Document:
                 stats["table_spans"] = spans
                 stats["span_widths"] = [span for span in spans if span > 1]
                 stats["wide_tables"] = len(stats["span_widths"])
-        html = mdrender.html_document(markup, self.css, base_url=self.base,
+        css = self.css + source_map.TABLE_SOURCE_CSS if self.table_cells else self.css
+        html = mdrender.html_document(markup, css, base_url=self.base,
                                       lang=stats.get("lang") or "en",
                                       direction=self.job.content.text_direction)
         return html, stats

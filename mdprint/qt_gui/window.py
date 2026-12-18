@@ -654,10 +654,16 @@ class MainWindow(FileActionsMixin, QMainWindow):
             self._report("Refresh or build a reading proof to inspect text flow.")
             return
         try:
+            item = self._current()
+            source = self.source()
+            if not item and self.automatic_proof and self.displayed_draft == (revision(self.job, source=source), source):
+                item, _ = self.automatic_proof
+            mapped = (item if item and item.result.reader_pdf and Path(item.result.reader_pdf) == pane.path
+                      and item.result.table_hits and item.files_current() else None)
             with open_pdf(pane.path) as pdf:
-                dialog = FlowPreview(self, pdf, self.reader_geometry, pane.nav.currentPage(), mode)
+                options = {"table_hits": mapped.result.table_hits, "sources_current": mapped.files_current} if mapped else {}
+                dialog = FlowPreview(self, pdf, self.reader_geometry, pane.nav.currentPage(), mode, **options)
                 if mode == "Inspect element":
-                    source = self.source()
                     if source:
                         dialog.add_inspector_action("Open Markdown", lambda: QDesktopServices.openUrl(
                             QUrl.fromLocalFile(source)))
@@ -838,6 +844,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
     def _build_outputs(self, request, extras):
         request.job.open_after = False
         results = pipeline.build_job(request.job, emit_extras=extras, proof_dir=Path(self.proofs.name),
+                                     track_table_sources=True,
                                      progress=lambda step, detail: self.worker.progress.emit(f"{step} · {detail}"),
                                      document_progress=lambda index, total, name, stage:
                                      self.worker.build_progress.emit(request, index, total, name, stage))

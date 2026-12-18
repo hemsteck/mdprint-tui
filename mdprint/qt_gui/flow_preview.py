@@ -1,5 +1,6 @@
 """Inspect columns, text flow, and elements without modifying the proof."""
 from dataclasses import dataclass
+from pathlib import Path
 
 import pymupdf as fitz
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QHBoxLayout,
     QLabel,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..source_map import TableCell
 from ..units import PT_PER_MM
 
 MODES = {
@@ -33,6 +36,7 @@ ACCENT = QColor("#007d83")
 class PageElement:
     box: fitz.Rect
     description: str
+    table_cell: TableCell | None = None
 
     def details(self):
         x, y = self.box.x0 / PT_PER_MM, self.box.y0 / PT_PER_MM
@@ -107,7 +111,7 @@ class FlowCanvas(QWidget):
         self.mode = "Columns"
         self.scale = 0
 
-    def load(self, page, geometry):
+    def load(self, page, geometry, table_hits=()):
         size = min(2, 2200 / max(page.rect.width, page.rect.height))
         pixmap = page.get_pixmap(matrix=fitz.Matrix(size, size), colorspace=fitz.csRGB)
         self.image = QImage(pixmap.samples, pixmap.width, pixmap.height, pixmap.stride,
@@ -121,6 +125,10 @@ class FlowCanvas(QWidget):
             if not box.is_empty:
                 images.append(box)
                 self.elements.append(PageElement(box, f"PDF image · {image['width']} × {image['height']} px"))
+        for hit in table_hits:
+            cell = hit.cell
+            text = f"Table cell · column {cell.column}\n{Path(cell.path).name} · line {cell.line}"
+            self.elements.append(PageElement(fitz.Rect(hit.box), text, cell))
         self.gaps = empty_bands(self.columns, lines + images)
         self._select(None)
         self.set_scale(self.scale)
@@ -147,7 +155,8 @@ class FlowCanvas(QWidget):
             hit = fitz.Point(point.x(), point.y())
             matches = [index for index, element in enumerate(self.elements)
                        if hit in element.box]
-            self._select(min(matches, key=lambda index: self.elements[index].box.get_area()) if matches else None)
+            self._select(min(matches, key=lambda index: (self.elements[index].table_cell is None,
+                                                        self.elements[index].box.get_area())) if matches else None)
             self.setFocus()
             return
         super().mousePressEvent(event)
@@ -195,11 +204,15 @@ class FlowCanvas(QWidget):
 
 
 class FlowPreview(QDialog):
-    def __init__(self, parent, pdf, geometry, page=0, mode="Columns"):
+    def __init__(self, parent, pdf, geometry, page=0, mode="Columns", *, table_hits=(), sources_current=None):
         super().__init__(parent)
         self.setWindowTitle("Text flow")
         self.resize(930, 780)
         self.pdf, self.geometry = pdf, geometry
+        self.table_hits = {}
+        for hit in table_hits:
+            self.table_hits.setdefault(hit.page, []).append(hit)
+        self.sources_current = sources_current
         self.canvas = FlowCanvas()
         scroll = QScrollArea(widgetResizable=True)
         scroll.setWidget(self.canvas)
@@ -216,12 +229,15 @@ class FlowPreview(QDialog):
         self.details = QLabel(wordWrap=True)
         self.details.setTextFormat(Qt.TextFormat.PlainText)
         self.details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.canvas.element_selected.connect(self.details.setText)
+        self.canvas.element_selected.connect(self._element_selected)
         controls = self.controls = QHBoxLayout()
         page_label = QLabel("Reading page")
         page_label.setBuddy(self.page)
         for widget in (page_label, self.page, self.mode, self.zoom):
             controls.addWidget(widget)
+        self.open_row = QPushButton("Open source row…", enabled=False)
+        self.open_row.clicked.connect(self._open_source_row)
+        controls.addWidget(self.open_row)
         controls.addStretch()
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.reject)
@@ -242,8 +258,51 @@ class FlowPreview(QDialog):
         self.controls.insertWidget(self.controls.count() - 1, button)
 
     def _load_page(self):
-        self.canvas.load(self.pdf[self.page.value() - 1], self.geometry)
+        index = self.page.value() - 1
+        self.canvas.load(self.pdf[index], self.geometry, self.table_hits.get(index, ()))
         self._update_mode()
+
+    def _element_selected(self, details):
+        self.details.setText(details)
+        index = self.canvas.selected
+        self.open_row.setEnabled(index is not None and self.canvas.elements[index].table_cell is not None)
+
+    def _open_source_row(self):
+        index = self.canvas.selected
+        cell = self.canvas.elements[index].table_cell if index is not None else None
+        if cell is None:
+            return
+        if self.sources_current and not self.sources_current():
+            self.status.setText("The proof or its source changed. Refresh the proof to use original row locations.")
+            return
+        try:
+            text = Path(cell.path).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as error:
+            self.status.setText(f"Could not open the table source · {error}")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"{Path(cell.path).name} · line {cell.line}")
+        dialog.resize(780, 520)
+        edit = QPlainTextEdit(text, readOnly=True)
+        edit.setAccessibleName("Markdown source with the table row selected")
+        edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        cursor = edit.textCursor()
+        block = edit.document().findBlockByNumber(cell.line - 1)
+        if block.isValid():
+            cursor.setPosition(block.position())
+            cursor.movePosition(cursor.MoveOperation.EndOfBlock, cursor.MoveMode.KeepAnchor)
+            edit.setTextCursor(cursor)
+            edit.centerCursor()
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close.rejected.connect(dialog.reject)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(f"Markdown line {cell.line} · table column {cell.column}"))
+        layout.addWidget(edit, 1)
+        layout.addWidget(close)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def _update_mode(self):
         mode = self.canvas.mode = self.mode.currentText()
@@ -254,4 +313,5 @@ class FlowPreview(QDialog):
             text = "This proof page has no extractable text."
         self.status.setText(text)
         self.details.setVisible(mode == "Inspect element")
+        self.open_row.setVisible(mode == "Inspect element" and bool(self.table_hits))
         self.canvas.update()

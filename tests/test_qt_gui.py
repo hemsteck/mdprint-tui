@@ -962,6 +962,52 @@ class TestQtWorkbench(unittest.TestCase):
         self.assertEqual(path.read_bytes(), original)
         self.assertEqual(window.reader.nav.currentPage(), 1)
 
+    def test_proof_table_hit_opens_its_markdown_row_and_rejects_stale_sources(self):
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QDialog, QPlainTextEdit
+
+        from mdprint.desktop_state import Finished, revision
+        from mdprint.qt_gui.flow_preview import FlowPreview
+        from mdprint.source_map import TableCell, TableHit
+        from mdprint.typesetting import file_stamp
+
+        window = self.window
+        path = self.pdf("row-proof", 1)
+        source = self.root / "table.md"
+        source.write_text("# Table\n\n| A | B |\n| --- | --- |\n| Ink | 4 ml |\n", encoding="utf-8")
+        table_hit = TableHit(0, (60, 55, 180, 90), TableCell(str(source), 5, 2))
+        primary = window.source()
+        result = pipeline.BuildResult(primary, "pages", "", "", str(path), reader_pdf=str(path),
+                                      table_hits=(table_hit,), dependency_stamps=(file_stamp(source),))
+        window.finished[primary] = Finished.capture(result)
+        window.finished_revisions[primary] = revision(window.job, source=primary)
+        window.reader.open(path)
+        selected = []
+
+        def editor(dialog):
+            self.assertEqual(dialog.windowTitle(), "table.md · line 5")
+            selected.append(dialog.findChild(QPlainTextEdit).textCursor().selectedText())
+            return 0
+
+        def inspect(dialog):
+            dialog.canvas.resize(600, 800)
+            offset, scale = dialog.canvas.page_transform()
+            point = offset + QPointF(100 * scale, 72 * scale)
+            QTest.mouseClick(dialog.canvas, Qt.MouseButton.LeftButton, pos=point.toPoint())
+            self.assertIn("column 2", dialog.details.text())
+            self.assertTrue(dialog.open_row.isEnabled())
+            with patch.object(QDialog, "exec", new=editor):
+                dialog.open_row.click()
+                source.write_text("# Edited\n", encoding="utf-8")
+                dialog.open_row.click()
+            self.assertIn("source changed", dialog.status.text())
+            return 0
+
+        with patch.object(FlowPreview, "exec", new=inspect):
+            window.show_text_flow("Inspect element")
+        self.assertEqual(selected, ["| Ink | 4 ml |"])
+
     def test_geometry_only_diagram_and_narrow_proof_pane(self):
         from PySide6.QtCore import Qt
 

@@ -313,7 +313,7 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
 # --------------------------------------------------------------------------- main entry
 def build_html(source: str, geom: Geometry, style: Style, job: Job,
                code_base_pt: float, toc_pages: dict | None = None,
-               toc: bool | None = None) -> tuple[str, str, dict]:
+               toc: bool | None = None, *, table_sources=None) -> tuple[str, str, dict]:
     """Return (markup_for_<main>, raw_text_used, stats_dict).
 
     ``toc`` forces the table of contents on or off (None = whatever the job says), and
@@ -325,6 +325,7 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     stats.words = len(source.split())
 
     meta, body = split_frontmatter(source)
+    origins = table_sources[0][source[:len(source) - len(body)].count("\n"):] if table_sources else None
     stats.frontmatter_keys = sorted(meta)
 
     # ---- markdown dialect: what the document is written in -----------------------------
@@ -341,8 +342,12 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     if obsidian and getattr(c, "markdown_comments", True):
         body = dialects.strip_comments(body, stats)
     if obsidian and getattr(c, "markdown_embeds", True):
+        before_embeds = body
         body = dialects.resolve_embeds(body, base=base_dir, vault=vault, stats=stats,
                                        attachments=c.markdown_attachments, comments=c.markdown_comments)
+        if stats.embed_stamps and body != before_embeds:
+            # Expanded notes can introduce rows that belong to a different file.
+            origins = None
     if obsidian and c.markdown_tasks:
         body = dialects.convert_checkboxes(body)
     # document language: front matter wins, then the job field, then the English default.
@@ -356,7 +361,10 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     if getattr(c, "smart_quotes", False):
         body = smart_quote_body(body, stats.lang, stats)
     # caption lines leave the flow here, before anything parses them into paragraphs
-    body, table_captions, figure_captions = _caption_lines(body, stats, include_tables=c.markdown_tables)
+    if origins is not None and len(origins) != body.count("\n") + 1:
+        origins = None
+    body, table_captions, figure_captions = _caption_lines(
+        body, stats, include_tables=c.markdown_tables, line_origins=origins)
 
     prelude = ""
     if meta:
@@ -412,6 +420,10 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     renderer = _code_renderer(geom, job, style, stats, code_base_pt)
     parser.add_render_rule("fence", renderer)
     parser.add_render_rule("code_block", renderer)
+    if origins:
+        from .source_map import register_table_sources
+
+        register_table_sources(parser, origins, table_sources[1], table_sources[2])
     markup = parser.render(body)
     if getattr(c, "named_blocks", True):
         markup = _named_classes(markup)

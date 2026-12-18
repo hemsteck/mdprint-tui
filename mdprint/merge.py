@@ -164,7 +164,7 @@ def merged_markdown(job: Job, target: str | Path,
     return target
 
 
-def merge_sources(inputs, *, notes=None, limit=None) -> str:
+def merge_sources(inputs, *, notes=None, limit=None, line_origins=None) -> str:
     """Prepare chapters with absolute assets and independent Markdown references."""
     from .mdrender import split_frontmatter
     notes = notes if notes is not None else []
@@ -174,6 +174,7 @@ def merge_sources(inputs, *, notes=None, limit=None) -> str:
     for index, item in enumerate(inputs, start=1):
         chapter = Path(item).expanduser()
         chapter_dir = chapter.resolve().parent
+        first_line = 1
         # A draft needs at most one more character than its remaining budget.
         with chapter.open(encoding="utf-8-sig") as file:
             text = file.read(-1 if remaining is None else remaining + 1)
@@ -182,10 +183,12 @@ def merge_sources(inputs, *, notes=None, limit=None) -> str:
                 # with body text from this chapter before moving to the next chapter.
                 metadata, body = split_frontmatter(text)
                 if metadata:
+                    first_line += text[:len(text) - len(body)].count("\n")
                     text = body
                     if remaining is not None:
                         text += file.read(max(0, remaining + 1 - len(text)))
         truncated = remaining is not None and len(text) > remaining
+        original_newlines = text.count("\n") if line_origins is not None else 0
         labels = _reference_labels(text)
         for label in labels:
             if label in seen_labels:
@@ -198,9 +201,21 @@ def merge_sources(inputs, *, notes=None, limit=None) -> str:
             text, lambda chunk, d=chapter_dir, n=chapter.name: _rewrite_chapter_images(
                 chunk, d, notes, n))
         part = text.strip("\n")
+        if line_origins is not None:
+            if parts:
+                line_origins.extend([None] * (PAGEBREAK_FENCE.count("\n") - 1))
+            count = part.count("\n") + 1
+            if text.count("\n") == original_newlines:
+                first_line += len(text) - len(text.lstrip("\n"))
+                path = str(chapter.resolve())
+                line_origins.extend((path, line) for line in range(first_line, first_line + count))
+            else:
+                line_origins.extend([None] * count)
         parts.append(part)
         if remaining is not None:
             remaining -= len(part) + len(PAGEBREAK_FENCE)
             if remaining <= 0 or truncated:
                 break
+    if line_origins is not None:
+        line_origins.append(None)
     return PAGEBREAK_FENCE.join(parts) + "\n"

@@ -333,7 +333,8 @@ def _is_image_only(line: str) -> bool:
     return bool(re.fullmatch(r"\s*!\[[^\]]*\]\([^)]*\)\s*", line or ""))
 
 
-def _caption_lines(source: str, stats: RenderStats, *, include_tables=True) -> tuple[str, dict[int, str], dict[int, str]]:
+def _caption_lines(source: str, stats: RenderStats, *, include_tables=True,
+                   line_origins=None) -> tuple[str, dict[int, str], dict[int, str]]:
     """Lift the caption lines out of the source: (source, table captions, figure captions).
 
     Two conventions, both pandoc's: `Table: …` directly *above* a table, `Figure: …` directly
@@ -374,6 +375,8 @@ def _caption_lines(source: str, stats: RenderStats, *, include_tables=True) -> t
         if match and keep[index]:
             stats.reference_warnings.append(
                 f"Figure: line has no image above it: {match.group(1).strip()}")
+    if line_origins is not None:
+        line_origins[:] = [origin for origin, wanted in zip(line_origins, keep) if wanted]
     return "\n".join(line for line, wanted in zip(lines, keep) if wanted), \
         table_captions, figure_captions
 
