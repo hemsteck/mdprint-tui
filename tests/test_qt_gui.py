@@ -224,10 +224,11 @@ class TestQtWorkbench(unittest.TestCase):
         self.assertTrue(dialog.apply.isEnabled())
         self.assertEqual(job.content.table_rules, "none")
 
-    def test_module_proof_compares_reading_pages_and_faces_without_applying(self):
+    def test_candidate_proofs_compare_modules_and_recipes_without_applying(self):
         from shutil import copyfile
 
-        from mdprint.qt_gui.comparison import StyleProofReview
+        from mdprint.qt_gui.comparison import CandidateProofReview
+        from mdprint.qt_gui.recipes import RecipeDialog
         from mdprint.qt_gui.style_modules import StyleModules
 
         window = self.window
@@ -243,7 +244,7 @@ class TestQtWorkbench(unittest.TestCase):
             print_pdf, reader_pdf = outdir / "sheet.pdf", outdir / "reader.pdf"
             copyfile(sheet, print_pdf)
             copyfile(longer if candidate else reader, reader_pdf)
-            outputs.append(outdir)
+            outputs.append((outdir, job.sheet.paper))
             return pipeline.BuildResult(source=source, mode="pages", style="", style_name="",
                                         print_pdf=str(print_pdf), reader_pdf=str(reader_pdf),
                                         logical_pages=2 if candidate else 1, padded_pages=2,
@@ -253,24 +254,57 @@ class TestQtWorkbench(unittest.TestCase):
             views.append((dialog.changes.itemText(1), dialog.proofs.panes[1].doc.pageCount()))
             dialog.changes.setCurrentIndex(1)
             views.append(dialog.proofs.panes[1].nav.currentPage())
+            dialog.regions.setChecked(True)
+            views.append((dialog.thumbnails[0].text(), dialog.thumbnails[1].toolTip()))
             dialog.display.setCurrentIndex(1)
             views.append((dialog.changes.isEnabled(), dialog.proofs.panes[1].doc.pageCount()))
             return dialog.result()
 
-        def select(dialog):
-            dialog.preset.setCurrentText("Ruled tables")
+        def compare(dialog):
+            if isinstance(dialog, RecipeDialog):
+                dialog.style.setCurrentText("a4-4column")
+                dialog.imposition.setCurrentText("A5 stock")
+                dialog.module_choice.setCurrentIndex(dialog.module_choice.findData("Ruled tables"))
+                dialog.add_module.click()
+            else:
+                dialog.preset.setCurrentText("Ruled tables")
             dialog.compare.click()
             self.wait_for(lambda: bool(views))
             self.assertEqual(dialog.status.text(), "Comparison ready.")
             return dialog.result()
 
-        with patch.object(pipeline, "build_file", side_effect=build), \
-                patch.object(StyleModules, "exec", new=select), patch.object(StyleProofReview, "exec", new=inspect):
-            window.choose_style_module()
-        self.assertEqual(views, [("Page 2 · Added", 2), 1, (False, 1)])
-        self.assertEqual(window.job.content.table_rules, "none")
-        self.assertEqual(len(outputs), 2)
-        self.assertFalse(any(path.exists() for path in outputs))
+        stock = presets.default_job()
+        stock.sheet.paper = "A5"
+        presets.save_preset("A5 stock", stock, "output")
+        for chooser, editor, paper in ((window.choose_style_module, StyleModules, "A4"),
+                                       (window.choose_recipe, RecipeDialog, "A5")):
+            with self.subTest(editor=editor.__name__):
+                outputs.clear()
+                views.clear()
+                with patch.object(pipeline, "build_file", side_effect=build), \
+                        patch.object(editor, "exec", new=compare), patch.object(CandidateProofReview, "exec", new=inspect):
+                    chooser()
+                self.assertEqual(views, [("Page 2 · Added", 2), 1, ("Page unavailable", "Page added or removed"),
+                                         (False, 1)])
+                self.assertEqual(window.job.content.table_rules, "none")
+                self.assertEqual(window.job.sheet.paper, "A4")
+                self.assertEqual([stock for _, stock in outputs], ["A4", paper])
+                self.assertFalse(any(path.exists() for path, _ in outputs))
+
+    def test_proof_regions_mark_only_changed_tiles(self):
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QColor, QImage
+
+        from mdprint.qt_gui.comparison import changed_regions
+
+        first = QImage(35, 18, QImage.Format.Format_RGB32)
+        first.fill(QColor("white"))
+        second = first.copy()
+        self.assertEqual(changed_regions(first, second), [])
+        second.setPixelColor(17, 0, QColor("black"))
+        second.setPixelColor(34, 0, QColor("blue"))
+        second.setPixelColor(0, 17, QColor("black"))
+        self.assertEqual(changed_regions(first, second), [QRect(16, 0, 19, 16), QRect(0, 16, 16, 2)])
 
     def test_print_confirmation_rechecks_source_and_passes_options(self):
         self.fake_build()

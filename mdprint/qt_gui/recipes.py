@@ -4,7 +4,7 @@ from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtPrintSupport import QPrinterInfo
 from PySide6.QtWidgets import (
     QComboBox,
@@ -67,7 +67,10 @@ def saved_recipes(preferences):
 
 
 class RecipeDialog(QDialog):
-    def __init__(self, parent, job, preferences, locks, applied):
+    compare_requested = Signal()
+    selection_changed = Signal()
+
+    def __init__(self, parent, job, preferences, locks, applied, *, can_compare=False):
         super().__init__(parent)
         self.setWindowTitle("Print recipes")
         self.job, self.preferences, self.locks = job, preferences, locks
@@ -77,6 +80,8 @@ class RecipeDialog(QDialog):
         self.saved = saved_recipes(preferences)
         self.updated_job = None
         self.applied_recipe = None
+        self.proposed_job = None
+        self.reviewed_recipe = None
 
         self.pick = QComboBox()
         self.pick.addItem("New recipe", "")
@@ -115,6 +120,8 @@ class RecipeDialog(QDialog):
             self.printer.addItem(name, name)
         self.summary = QLabel(wordWrap=True)
         self.summary.setTextFormat(Qt.TextFormat.PlainText)
+        self.status = QLabel(wordWrap=True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
 
         form = QFormLayout(self)
         for label, widget in (("Saved recipe", self.pick), ("Name", self.name),
@@ -124,11 +131,15 @@ class RecipeDialog(QDialog):
         form.addRow("Imposition preset", self.imposition)
         form.addRow("Printer profile", self.printer)
         form.addRow(self.summary)
+        form.addRow(self.status)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.save = buttons.addButton("Save recipe", QDialogButtonBox.ButtonRole.ActionRole)
         self.apply = buttons.addButton("Apply to job", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.compare = buttons.addButton("Compare proofs", QDialogButtonBox.ButtonRole.ActionRole)
+        self.compare.setVisible(can_compare)
         self.save.clicked.connect(self._save)
         self.apply.clicked.connect(self.accept)
+        self.compare.clicked.connect(self.compare_requested)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
 
@@ -207,6 +218,11 @@ class RecipeDialog(QDialog):
 
     def _review(self):
         recipe = self._recipe()
+        changed = recipe != self.reviewed_recipe
+        if changed:
+            self.reviewed_recipe = recipe
+            self.selection_changed.emit()
+            self.status.clear()
         row = self.modules.currentRow()
         choice = self.module_choice.currentData()
         self.add_module.setEnabled(bool(choice) and choice not in recipe.modules)
@@ -222,12 +238,17 @@ class RecipeDialog(QDialog):
         except (OSError, ValueError, KeyError) as error:
             self.summary.setText(str(error))
             self.apply.setEnabled(False)
+            self.proposed_job = None
+            self.compare.setEnabled(False)
             return
         pinned = sum(change.pinned for change in changes)
         self.summary.setText(f"{len(changes) - pinned} preset changes · {pinned} pinned\n"
                              f"{recipe.printer or 'System default printer'} · "
                              f"back offsets {job.calibration_x_mm:g}, {job.calibration_y_mm:g} mm")
         self.apply.setEnabled(True)
+        if changed or self.proposed_job is None:
+            self.compare.setEnabled(True)
+        self.proposed_job = job
 
     def _save(self):
         name = self.name.text().strip()

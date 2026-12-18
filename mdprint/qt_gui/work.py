@@ -109,7 +109,7 @@ class ProofVersions:
         self.scratch.cleanup()
 
 
-def compare_style_proofs(current, proposed, workspace, cancelled):
+def compare_candidate_proofs(current, proposed, workspace, cancelled):
     """Build complete comparison proofs in scratch space, using the normal layout pipeline."""
     scratch = TemporaryDirectory(dir=workspace, ignore_cleanup_errors=True)
     try:

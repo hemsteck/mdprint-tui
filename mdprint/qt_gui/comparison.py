@@ -2,8 +2,10 @@
 from itertools import zip_longest
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QRect, QSignalBlocker, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -87,38 +89,77 @@ def changed_pages(left, right):
             for number, (first, second) in enumerate(zip_longest(left, right)) if first != second]
 
 
-class StyleProofReview(QDialog):
-    def __init__(self, parent, versions, module):
+def changed_regions(left, right, tile=16):
+    """Return horizontal runs of differing tiles in equal-size proof thumbnails."""
+    width, height = left.width(), left.height()
+    first, second = (image.convertToFormat(QImage.Format.Format_RGBA8888) for image in (left, right))
+    a, b = first.constBits(), second.constBits()
+    stride = first.bytesPerLine()
+    regions = []
+    for y in range(0, height, tile):
+        bottom = min(y + tile, height)
+        run = None
+        for x in range(0, width, tile):
+            end = min(x + tile, width)
+            different = any(a[row * stride + 4 * x:row * stride + 4 * end] !=
+                            b[row * stride + 4 * x:row * stride + 4 * end]
+                            for row in range(y, bottom))
+            if different and run is None:
+                run = x
+            if not different and run is not None:
+                regions.append(QRect(run, y, x - run, bottom - y))
+                run = None
+        if run is not None:
+            regions.append(QRect(run, y, width - run, bottom - y))
+    return regions
+
+
+class CandidateProofReview(QDialog):
+    def __init__(self, parent, versions, label, title):
         super().__init__(parent)
-        self.setWindowTitle("Compare style module proofs")
+        self.setWindowTitle(title)
         self.resize(1200, 780)
         self.versions = versions
-        self.module = module
+        self.label = label
+        self.highlight_page = 0
         self.display = QComboBox()
         self.display.addItems(["Reading pages", "Imposed faces"])
         self.display.setAccessibleName("PDF view")
         self.changes = QComboBox()
         self.changes.setAccessibleName("Changed pages")
+        self.regions = QCheckBox("Highlight changed regions")
+        self.thumbnails = tuple(QLabel(alignment=Qt.AlignmentFlag.AlignCenter) for _ in range(2))
+        self.thumbnail_row = QWidget()
+        thumbnails = QHBoxLayout(self.thumbnail_row)
+        thumbnails.setContentsMargins(0, 0, 0, 0)
+        for label, thumb in zip(("Current", "Proposed"), self.thumbnails):
+            thumb.setAccessibleName(f"{label} proof with changed regions")
+            thumbnails.addWidget(thumb, 1)
         self.proofs = ProofComparison()
         tools = QHBoxLayout()
         tools.addWidget(self.display)
         tools.addWidget(self.changes)
+        tools.addWidget(self.regions)
         tools.addStretch()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
         layout.addLayout(tools)
+        layout.addWidget(self.thumbnail_row)
         layout.addWidget(self.proofs, 1)
         layout.addWidget(buttons)
         self.display.currentIndexChanged.connect(self._select)
         self.changes.currentIndexChanged.connect(self._jump)
+        self.regions.toggled.connect(lambda: self._show_regions(self.highlight_page))
+        for pane in self.proofs.panes:
+            pane.nav.currentPageChanged.connect(self._page_changed)
         self._select()
 
     def _select(self):
         imposed = self.display.currentIndex() == 1
         noun = "face" if imposed else "page"
         paths, signatures, labels = [], [], []
-        for label, version in (("Current style", self.versions.current), (self.module, self.versions.proposed)):
+        for label, version in (("Current job", self.versions.current), (self.label, self.versions.proposed)):
             result = version.proof.result
             paths.append(result.print_pdf if imposed else result.reader_pdf or result.print_pdf)
             signatures.append(version.faces if imposed else version.reading)
@@ -133,11 +174,46 @@ class StyleProofReview(QDialog):
                 self.changes.addItem(f"{noun.capitalize()} {index + 1} · {status}", index)
         self.changes.setEnabled(bool(changes))
         self.proofs.open(*paths, labels=labels, page=self.proofs.panes[0].nav.currentPage())
+        self._show_regions(self.proofs.panes[0].nav.currentPage())
 
     def _jump(self):
         page = self.changes.currentData()
         if page is not None:
             self.proofs.jump(page)
+            self._show_regions(page)
+
+    def _page_changed(self, page):
+        if not self.proofs.loading:
+            self._show_regions(page)
+
+    def _show_regions(self, page):
+        self.highlight_page = page
+        visible = self.regions.isChecked()
+        self.thumbnail_row.setVisible(visible)
+        if not visible:
+            return
+        panes = self.proofs.panes
+        sizes = [pane.doc.pagePointSize(page) if 0 <= page < pane.doc.pageCount() else None for pane in panes]
+        images = [pane.doc.render(page, size.toSize().scaled(240, 260, Qt.AspectRatioMode.KeepAspectRatio))
+                  if size else QImage() for pane, size in zip(panes, sizes)]
+        if all(not image.isNull() for image in images) and sizes[0] == sizes[1]:
+            regions = changed_regions(*images)
+            message = "Changed tiles at thumbnail resolution" if regions else "No changes in this thumbnail"
+            outlines = (regions, regions)
+        else:
+            message = "Page size changed" if all(sizes) else "Page added or removed"
+            outlines = ([image.rect().adjusted(1, 1, -2, -2)] for image in images)
+        for thumb, image, regions in zip(self.thumbnails, images, outlines):
+            thumb.setToolTip(message)
+            if image.isNull():
+                thumb.setText("Page unavailable")
+                continue
+            with QPainter(image) as painter:
+                painter.setBrush(QColor(246, 145, 44, 80))
+                painter.setPen(QPen(QColor("#9a4900"), 1))
+                for region in regions:
+                    painter.drawRect(region)
+            thumb.setPixmap(QPixmap.fromImage(image).scaledToHeight(135, Qt.TransformationMode.SmoothTransformation))
 
 
 class BudgetReview(QDialog):

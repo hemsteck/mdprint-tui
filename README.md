@@ -121,6 +121,9 @@ Use **File › Print recipes** to save and reuse a style preset, an imposition p
 an ordered stack of style modules, and a printer profile. The modules apply after
 the full style preset in the order shown. Applying a recipe reads the current presets and
 calibration, honors pinned settings, and selects the printer for print confirmation.
+Choose **Compare proofs** to review the complete recipe before applying it.
+**Highlight changed regions** marks differing tiles on the current reading page or
+imposed face in paired thumbnails.
 Use **Printer calibration** to update a named profile for future jobs.
 
 ## Output modes
