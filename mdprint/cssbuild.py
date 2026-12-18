@@ -469,6 +469,10 @@ def override_vars(job: Job, style: Style, geom: Geometry, *, include_raw: bool =
             ("--mdp-heading-color", c.heading_color),
             ("--mdp-marker-color", c.marker_color),
             ("--mdp-code-bg", c.code_bg),
+            ("--mdp-code-ink", c.code_ink),
+            ("--mdp-link-color", c.link_color),
+            ("--mdp-hr-color", c.hr_color),
+            ("--mdp-quote-bg", c.quote_bg),
             ("--mdp-head-bg", c.head_bg),
     ):
         value = _css_value(raw)

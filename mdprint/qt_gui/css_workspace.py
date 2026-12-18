@@ -8,6 +8,8 @@ from pygments.token import Comment, Keyword, Name, Number, String
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -116,15 +118,41 @@ class CssWorkspace(QDialog):
         self.effective.setHorizontalHeaderLabels(["Variable", "Setting", "Value", "Source"])
         self.effective.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.effective.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.effective.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.effective.setSortingEnabled(True)
+        self.effective.cellDoubleClicked.connect(lambda *_: self.override_selected())
         self.search = QLineEdit(placeholderText="Find a CSS variable, value, setting, or source")
-        self.search.textChanged.connect(self.filter_rows)
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(lambda _: self.filter_rows())
+        self.source_filter = QComboBox()
+        self.source_filter.setAccessibleName("Variable source filter")
+        self.source_filter.addItem("All sources")
+        self.source_filter.currentIndexChanged.connect(lambda _: self.filter_rows())
+        self.count = QLabel()
+        filters = QHBoxLayout()
+        filters.addWidget(QLabel("Source"))
+        filters.addWidget(self.source_filter, 1)
+        filters.addWidget(self.count)
+        self.copy_variable = QPushButton("Copy variable")
+        self.copy_variable.clicked.connect(self.copy_selected)
+        self.copy_block = QPushButton("Copy visible as CSS")
+        self.copy_block.clicked.connect(self.copy_visible_css)
+        self.reset_override = QPushButton("Remove override")
+        self.reset_override.clicked.connect(self.remove_override)
         variables = QWidget()
         layout = QVBoxLayout(variables)
         layout.addWidget(self.search)
-        layout.addWidget(self.effective)
+        layout.addLayout(filters)
+        layout.addWidget(self.effective, 1)
+        actions = QHBoxLayout()
         override = QPushButton("Edit selected as CSS override")
         override.clicked.connect(self.override_selected)
-        layout.addWidget(override)
+        actions.addWidget(override)
+        actions.addWidget(self.reset_override)
+        actions.addWidget(self.copy_variable)
+        actions.addWidget(self.copy_block)
+        actions.addStretch()
+        layout.addLayout(actions)
         layout.addWidget(QLabel("Top-level :root declarations. Other selectors and conditional rules can change the proof."))
         self.tabs.addTab(variables, "Effective variables")
         self.content = VariableGrid(job.content.variables)
@@ -168,8 +196,6 @@ class CssWorkspace(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
-        if job.renderer == "dense":
-            layout.addWidget(QLabel("Dense uses built-in typography. These CSS edits apply when a CSS renderer is selected."))
         layout.addWidget(self.tabs)
         layout.addWidget(self.status)
         layout.addWidget(self.buttons)
@@ -261,19 +287,54 @@ class CssWorkspace(QDialog):
             self.status.setText(f"Stylesheet unavailable · {error}")
         self.assembled.setPlainText(stylesheet)
         self.save_css.setEnabled(bool(stylesheet))
+        header = self.effective.horizontalHeader()
+        sort_section, sort_order = header.sortIndicatorSection(), header.sortIndicatorOrder()
+        selected = self.selected_variable()
         self.effective.setSortingEnabled(False)
+        self.effective.setUpdatesEnabled(False)
         self.effective.setRowCount(len(rows))
-        settings = {field.var: field.label for field in fields.FIELDS if field.var}
         for row, (name, (value, layer, _)) in enumerate(sorted(rows.items())):
-            for column, cell in enumerate((name, settings.get(name, ""), value, layer)):
-                self.effective.setItem(row, column, QTableWidgetItem(cell))
+            for column, cell in enumerate((name, fields.label_for_var(name), value, layer)):
+                self.effective.setItem(row, column, QTableWidgetItem(str(cell)))
+        layers = sorted({layer for _value, layer, _important in rows.values()})
+        current_source = self.source_filter.currentText()
+        self.source_filter.blockSignals(True)
+        self.source_filter.clear()
+        self.source_filter.addItems(["All sources", *layers])
+        index = self.source_filter.findText(current_source)
+        self.source_filter.setCurrentIndex(index if index >= 0 else 0)
+        self.source_filter.blockSignals(False)
         self.effective.setSortingEnabled(True)
+        if sort_section >= 0:
+            self.effective.sortItems(sort_section, sort_order)
+        if selected:
+            for row in range(self.effective.rowCount()):
+                item = self.effective.item(row, 0)
+                if item and item.text() == selected:
+                    self.effective.selectRow(row)
+                    break
+        self.effective.setUpdatesEnabled(True)
         self.filter_rows(self.search.text())
 
-    def filter_rows(self, text):
+    def filter_rows(self, text=None):
+        text = self.search.text() if text is None else text
+        source = self.source_filter.currentText()
+        visible = 0
         for row in range(self.effective.rowCount()):
             values = " ".join(self.effective.item(row, col).text() for col in range(4))
-            self.effective.setRowHidden(row, text.casefold() not in values.casefold())
+            hidden = text.casefold() not in values.casefold()
+            if not hidden and source != "All sources":
+                hidden = self.effective.item(row, 3).text() != source
+            self.effective.setRowHidden(row, hidden)
+            visible += not hidden
+        self.count.setText(f"{self.effective.rowCount()} variables · {visible} shown")
+
+    def selected_variable(self):
+        row = self.effective.currentRow()
+        if row < 0 or self.effective.isRowHidden(row):
+            return ""
+        item = self.effective.item(row, 0)
+        return item.text() if item is not None else ""
 
     def override_selected(self):
         row = self.effective.currentRow()
@@ -291,6 +352,44 @@ class CssWorkspace(QDialog):
         row = table.rowCount() - 1
         table.setCurrentCell(row, 1)
         table.editItem(table.item(row, 1))
+
+    def remove_override(self):
+        name = self.selected_variable()
+        if not name:
+            self.status.setText("Select a variable with an override first.")
+            return
+        removed = 0
+        for grid in (self.content, self.overrides):
+            table = grid.table
+            for row in reversed(range(table.rowCount())):
+                key = table.item(row, 0)
+                if key and cssbuild.custom_property_name(key.text().strip()) == name:
+                    table.removeRow(row)
+                    removed += 1
+        self.status.setText(f"Removed override {name}" if removed
+                            else f"{name} has no override to remove.")
+        if removed:
+            self.refresh()
+
+    def copy_selected(self):
+        row = self.effective.currentRow()
+        if row < 0 or self.effective.isRowHidden(row):
+            return
+        name, value = (self.effective.item(row, column).text() for column in (0, 2))
+        QApplication.clipboard().setText(f"{name}: {value};")
+        self.status.setText(f"Copied {name}")
+
+    def copy_visible_css(self):
+        lines = [":root {"]
+        for row in range(self.effective.rowCount()):
+            if self.effective.isRowHidden(row):
+                continue
+            name, value = (self.effective.item(row, column).text() for column in (0, 2))
+            lines.append(f"  {name}: {value};")
+        lines.append("}")
+        QApplication.clipboard().setText("\n".join(lines))
+        shown = sum(not self.effective.isRowHidden(row) for row in range(self.effective.rowCount()))
+        self.status.setText(f"Copied {shown} declarations as CSS")
 
     def export_stylesheet(self):
         self.refresh()

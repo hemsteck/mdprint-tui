@@ -38,8 +38,23 @@ from ..spec import MODES, Job
 from ..styles import load_styles
 from ..validation import parse_entry
 from .css_workspace import CssWorkspace
+from .variables_panel import VariablesPanel
 
 GROUPS = {"output": "Imposition", "format": "Style", "job": "Output"}
+#: Sidebar tabs: title, field groups, field sections (empty = custom page).
+SIDEBAR_TABS = (
+    ("Imposition", ("output",), ("Sheet",)),
+    ("Output", ("job",), ("Output",)),
+    ("Type", ("format",), ("Body text", "Headings", "Paragraphs")),
+    ("Page", ("format",), ("Layout", "Scaling")),
+    ("Blocks", ("format",), ("Lists", "Code", "Tables", "Quotes & figures")),
+    ("Style", ("format",), ("Style", "Colour")),
+    ("Document", ("format",), ("Document", "CSS")),
+    ("Variables", ("format",), ()),
+)
+TAB_GROUP = {"Imposition": "output", "Output": "job"}
+
+
 COMMON = frozenset("""
 mode sheet.paper sheet.orientation sheet.pages_per_sheet sheet.duplex sheet.flip sheet.gap_mm
 sheet.trim_width_mm sheet.trim_height_mm sheet.fit
@@ -209,6 +224,7 @@ class SettingRow(QWidget):
 class SettingsPanel(QWidget):
     job_changed = Signal()
     title = Signal(str)
+    catalog_changed = Signal()
 
     def __init__(self, job):
         super().__init__()
@@ -221,6 +237,7 @@ class SettingsPanel(QWidget):
         self.rows = {}
         self.pickers = {}
         self.summaries = {}
+        self._row_tab = {}
         search = QLineEdit(placeholderText="Find a setting across all tabs")
         search.setClearButtonEnabled(True)
         search.textChanged.connect(self._filter)
@@ -228,37 +245,70 @@ class SettingsPanel(QWidget):
         self.advanced = QCheckBox("Show all settings")
         self.advanced.toggled.connect(self._filter)
         self.tabs = QTabWidget()
+        self.preset_bars = {}
+        preset_host = QWidget()
+        preset_layout = QVBoxLayout(preset_host)
+        preset_layout.setContentsMargins(0, 0, 0, 0)
+        for group in ("output", "format"):
+            bar = QWidget()
+            body = QVBoxLayout(bar)
+            body.setContentsMargins(4, 2, 4, 2)
+            self._preset_picker(body, group)
+            preset_layout.addWidget(bar)
+            self.preset_bars[group] = bar
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(search)
         layout.addWidget(self.advanced)
+        layout.addWidget(preset_host)
         layout.addWidget(self.tabs, 1)
-        for group, name in GROUPS.items():
-            body = QVBoxLayout()
+        self.variables_panel = None
+        for index, (title, groups, sections) in enumerate(SIDEBAR_TABS):
             tab = QWidget()
-            tab.setLayout(body)
-            if group != "job":
-                self._preset_picker(body, group)
-            frame = QWidget()
-            form = QVBoxLayout(frame)
-            form.setContentsMargins(8, 2, 8, 6)
-            for field in (MODE, *fields.FIELDS):
-                if field.group != group or field.key == "sheet.pages_per_sheet_preview":
-                    continue
-                row = SettingRow(field)
-                self.rows[field.key] = row
-                row.changed.connect(self._edit)
-                row.pin_changed.connect(self._pin)
-                row.explain_requested.connect(self._explain)
-                row.reset_requested.connect(self._reset)
-                form.addWidget(row)
-            form.addStretch(1)
-            scroll = QScrollArea(widgetResizable=True)
-            scroll.setWidget(frame)
-            body.addWidget(scroll, 1)
-            self.tabs.addTab(tab, name)
+            body = QVBoxLayout(tab)
+            body.setContentsMargins(0, 0, 0, 0)
+            if title == "Variables":
+                self.variables_panel = VariablesPanel()
+                body.addWidget(self.variables_panel)
+            else:
+                frame = QWidget()
+                form = QVBoxLayout(frame)
+                form.setContentsMargins(8, 2, 8, 6)
+                for field in (MODE, *fields.FIELDS):
+                    if field.group not in groups or field.key == "sheet.pages_per_sheet_preview":
+                        continue
+                    if sections and field.tab not in sections:
+                        continue
+                    row = SettingRow(field)
+                    self.rows[field.key] = row
+                    self._row_tab[field.key] = index
+                    row.changed.connect(self._edit)
+                    row.pin_changed.connect(self._pin)
+                    row.explain_requested.connect(self._explain)
+                    row.reset_requested.connect(self._reset)
+                    form.addWidget(row)
+                form.addStretch(1)
+                scroll = QScrollArea(widgetResizable=True)
+                scroll.setWidget(frame)
+                body.addWidget(scroll, 1)
+            self.tabs.addTab(tab, title)
+        self.tabs.currentChanged.connect(self._sync_preset_bar)
+        self._sync_preset_bar()
         self.refresh_catalog()
         self.bind_job(job)
+
+    def _sync_preset_bar(self, *_):
+        current = self.tabs.tabText(self.tabs.currentIndex())
+        current = current.split(" (", 1)[0]
+        group = TAB_GROUP.get(current, "format" if current in {t[0] for t in SIDEBAR_TABS} else None)
+        for key, bar in self.preset_bars.items():
+            bar.setVisible(key == group)
+
+    def apply_preset(self, group, name):
+        index = self.pickers[group].findText(name)
+        if index >= 0:
+            self.pickers[group].setCurrentIndex(index)
+            self._apply(group)
 
     def _preset_picker(self, layout, group):
         combo = QComboBox()
@@ -272,12 +322,21 @@ class SettingsPanel(QWidget):
         detail.clicked.connect(lambda: self._details(group))
         save = QPushButton("Save preset…")
         save.clicked.connect(lambda: self._save(group))
+        rename = QPushButton("Rename…")
+        rename.clicked.connect(lambda: self._rename_preset(group))
+        delete = QPushButton("Delete…")
+        delete.clicked.connect(lambda: self._delete_preset(group))
         row = QHBoxLayout()
         for widget in (apply, detail, save):
             row.addWidget(widget)
+        manage = QHBoxLayout()
+        for widget in (rename, delete):
+            manage.addWidget(widget)
+        manage.addStretch()
         layout.addWidget(combo)
         layout.addWidget(summary)
         layout.addLayout(row)
+        layout.addLayout(manage)
         self.pickers[group] = combo
         self.summaries[group] = summary
 
@@ -290,10 +349,46 @@ class SettingsPanel(QWidget):
                 for name, recipe in presets.all_presets(group).items():
                     combo.addItem(name, recipe)
                 combo.setCurrentIndex(max(0, combo.findText(prior)))
+        self.catalog_changed.emit()
+
+    def _rename_preset(self, group):
+        name = self.pickers[group].currentText()
+        if not name or name == "Select a preset":
+            self.title.emit("Choose a preset first")
+            return
+        new, accepted = QInputDialog.getText(self, "Rename preset", f"New name for {name}", text=name)
+        new = new.strip()
+        if not accepted or not new or new == name:
+            return
+        try:
+            presets.rename_preset(name, new)
+        except (OSError, ValueError, KeyError) as error:
+            QMessageBox.warning(self, "Could not rename preset", str(error))
+            return
+        self.refresh_catalog()
+        self.pickers[group].setCurrentText(new)
+        self.title.emit(f"Renamed preset {name} → {new}")
+
+    def _delete_preset(self, group):
+        name = self.pickers[group].currentText()
+        if not name or name == "Select a preset":
+            self.title.emit("Choose a preset first")
+            return
+        yes = QMessageBox.StandardButton.Yes
+        if QMessageBox.question(self, "Delete preset", f"Delete the preset {name}?") != yes:
+            return
+        try:
+            removed = presets.delete_preset(name)
+        except (OSError, ValueError, KeyError) as error:
+            QMessageBox.warning(self, "Could not delete preset", str(error))
+            return
+        self.refresh_catalog()
+        self.title.emit(f"Deleted preset {name}" if removed
+                        else f"{name} is built in and cannot be deleted")
 
     def _filter(self, *_):
         words = self.search.text().lower().split()
-        counts = dict.fromkeys(GROUPS, 0)
+        counts = [0] * len(SIDEBAR_TABS)
         common = COMMON | MODE_SETTINGS.get(self.job.mode, set())
         for key, row in self.rows.items():
             f = row.field
@@ -301,11 +396,12 @@ class SettingsPanel(QWidget):
             shown = matched and bool(words or self.advanced.isChecked() or key in common
                                      or key in self.errors or key == self.layout_error)
             row.setVisible(shown)
-            counts[f.group] += shown
-        for index, (group, title) in enumerate(GROUPS.items()):
-            self.tabs.setTabText(index, f"{title} ({counts[group]})" if words else title)
-        if words and not counts[list(GROUPS)[self.tabs.currentIndex()]]:
-            found = next((i for i, count in enumerate(counts.values()) if count), None)
+            counts[self._row_tab[key]] += shown
+        for index, (title, _groups, _sections) in enumerate(SIDEBAR_TABS):
+            self.tabs.setTabText(index, f"{title} ({counts[index]})" if words else title)
+        current = self.tabs.currentIndex()
+        if words and current < len(counts) and not counts[current]:
+            found = next((i for i, count in enumerate(counts) if count), None)
             if found is not None:
                 self.tabs.setCurrentIndex(found)
 
@@ -314,7 +410,7 @@ class SettingsPanel(QWidget):
         self.search.clear()
         if key not in COMMON and key not in MODE_SETTINGS.get(self.job.mode, ()):
             self.advanced.setChecked(True)
-        index = list(GROUPS).index(row.field.group)
+        index = self._row_tab.get(key, 0)
         self.tabs.setCurrentIndex(index)
         self.tabs.widget(index).findChild(QScrollArea).ensureWidgetVisible(row)
         row.control.setFocus()
@@ -338,6 +434,8 @@ class SettingsPanel(QWidget):
         self._show_renderer_notes()
         self._update_comparisons()
         self._filter()
+        if self.variables_panel is not None:
+            self.variables_panel.schedule(job)
 
     def _show_renderer_notes(self):
         for key, row in self.rows.items():
@@ -393,6 +491,8 @@ class SettingsPanel(QWidget):
         self._update_comparisons()
         if key == "mode":
             self._filter()
+        if self.variables_panel is not None:
+            self.variables_panel.schedule(self.job)
         self.job_changed.emit()
 
     def _sync_related(self, key):
@@ -515,6 +615,8 @@ class SettingsPanel(QWidget):
             key = "css.extra_css"
             self.rows[key].set_value(edited.css.extra_css, key in self.locks)
             self._update_comparisons()
+            if self.variables_panel is not None:
+                self.variables_panel.refresh(self.job)
             self.job_changed.emit()
         finally:
             dialog.deleteLater()

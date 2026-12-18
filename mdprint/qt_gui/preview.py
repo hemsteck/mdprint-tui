@@ -140,6 +140,14 @@ class PdfPane(QWidget):
             self.view.setZoomMode(QPdfView.ZoomMode.Custom)
             self.view.setZoomFactor((1.0, 1.5, 2.0)[index - len(modes)])
 
+    def set_actual_size(self):
+        """Zoom so one PDF point equals one physical pixel (1:1 screen size)."""
+        self.view.setZoomMode(QPdfView.ZoomMode.Custom)
+        self.view.setZoomFactor(max(1.0, self.logicalDpiY() / 72.0))
+        blocked = self.zoom.blockSignals(True)
+        self.zoom.setCurrentIndex(2)
+        self.zoom.blockSignals(blocked)
+
     def _page_changed(self, page):
         blocked = self.page.blockSignals(True)
         self.page.setValue(page + 1)

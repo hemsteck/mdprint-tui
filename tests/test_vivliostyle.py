@@ -97,6 +97,19 @@ class VivliostyleTest(unittest.TestCase):
             self.assertEqual(len(reader), result.logical_pages)
 
     @unittest.skipUnless(os.environ.get("MDPRINT_RUN_VIVLIOSTYLE_TESTS"), "requires a local Vivliostyle runtime")
+    def test_global_callout_colours_override_both_kind_presets(self):
+        source = self.path / "callouts.md"
+        source.write_text("# Proof\n\n> [!NOTE]\n> A note.\n\n> [!WARNING]\n> A warning.\n", encoding="utf-8")
+        self.job.inputs = [str(source)]
+        self.job.css.variables = {"--mdp-callout-bg": "#ffaacc", "--mdp-callout-ink": "#123456"}
+        result = pipeline.build_file(self.job, source, outdir=self.path, emit_extras=False, log_build=False)
+        with fitz.open(result.print_pdf) as pdf:
+            fills = [tuple(round(channel * 255) for channel in drawing["fill"])
+                     for page in pdf for drawing in page.get_drawings() if drawing["fill"] is not None]
+        self.assertEqual(fills.count((255, 170, 204)), 2)
+        self.assertEqual(fills.count((18, 52, 86)), 2)
+
+    @unittest.skipUnless(os.environ.get("MDPRINT_RUN_VIVLIOSTYLE_TESTS"), "requires a local Vivliostyle runtime")
     def test_short_table_floats_below_following_prose_without_tracking_links(self):
         result = pipeline.build_file(self.job, self.short_table_input(), style=self.style, outdir=self.path,
                                      log_build=False)

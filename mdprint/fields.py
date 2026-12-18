@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
+from .css_keys import CSS_FIELD_VARS, CSS_VARIABLE_FIELDS
 from .paper import PAPERS
 from .spec import ContentSpec, CssSpec, SheetSpec
 
@@ -208,8 +209,8 @@ FIELDS: tuple[Field, ...] = (
          "empty = next to the input file"),
     _out("name_suffix", "Name suffix", "text", (),
          "appended to every file name"),
-    _out("renderer", "PDF renderer", "enum", ("dense", "vivliostyle", "auto", "chromium", "weasyprint"),
-         "Dense measures and packs columns; auto uses Edge/Chrome with a WeasyPrint fallback"),
+    _out("renderer", "PDF renderer", "enum", ("vivliostyle", "auto", "chromium", "weasyprint"),
+         "auto uses Edge/Chrome with a WeasyPrint fallback"),
     _out("open_after", "Open the PDF after building", "bool", (),
          "open the finished PDF in the system viewer as soon as the build ends"),
     _out("combine", "Combine files", "bool", (),
@@ -413,6 +414,8 @@ FIELDS: tuple[Field, ...] = (
             integral=True),
     _color("content.code_bg", "Code background", "Code",
            "empty = the style's value; transparent for none"),
+    _color("content.code_ink", "Code text", "Code",
+           "text colour inside fenced and inline code; empty = the style's value"),
     _fmt("content.code_border", "Code border", "Code", "enum", BORDER_CHOICES,
          "style = what the style defines · none · left bar · full frame"),
     _slider("content.code_pad_mm", "Code padding (mm)", "Code", 0, 4, 0.01, 0.8,
@@ -468,7 +471,7 @@ FIELDS: tuple[Field, ...] = (
          "or {#tbl:name} can then be referred to as @fig:name / @tbl:name"),
     _fmt("content.wide_table_flow", "Wide-table flow", "Tables", "enum", ("compact", "prose-below"),
          "Compact uses the free columns beside a table. Prose below starts following text "
-         "beneath the table across the reading width. Applies to Dense and Vivliostyle."),
+         "beneath the table across the reading width. Applies to Vivliostyle."),
     _fmt("content.table_page_floats", "Float short captioned tables", "Tables", "bool", (),
          "Vivliostyle can put a compact wide table at the foot of a nearby reading page"),
     _fmt("content.table_wrap", "Wrap text around tables", "Tables", "enum",
@@ -496,6 +499,8 @@ FIELDS: tuple[Field, ...] = (
     _fmt("content.quote_pad", "Padding T,R,B,L", "Quotes & figures", "text", (),
          "four values, comma or space separated (top,right,bottom,left); one value = all "
          "sides, two = vertical,horizontal — this beats the uniform padding above"),
+    _color("content.quote_bg", "Quote background", "Quotes & figures",
+           "background tint of a block quote; empty = the style's value"),
     _fmt("content.figure_captions", "Figure captions", "Quotes & figures", "bool", (),
          "an image with alt text becomes a captioned figure (its alt text is the caption; "
          "a title in the link wins)"),
@@ -508,6 +513,10 @@ FIELDS: tuple[Field, ...] = (
            "captions, page numbers, meta text"),
     _color("content.rule_color", "Rules & hairlines", "Colour",
            "the colour of generic rules (table cell borders keep their own)"),
+    _color("content.link_color", "Link colour", "Colour",
+           "colours links and cross references; empty = the style's value"),
+    _color("content.hr_color", "Horizontal rule", "Colour",
+           "colour of the thematic break (---) line; empty = the style's value"),
 
     # --------------------------------------------------- format · Scaling
     _fmt("content.scale_mode", "Scaling", "Scaling", "enum", ("auto", "manual", "none"),
@@ -590,6 +599,38 @@ FIELDS: tuple[Field, ...] = (
          "drops the selected style, keeping the base and your overrides"),
 )
 
+
+# Every remaining stylesheet variable gets a control.  These rows store their value in
+# job.css.variables, so they feed the stylesheet directly (last in the cascade).
+_EXTRA_CSS_FIELDS: tuple[Field, ...] = tuple(
+    Field(key, label, "text", (), help, section, 22, var=var)
+    for key, label, help, section, var in CSS_VARIABLE_FIELDS
+)
+FIELDS = FIELDS + _EXTRA_CSS_FIELDS
+
+# CSS-variable ownership lives in css_keys.py (imported below as CSS_FIELD_VARS).
+FIELD_VARS: dict[str, tuple[str, ...]] = CSS_FIELD_VARS
+
+#: Reverse index: CSS variable → the field label shown in the variables inspector.
+VARIABLE_FIELDS: dict[str, Field] = {}
+for _field in FIELDS:
+    if _field.var:
+        VARIABLE_FIELDS.setdefault(_field.var, _field)
+    for _name in FIELD_VARS.get(_field.key, ()):
+        VARIABLE_FIELDS.setdefault(_name, _field)
+
+
+def label_for_var(name: str) -> str:
+    """Human setting label for a CSS variable; empty for computed variables."""
+    field = VARIABLE_FIELDS.get(name)
+    return field.label if field is not None else ""
+
+
+def field_for_var(name: str) -> Field | None:
+    """The control that owns a CSS variable, or None for derived/base-only vars."""
+    return VARIABLE_FIELDS.get(name)
+
+
 FIELDS_BY_KEY = {f.key: f for f in FIELDS}
 SECTION_GROUP = {name: "output" for name in SECTIONS_OUTPUT}
 SECTION_GROUP.update({name: "format" for name in SECTIONS_FORMAT})
@@ -644,6 +685,7 @@ VIRTUAL_KEYS = (
     "content.margins_explicit",
     "content.scale_mode",
     "sheet.pages_per_sheet_preview",
+    *(f.key for f in _EXTRA_CSS_FIELDS),
 )
 
 
@@ -668,6 +710,9 @@ def spec_default(key: str) -> str:
 
 def get_value(job, key: str, session=None):
     """Read a dotted job attribute, normalising the composite UI-only fields."""
+    if key.startswith("css.var."):
+        name = "--" + key.split(".", 2)[2]
+        return (job.css.variables or {}).get(name, (job.content.variables or {}).get(name, ""))
     if key == "content.margin_mm":
         m = job.content.margins_mm
         return m[0] if m else None
@@ -689,6 +734,14 @@ def get_value(job, key: str, session=None):
 def set_value(job, key: str, raw, session=None) -> None:
     """Write a dotted job attribute, parsing the way the field type demands."""
     f = FIELDS_BY_KEY.get(key)
+    if key.startswith("css.var."):
+        name = "--" + key.split(".", 2)[2]
+        value = str(raw or "").strip()
+        if value:
+            job.css.variables[name] = value
+        else:
+            job.css.variables.pop(name, None)
+        return
     if key == "sheet.pages_per_sheet_preview":
         pages = int(raw or 8)
         if session is not None:

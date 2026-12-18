@@ -145,12 +145,6 @@ def render_html_to_pdf(html_path: str | Path, out_pdf: str | Path, *,
 
         return vivliostyle.render_pdf(Path(html_path), Path(out_pdf), browser=browser,
                                       timeout=timeout, cancelled=cancelled)
-    if renderer == "dense":
-        from . import dense
-
-        source, target = Path(html_path), Path(out_pdf)
-        dense.render_document(source.read_text(encoding="utf-8"), target)
-        return {"engine": dense.ENGINE, "path": target, "bytes": target.stat().st_size, "stderr": ""}
     if renderer == "weasyprint":
         return render_weasyprint(html_path, out_pdf)
     if renderer in ("auto", "chromium"):

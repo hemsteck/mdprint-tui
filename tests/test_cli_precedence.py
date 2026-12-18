@@ -26,8 +26,8 @@ BASES = ("defaults", "job", "preset")
 #: the job), or that the shared step handles outside `OVERRIDES` (``--open`` is forced off on a
 #: replay by design, so it cannot be "only when supplied").  ``--browser`` names a renderer
 #: binary on *this* machine and is not part of the saved spec, so no stored job can lose it.
-NOT_A_SETTING = {"inputs", "sets", "job", "imposition", "format_preset", "save_job", "json", "quiet", "proof",
-                 "bundle", "func", "help", "browser"}
+NOT_A_SETTING = {"inputs", "sets", "job", "imposition", "format_preset", "style_module",
+                 "save_job", "json", "quiet", "proof", "bundle", "func", "help", "browser"}
 HANDLED_ELSEWHERE = {"open_after"}
 
 
@@ -167,6 +167,16 @@ class PrecedenceTest(unittest.TestCase):
         help_text = buffer.getvalue()
         self.assertIn("--job", help_text)
         self.assertIn("before applying preset", help_text)
+
+    def test_style_modules_overlay_style_and_explicit_settings_win(self):
+        job = self.job("preset", "--format-preset", "a4-3column",
+                       "--style-module", "Compact tables", "--style-module", "Ruled tables",
+                       "--set", "content.table_banding=accent")
+        self.assertEqual(job.mode, "booklet")
+        self.assertEqual(job.content.columns, 3)
+        self.assertEqual(job.content.table_scale, 0.9)
+        self.assertEqual(job.content.table_rules, "all")
+        self.assertEqual(job.content.table_banding, "accent")
 
     def test_the_positional_inputs_still_replace_the_stored_ones(self):
         for base in BASES:

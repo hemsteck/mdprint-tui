@@ -104,7 +104,8 @@ class GroupingTest(unittest.TestCase):
         self.assertEqual(sorted(colours), sorted([
             "content.accent_color", "content.ink_color", "content.muted_color",
             "content.rule_color", "content.heading_color", "content.marker_color",
-            "content.code_bg", "content.head_bg"]))
+            "content.code_bg", "content.head_bg", "content.code_ink",
+        "content.link_color", "content.hr_color", "content.quote_bg"]))
         self.assertIn("Colour", F.SECTIONS_FORMAT)
 
     def test_no_code_hard_codes_a_section_name(self):
@@ -842,6 +843,47 @@ class SpreadViewTest(unittest.TestCase):
         self.assertIn("spread 2 | 3", spreadlib.spread_note(2, 3, binding_mm=8.0))
         self.assertIn("8.0 mm", spreadlib.spread_note(2, 3, binding_mm=8.0))
         self.assertIn("face the spine", spreadlib.spread_note(2, 3))
+
+
+class CssVariableCoverageTest(unittest.TestCase):
+    """Every stylesheet variable has a control and at least 166 settings exist."""
+
+    def test_at_least_166_settings_and_every_css_variable_has_a_field(self):
+        import re
+        from pathlib import Path
+
+        import mdprint
+
+        self.assertGreaterEqual(len(F.FIELDS), 166)
+        styles = Path(mdprint.__file__).parent / "styles"
+        variables = set()
+        for css_file in styles.glob("*.css"):
+            variables.update(re.findall(r"(--mdp-[a-z0-9-]+)\s*:", css_file.read_text(encoding="utf-8")))
+        covered = set(F.VARIABLE_FIELDS)
+        self.assertEqual(sorted(variables - covered), [], "uncovered stylesheet variables")
+        for name in variables:
+            self.assertTrue(F.label_for_var(name), name)
+
+    def test_css_variable_rows_store_and_emit_their_override(self):
+        from mdprint import cssbuild
+        from mdprint.geometry import resolve
+        from mdprint.styles import get_style
+
+        job = presets.default_job()
+        field = F.FIELDS_BY_KEY["css.var.mdp-h1-bg"]
+        F.set_value(job, field.key, "#ffeeaa")
+        self.assertEqual(F.get_value(job, field.key), "#ffeeaa")
+        style = get_style(job.effective_style_id())
+        values = cssbuild.override_vars(job, style, resolve(job, style))
+        self.assertEqual(values["--mdp-h1-bg"], "#ffeeaa")
+        F.set_value(job, field.key, "")
+        self.assertEqual(F.get_value(job, field.key), "")
+        self.assertNotIn("--mdp-h1-bg", job.css.variables)
+
+    def test_generated_css_options_are_grouped_by_subject(self):
+        sections = {field.tab for field in F.FIELDS if field.key.startswith("css.var.")}
+        self.assertTrue({"Headings", "Code", "Tables", "Lists",
+                         "Quotes & figures", "Layout", "Colour"}.issubset(sections))
 
 
 if __name__ == "__main__":

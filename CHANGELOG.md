@@ -4,6 +4,34 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Style & CSS sidebar rebuilt**: right panel now has grouped tabs **Imposition, Output,
+  Type, Page, Blocks, Style, Document, Variables**; each tab carries its own preset bar
+  (Apply/Details/Save/Rename/Delete) and the full searchable setting list.
+- **Variables tab** embeds the live CSS variable inspector (Variable / Setting / Value /
+  Source, search, source filter, copy variable, copy visible CSS) with a button to open
+  the full CSS workspace; it refreshes as settings change.
+- **Visible left-side preset lists** for Imposition and Style presets; double-click applies.
+- **Live type (1:1)** preview tab renders the current draft/proof at physical scale
+  (96/72 zoom, logical DPI) and updates with settings and builds.
+- **245 settings, every stylesheet variable covered**: remaining 73 `--mdp-*` variables now
+  have generated controls in `mdprint/css_keys.py` (grouped under Headings, Paragraphs,
+  Code, Tables, Lists, Quotes & figures, Layout, Colour, Body text) stored in
+  `job.css.variables` via `css.var.<name>` keys. All 136 CSS variables in the stylesheet
+  catalogue map to a labelled setting; the historical 154 Tk-interoperable keys remain.
+- CSS workspace labels now use `VARIABLE_FIELDS` for all of them.
+- Removed the built-in Dense renderer (`mdprint/dense.py`); every job now uses the
+  stylesheet renderers (Chromium/Edge, WeasyPrint fallback, Vivliostyle). Style, CSS
+  variable and colour controls always reach the proof. Measurement helpers shared with
+  the Vivliostyle flow planner live in `mdprint/measure.py`.
+- CSS workspace inspector: wider setting-label coverage via `fields.FIELD_VARS`
+  (font, colour, rule, padding, keep and marker variables), source filter, visible-row
+  count, copy variable / copy visible declarations as CSS, remove-override action,
+  preserved selection/sort and cached stylesheet parsing.
+- New colour controls: Link colour, Code text, Quote background and Horizontal rule
+  (`--mdp-link-color`, `--mdp-code-ink`, `--mdp-quote-bg`, `--mdp-hr-color`).
+- Qt File menu additions: Recent jobs, Open current proof PDF, Export sheet map SVG,
+  Export rebuild bundle, Rename/Delete/Import/Export presets.
+
 - Running `mdprint` opens the desktop window. Use `mdprint --help` for command help.
 - Removed the Textual terminal interface. The CLI and optional HTTP service remain available.
 - Desktop builds use the same file-combining logic as scripted builds. Preview page counts

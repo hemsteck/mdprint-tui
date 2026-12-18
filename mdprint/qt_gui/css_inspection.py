@@ -1,4 +1,5 @@
 """CSS variable and stylesheet diagnostics for the desktop workspace."""
+from functools import lru_cache
 from xml.etree import ElementTree as ET
 
 import cssselect2
@@ -12,7 +13,9 @@ PAGE_GEOMETRY = {"size", "page-orientation", "bleed", "marks"}
 RULE_GROUPS = {"media", "supports", "layer", "container", "scope", "starting-style"}
 
 
+@lru_cache(maxsize=64)
 def rules(text):
+    """Parse a stylesheet once per text (the workspace refreshes on each edit)."""
     return css.parse_stylesheet(text, skip_comments=True, skip_whitespace=True)
 
 
@@ -94,7 +97,7 @@ def inline_diagnostics(nodes):
 
 def matched_declarations(html, selector, stylesheet):
     """Match selectors against the draft HTML and identify conditional rule contexts."""
-    from ..dense_content import DocumentParser, Element
+    from ..measure import DocumentParser, Element
 
     def element(node):
         result = ET.Element(node.tag, node.attrs)

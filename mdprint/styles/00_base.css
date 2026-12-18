@@ -31,6 +31,9 @@
   /* ---- body -------------------------------------------------------------- */
   --mdp-body-font: "Segoe UI", "Inter", "Roboto", "Arial", sans-serif;
   --mdp-mono-font: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+  --mdp-code-block-font: initial; /* Fenced blocks inherit the active monospace stack. */
+  --mdp-callout-bg: initial; /* Callouts use their kind-specific colours by default. */
+  --mdp-callout-ink: initial;
   --mdp-body-size: 5pt;
   --mdp-body-weight: 500;
   --mdp-leading: 1.13;
@@ -490,25 +493,29 @@ caption.mdp-caption-below { caption-side: bottom; }
 .mdp-callout {
   font-size: var(--mdp-quote-size); color: var(--mdp-ink);
   margin: var(--mdp-block-gap) 0; padding: var(--mdp-quote-pad);
-  background: var(--mdp-callout-bg, var(--mdp-shade));
-  /* where the engine supports it, mix the accent into the *paper*: a pastel that assumes
-     white would glare on a dark style.  The declaration above is the fallback. */
-  background: color-mix(in srgb, var(--mdp-callout-ink, var(--mdp-accent)) 8%, var(--mdp-paper));
-  border-inline-start: 1.2pt solid var(--mdp-callout-ink, var(--mdp-accent));
+  background: var(--mdp-callout-bg, var(--mdp-callout-kind-bg, var(--mdp-shade)));
+  border-inline-start: 1.2pt solid var(--mdp-callout-ink, var(--mdp-callout-kind-ink, var(--mdp-accent)));
   break-inside: avoid;
 }
+/* Mix the accent into the paper so dark styles retain their contrast. */
+@supports (background: color-mix(in srgb, black, white)) {
+  .mdp-callout {
+    background: var(--mdp-callout-bg, color-mix(in srgb, var(--mdp-callout-ink,
+      var(--mdp-callout-kind-ink, var(--mdp-accent))) 8%, var(--mdp-paper)));
+  }
+}
 .mdp-callout-title { font-weight: 700; font-size: 0.98em; margin: 0 0 0.2mm;
-  color: var(--mdp-callout-ink, var(--mdp-accent)); text-transform: none; }
+  color: var(--mdp-callout-ink, var(--mdp-callout-kind-ink, var(--mdp-accent))); text-transform: none; }
 .mdp-callout > :last-child { margin-bottom: 0; }
-.mdp-callout-note      { --mdp-callout-ink: #2b6cb0; --mdp-callout-bg: #eef4fb; }
-.mdp-callout-tip       { --mdp-callout-ink: #1f7a4d; --mdp-callout-bg: #eefaf1; }
-.mdp-callout-important { --mdp-callout-ink: #6b46c1; --mdp-callout-bg: #f4f0fb; }
-.mdp-callout-question  { --mdp-callout-ink: #b7791f; --mdp-callout-bg: #fdf7e8; }
-.mdp-callout-warning   { --mdp-callout-ink: #b7791f; --mdp-callout-bg: #fdf7e8; }
-.mdp-callout-caution   { --mdp-callout-ink: #c53030; --mdp-callout-bg: #fdeeee; }
-.mdp-callout-example   { --mdp-callout-ink: var(--mdp-ink-2); --mdp-callout-bg: var(--mdp-shade); }
-.mdp-callout-quote     { --mdp-callout-ink: var(--mdp-ink-3); --mdp-callout-bg: transparent; }
-.mdp-callout-neutral   { --mdp-callout-ink: var(--mdp-ink-3); --mdp-callout-bg: var(--mdp-shade); }
+.mdp-callout-note      { --mdp-callout-kind-ink: #2b6cb0; --mdp-callout-kind-bg: #eef4fb; }
+.mdp-callout-tip       { --mdp-callout-kind-ink: #1f7a4d; --mdp-callout-kind-bg: #eefaf1; }
+.mdp-callout-important { --mdp-callout-kind-ink: #6b46c1; --mdp-callout-kind-bg: #f4f0fb; }
+.mdp-callout-question  { --mdp-callout-kind-ink: #b7791f; --mdp-callout-kind-bg: #fdf7e8; }
+.mdp-callout-warning   { --mdp-callout-kind-ink: #b7791f; --mdp-callout-kind-bg: #fdf7e8; }
+.mdp-callout-caution   { --mdp-callout-kind-ink: #c53030; --mdp-callout-kind-bg: #fdeeee; }
+.mdp-callout-example   { --mdp-callout-kind-ink: var(--mdp-ink-2); --mdp-callout-kind-bg: var(--mdp-shade); }
+.mdp-callout-quote     { --mdp-callout-kind-ink: var(--mdp-ink-3); --mdp-callout-kind-bg: transparent; }
+.mdp-callout-neutral   { --mdp-callout-kind-ink: var(--mdp-ink-3); --mdp-callout-kind-bg: var(--mdp-shade); }
 
 /* --- Obsidian syntax that prints ----------------------------------------------------- */
 .mdp-highlight { background: var(--mdp-highlight-bg, #ffe9a8); color: var(--mdp-ink);

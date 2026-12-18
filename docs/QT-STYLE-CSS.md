@@ -1,0 +1,17 @@
+# Style and CSS in mdprint Qt
+
+Choose **Vivliostyle** for measured column spans and automatic paired reading and imposed proofs. **Auto** selects an available stylesheet renderer. Chromium and WeasyPrint are also available as explicit choices. The [settings reference](SETTINGS.md) lists the controls and accepted values shared by Qt and the CLI.
+
+## Choose and edit a style
+
+- Browse the grouped **Style** sidebar or search by setting name. The style gallery renders the current document or a sample, and the font picker lists available families. **Live type (1:1)** displays the current reading proof at actual size.
+- Open **Modular style presets** to apply table, code, blocks and figures, typography, or reading-layout settings. Review changes and pins before applying a module, or compare reading and imposed proofs. A print recipe can apply a full style and an ordered stack of modules along with imposition and printer calibration.
+- Use **CSS variables** in the sidebar for a searchable summary of declared values and sources. Open **Style → CSS workspace** to edit override maps and inline CSS, check diagnostics, and export the assembled stylesheet. The proof inspector can open the Markdown or the CSS workspace for a selected element.
+
+Style presets own type, page margins, content columns, colours, running heads, numbering, watermarks, inline CSS, and variable values. The job owns the renderer and file paths for styles, fonts, external CSS, and the Markdown vault. Imposition presets own stock, duplex, folding, and physical marks.
+
+## Verify the proof
+
+The stylesheet combines base and style rules, generated print and settings rules, and user CSS. The workspace lists top-level `:root` declarations with their `!important` priority and can list rules matched against a selected draft HTML element. Conditional rules and the final renderer cascade may affect the PDF. Compare the draft or use the printed font and geometry in **View → Inspect element** to check the result.
+
+The [Vivliostyle tests](../tests/test_vivliostyle.py) verify column rules, caption placement, code size, heading keeps, and combined-source layout. Follow remaining preview, sizing, and renderer work in the [roadmap](../ROADMAP.md).

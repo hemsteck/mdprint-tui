@@ -272,7 +272,8 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
             mark_lines = _fence_extras("x {" + str(c.code_highlight) + "}")[1]
         classes = ["mdp-code"]
         style_attr = ""
-        if job.renderer == "dense" or (c.code_ascii_art == "wrap" if art else c.code_wrap):
+        wrap = c.code_ascii_art == "wrap" if art else c.code_wrap
+        if wrap:
             classes.append("mdp-wrap")
         else:
             size, wide = fit_code_size(longest, narrow_pt, wide_pt, base_pt, ratio,
@@ -289,7 +290,7 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
             classes.append("mdp-long")
         attr = f' data-lang="{_html.escape(lang)}"' if lang else ""
         inner = _html.escape(code)
-        if c.highlight and not art and job.renderer != "dense":
+        if c.highlight and not art:
             marked = highlight_code(code, lang, c.highlight_theme, style, job,
                                     linenos=bool(c.code_line_numbers),
                                     hl_lines=mark_lines)
@@ -419,7 +420,7 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
 
     if c.markdown_tasks:
         markup = _tasks(markup, stats)
-    table_widths = _table_widths(body) if job.renderer != "dense" else None
+    table_widths = _table_widths(body)
     markup = _tables(markup, job, geom, stats, widths=table_widths, captions=table_captions)
     markup = _figures(markup, job, figure_captions)
     markup = _drop_caps(markup, job)

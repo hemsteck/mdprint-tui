@@ -248,7 +248,7 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
     option("--css-file", help="additional CSS file (wins last)")
     option("--no-style-css", action="store_true", help="use only 00_base.css")
     option("--no-base-css", action="store_true")
-    option("--renderer", choices=("dense", "vivliostyle", "auto", "chromium", "weasyprint"))
+    option("--renderer", choices=("vivliostyle", "auto", "chromium", "weasyprint"))
     p.add_argument("--browser", help="path to msedge/chrome")
     option("--out", help="output folder")
     option("--suffix", help="name suffix")

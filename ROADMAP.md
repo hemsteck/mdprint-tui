@@ -6,12 +6,12 @@ Print Markdown packets in as few physical sheets as practical while preserving l
 
 | State | What is available |
 |---|---|
-| Fetched GitHub `main` at `d7e69e1` | Qt uses stylesheet renderers. Vivliostyle provides measured wide-table spans, compact and prose-below layouts, adjacent-page table floats, and Markdown span annotations. Auto, Chromium, and WeasyPrint remain available. Qt has grouped Style and CSS controls, an embedded variables inspector, inline editing, a rendered style gallery, font search, and a live 1:1 reading pane. Dense was removed upstream. |
-| Proof and file handling | Qt combines or separately builds Markdown files, opens linked reader and imposed views, shows stale state and preflight findings, and can inspect column guides, text blocks, PDF extraction order, and gaps. GitHub's workbench also has recent jobs, preset rename/delete/import/export, opening the current print PDF, sheet-map SVG export, and rebuild-bundle export. |
+| Integrated workbench | Qt uses stylesheet renderers. Vivliostyle provides measured wide-table spans, compact and prose-below layouts, adjacent-page table floats, and Markdown span annotations. Auto, Chromium, and WeasyPrint remain available. Qt has grouped Style and CSS controls, an embedded variables inspector, inline editing, a rendered style gallery, font search, and a live 1:1 reading pane. The code and proof tools use the stylesheet rendering path. |
+| Proof and file handling | Qt combines or separately builds Markdown files, opens linked reader and imposed views, shows stale state and preflight findings, and can inspect column guides, text blocks, PDF extraction order, and gaps. The workbench also has recent jobs, preset rename/delete/import/export, opening the current print PDF, sheet-map SVG export, and rebuild-bundle export. |
 | Print | The current confirmation shows stock, copies, sheet use, duplex edge, and scaling. Named recipes resolve separate style and imposition presets and printer profiles. Saved printer offsets and a duplex test PDF provide the starting point for registration. |
-| Local work based on `d1ba97d` | The in-progress budget comparison renders candidate reading and imposed PDFs, lists differences at thumbnail resolution, and asks for approval before applying a tighter trial. Integrate it with the fetched workbench and remove its Dense assumptions before counting it as shipped. |
+| Budget comparison | Vivliostyle renders candidate reading and imposed PDFs, lists changed pages, and asks for approval before applying a tighter trial. |
 
-The fetched revision passed 75 Qt, CSS, Vivliostyle, and packaging tests on Linux. The tighter-layout approval test passed in the local working tree. These runs give the current baseline for the work below.
+The integrated Linux workbench retains the grouped style sidebar, live 1:1 proof, modular presets and recipes, and the CSS workspace. Packaging and physical printing on Windows remain release checks.
 
 ## Next release · Layout, Markdown, and CSS
 
@@ -19,7 +19,7 @@ The editing loop is **Inspect element → adjust size or style → compare the p
 
 ### 1. Inspect an element on the page
 
-**Available in the working tree.** Open **View → Inspect element** in Qt and select a text run or image on the reading proof. The inspector shows its measured bounding box and page coordinates. Text exposes the PDF font, size, and color. Images expose their pixel dimensions. Arrow keys move through the page’s inspectable elements. The inspection overlay stays outside the print PDF.
+**Available.** Open **View → Inspect element** in Qt and select a text run or image on the reading proof. The inspector shows its measured bounding box and page coordinates. Text exposes the PDF font, size, and color. Images expose their pixel dimensions. Arrow keys move through the page’s inspectable elements. The inspection overlay stays outside the print PDF.
 
 **Next.** Carry a source map from Markdown tokens through chapter merging, embeds, HTML rendering, and pagination. Report the source file and line, block kind, reading page, columns occupied, and corresponding imposed sheet face. Show each continuation under the same source block. Let the user switch between a whole block, a table row or cell, a figure and caption, and an individual text run. Add **Go to source**, **Adjust sizing**, and **Edit rule** actions. Show planned constraints beside measured dimensions and explain keeps, wraps, clipping, and empty space. Label details inferred from PDFs separately from renderer-provided facts.
 
@@ -72,7 +72,7 @@ Keep **Auto**, **CommonMark**, **GitHub**, **Obsidian**, and **Both** as profile
 
 ### Implementation order
 
-1. Integrate the current comparison and inspector on the fetched Qt branch. Add source locations and define the sizing schema and Markdown support matrix.
+1. Add source locations to the integrated proof inspector and define the sizing schema and Markdown support matrix.
 2. Ship the first end-to-end loop for one table, one image, and one code block. Inspect, select a sizing constraint, edit a scoped CSS rule, compare, save, reopen, and build from the CLI.
 3. Extend the loop across the sizing families, add element-level CSS diagnostics, and fill gaps across continued tables without losing rows or reading order.
 4. Close core Markdown coverage gaps first, then add offline-capable math, diagrams, and static media representations. Run renderer parity and packaging checks on the combined regression packet.
@@ -81,7 +81,7 @@ Markdown scope references [GFM specification](https://github.github.com/gfm/) ·
 
 ## Implementation audit
 
-The focused suite passed 190 tests with 4 skipped, including Qt, CSS, Markdown, Vivliostyle, preset, and imposition checks. Full discovery stopped at the standalone Chromium fallback timeout. Separate Vivliostyle PDF checks verified MathML fractions and superscripts and measured the ASCII-art font at 9 pt.
+The Linux integration audit reproduced existing caption extraction, imposition verification, spacing, font discovery, and PDF golden failures on the pre-merge branch. Broad discovery reached the Vivliostyle rendering tests before its time limit. Focused runs cover the integrated Qt workbench, CSS settings, preset precedence, and Vivliostyle rendering. Separate Vivliostyle PDF checks verified MathML fractions and superscripts and measured the ASCII-art font at 9 pt.
 
 | Area | Verified in this pass | Remaining work |
 |---|---|---|
@@ -89,16 +89,16 @@ The focused suite passed 190 tests with 4 skipped, including Qt, CSS, Markdown, 
 | Proof and CSS | The inspector opens the selected Markdown document and the CSS workspace. Selector lookup tests the first matching draft HTML element and lists declarations with their assembled CSS line and conditional context. PDF inspection measures glyph size and position. The CSS draft can be compared on the first two reading pages and undone in the editor. | Map proof fragments to exact source lines through merged chapters and embeds. Retrieve the renderer's computed cascade, including inheritance and pagination-specific rules. Extend CSS comparison to all pages and imposed faces. |
 | Markdown | Separate settings control GFM tables, task boxes and alerts, and Obsidian wikilinks, comments, transclusions and local attachments. MathML, static Mermaid image substitution, and source, hide and report policies are available. | Verify MathML across the supported renderers. Automatic offline rendering of Mermaid source remains open. Local media produces links. PDF-page embeds, rich media snapshots, block-target transclusion, and the complete published syntax matrix remain open. |
 | Build progress | Qt shows the active build stage and document number, including separate-file batches. The previous proof remains visible during the build. | Expose renderer progress within long pagination stages where the selected engine provides it, and cancel a build without replacing the current proof. |
-| Code | Code blocks have a separate font stack, point-size override and fallback lexer. Dedicated ASCII-art fences can preserve horizontal alignment and bypass syntax coloring. A Vivliostyle PDF verified the requested 9 pt size. | Make the width estimator account for the selected font’s true glyph metrics and test boxes and line art at fragment boundaries. Preserving an ASCII grid in the older local Dense renderer remains limited by its wrapping behavior. |
+| Code | Code blocks have a separate font stack, point-size override and fallback lexer. Dedicated ASCII-art fences can preserve horizontal alignment and bypass syntax coloring. A Vivliostyle PDF verified the requested 9 pt size. | Make the width estimator account for the selected font’s true glyph metrics and test boxes and line art at fragment boundaries. |
 | Modular style presets | Qt saves table, code, blocks and figures, typography, and reading-layout modules. Modules and full recipes can be compared before applying. Linked proofs flag changed, added, and removed pages, and can highlight changed regions in paired thumbnails. The CLI and recipes apply modules in order. Recipes identify missing module references, and saved modules round-trip through the shared store. | Show the complete stack of sources behind an effective value. Add a comparison tolerance and jump from a changed region to its source block. |
-| Integration | This checkout retains the prior roadmap consolidation, element inspector, and candidate comparison edits. | Port the feature commit onto the fetched stylesheet-only branch and verify the packaged desktop on Windows. |
+| Integration | The grouped sidebar, live 1:1 pane, preset lists, proof inspector, budget trials, and recipe comparison coexist with the stylesheet renderers. | Verify the packaged desktop on Windows and check print calibration on a physical duplex device. |
 
 ## Related roadmap and release work
 
-### 0. Integrate and verify the fetched workbench
+### 0. Verify the integrated workbench on Windows
 
-- Bring the local budget comparison onto the fetched Qt layout. Keep the grouped sidebar, embedded variables inspector, live pane, preset lists, and canonical source path handling. Preserve the QBuffer-based PDF loading used to avoid file locks on Windows.
-- Keep the user's renderer selection explicit and show the actual engine and version on the proof. Audit remaining references to the retired Dense path. Test first-run renderer discovery with a real A4 page and usable text. Show actionable errors and let the user choose an available renderer.
+- Check the grouped sidebar, embedded variables inspector, live pane, preset lists, and budget comparison in the Windows package. Verify that open previews allow a built PDF to be replaced.
+- Keep the user's renderer selection explicit and show the actual engine and version on the proof. Test first-run renderer discovery with a real A4 page and usable text. Show actionable errors and let the user choose an available renderer.
 - Run the Qt, print, combine, CSS, and real Vivliostyle tests after integration. Check repeated builds, old proof retention during edits, and stale-result rejection. Include a Windows path fixture whose short and long spellings resolve to the same job.
 
 ### 1. Finish style and CSS parity

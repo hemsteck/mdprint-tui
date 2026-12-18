@@ -5,7 +5,8 @@ from math import ceil
 
 import pymupdf as fitz
 
-from .dense_content import (
+from .mdrender import code_cells
+from .measure import (
     HEADING,
     PADDING,
     VOID,
@@ -15,7 +16,6 @@ from .dense_content import (
     Table,
     elements,
 )
-from .mdrender import code_cells
 
 MAIN = re.compile(r"<main\b[^>]*>.*?</main>", re.S)
 SPAN = re.compile(r"<!--\s*mdprint:span\s*=\s*(\d{1,2})\s*-->")

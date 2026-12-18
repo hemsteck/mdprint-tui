@@ -522,8 +522,7 @@ def check_preflight(job: Job, style: Style, geom: Geometry, pdf: str | Path) -> 
     checked, so nobody mistakes "no findings" for "verified clean".
     """
     try:
-        stacks = (() if job.renderer == "dense" else
-                  preflight.stacks_from_vars(cssbuild.effective_vars(job, style, geom), style.id))
+        stacks = preflight.stacks_from_vars(cssbuild.effective_vars(job, style, geom), style.id)
         return preflight.read(pdf, stacks=stacks)
     except preflight.READ_ERRORS as exc:
         return preflight.Report(str(pdf), error=f"PyMuPDF error: {exc}")
@@ -540,8 +539,6 @@ def font_warnings(job: Job, style: Style) -> list[str]:
 
     Nothing here is fatal, and nothing here is silent: a wrong face is a fact about the print.
     """
-    if job.renderer == "dense":
-        return []
     from . import fonts as fontlib
     try:
         geom = geometry.resolve(job, style)

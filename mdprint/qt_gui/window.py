@@ -27,12 +27,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import impose, pipeline, presets, printout, swatch
-from ..cache import cache_dir
+from .. import impose, pipeline, presets, printout
 from ..desktop_state import revision, stamps_current
 from ..geometry import LayoutError
 from ..spec import Job
-from . import budget, calibration, recipes, span_editor, style_modules, style_tools
+from . import budget, calibration
+from .file_tools import FileActionsMixin
 from .preflight_panel import PreflightPanel
 from .preview import PdfPane, ProofPair, SheetMap
 from .print_dialog import PrintConfirmation
@@ -64,7 +64,7 @@ BUILD_STAGES = {
 BUILD_STEPS = 5
 
 
-class MainWindow(QMainWindow):
+class MainWindow(FileActionsMixin, QMainWindow):
     def __init__(self, job):
         super().__init__()
         self.setWindowTitle("mdprint")
@@ -98,8 +98,10 @@ class MainWindow(QMainWindow):
         self.reader_geometry = None
         job.inputs = [canonical(item) for item in job.inputs]
         self.settings = SettingsPanel(job)
+        self.settings.variables_panel.open_workspace.connect(self.open_css_workspace)
         self.settings.job_changed.connect(self.refresh)
         self.settings.title.connect(self._report)
+        self.settings.catalog_changed.connect(self._refresh_preset_lists)
         self.items = QListWidget()
         self.items.setAccessibleName("Markdown documents")
         self.items.currentRowChanged.connect(lambda _: self.refresh())
@@ -115,6 +117,8 @@ class MainWindow(QMainWindow):
         self.doc_label.setObjectName("document")
         self.sheet = PdfPane()
         self.reader = PdfPane()
+        self.live = PdfPane()
+        self.live.set_actual_size()
         self.reader.add_action("Find on sheet", self._find_on_sheet)
         self.map = SheetMap()
         self.map.reader_requested.connect(self._open_reader)
@@ -127,6 +131,7 @@ class MainWindow(QMainWindow):
             self.preview.addTab(widget, title)
         self.proof_pair = ProofPair()
         self.pair_tab = self.preview.addTab(self.proof_pair, "Reader & sheet")
+        self.live_tab = self.preview.addTab(self.live, "Live type (1:1)")
         self.proof_progress = QProgressBar(visible=False, textVisible=False, maximum=0)
         self.proof_progress.setAccessibleName("Rendering the reader and sheet proofs")
         self.proof_progress.setFixedHeight(5)
@@ -206,6 +211,19 @@ class MainWindow(QMainWindow):
         activity = QCheckBox("Build activity")
         activity.toggled.connect(self.log.setVisible)
         documents.addWidget(activity)
+        documents.addSpacing(6)
+        self.preset_lists = {}
+        for title, group in (("Imposition presets", "output"), ("Style presets", "format")):
+            documents.addWidget(QLabel(title))
+            listing = QListWidget()
+            listing.setAccessibleName(f"{title} list")
+            listing.setMaximumHeight(118)
+            listing.setToolTip("Double-click a preset to apply it")
+            listing.itemDoubleClicked.connect(
+                lambda item, g=group: self.settings.apply_preset(g, item.text()))
+            documents.addWidget(listing)
+            self.preset_lists[group] = listing
+        self._refresh_preset_lists()
 
         center = QWidget()
         center_layout = QVBoxLayout(center)
@@ -225,6 +243,19 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.log)
         outer.addWidget(self.status)
         self.setCentralWidget(root)
+
+    def _refresh_preset_lists(self):
+        if not hasattr(self, "preset_lists"):
+            return
+        for group, listing in self.preset_lists.items():
+            current = listing.currentItem().text() if listing.currentItem() else ""
+            listing.blockSignals(True)
+            listing.clear()
+            listing.addItems(sorted(presets.all_presets(group)))
+            matches = listing.findItems(current, Qt.MatchFlag.MatchExactly)
+            if matches:
+                listing.setCurrentItem(matches[0])
+            listing.blockSignals(False)
 
     def _menu(self):
         file_menu = self.menuBar().addMenu("File")
@@ -252,6 +283,15 @@ class MainWindow(QMainWindow):
         self.rebuild = build_menu.addAction("Rebuild & preview", lambda: self._start_build())
         file_menu.addAction("Printer calibration…", self.configure_calibration)
         file_menu.addAction("Print recipes…", self.choose_recipe)
+        file_menu.addAction("Recent jobs…", self.open_recent_job)
+        file_menu.addAction("Open current proof PDF", self.open_current_pdf)
+        file_menu.addAction("Export sheet map SVG…", self.export_map_svg)
+        file_menu.addAction("Export rebuild bundle…", self.export_bundle)
+        file_menu.addSeparator()
+        file_menu.addAction("Rename preset…", self.rename_preset)
+        file_menu.addAction("Delete preset…", self.delete_preset)
+        file_menu.addAction("Import presets…", self.import_presets)
+        file_menu.addAction("Export presets…", self.export_presets)
         self.rebuild.setShortcut(QKeySequence("Ctrl+Shift+B"))
         self.build_all = build_menu.addAction("Build all separate PDFs", lambda: self._start_build(all_files=True))
         self.density = build_menu.addAction("Compare column counts…", self.compare_density)
@@ -271,46 +311,12 @@ class MainWindow(QMainWindow):
         view_menu.addAction("Sheet layout", lambda: self.preview.setCurrentWidget(self.map))
         view_menu.addAction("Inspect text flow…", lambda: self.show_text_flow())
         view_menu.addAction("Inspect element…", lambda: self.show_text_flow("Inspect element"))
+        view_menu.addAction("Live type (1:1)", lambda: self.preview.setCurrentWidget(self.live))
 
     def _toggle_proof_focus(self):
         show_panels = not (self.show_documents.isChecked() or self.show_settings.isChecked())
         self.show_documents.setChecked(show_panels)
         self.show_settings.setChecked(show_panels)
-
-    def edit_markdown_span(self):
-        item = self.items.currentItem()
-        if item and span_editor.edit(self, item.toolTip()):
-            self._report("Saved span in Markdown")
-            self.refresh()
-
-    def export_style(self):
-        if self.settings.errors:
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "Export portable style", "mdprint-style.zip", "ZIP (*.zip)")
-        if path:
-            try:
-                output = presets.export_style_archive(self.job, path)
-            except (OSError, ValueError, KeyError) as error:
-                QMessageBox.warning(self, "Could not export style", str(error))
-                return
-            self._report(f"Exported style · {output.name}")
-
-    def choose_style_module(self):
-        if self.settings.errors:
-            self._report("Correct highlighted settings before applying a style module.")
-            return
-        dialog = style_modules.StyleModules(self, self.job, self.settings.locks, can_compare=bool(self.source()))
-        dialog.compare_requested.connect(lambda: self._compare_proofs(
-            dialog, dialog.updated_job, dialog.preset.currentText(), "Compare style module proofs"))
-        dialog.selection_changed.connect(self._cancel_proof_review)
-        try:
-            if dialog.exec() == QDialog.DialogCode.Accepted and dialog.updated_job is not None:
-                self.settings.bind_job(dialog.updated_job)
-                self._report(f"Applied style module · {dialog.preset.currentText()}")
-                self.refresh()
-        finally:
-            self._cancel_proof_review()
-            dialog.deleteLater()
 
     def _cancel_proof_review(self):
         if self.proof_review:
@@ -359,82 +365,6 @@ class MainWindow(QMainWindow):
         finally:
             if payload:
                 payload.close()
-
-    def choose_style(self):
-        try:
-            dialog = style_tools.StyleGallery(self, self.job)
-        except (OSError, ValueError, KeyError) as error:
-            QMessageBox.warning(self, "Style catalogue unavailable", str(error))
-            return
-        dialog.preview_requested.connect(lambda style: self._render_style_sample(dialog, style))
-        try:
-            if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected():
-                self.settings.rows["css.style_id"].control.setText(dialog.selected().id)
-        finally:
-            self.style_sample_cancel.set()
-            self.style_sample_request = None
-            dialog.proof.open(None)
-            dialog.deleteLater()
-
-    def _render_style_sample(self, dialog, style):
-        self.style_sample_cancel.set()
-        cancel = self.style_sample_cancel = Event()
-        request = object()
-        self.style_sample_request = request, dialog, style.id
-        job = Job.from_dict(self.job.to_dict())
-        job.css.style_id = style.id
-        source = self.source()
-        directory = cache_dir() / "style-gallery"
-
-        def render_sample(_):
-            path = Path(source) if source else swatch.sample_path(directory)
-            return pipeline.render_first_page(job, path, style=style, char_limit=9000,
-                                              cache_dir=directory, cancelled=cancel.is_set)
-
-        self.worker.start("style-sample", request, render_sample)
-
-    def choose_font(self):
-        dialog = style_tools.FontBrowser(self, self.job)
-        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected():
-            self.settings.rows[dialog.role.currentData()].control.setText(dialog.selected().stack)
-
-    def configure_calibration(self):
-        dialog = calibration.CalibrationDialog(self, self.job, self.preferences)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            try:
-                job = dialog.updated_job()
-            except ValueError as error:
-                QMessageBox.warning(self, "Printer calibration", str(error))
-                return
-            self.settings.bind_job(job)
-            self.refresh()
-
-    def choose_recipe(self):
-        if self.settings.errors:
-            self._report("Correct highlighted settings before applying a print recipe.")
-            return
-        try:
-            dialog = recipes.RecipeDialog(self, self.job, self.preferences, self.settings.locks,
-                                          self.settings.applied, can_compare=bool(self.source()))
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            QMessageBox.warning(self, "Could not open print recipes", str(error))
-            return
-        dialog.compare_requested.connect(lambda: self._compare_proofs(
-            dialog, dialog.proposed_job, dialog.name.text().strip() or "Proposed recipe", "Compare print recipes"))
-        dialog.selection_changed.connect(self._cancel_proof_review)
-        try:
-            if dialog.exec() == QDialog.DialogCode.Accepted:
-                recipe = dialog.applied_recipe
-                self.settings.applied.update(format=recipe.style, output=recipe.imposition)
-                self.settings.bind_job(dialog.updated_job)
-                for group, name in self.settings.applied.items():
-                    self.settings.pickers[group].setCurrentText(name)
-                self.refresh()
-                self._report(f"Applied {recipe.style} · {recipe.imposition} · "
-                             f"{recipe.printer or 'System default printer'}")
-        finally:
-            self._cancel_proof_review()
-            dialog.deleteLater()
 
     def _set_scope(self):
         separate_or_combined = bool(self.scope.currentData())
@@ -492,46 +422,6 @@ class MainWindow(QMainWindow):
     def dropEvent(self, event):
         self.add_paths(url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile())
         event.acceptProposedAction()
-
-    def open_job(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Open job", filter="mdprint job (*.json)")
-        if not path:
-            return
-        try:
-            job = Job.load(path)
-        except (OSError, ValueError, TypeError) as error:
-            QMessageBox.warning(self, "Could not open job", str(error))
-            return
-        job.inputs = [canonical(item) for item in job.inputs]
-        self.settings.applied.clear()
-        self.settings.bind_job(job)
-        self._sync_inputs()
-        self.refresh()
-
-    def save_job(self):
-        if self.settings.errors:
-            self._report("Correct highlighted settings before saving.")
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "Save job", "mdprint.job.json", "mdprint job (*.json)")
-        if path:
-            try:
-                self.job.save(path)
-            except OSError as error:
-                self._report(str(error))
-            else:
-                self._report(f"Saved {Path(path).name}")
-
-    def open_output(self):
-        from PySide6.QtCore import QUrl
-        folder = Path(self.job.output_dir or (Path(self.source()).parent if self.source() else "."))
-        if folder.is_dir():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder.resolve())))
-        else:
-            self._report("The output folder will be created during the build.")
-
-    def _report(self, text):
-        self.status.setText(text)
-        self.log.appendPlainText(text)
 
     def _poll(self):
         source = self.source()
@@ -631,8 +521,8 @@ class MainWindow(QMainWindow):
         self.build_button.setEnabled(not blocked)
         self.rebuild.setEnabled(not blocked)
         self.build_all.setEnabled(not blocked and not self.job.combine and len(self.job.inputs) > 1)
-        self.density.setEnabled(not blocked and self.job.renderer == "dense")
-        self.budget.setEnabled(not blocked and self.job.renderer in {"dense", "vivliostyle"})
+        self.density.setEnabled(not blocked)
+        self.budget.setEnabled(not blocked and paired)
         self.print_button.setEnabled(not blocked)
         self.preview.setTabEnabled(1, bool(self.reader.path) or not current)
         if previous_revision is None:
@@ -693,6 +583,7 @@ class MainWindow(QMainWindow):
         keep = source == self.presented_source
         self.sheet.open(sheet, keep_position=keep)
         self.reader.open(reader, keep_position=keep)
+        self.live.open(reader or sheet, keep_position=keep)
         if not reader:
             self.reader_geometry = None
         if self.job.renderer == "vivliostyle" or self.proof_pair.sheet.path:
@@ -1024,6 +915,7 @@ class MainWindow(QMainWindow):
                     if was_empty or not self.sheet.path:
                         self.sheet.status.setText("Build & preview to see the exact sheet PDF.")
                     self.reader.open(path, keep_position=not was_empty)
+                    self.live.open(path, keep_position=not was_empty)
                     self.reader_geometry = self.plan_geometry
                     if was_empty and self.preview.currentWidget() == self.sheet:
                         self.preview.setCurrentWidget(self.reader)
@@ -1138,6 +1030,7 @@ class MainWindow(QMainWindow):
         self.timer.stop()
         self.draft_cancel.set()
         self.style_sample_cancel.set()
+        self._cancel_css_review()
         self._cancel_proof_review()
         self.watch.stop()
         self.preferences.setValue("geometry", self.saveGeometry())
@@ -1145,6 +1038,7 @@ class MainWindow(QMainWindow):
         self.worker.shutdown()
         self.sheet.open(None)
         self.reader.open(None)
+        self.live.open(None)
         self.proof_pair.open(None, None, keep_position=False)
         self._discard_automatic_proof()
         self.proofs.cleanup()
