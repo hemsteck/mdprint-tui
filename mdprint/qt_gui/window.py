@@ -50,7 +50,8 @@ from .work import (
 )
 
 MARKDOWN_FILTER = "Documents (*.md *.markdown *.mdown *.mkd *.txt);;All files (*)"
-EXCLUSIVE_WORK = frozenset({"build", "print", "density", "budget"})
+EXCLUSIVE_WORK = frozenset({"build", "print", "density", "budget", "table-flow"})
+TABLE_FLOW_LABELS = {"compact": "Compact", "prose-below": "Prose below"}
 BUILD_STAGES = {
     "start": (0, "Preparing document"),
     "layout": (0, "Preparing Markdown and CSS"),
@@ -295,6 +296,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.rebuild.setShortcut(QKeySequence("Ctrl+Shift+B"))
         self.build_all = build_menu.addAction("Build all separate PDFs", lambda: self._start_build(all_files=True))
         self.density = build_menu.addAction("Compare column counts…", self.compare_density)
+        self.table_flow = build_menu.addAction("Compare wide-table flow…", self.compare_table_flow)
         self.budget = build_menu.addAction("Compare layouts for a sheet budget…", self.compare_budget)
         self.save_extras = build_menu.addAction("Save CSS, job and assembly instructions with build")
         self.save_extras.setCheckable(True)
@@ -493,6 +495,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
             self.rebuild.setEnabled(False)
             self.build_all.setEnabled(False)
             self.density.setEnabled(False)
+            self.table_flow.setEnabled(False)
             self.budget.setEnabled(False)
             self.print_button.setEnabled(False)
             return
@@ -523,6 +526,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.rebuild.setEnabled(not blocked)
         self.build_all.setEnabled(not blocked and not self.job.combine and len(self.job.inputs) > 1)
         self.density.setEnabled(not blocked)
+        self.table_flow.setEnabled(not blocked and paired and self.plan_geometry.content_columns > 1)
         self.budget.setEnabled(not blocked and paired)
         self.print_button.setEnabled(not blocked)
         self.preview.setTabEnabled(1, bool(self.reader.path) or not current)
@@ -715,6 +719,47 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.worker.start("budget", request, lambda queued: budget.compare(
             queued, limits, workspace, cancelled=cancel.is_set,
             progress=lambda step, detail: self.worker.progress.emit(f"{step} · {detail}")))
+
+    def compare_table_flow(self):
+        if not self.table_flow.isEnabled():
+            return
+        self.timer.stop()
+        self.draft_cancel.set()
+        cancel = self.draft_cancel = Event()
+        current = Request.capture(self.job, self.source())
+        flow = "prose-below" if current.job.content.wide_table_flow == "compact" else "compact"
+        candidate = replace(current.job, content=replace(current.job.content, wide_table_flow=flow))
+        proposed = Request.capture(candidate, current.source)
+        cached_current = self._current(current.revision)
+        workspace = self.proofs.name
+        self.active.add("table-flow")
+        self._report("Rendering wide-table flow proofs…")
+        self.refresh()
+        self.worker.start("table-flow", current, lambda request: compare_candidate_proofs(
+            request, proposed, workspace, cancel.is_set, cached_current=cached_current))
+
+    def _choose_table_flow(self, request, versions):
+        from .comparison import CandidateProofReview
+
+        flow = "prose-below" if request.job.content.wide_table_flow == "compact" else "compact"
+        label = TABLE_FLOW_LABELS[flow]
+        dialog = CandidateProofReview(self, versions, label, "Compare wide-table flow",
+                                      current_label=f"Current · {TABLE_FLOW_LABELS[request.job.content.wide_table_flow]}",
+                                      apply_label=f"Use {label.lower()}")
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            if (self.settings.errors or self.source() != request.source
+                    or revision(self.job, source=request.source) != request.revision
+                    or not versions.files_current()):
+                self._report("The job or one of its resources changed during comparison.")
+                return
+            self.settings.bind_job(replace(self.job, content=replace(self.job.content, wide_table_flow=flow)))
+            sheets = versions.proposed.proof.result.sheets
+            self._report(f"Applied {label.lower()} · {sheets} {'sheet' if sheets == 1 else 'sheets'} in the proof")
+        finally:
+            dialog.proofs.close_documents()
+            dialog.deleteLater()
 
     def _choose_budget(self, request, payload):
         from .comparison import BudgetReview
@@ -999,6 +1044,18 @@ class MainWindow(FileActionsMixin, QMainWindow):
                     payload.close()
             elif not matches:
                 self._report("The job changed during comparison.")
+        elif action == "table-flow":
+            try:
+                if error:
+                    self._report(f"Comparison unavailable · {error}")
+                elif not matches or self.source() != request.source or not payload.files_current():
+                    self._report("The job or one of its resources changed during comparison.")
+                else:
+                    self._report("Wide-table flow proofs ready to compare")
+                    self._choose_table_flow(request, payload)
+            finally:
+                if payload:
+                    payload.close()
         elif action == "print":
             if error:
                 self._report(f"Print failed · {error}")

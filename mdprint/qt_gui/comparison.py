@@ -115,12 +115,13 @@ def changed_regions(left, right, tile=16):
 
 
 class CandidateProofReview(QDialog):
-    def __init__(self, parent, versions, label, title):
+    def __init__(self, parent, versions, label, title, *, current_label="Current job", apply_label=""):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.resize(1200, 780)
         self.versions = versions
         self.label = label
+        self.current_label = current_label
         self.highlight_page = 0
         self.display = QComboBox()
         self.display.addItems(["Reading pages", "Imposed faces"])
@@ -142,6 +143,11 @@ class CandidateProofReview(QDialog):
         tools.addWidget(self.regions)
         tools.addStretch()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        if apply_label:
+            apply = buttons.addButton(apply_label, QDialogButtonBox.ButtonRole.AcceptRole)
+            apply.setAutoDefault(False)
+            buttons.button(QDialogButtonBox.StandardButton.Close).setDefault(True)
+        buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
         layout.addLayout(tools)
@@ -159,12 +165,16 @@ class CandidateProofReview(QDialog):
         imposed = self.display.currentIndex() == 1
         noun = "face" if imposed else "page"
         paths, signatures, labels = [], [], []
-        for label, version in (("Current job", self.versions.current), (self.label, self.versions.proposed)):
+        for label, version, title in zip((self.current_label, self.label),
+                                         (self.versions.current, self.versions.proposed), self.proofs.titles):
             result = version.proof.result
             paths.append(result.print_pdf if imposed else result.reader_pdf or result.print_pdf)
             signatures.append(version.faces if imposed else version.reading)
+            count = len(result.content_findings)
+            warnings = f" · {count} content finding{'s' if count != 1 else ''}" if count else ""
             labels.append(f"{label} · {len(signatures[-1])} {noun}{'s' if len(signatures[-1]) != 1 else ''}"
-                          f" · {result.sheets} {'sheet' if result.sheets == 1 else 'sheets'}")
+                          f" · {result.sheets} {'sheet' if result.sheets == 1 else 'sheets'}{warnings}")
+            title.setToolTip("\n".join(message for _, message in result.content_findings))
         with QSignalBlocker(self.changes):
             self.changes.clear()
             changes = changed_pages(*signatures)

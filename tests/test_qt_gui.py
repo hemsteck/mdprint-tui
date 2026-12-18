@@ -306,6 +306,70 @@ class TestQtWorkbench(unittest.TestCase):
                 self.assertFalse(any(path.exists() for path, _ in outputs))
                 self.assertTrue(sheet.is_file() and reader.is_file())
 
+    def test_wide_table_flow_compares_exact_proofs_before_applying(self):
+        from shutil import copyfile
+
+        from PySide6.QtWidgets import QDialog, QPushButton
+
+        from mdprint.desktop_state import Finished, revision
+        from mdprint.qt_gui.comparison import CandidateProofReview
+
+        window = self.window
+        self.assertFalse(window.table_flow.isEnabled())
+        window.job.renderer = "vivliostyle"
+        window.job.content.columns = 4
+        window.job.content.wide_table_flow = "compact"
+        window.refresh()
+        self.assertTrue(window.table_flow.isEnabled())
+        source = window.source()
+        current = self.pdf("compact-proof", 4)
+        alternate = self.pdf("below-proof", 3)
+        saved = pipeline.BuildResult(source=source, mode="pages", style="", style_name="",
+                                     print_pdf=str(current), reader_pdf=str(current), logical_pages=4, sheets=4)
+        window.finished[source] = Finished.capture(saved)
+        window.finished_revisions[source] = revision(window.job, source=source)
+        outputs, views = [], []
+
+        def build(job, _source, *, outdir, **_options):
+            self.assertEqual(job.content.wide_table_flow, "prose-below")
+            self.assertEqual(job.content.columns, 4)
+            self.assertTrue(job.sheet.reader_pdf)
+            outdir.mkdir()
+            path = outdir / "proof.pdf"
+            copyfile(alternate, path)
+            outputs.append(path)
+            return pipeline.BuildResult(source=source, mode="pages", style="", style_name="",
+                                        print_pdf=str(path), reader_pdf=str(path), logical_pages=3, sheets=3,
+                                        content_findings=[(2, "Review the last table row.")])
+
+        def inspect(dialog):
+            self.assertEqual(window.job.content.wide_table_flow, "compact")
+            left, right = dialog.proofs.titles
+            self.assertEqual(left.text(), "Current · Compact · 4 pages · 4 sheets")
+            self.assertEqual(right.text(), "Prose below · 3 pages · 3 sheets · 1 content finding")
+            self.assertEqual(right.toolTip(), "Review the last table row.")
+            dialog.display.setCurrentIndex(1)
+            self.assertIn("3 faces", right.text())
+            views.append(right.text())
+            if len(views) == 1:
+                dialog.reject()
+            else:
+                next(button for button in dialog.findChildren(QPushButton)
+                     if button.text() == "Use prose below").click()
+            return dialog.result()
+
+        with patch.object(pipeline, "build_file", side_effect=build), \
+                patch.object(CandidateProofReview, "exec", new=inspect):
+            window.table_flow.trigger()
+            self.wait_for(lambda: len(views) == 1)
+            self.assertEqual(window.job.content.wide_table_flow, "compact")
+            window.table_flow.trigger()
+            self.wait_for(lambda: len(views) == 2)
+        self.assertEqual(window.job.content.wide_table_flow, "prose-below")
+        self.assertEqual(len(outputs), 2)
+        self.assertFalse(any(path.exists() for path in outputs))
+        self.assertTrue(current.exists())
+
     def test_proof_regions_mark_only_changed_tiles(self):
         from PySide6.QtCore import QRect
         from PySide6.QtGui import QColor, QImage
