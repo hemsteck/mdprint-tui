@@ -545,6 +545,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_ai.add_argument("--name", default="", help="preset name to save (default: AI suggestion)")
     p_ai.add_argument("--refine", default="", metavar="FEEDBACK",
                       help="after generating, refine the proposal with this feedback")
+    p_ai.add_argument("--candidates", type=int, default=1, metavar="N",
+                      help="generate N (2-4) alternative styles and compare them")
+    p_ai.add_argument("--pick", type=int, default=1, metavar="N",
+                      help="with --candidates, use candidate N (1-based; default 1)")
     p_ai.add_argument("--save", action="store_true", help="save the generated style preset")
     p_ai.add_argument("--force", action="store_true", help="overwrite an existing preset with --save")
     p_ai.add_argument("--json", action="store_true", help="machine-readable output")

@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **AI style candidate comparison**: the AI style dialog adds **Compare candidates** with a
+  count (2–4). It generates alternative styles, opens a side-by-side comparison table with
+  differing settings highlighted, and lets you pick one for preview, refinement or saving.
+  CLI `mdprint ai-style "description" --candidates 2 --pick 2` prints the comparison and
+  selects a candidate; `--json` includes all candidate summaries.
 - **GitHub CLI one-step combined build**: `mdprint github owner/repo --all --build OUTDIR`
   (optionally `--style ID`) adds the fetched Markdown files to one combined job and builds a
   single PDF into `OUTDIR`, matching the Qt import dialog's automatic combining.

@@ -785,9 +785,26 @@ def cmd_ai_style(args) -> int:
         except KeyError:
             print(f"Unknown base preset: {args.base_preset}", file=sys.stderr)
             return 2
+    candidates_count = max(1, min(int(getattr(args, "candidates", 1) or 1),
+                                  ai_styles.MAX_CANDIDATES))
+    candidates = []
     try:
-        result = ai_styles.generate_style_preset(
-            description, base_job=base_job, base_url=args.base_url, model=args.model)
+        if candidates_count > 1:
+            candidates = ai_styles.generate_style_candidates(
+                description, count=candidates_count, base_job=base_job,
+                base_url=args.base_url, model=args.model)
+            pick = int(getattr(args, "pick", 1) or 1)
+            if not 1 <= pick <= len(candidates):
+                print(f"Candidate {pick} is out of range (1-{len(candidates)}).",
+                      file=sys.stderr)
+                return 2
+            if not args.json:
+                print(ai_styles.describe_candidates(candidates))
+                print()
+            result = candidates[pick - 1]
+        else:
+            result = ai_styles.generate_style_preset(
+                description, base_job=base_job, base_url=args.base_url, model=args.model)
         if getattr(args, "refine", ""):
             result = ai_styles.refine_style_preset(
                 result, args.refine, base_job=base_job,
@@ -814,6 +831,11 @@ def cmd_ai_style(args) -> int:
         payload = {key: value for key, value in result.items() if key != "job"}
         payload["saved_name"] = saved_name
         payload["saved_path"] = saved_path
+        if len(candidates) > 1:
+            payload["candidates"] = [
+                {key: item.get(key) for key in ("candidate", "name", "description", "settings")}
+                for item in candidates]
+            payload["picked"] = int(getattr(args, "pick", 1) or 1)
         print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
         return 0
     print(ai_styles.describe_result(result))

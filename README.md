@@ -59,9 +59,11 @@ for layout, missing desktop controls, and print verification.
    `MDPRINT_AI_MODEL` (or `OPENAI_*`), or use a local Ollama server at
    `http://127.0.0.1:11434/v1`. Review the generated settings and name, then save the preset.
    After generating, add follow-up feedback and press **Refine style** to revise the
-   proposal before saving. The same integrations are available from the CLI:
-   `mdprint github owner/repo --all --build OUT` (or `--search QUERY`, or `--branches` to list branches) and
-   `mdprint ai-style "warm academic handout" --refine "warmer accents" --save`.
+   proposal before saving, or press **Compare candidates** to generate 2–4 alternatives
+   and pick one from a side-by-side table with differences highlighted. The same
+   integrations are available from the CLI: `mdprint github owner/repo --all --build OUT`
+   (or `--search QUERY`, or `--branches` to list branches) and
+   `mdprint ai-style "warm academic handout" --candidates 2 --pick 2 --save`.
 2. **Choose Imposition and Style independently.** Search across settings and expand
    **Show all settings** for more controls. Right-click a setting for its effective
    value and source. Dimensions such as `3mm` or `0.3cm` are accepted. Invalid values

@@ -168,6 +168,29 @@ class CliAIStyleTest(unittest.TestCase):
         self.assertIn("Name: Refined Handout", out)
         self.assertIn("Refinement 1: more contrast", out)
 
+    def test_candidates_compare_and_pick(self):
+        def fake_candidates(description, count=2, **kwargs):
+            first = self._result()
+            second = self._result()
+            second["name"] = "Cool Handout"
+            second["settings"] = {"css.var.body-size": "12pt"}
+            first["candidate"], second["candidate"] = 1, 2
+            return [first, second]
+
+        with patch.object(ai_styles, "generate_style_candidates", side_effect=fake_candidates):
+            code, out = run_cli("ai-style", "warm handout", "--candidates", "2", "--pick", "2")
+            self.assertEqual(code, 0)
+            self.assertIn("Candidate 1: Warm Handout", out)
+            self.assertIn("Candidate 2: Cool Handout", out)
+            self.assertIn("Name: Cool Handout", out)
+            code, out = run_cli("ai-style", "warm handout", "--candidates", "2", "--pick", "3")
+            self.assertEqual(code, 2)
+            self.assertIn("out of range", out)
+            code, out = run_cli("ai-style", "warm handout", "--candidates", "2", "--json")
+            self.assertEqual(code, 0)
+            self.assertIn('"picked": 1', out)
+            self.assertIn('"candidates"', out)
+
     def test_json_and_errors(self):
         with patch.object(ai_styles, "generate_style_preset",
                           side_effect=ai_styles.AIUnavailable("no endpoint")):

@@ -2,21 +2,87 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
 )
 
 from .. import ai_styles, presets
+
+
+class AICandidateDialog(QDialog):
+    """Compare generated style candidates setting by setting and pick one."""
+
+    def __init__(self, parent, candidates):
+        super().__init__(parent)
+        self.setWindowTitle("AI style candidates")
+        self.resize(860, 620)
+        self.candidates = list(candidates)
+        self.chosen = self.candidates[0] if self.candidates else None
+        rows = ai_styles.comparison_rows(self.candidates)
+        headers = ["Setting"] + [
+            f"Candidate {index + 1}: {item.get('name', 'AI style')}"
+            for index, item in enumerate(self.candidates)]
+        self.table = QTableWidget(len(rows), len(headers))
+        self.table.setHorizontalHeaderLabels(headers)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        difference = QColor(255, 236, 179)
+        for row_index, row in enumerate(rows):
+            self.table.setItem(row_index, 0, QTableWidgetItem(
+                f"{row['label']}\n{row['key']}"))
+            for column, value in enumerate(row["values"], start=1):
+                item = QTableWidgetItem(value)
+                if row["differs"]:
+                    item.setBackground(difference)
+                self.table.setItem(row_index, column, item)
+        self.picker = QComboBox()
+        for index, candidate in enumerate(self.candidates):
+            self.picker.addItem(f"{index + 1}. {candidate.get('name', 'AI style')}", index)
+        self.picker.currentIndexChanged.connect(self._show_candidate)
+        self.preview = QPlainTextEdit(readOnly=True)
+        self.preview.setMaximumHeight(170)
+        pick_row = QHBoxLayout()
+        pick_row.addWidget(QLabel("Use candidate"))
+        pick_row.addWidget(self.picker)
+        pick_row.addStretch(1)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Use selected candidate")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(
+            f"{len(self.candidates)} candidates; highlighted rows differ between them."))
+        layout.addWidget(self.table, 1)
+        layout.addLayout(pick_row)
+        layout.addWidget(self.preview)
+        layout.addWidget(buttons)
+        self._show_candidate()
+
+    def selected_candidate(self):
+        return self.chosen
+
+    def _show_candidate(self):
+        index = self.picker.currentIndex()
+        if 0 <= index < len(self.candidates):
+            self.chosen = self.candidates[index]
+            self.preview.setPlainText(ai_styles.describe_result(self.chosen))
 
 
 class AIStyleDialog(QDialog):
@@ -73,6 +139,17 @@ class AIStyleDialog(QDialog):
         refine_row.addWidget(QLabel("Refine"))
         refine_row.addWidget(self.feedback, 1)
         refine_row.addWidget(self.refine_button)
+        self.alternatives_button = QPushButton("Compare candidates")
+        self.alternatives_button.setToolTip(
+            "Generate several alternative styles and compare them side by side")
+        self.alternatives_button.clicked.connect(self.generate_candidates)
+        self.candidate_count = QSpinBox(minimum=2, maximum=ai_styles.MAX_CANDIDATES, value=2)
+        self.candidate_count.setAccessibleName("Number of candidates")
+        alternative_row = QHBoxLayout()
+        alternative_row.addWidget(self.alternatives_button)
+        alternative_row.addWidget(QLabel("Count"))
+        alternative_row.addWidget(self.candidate_count)
+        alternative_row.addStretch(1)
         self.preview = QPlainTextEdit(readOnly=True)
         self.preview.setPlaceholderText(
             "Generated settings and rationale appear here before anything is saved.")
@@ -86,6 +163,7 @@ class AIStyleDialog(QDialog):
         layout.addLayout(form)
         layout.addLayout(actions)
         layout.addLayout(refine_row)
+        layout.addLayout(alternative_row)
         layout.addWidget(self.preview, 1)
         layout.addWidget(self.status)
         layout.addWidget(buttons)
@@ -120,6 +198,44 @@ class AIStyleDialog(QDialog):
         finally:
             QApplication.restoreOverrideCursor()
             self.generate_button.setEnabled(True)
+
+    def generate_candidates(self):
+        description = self.description.toPlainText().strip()
+        if len(description) < 3:
+            self.status.setText("Describe the look you want in a few words.")
+            return
+        self.generate_button.setEnabled(False)
+        self.alternatives_button.setEnabled(False)
+        self.status.setText("Asking the AI endpoint for style candidates…")
+        QApplication.processEvents()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            candidates = ai_styles.generate_style_candidates(
+                description, count=self.candidate_count.value(), base_job=self.base_job,
+                base_url=self.base_url.text().strip(),
+                model=self.model.text().strip(),
+                api_key=self.api_key.text().strip())
+        except (ai_styles.AIUnavailable, ai_styles.AIResponseError, ValueError, OSError) as error:
+            self.status.setText(str(error))
+        else:
+            dialog = AICandidateDialog(self, candidates)
+            try:
+                accepted = dialog.exec() == QDialog.DialogCode.Accepted
+                selected = dialog.selected_candidate()
+            finally:
+                dialog.deleteLater()
+            if accepted and selected is not None:
+                self.generated = selected
+                self.preset_name.setText(selected.get("name", "AI style"))
+                self.preview.setPlainText(ai_styles.describe_result(selected))
+                self.save_button.setEnabled(True)
+                self.refine_button.setEnabled(True)
+                self.status.setText(
+                    "Selected candidate is ready to refine or save as a style preset.")
+        finally:
+            QApplication.restoreOverrideCursor()
+            self.generate_button.setEnabled(True)
+            self.alternatives_button.setEnabled(True)
 
     def refine(self):
         if self.generated is None:

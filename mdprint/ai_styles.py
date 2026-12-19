@@ -380,6 +380,68 @@ def refine_style_preset(previous: dict, feedback: str, *, base_job: Job | None =
     }
 
 
+MAX_CANDIDATES = 4
+
+
+def generate_style_candidates(description: str, count: int = 2, *,
+                              base_job: Job | None = None, base_url: str = "",
+                              model: str = "", api_key: str = "",
+                              opener=None, timeout: int = 90) -> list[dict]:
+    """Generate several distinct style proposals for one look brief."""
+    count = max(2, min(int(count), MAX_CANDIDATES))
+    original = str(description or "").strip()
+    candidates = []
+    for index in range(count):
+        brief = original
+        if index > 0:
+            brief = (f"{original}\nFor this alternative #{index + 1}, choose a clearly "
+                     "different typographic and layout direction while still matching the brief.")
+        result = generate_style_preset(
+            brief, base_job=base_job, base_url=base_url, model=model,
+            api_key=api_key, opener=opener, timeout=timeout)
+        result["request"] = original
+        result["candidate"] = index + 1
+        candidates.append(result)
+    return candidates
+
+
+def comparison_rows(candidates: list[dict]) -> list[dict]:
+    """Setting-by-setting comparison table for two or more generated candidates."""
+    keys = sorted({key for candidate in candidates
+                   for key in (candidate.get("settings") or {})})
+    rows = []
+    for key in keys:
+        field = fields.FIELDS_BY_KEY.get(key)
+        label = field.label if field else key
+        values = []
+        for candidate in candidates:
+            value = (candidate.get("settings") or {}).get(key)
+            values.append(str(value) if value is not None else "—")
+        rows.append({"key": key, "label": label, "values": values,
+                     "differs": len(set(values)) > 1})
+    return rows
+
+
+def describe_candidates(candidates: list[dict]) -> str:
+    """Side-by-side text comparison of candidate proposals."""
+    lines = []
+    for index, candidate in enumerate(candidates, start=1):
+        lines.append(f"Candidate {index}: {candidate.get('name', 'AI style')} — "
+                     f"{candidate.get('description', '')}".rstrip(" —"))
+        if candidate.get("rationale"):
+            lines.append(f"  Why: {candidate['rationale']}")
+    rows = comparison_rows(candidates)
+    if rows:
+        lines.append("")
+        lines.append("Comparison (values marked * differ):")
+        for row in rows:
+            marker = "*" if row["differs"] else " "
+            values = " | ".join(f"{index + 1}: {value}"
+                                for index, value in enumerate(row["values"]))
+            lines.append(f"  {marker} {row['label']} ({row['key']}): {values}")
+    return "\n".join(lines)
+
+
 def describe_result(result: dict) -> str:
     """Human-readable preview of an AI-generated style before saving."""
     lines = [f"Name: {result.get('name', '')}", f"Description: {result.get('description', '')}"]

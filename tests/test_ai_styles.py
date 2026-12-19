@@ -167,6 +167,50 @@ class AIStudioTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai.refine_style_preset({"settings": {}}, "x")
 
+    def test_candidates_are_distinct_and_compared_setting_by_setting(self):
+        briefs = []
+
+        def fake_generate(description, **kwargs):
+            briefs.append(description)
+            index = len(briefs)
+            return {"name": f"Style {index}", "description": f"desc {index}",
+                    "rationale": "why", "request": description,
+                    "settings": {"content.body_size_pt": 10 + index,
+                                 "content.justify": True},
+                    "warnings": [], "job": Job(), "model": "m", "base_url": "u"}
+
+        with patch.object(ai, "generate_style_preset", side_effect=fake_generate):
+            candidates = ai.generate_style_candidates("warm handout", count=2)
+        self.assertEqual(len(candidates), 2)
+        self.assertEqual(briefs[0], "warm handout")
+        self.assertIn("alternative #2", briefs[1])
+        self.assertEqual([c["candidate"] for c in candidates], [1, 2])
+        self.assertEqual([c["request"] for c in candidates], ["warm handout", "warm handout"])
+        rows = ai.comparison_rows(candidates)
+        size = next(row for row in rows if row["key"] == "content.body_size_pt")
+        self.assertEqual(size["values"], ["11", "12"])
+        self.assertTrue(size["differs"])
+        self.assertEqual(size["label"], "Body size (pt)")
+        justify = next(row for row in rows if row["key"] == "content.justify")
+        self.assertEqual(justify["values"], ["True", "True"])
+        self.assertFalse(justify["differs"])
+        text = ai.describe_candidates(candidates)
+        self.assertIn("Candidate 1: Style 1", text)
+        self.assertIn("Candidate 2: Style 2", text)
+        self.assertIn("* Body size (pt)", text)
+
+    def test_candidate_count_is_clamped_to_two_through_four(self):
+        calls = []
+
+        def fake_generate(description, **kwargs):
+            calls.append(description)
+            return {"name": "S", "description": "", "rationale": "", "request": description,
+                    "settings": {"content.justify": True}, "warnings": [], "job": Job()}
+
+        with patch.object(ai, "generate_style_preset", side_effect=fake_generate):
+            self.assertEqual(len(ai.generate_style_candidates("brief", count=1)), 2)
+            self.assertEqual(len(ai.generate_style_candidates("brief", count=9)), 4)
+
     def test_describe_result_lists_labels_and_warnings(self):
         result = {"name": "Warm", "description": "desc", "rationale": "why",
                   "settings": {"content.body_size_pt": 10}, "warnings": ["note"],
@@ -183,6 +227,47 @@ class AIStudioTest(unittest.TestCase):
         self.assertEqual(applied["content.body_size_pt"], 11)
         self.assertTrue(job.content.justify)
         self.assertEqual(warnings, [])
+
+
+class _HaveQt:
+    @staticmethod
+    def check():
+        import importlib.util
+        try:
+            return importlib.util.find_spec("PySide6.QtWidgets") is not None
+        except ModuleNotFoundError:
+            return False
+
+
+@unittest.skipUnless(_HaveQt.check(), "install mdprint[qt] for the Qt candidate tests")
+class AICandidateDialogTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        with patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"):
+            cls.app = QApplication.instance() or QApplication(["mdprint-ai-test"])
+
+    def _candidate(self, name, size):
+        return {"name": name, "description": f"desc {name}", "rationale": "why",
+                "settings": {"content.body_size_pt": size, "content.justify": True},
+                "warnings": [], "job": Job()}
+
+    def test_candidate_dialog_highlights_differences_and_picks_second(self):
+        from mdprint.qt_gui.ai_styles import AICandidateDialog
+        dialog = AICandidateDialog(None, [self._candidate("One", 10),
+                                          self._candidate("Two", 11)])
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog.table.columnCount(), 3)
+        self.assertEqual(dialog.table.rowCount(), 2)
+        self.assertEqual(dialog.selected_candidate()["name"], "One")
+        dialog.picker.setCurrentIndex(1)
+        self.assertEqual(dialog.selected_candidate()["name"], "Two")
+        self.assertIn("Name: Two", dialog.preview.toPlainText())
+        # sorted keys: body size differs (highlighted), justify is identical (plain)
+        self.assertIn("content.body_size_pt", dialog.table.item(0, 0).text())
+        self.assertEqual(dialog.table.item(0, 1).background().color().name(), "#ffecb3")
+        self.assertNotEqual(dialog.table.item(1, 1).text(), "")
+        self.assertNotEqual(dialog.table.item(1, 1).background().color().name(), "#ffecb3")
 
 
 if __name__ == "__main__":
