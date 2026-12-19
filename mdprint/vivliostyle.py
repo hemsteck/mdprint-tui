@@ -20,7 +20,11 @@ from . import pdfops, render
 
 
 def runtime(browser=None) -> tuple[list[str], Path]:
-    bundle = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "vivliostyle"
+    staged = os.environ.get("MDPRINT_VIVLIOSTYLE_BUNDLE")
+    if staged:
+        bundle = Path(staged).expanduser()
+    else:
+        bundle = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "vivliostyle"
     node = bundle / ("node.exe" if os.name == "nt" else "node")
     entry = bundle / "node_modules/@vivliostyle/cli/dist/cli.js"
     bundled_browser = bundle / "browser" / ("chrome.exe" if os.name == "nt" else "chrome")

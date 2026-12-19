@@ -36,6 +36,7 @@ from .preflight_panel import PreflightPanel
 from .preview import PdfPane, ProofPair, SheetMap
 from .print_dialog import PrintConfirmation
 from .settings import SettingsPanel
+from .style_dock import StyleDockMixin
 from .work import (
     Finished,
     ProofCache,
@@ -65,7 +66,7 @@ BUILD_STAGES = {
 BUILD_STEPS = 5
 
 
-class MainWindow(FileActionsMixin, QMainWindow):
+class MainWindow(StyleDockMixin, FileActionsMixin, QMainWindow):
     def __init__(self, job):
         super().__init__()
         self.setWindowTitle("mdprint")
@@ -162,6 +163,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.log.hide()
         self._layout()
         self._menu()
+        self._init_style_dock()
         self._sync_inputs()
         geometry = self.preferences.value("geometry")
         if geometry:
@@ -470,6 +472,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
     def refresh(self):
         self.timer.stop()
         source = self.source()
+        self._style_track_source(source)
         previous_revision = self.last_revision
         paired = self.job.renderer == "vivliostyle"
         self.proof_progress.setVisible(paired and "proof" in self.active and "build" not in self.active)

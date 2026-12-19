@@ -40,6 +40,10 @@ def find_browser(explicit: str | Path | None = None) -> Path | None:
     if explicit:
         p = Path(explicit).expanduser()
         return p if p.is_file() else None
+    env = os.environ.get("MDPRINT_BROWSER")
+    if env:
+        p = Path(env).expanduser()
+        return p if p.is_file() else None
     if _FOUND_BROWSER is not None:
         return _FOUND_BROWSER
     loc = _find_browser_uncached()
@@ -47,7 +51,44 @@ def find_browser(explicit: str | Path | None = None) -> Path | None:
     return loc
 
 
+def _bundled_browser() -> Path | None:
+    """A Chromium shipped with the portable app, used before any system browser."""
+    from . import paths
+
+    exe_dir = Path(sys.executable).resolve().parent if paths.is_frozen() else None
+    roots = [paths.data_root()]
+    if exe_dir is not None:
+        roots.append(exe_dir)
+    roots.append(Path(__file__).resolve().parents[1])
+    names = ("chrome.exe",) if os.name == "nt" else (
+        "Google Chrome for Testing", "chrome", "chromium") if sys.platform == "darwin" else (
+        "chrome", "chromium")
+    subdirs = (("vivliostyle", "browser"), ("browser",), ("runtime", "chromium"),
+               ("runtime", "browser"), ("chromium",))
+    for root in roots:
+        for subdir in subdirs:
+            for name in names:
+                candidate = root.joinpath(*subdir, name)
+                if candidate.is_file():
+                    return candidate
+    return None
+
+
+def is_bundled_browser(browser: str | Path | None) -> bool:
+    """True when *browser* is the Chromium shipped inside the portable app."""
+    if not browser:
+        return False
+    bundled = _bundled_browser()
+    try:
+        return bundled is not None and Path(browser).resolve() == bundled.resolve()
+    except OSError:
+        return False
+
+
 def _find_browser_uncached(explicit: str | Path | None = None) -> Path | None:
+    bundled = _bundled_browser()
+    if bundled is not None:
+        return bundled
     for name in ("msedge", "msedge.exe", "chrome", "chrome.exe", "chromium",
                  "chromium-browser", "google-chrome", *LINUX_HINTS):
         loc = shutil.which(name)
@@ -80,6 +121,13 @@ def browser_flags(browser: Path) -> list[str]:
              "--run-all-compositor-stages-before-draw"]
     if os.name != "nt":
         flags.insert(1, "--no-sandbox")
+    else:
+        # A Chromium extracted inside the portable app can be blocked by the Windows
+        # sandbox ("Sandbox cannot access executable ... Access is denied"), leaving the
+        # warm browser with a crashing network service.  The bundled copy is our own
+        # trusted binary printing local files; run it without the sandbox.
+        if is_bundled_browser(browser):
+            flags.insert(1, "--no-sandbox")
     return flags
 
 
@@ -120,8 +168,33 @@ def render_pdf(html_path: str | Path, out_pdf: str | Path, *,
             "bytes": out_pdf.stat().st_size, "stderr": (proc.stderr or "")[-400:]}
 
 
+def _prepare_weasyprint() -> None:
+    """Make bundled Pango/GTK DLLs and Fontconfig visible before importing WeasyPrint."""
+    from . import paths
+
+    candidates = [paths.data_root(), paths.data_root() / "gtk" / "bin"]
+    gtk_env = os.environ.get("MDPRINT_GTK_RUNTIME")
+    if gtk_env and not paths.is_frozen():
+        candidates.append(Path(gtk_env).expanduser() / "bin")
+    for directory in candidates:
+        if not directory.is_dir():
+            continue
+        if hasattr(os, "add_dll_directory"):
+            try:
+                os.add_dll_directory(str(directory))
+            except OSError:
+                pass
+        current = os.environ.get("PATH", "")
+        if str(directory) not in current.split(os.pathsep):
+            os.environ["PATH"] = str(directory) + os.pathsep + current
+    fonts = paths.data_root() / "etc" / "fonts" / "fonts.conf"
+    if fonts.is_file() and not os.environ.get("FONTCONFIG_FILE"):
+        os.environ["FONTCONFIG_FILE"] = str(fonts)
+
+
 def render_weasyprint(html_path: str | Path, out_pdf: str | Path) -> dict:
-    """Optional fallback (needs WeasyPrint + GTK; not a Windows requirement)."""
+    """Optional fallback (needs WeasyPrint + GTK; bundled in the portable app)."""
+    _prepare_weasyprint()
     try:
         from weasyprint import HTML
     except Exception as exc:  # pragma: no cover - optional dependency
@@ -151,6 +224,11 @@ def render_html_to_pdf(html_path: str | Path, out_pdf: str | Path, *,
         exe = find_browser(browser)
         if exe is not None:
             use_warm = (warm if warm is not None else True)
+            if use_warm and is_bundled_browser(exe):
+                # The bundled Chromium is a Chrome-for-Testing build whose CDP session can
+                # be dropped during warm startup; the one-shot print path is fast enough
+                # and reliable for the portable app.
+                use_warm = False
             if use_warm:
                 from . import warmbrowser
                 if not warmbrowser.disabled():

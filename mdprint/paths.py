@@ -65,3 +65,32 @@ def resource_path(*parts: str) -> Path:
 def data_root() -> Path:
     """The bundle root (``_MEIPASS`` when frozen) — the base for the ``.cache`` folder."""
     return _meipass() or package_dir().parent
+
+
+def config_dir() -> Path:
+    """Per-user settings/cache directory, or a portable folder beside a frozen exe.
+
+    A frozen build keeps presets, fonts, print history and AI provider profiles in
+    ``mdprint-data`` next to the executable when that folder is writable, so copying the
+    portable folder carries the user's settings with it.  A read-only install location
+    (e.g. Program Files) falls back to the usual per-user directory.  ``MDPRINT_DATA_DIR``
+    overrides both.
+    """
+    import os
+
+    env = os.environ.get("MDPRINT_DATA_DIR")
+    if env:
+        return Path(env).expanduser()
+    if is_frozen():
+        portable = Path(sys.executable).resolve().parent / "mdprint-data"
+        try:
+            portable.mkdir(parents=True, exist_ok=True)
+            probe = portable / ".write-probe"
+            probe.write_text("", encoding="utf-8")
+            probe.unlink()
+        except OSError:
+            pass
+        else:
+            return portable
+    base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CONFIG_HOME")
+    return Path(base) / "mdprint" if base else Path.home() / ".mdprint"

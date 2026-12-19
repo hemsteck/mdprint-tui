@@ -252,6 +252,7 @@ class SettingsPanel(QWidget):
     title = Signal(str)
     catalog_changed = Signal()
     ai_style_requested = Signal()
+    preset_applied = Signal()
 
     def __init__(self, job):
         super().__init__()
@@ -631,6 +632,7 @@ class SettingsPanel(QWidget):
         self.applied[group] = self.pickers[group].currentText()
         self.bind_job(job)
         self.record_sources((self.applied[group], change) for change in trace)
+        self.preset_applied.emit()
         self.job_changed.emit()
 
     def _save(self, group):

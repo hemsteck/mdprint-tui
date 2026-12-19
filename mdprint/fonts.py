@@ -208,9 +208,8 @@ def store_path() -> Path:
     env = os.environ.get("MDPRINT_FONTS")
     if env:
         return Path(env)
-    base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CONFIG_HOME")
-    root = Path(base) / "mdprint" if base else Path.home() / ".mdprint"
-    return root / "fonts.json"
+    from . import paths
+    return paths.config_dir() / "fonts.json"
 
 
 def _load() -> dict:

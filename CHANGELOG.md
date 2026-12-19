@@ -4,6 +4,25 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Interactive styling workbench dock**: new bottom dock with **Quick style**, **CSS workbench**,
+  **Modules** and **AI styles** tabs (`mdprint/qt_gui/style_dock.py`). Quick style has seven
+  colour swatches with picker + hex fields and saved-value tooltips/revert context menu, plus
+  body-size, line-height and heading-scale sliders with spin boxes; the CSS tab embeds a live
+  variable table with override editor (colour picker, sliders where a matching field exists,
+  inherit) and inline CSS; the Modules tab manages an ordered, enableable stack with up/down,
+  remove, edit and live preview; the AI tab generates three proposals as preview cards with an
+  expandable comparison table. AI font suggestions can be downloaded into the portable fonts
+  folder and installed for the current Windows user (`mdprint/fontinstall.py`,
+  `MDPRINT_DATA_DIR`-backed storage) and inject `@font-face` CSS into the job.
+- **All-renderer portable Windows package**: the one-folder PyInstaller build now bundles
+  Chromium (also used by the CDP renderer), Node + Vivliostyle CLI 11.6.1, and WeasyPrint
+  with its GTK/Pango runtime and Fontconfig files. `render.find_browser()` prefers bundled
+  browsers and honours `MDPRINT_BROWSER`; the bundled Chromium runs with `--no-sandbox` and
+  the one-shot print path; `render._prepare_weasyprint()` wires bundled DLLs/fonts before
+  import. Frozen builds keep presets, fonts, print history, AI providers and caches in
+  `mdprint-data/` beside the executable (`paths.config_dir()`, override
+  `MDPRINT_DATA_DIR`) with `%LOCALAPPDATA%\mdprint` fallback. Portable runtime tests cover
+  bundled browser discovery, staged Vivliostyle, portable config and WeasyPrint setup.
 - **Table continuation captions**: new Tables setting **Continuation captions**
   (`content.table_continuation_caption`, off by default). When enabled, captioned tables get
   `Table N. Caption (continued)` stamped above each repeated header on continuation pages of

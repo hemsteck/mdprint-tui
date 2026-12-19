@@ -171,8 +171,15 @@ the repository root, run `mdprint build --job examples/oversize-blocks.json --js
   The planner tries wider spans first. `overflow=wrap` permits breaking long
   lines. `overflow=stop` reports an impossible fit. For figures, `min_mm`,
   `width_mm`, and `max_mm` constrain image width.
-- Saved job options take precedence over matching Markdown options. Use
-  **Style › Set Markdown block span** to write just a span back to the source.
+- Saved job options take precedence over matching Markdown options.
+- A **Styling workbench** dock at the bottom keeps styling interactive while you preview:
+**Quick style** colours (swatch, hex, saved-value tooltips), type sliders (body size, line
+height, heading scale); **CSS workbench** with the live variable table, override editor and
+inline CSS; **Modules** for an ordered enableable stack with live preview; and **AI styles**
+for three preview cards with an expandable comparison table and optional installation of
+AI-suggested fonts.
+
+**Style › Set Markdown block span** to write just a span back to the source.
 
 The style gallery renders a sample with the active renderer before you apply a style.
 Qt opens the reader and imposed sheets together and refreshes the full proof after

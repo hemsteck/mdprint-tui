@@ -43,9 +43,8 @@ def log_path() -> Path:
     env = os.environ.get(LOG_ENV)
     if env:
         return Path(env).expanduser()
-    base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CONFIG_HOME")
-    root = Path(base) / "mdprint" if base else Path.home() / ".mdprint"
-    return root / "printlog.jsonl"
+    from . import paths
+    return paths.config_dir() / "printlog.jsonl"
 
 
 def _flatten(data: dict, prefix: str = "") -> dict:

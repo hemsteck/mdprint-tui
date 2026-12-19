@@ -40,6 +40,21 @@ datas = [
     (str(ROOT / "mdprint" / "qt_gui" / "icon-256.png"), "mdprint/qt_gui"),
 ]
 datas.extend(collect_data_files("latex2mathml", includes=["unimathsymbols.txt"]))
+binaries = []
+
+# GTK/Pango runtime for WeasyPrint: PyInstaller's WeasyPrint hook only resolves libs
+# through ctypes.util.find_library, which misses a GTK install that is merely on PATH on
+# Windows.  Bundle the DLLs and the Fontconfig configuration explicitly so the portable
+# package never depends on a machine-wide GTK installation.
+gtk_root = os.environ.get("MDPRINT_GTK_RUNTIME", r"C:\Program Files\GTK3-Runtime Win64")
+if gtk_root and Path(gtk_root).is_dir():
+    gtk_bin = Path(gtk_root) / "bin"
+    if gtk_bin.is_dir():
+        for _dll in sorted(gtk_bin.glob("*.dll")):
+            binaries.append((str(_dll), "."))
+    gtk_etc = Path(gtk_root) / "etc" / "fonts"
+    if gtk_etc.is_dir():
+        datas.append((str(gtk_etc), "etc/fonts"))
 
 vivliostyle_bundle = os.environ.get("MDPRINT_VIVLIOSTYLE_BUNDLE")
 if vivliostyle_bundle:
@@ -78,19 +93,14 @@ hiddenimports = (
         "mdit_py_plugins.footnote",
         "mdit_py_plugins.attrs",
         "mdit_py_plugins.container",
+        "weasyprint",
     ]
 )
 
 # --- exclusions ----------------------------------------------------------------------
-# Optional/never-used dependencies.  WeasyPrint and its tree are the big win; the test
-# and doc machinery is dead weight in a shipped tool.
+# Optional/unused dependencies.  The test and doc machinery is dead weight in a shipped
+# tool; WeasyPrint and its GTK/Pango runtime are bundled so every renderer works offline.
 excludes = [
-    "weasyprint",
-    "pydyf",
-    "pyphen",
-    "fontTools",
-    "cffi",
-    "PIL",
     "numpy",
     "matplotlib",
     "pytest",
@@ -103,7 +113,7 @@ excludes = [
 a = Analysis(
     [str(SPEC_DIR / "mdprint_launcher.py")],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

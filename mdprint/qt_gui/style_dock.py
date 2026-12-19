@@ -1,0 +1,179 @@
+"""Bottom styling workbench dock and its MainWindow mixin."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QDockWidget, QTabWidget
+
+from .. import fields, presets
+from .ai_panel import AIProposalsPanel
+from .css_workbench import CssWorkbenchPanel
+from .modules_panel import ModulesPanel
+from .quick_style import QuickStylePanel
+
+
+class StyleWorkbench(QDockWidget):
+    """Dock with Quick style, CSS workbench, Modules and AI styles tabs."""
+
+    field_changed = Signal(str, str)
+    inline_changed = Signal(str)
+    module_job = Signal(object, object)
+    ai_job = Signal(object)
+    preset_saved = Signal(str)
+    open_workspace = Signal()
+    edit_module = Signal(str)
+    message = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__("Styling workbench", parent)
+        self.setObjectName("styleWorkbench")
+        self.setAllowedAreas(Qt.DockWidgetArea.BottomDockWidgetArea |
+                             Qt.DockWidgetArea.TopDockWidgetArea)
+        self.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable |
+                         QDockWidget.DockWidgetFeature.DockWidgetMovable |
+                         QDockWidget.DockWidgetFeature.DockWidgetFloatable)
+        self.setMinimumHeight(230)
+        self.quick = QuickStylePanel()
+        self.css = CssWorkbenchPanel()
+        self.modules = ModulesPanel()
+        self.ai = AIProposalsPanel()
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.quick, "Quick style")
+        self.tabs.addTab(self.css, "CSS workbench")
+        self.tabs.addTab(self.modules, "Modules")
+        self.tabs.addTab(self.ai, "AI styles")
+        self.setWidget(self.tabs)
+        self.quick.field_changed.connect(self.field_changed.emit)
+        self.quick.message.connect(self.message.emit)
+        self.css.field_changed.connect(self.field_changed.emit)
+        self.css.inline_changed.connect(self.inline_changed.emit)
+        self.css.open_workspace.connect(self.open_workspace.emit)
+        self.css.message.connect(self.message.emit)
+        self.modules.stack_applied.connect(self.module_job.emit)
+        self.modules.edit_requested.connect(self.edit_module.emit)
+        self.modules.message.connect(self.message.emit)
+        self.ai.apply_requested.connect(self.ai_job.emit)
+        self.ai.preset_saved.connect(self.preset_saved.emit)
+        self.ai.message.connect(self.message.emit)
+
+    def sync_job(self, job, locks=(), *, capture_saved: bool = False):
+        self.quick.sync(job, capture_saved=capture_saved)
+        self.css.sync(job, capture_saved=capture_saved)
+        self.modules.sync_job(job, locks=locks, capture_base=capture_saved)
+        self.ai.sync_job(job)
+
+    def capture_saved(self, job):
+        self.quick.capture_saved(job)
+        self.css.capture_saved(job)
+        self.modules.capture_base(job)
+
+
+class StyleDockMixin:
+    """Wire the styling workbench into MainWindow without growing window.py."""
+
+    def _init_style_dock(self):
+        self.style_dock = StyleWorkbench(self)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.style_dock)
+        self.style_dock.field_changed.connect(self._style_field_changed)
+        self.style_dock.inline_changed.connect(self._style_inline_changed)
+        self.style_dock.module_job.connect(self._style_module_applied)
+        self.style_dock.ai_job.connect(self._style_ai_applied)
+        self.style_dock.preset_saved.connect(self._style_preset_saved)
+        self.style_dock.open_workspace.connect(self.open_css_workspace)
+        self.style_dock.edit_module.connect(self._style_edit_module)
+        self.style_dock.message.connect(self._report)
+        self.settings.job_changed.connect(self._style_job_changed)
+        if hasattr(self.settings, "preset_applied"):
+            self.settings.preset_applied.connect(self._style_preset_applied)
+        self._style_last_source = "__unset__"
+        self._style_track_source(self.source())
+        self.style_dock.sync_job(self.job, locks=getattr(self.settings, "locks", ()),
+                                 capture_saved=True)
+        self._style_add_view_action()
+
+    def _style_add_view_action(self):
+        action = self.style_dock.toggleViewAction()
+        action.setText("Styling workbench")
+        for menu_action in self.menuBar().actions():
+            menu = menu_action.menu()
+            if menu is not None and menu_action.text().replace("&", "").lower() == "view":
+                menu.addSeparator()
+                menu.addAction(action)
+                break
+
+    def _style_track_source(self, source):
+        if source != getattr(self, "_style_last_source", "__unset__"):
+            self._style_last_source = source
+            if hasattr(self, "style_dock"):
+                self.style_dock.capture_saved(self.job)
+
+    def _style_field_changed(self, key: str, value: str):
+        if key in self.settings.rows:
+            self.settings._edit(key, str(value))
+            return
+        try:
+            fields.set_value(self.job, key, value)
+        except (KeyError, ValueError, TypeError) as error:
+            self._report(f"Could not apply {key}: {error}")
+            return
+        self.settings.job_changed.emit()
+
+    def _style_job_changed(self):
+        if hasattr(self, "style_dock"):
+            self.style_dock.sync_job(self.job, locks=getattr(self.settings, "locks", ()))
+
+    def _style_inline_changed(self, text: str):
+        self.job.css.extra_css = text
+        row = self.settings.rows.get("css.extra_css")
+        if row is not None:
+            row.set_value(text, "css.extra_css" in self.settings.locks)
+        self.settings.record_override("css.extra_css", text)
+        self.settings.job_changed.emit()
+
+    def _style_module_applied(self, job, trace):
+        if self.settings.errors:
+            self._report("Correct highlighted settings before applying style modules.")
+            return
+        self.settings.bind_job(job)
+        if trace:
+            self.settings.record_sources(trace)
+        self.style_dock.sync_job(job, locks=self.settings.locks)
+        self.refresh()
+        count = sum(1 for _name, change in (trace or []) if not change.pinned)
+        self._report(f"Applied module stack · {count} setting change(s)")
+
+    def _style_ai_applied(self, job):
+        self.settings.bind_job(job)
+        self.style_dock.sync_job(job, locks=self.settings.locks, capture_saved=True)
+        self.refresh()
+        self._report("Applied AI style proposal")
+
+    def _style_preset_saved(self, name: str):
+        self.settings.refresh_catalog()
+        self._refresh_preset_lists()
+
+    def _style_preset_applied(self):
+        self.style_dock.capture_saved(self.job)
+
+    def _style_edit_module(self, name: str):
+        if self.settings.errors:
+            self._report("Correct highlighted settings before editing a style module.")
+            return
+        from PySide6.QtWidgets import QDialog
+
+        from . import style_modules
+
+        dialog = style_modules.StyleModules(self, self.job, self.settings.locks,
+                                           can_compare=False, preset_name=name)
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted and dialog.updated_job is not None:
+                changes = []
+                presets_name = dialog.preset.currentText()
+                presets.compose_module(self.job, dialog.preset.currentData(),
+                                       self.settings.locks, trace=changes)
+                self.settings.bind_job(dialog.updated_job)
+                self.settings.record_sources((presets_name, item) for item in changes)
+                self.style_dock.sync_job(dialog.updated_job, locks=self.settings.locks)
+                self.refresh()
+                self._report(f"Edited style module · {presets_name}")
+        finally:
+            dialog.deleteLater()

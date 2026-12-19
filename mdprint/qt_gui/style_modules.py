@@ -23,7 +23,7 @@ class StyleModules(QDialog):
     compare_requested = Signal()
     selection_changed = Signal()
 
-    def __init__(self, parent, job, locks, *, can_compare=False):
+    def __init__(self, parent, job, locks, *, can_compare=False, preset_name=""):
         super().__init__(parent)
         self.setWindowTitle("Modular style presets")
         self.resize(690, 480)
@@ -63,6 +63,17 @@ class StyleModules(QDialog):
         self.scope.currentIndexChanged.connect(self._reload)
         self.preset.currentIndexChanged.connect(self._review)
         self._reload()
+        if preset_name:
+            recipe = presets.all_presets().get(preset_name)
+            module = presets.style_module(recipe) if recipe is not None else ""
+            scope_index = self.scope.findData(module)
+            if scope_index >= 0:
+                self.scope.setCurrentIndex(scope_index)
+                self._reload()
+            preset_index = self.preset.findText(preset_name)
+            if preset_index >= 0:
+                self.preset.setCurrentIndex(preset_index)
+                self._review()
 
     def _reload(self, *_):
         with QSignalBlocker(self.preset):

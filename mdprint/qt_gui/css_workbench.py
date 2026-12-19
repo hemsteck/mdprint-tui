@@ -1,0 +1,368 @@
+"""Embedded CSS workbench: live variable table, override editor and inline CSS."""
+from __future__ import annotations
+
+import re
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QColorDialog,
+    QComboBox,
+    QDoubleSpinBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QSlider,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import cssbuild, fields, geometry
+from ..styles import get_style
+from .css_inspection import root_values
+from .quick_style import parse_color
+
+VAR_FIELDS = {}
+for _field in fields.FIELDS:
+    if _field.var:
+        VAR_FIELDS.setdefault(_field.var, _field)
+
+
+def _number(text: str) -> float | None:
+    match = re.search(r"-?\d+(?:\.\d+)?", str(text or ""))
+    try:
+        return float(match.group(0)) if match else None
+    except ValueError:
+        return None
+
+
+def _unit(text: str) -> str:
+    match = re.search(r"-?\d+(?:\.\d+)?\s*([a-zA-Z%]+)", str(text or ""))
+    return match.group(1) if match else ""
+
+
+class CssWorkbenchPanel(QWidget):
+    field_changed = Signal(str, str)
+    inline_changed = Signal(str)
+    open_workspace = Signal()
+    message = Signal(str)
+
+    COLUMNS = ("Variable", "Setting", "Value", "Source")
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.job = None
+        self.rows: dict[str, tuple[str, str, bool]] = {}
+        self.saved_overrides: dict[str, str] = {}
+        self.saved_inline = ""
+        self.current_var = ""
+        self.inner = QTabWidget()
+        variables = QWidget()
+        layout = QVBoxLayout(variables)
+        layout.setContentsMargins(6, 4, 6, 4)
+        self.search = QLineEdit(placeholderText="Find a CSS variable, value, setting, or source")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(lambda _: self.filter_rows())
+        self.source_filter = QComboBox()
+        self.source_filter.setAccessibleName("Variable source filter")
+        self.source_filter.addItem("All sources")
+        self.source_filter.currentIndexChanged.connect(lambda _: self.filter_rows())
+        self.count = QLabel()
+        filter_row = QHBoxLayout()
+        filter_row.addWidget(QLabel("Source"))
+        filter_row.addWidget(self.source_filter, 1)
+        filter_row.addWidget(self.count)
+        self.table = QTableWidget(0, len(self.COLUMNS))
+        self.table.setHorizontalHeaderLabels(list(self.COLUMNS))
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSortingEnabled(True)
+        self.table.itemSelectionChanged.connect(self._selected)
+        self.table.cellDoubleClicked.connect(lambda *_: self.apply_override())
+        layout.addWidget(self.search)
+        layout.addLayout(filter_row)
+        splitter = QSplitter()
+        splitter.addWidget(self.table)
+        splitter.addWidget(self._editor())
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([620, 330])
+        layout.addWidget(splitter, 1)
+        self.inner.addTab(variables, "Variables")
+        inline = QWidget()
+        inline_layout = QVBoxLayout(inline)
+        inline_layout.setContentsMargins(6, 4, 6, 4)
+        self.inline = QPlainTextEdit()
+        self.inline.setPlaceholderText("Additional CSS rules for this job, e.g. td { padding: 1mm; }")
+        self.inline.textChanged.connect(lambda: self.inline_status.setText("Modified — apply to update the proof"))
+        inline_layout.addWidget(self.inline, 1)
+        inline_row = QHBoxLayout()
+        self.apply_inline = QPushButton("Apply inline CSS")
+        self.apply_inline.clicked.connect(self._apply_inline)
+        self.inline_status = QLabel("Matches the saved job CSS")
+        inline_row.addWidget(self.apply_inline)
+        inline_row.addWidget(self.inline_status, 1)
+        inline_layout.addLayout(inline_row)
+        self.inner.addTab(inline, "Inline CSS")
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.inner)
+
+    def _editor(self) -> QWidget:
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(8, 4, 6, 4)
+        self.selected_label = QLabel("Select a variable to edit its override")
+        self.selected_label.setWordWrap(True)
+        self.effective_label = QLabel()
+        self.effective_label.setWordWrap(True)
+        self.effective_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.override_edit = QLineEdit(placeholderText="Empty = inherit the stylesheet value")
+        self.override_edit.setClearButtonEnabled(True)
+        self.override_edit.editingFinished.connect(self._sync_editor_tooltip)
+        self.swatch = QPushButton()
+        self.swatch.setFixedSize(34, 24)
+        self.swatch.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.swatch.setToolTip("Pick a colour for this CSS override")
+        self.swatch.clicked.connect(self._pick_colour)
+        self.swatch.hide()
+        value_row = QHBoxLayout()
+        value_row.addWidget(self.override_edit, 1)
+        value_row.addWidget(self.swatch)
+        self.slider_box = QWidget()
+        slider_layout = QHBoxLayout(self.slider_box)
+        slider_layout.setContentsMargins(0, 0, 0, 0)
+        self.value_slider = QSlider(Qt.Orientation.Horizontal)
+        self.value_spin = QDoubleSpinBox()
+        self.value_spin.setDecimals(2)
+        self.value_slider.valueChanged.connect(self._slider_to_edit)
+        self.value_spin.valueChanged.connect(self._spin_to_edit)
+        slider_layout.addWidget(self.value_slider, 1)
+        slider_layout.addWidget(self.value_spin)
+        self.slider_box.hide()
+        self.apply_button = QPushButton("Apply override")
+        self.apply_button.clicked.connect(self.apply_override)
+        self.clear_button = QPushButton("Inherit (clear override)")
+        self.clear_button.clicked.connect(self.clear_override)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.apply_button)
+        buttons.addWidget(self.clear_button)
+        buttons.addStretch(1)
+        self.status = QLabel("Values reflect the live job; saved override differences appear in tooltips.")
+        self.status.setWordWrap(True)
+        buttons_row = QHBoxLayout()
+        self.open_workspace_button = QPushButton("Open full CSS workspace…")
+        self.open_workspace_button.clicked.connect(self.open_workspace.emit)
+        buttons_row.addWidget(self.open_workspace_button)
+        buttons_row.addStretch(1)
+        layout.addWidget(self.selected_label)
+        layout.addWidget(self.effective_label)
+        layout.addLayout(value_row)
+        layout.addWidget(self.slider_box)
+        layout.addLayout(buttons)
+        layout.addLayout(buttons_row)
+        layout.addWidget(self.status)
+        layout.addStretch(1)
+        return box
+
+    def capture_saved(self, job):
+        self.saved_overrides = dict(job.css.variables or {})
+        self.saved_inline = job.css.extra_css or ""
+        self._sync_editor_tooltip()
+
+    def sync(self, job, *, capture_saved: bool = False):
+        self.job = job
+        if capture_saved or not self.saved_overrides:
+            self.capture_saved(job)
+        try:
+            style = get_style(job.effective_style_id(), job.css.style_dir or None)
+            geom = geometry.resolve(job, style)
+            foundation, engine = cssbuild.stylesheet_parts(job, style, geom)
+            rows = root_values(foundation + engine, job)
+        except (OSError, ValueError, KeyError, RuntimeError) as error:
+            rows = {}
+            self.status.setText(f"Variables unavailable · {error}")
+        self.rows = {name: (str(value), str(layer), bool(important))
+                     for name, (value, layer, important) in rows.items()}
+        overrides = job.css.variables or {}
+        header = self.table.horizontalHeader()
+        sort_section, sort_order = header.sortIndicatorSection(), header.sortIndicatorOrder()
+        self.table.setSortingEnabled(False)
+        self.table.setUpdatesEnabled(False)
+        self.table.setRowCount(len(self.rows))
+        for row, (name, (value, layer, _important)) in enumerate(sorted(self.rows.items())):
+            shown = overrides.get(name, value)
+            source = "Job override" if name in overrides else layer
+            for column, cell in enumerate((name, fields.label_for_var(name), shown, source)):
+                self.table.setItem(row, column, QTableWidgetItem(cell))
+        layers = sorted({layer for _value, layer, _important in self.rows.values()})
+        current = self.source_filter.currentText()
+        self.source_filter.blockSignals(True)
+        self.source_filter.clear()
+        self.source_filter.addItems(["All sources", "Job override", *layers])
+        index = self.source_filter.findText(current)
+        self.source_filter.setCurrentIndex(index if index >= 0 else 0)
+        self.source_filter.blockSignals(False)
+        self.table.setSortingEnabled(True)
+        if sort_section >= 0:
+            self.table.sortItems(sort_section, sort_order)
+        self.table.setUpdatesEnabled(True)
+        self.select_variable(self.current_var)
+        self.filter_rows()
+        self.inline.blockSignals(True)
+        self.inline.setPlainText(job.css.extra_css or "")
+        self.inline.blockSignals(False)
+        self.inline_status.setText("Matches the saved job CSS")
+
+    def filter_rows(self):
+        text = self.search.text().casefold()
+        source = self.source_filter.currentText()
+        visible = 0
+        for row in range(self.table.rowCount()):
+            values = " ".join(self.table.item(row, col).text() for col in range(len(self.COLUMNS)))
+            hidden = text not in values.casefold()
+            if not hidden and source != "All sources":
+                hidden = self.table.item(row, 3).text() != source
+            self.table.setRowHidden(row, hidden)
+            visible += not hidden
+        if self.rows:
+            self.count.setText(f"{len(self.rows)} variables · {visible} shown")
+
+    def select_variable(self, name: str):
+        self.current_var = name or ""
+        if not self.current_var:
+            self.selected_label.setText("Select a variable to edit its override")
+            self.effective_label.clear()
+            self.override_edit.clear()
+            self.swatch.hide()
+            self.slider_box.hide()
+            return
+        for row in range(self.table.rowCount()):
+            if self.table.item(row, 0) and self.table.item(row, 0).text() == self.current_var:
+                self.table.blockSignals(True)
+                self.table.selectRow(row)
+                self.table.blockSignals(False)
+                self.table.scrollToItem(self.table.item(row, 0))
+                break
+        self._populate_editor()
+
+    def _selected(self):
+        row = self.table.currentRow()
+        if row < 0 or self.table.isRowHidden(row):
+            return
+        item = self.table.item(row, 0)
+        name = item.text() if item else ""
+        if name and name != self.current_var:
+            self.current_var = name
+            self._populate_editor()
+
+    def _populate_editor(self):
+        if not self.current_var or self.job is None:
+            return
+        name = self.current_var
+        override = str((self.job.css.variables or {}).get(name, ""))
+        effective = self.rows.get(name, ("", "styles", False))[0]
+        self.selected_label.setText(f"{name} · {fields.label_for_var(name)}")
+        self.effective_label.setText(f"Effective value: {effective or '(unset)'}")
+        self.override_edit.blockSignals(True)
+        self.override_edit.setText(override)
+        self.override_edit.setPlaceholderText(effective or "Empty = inherit")
+        self.override_edit.blockSignals(False)
+        current = override or effective
+        color = parse_color(current)
+        self.swatch.setVisible(bool(color))
+        if color:
+            self.swatch.setStyleSheet(
+                f"background:{color.name()}; border:2px solid #8a8a8a; border-radius:3px;")
+        field = VAR_FIELDS.get(name)
+        numeric = _number(current)
+        if field is not None and field.kind == "slider" and numeric is not None:
+            step = float(field.step or 0.01)
+            self.slider_box.show()
+            self._block_slider(True)
+            self.value_slider.setMinimum(int(round(float(field.lo) / step)))
+            self.value_slider.setMaximum(int(round(float(field.hi) / step)))
+            self.value_slider.setValue(int(round(numeric / step)))
+            self.value_spin.setRange(float(field.lo), float(field.hi))
+            self.value_spin.setSingleStep(step)
+            self.value_spin.setSuffix(_unit(current))
+            self.value_spin.setValue(numeric)
+            self._block_slider(False)
+        else:
+            self.slider_box.hide()
+        self._sync_editor_tooltip()
+
+    def _block_slider(self, blocked: bool):
+        self.value_slider.blockSignals(blocked)
+        self.value_spin.blockSignals(blocked)
+
+    def _slider_to_edit(self, index: int):
+        field = VAR_FIELDS.get(self.current_var)
+        if field is None:
+            return
+        step = float(field.step or 0.01)
+        self._block_slider(True)
+        value = round(index * step, 6)
+        self.value_spin.setValue(value)
+        self._block_slider(False)
+        self.override_edit.setText(f"{value:g}{self.value_spin.suffix()}")
+
+    def _spin_to_edit(self, value: float):
+        field = VAR_FIELDS.get(self.current_var)
+        if field is None:
+            return
+        step = float(field.step or 0.01)
+        self._block_slider(True)
+        self.value_slider.setValue(int(round(float(value) / step)))
+        self._block_slider(False)
+        self.override_edit.setText(f"{float(value):g}{self.value_spin.suffix()}")
+
+    def _pick_colour(self):
+        current = parse_color(self.override_edit.text()) or parse_color(
+            self.rows.get(self.current_var, ("", "", False))[0])
+        color = QColorDialog.getColor(current or QColor("#000000"), self, self.current_var)
+        if color.isValid():
+            self.override_edit.setText(color.name(QColor.NameFormat.HexRgb))
+
+    def _sync_editor_tooltip(self):
+        if not self.current_var:
+            return
+        saved = self.saved_overrides.get(self.current_var, "")
+        current = self.override_edit.text().strip()
+        if saved != current:
+            text = f"Saved override: {saved or '(inherited)'}"
+            self.override_edit.setToolTip(text)
+            self.apply_button.setToolTip(text)
+        else:
+            self.override_edit.setToolTip("Empty = inherit the stylesheet value")
+            self.apply_button.setToolTip("")
+
+    def _key(self, name: str) -> str:
+        return "css.var." + name.lstrip("-")
+
+    def apply_override(self):
+        if not self.current_var:
+            return
+        value = self.override_edit.text().strip()
+        self.status.setText(f"Applied {self.current_var}: {value or 'inherit'}")
+        self.field_changed.emit(self._key(self.current_var), value)
+
+    def clear_override(self):
+        if not self.current_var:
+            return
+        self.override_edit.clear()
+        self.apply_override()
+
+    def _apply_inline(self):
+        text = self.inline.toPlainText()
+        self.status.setText("Applied inline CSS")
+        self.inline_changed.emit(text)
+

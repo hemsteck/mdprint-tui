@@ -7,8 +7,12 @@ Two forms are produced from one spec:
 
 | Artifact | What it is |
 | --- | --- |
-| `dist/mdprint.exe` | One portable executable |
-| `dist/mdprint-portable/` | The executable and a folder of runtime libraries |
+| `dist/mdprint.exe` | One portable executable (PySide6 + PyMuPDF + Python; rendering uses system Edge/Chrome) |
+| `dist/mdprint-portable/` | Self-contained folder with the executable, Qt/Python libraries, bundled Chromium, Node/Vivliostyle CLI and WeasyPrint + GTK/Pango — all renderers work offline |
+
+The all-renderers package keeps settings, font favourites, print history, AI providers and
+caches inside `mdprint-data/` and `_internal/.cache/` beside the executable, so the folder
+can be copied to another Windows PC (or a USB stick) and carries its state with it.
 
 Run the executable without arguments to open the desktop window. The console remains available for automation. `--help`, `--version`, `styles`, `doctor`,
 `audit`, `build`, and the rest all print to the terminal.
@@ -104,28 +108,48 @@ unit to distribute. For a source checkout, install the CLI separately and put
 vivliostyle on PATH, or set MDPRINT_VIVLIOSTYLE to its executable and
 MDPRINT_VIVLIOSTYLE_BROWSER to Chromium.
 
-## External renderer dependencies
+## Bundled renderers (all-renderer package)
 
-* **Microsoft Edge or Chrome for the CDP renderer.** Chromium in the Vivliostyle
-  runtime is reserved for that renderer. The original CDP path locates Edge or Chrome
-  on the machine. If none is found, `mdprint doctor` reports:
+The one-folder build can carry every renderer mdprint offers, with no external runtime on
+the target machine:
 
-  ```
-    renderer        no — no Edge/Chrome and no WeasyPrint
-    browser         None
-  ```
+* **Chromium / Edge CDP renderer.** When `MDPRINT_VIVLIOSTYLE_BUNDLE` is staged, the
+  Chromium inside `_internal/vivliostyle/browser/` is also the primary CDP browser.
+  `render.find_browser()` checks bundled locations first (`_MEIPASS/vivliostyle/browser`,
+  `browser/`, `runtime/chromium/`, `runtime/browser/`, `chromium/`) and only then PATH
+  and the usual Edge/Chrome install roots. `MDPRINT_BROWSER` or `--browser PATH` overrides
+  both. The bundled copy is launched with `--no-sandbox` (the Windows sandbox rejects an
+  executable extracted inside the portable folder) and uses the reliable one-shot print
+  path instead of the warm CDP browser; system Edge/Chrome keeps the warm renderer.
+* **Vivliostyle.** `packaging/stage_vivliostyle.py` stages Node + `@vivliostyle/cli`
+  11.6.1 + Chrome for Testing; the spec bundles that directory as `vivliostyle/`.
+  `MDPRINT_VIVLIOSTYLE_BUNDLE` also lets a source checkout use the same staged directory.
+* **WeasyPrint.** Installed in the build venv and bundled with its Python dependencies
+  (cffi, Pillow, FontTools, tinycss2, cssselect2, pydyf, pyphen, tinyhtml5, zopfli).
+  The spec explicitly collects the Windows GTK3 Runtime DLLs and `etc/fonts` from
+  `MDPRINT_GTK_RUNTIME` (default `C:\Program Files\GTK3-Runtime Win64`).
+  `render._prepare_weasyprint()` adds the bundle directory to the DLL search path and
+  points `FONTCONFIG_FILE` at the bundled `fonts.conf` before importing WeasyPrint.
+  `mdprint doctor` reports `weasyprint   True` in the package.
 
-  and a `build` then fails with
-  `RuntimeError: WeasyPrint is not available; install it or use Edge/Chrome`.
-  Install Microsoft Edge (present on every supported Windows by default), or pass
-  `--browser <path-to-browser>`.
-* **WeasyPrint — deliberately excluded.** It is the optional fallback renderer and pulls
-  in a large dependency tree (cffi, Pillow, fontTools, tinycss2, cssselect2, pydyf,
-  pyphen) that the primary Chromium/Edge path never touches. The exe is therefore ~10s of
-  MB smaller, and `mdprint doctor` honestly reports `weasyprint   False`. A build that
-  leaves it in would work only if WeasyPrint *and its GTK runtime* are present anyway, so
-  excluding it costs nothing here. (To bundle it instead, drop `weasyprint`/`PIL`/`cffi`
-  from the `excludes` list in the spec and rebuild.)
+Build the all-renderer folder (stop running `mdprint.exe` instances first):
+
+```bash
+cd /c/Users/Administrator/Documents/mdprint-tui
+.venv/Scripts/python.exe packaging/stage_vivliostyle.py \
+  --node "C:/Program Files/nodejs/node.exe" \
+  --browser-dir "C:/Users/Administrator/AppData/Local/ms-playwright/chromium-1248/chrome-win64" \
+  --out D:/mdprint-vivliostyle
+MDPRINT_ONEFILE=0 MDPRINT_VIVLIOSTYLE_BUNDLE="D:/mdprint-vivliostyle" \
+  .venv/Scripts/python.exe -m PyInstaller --noconfirm --clean \
+  --distpath dist --workpath F:/mdprint-build packaging/mdprint.spec
+```
+
+The resulting `dist/mdprint-portable/` is about 1 GB (Chrome for Testing + Node +
+Vivliostyle + GTK are the bulk). `mdprint.exe` there still opens the Qt GUI with no
+arguments and supports the CLI. `MDPRINT_DATA_DIR` overrides the portable
+`mdprint-data/` settings directory; a frozen build always uses `mdprint-data` next to the
+exe when that location is writable and falls back to `%LOCALAPPDATA%\mdprint` otherwise.
 
 ## Verified run (outside the repository)
 

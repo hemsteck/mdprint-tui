@@ -45,9 +45,8 @@ def store_path() -> Path:
     env = os.environ.get("MDPRINT_PRESETS")
     if env:
         return Path(env).expanduser()
-    base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CONFIG_HOME")
-    root = Path(base) / "mdprint" if base else Path.home() / ".mdprint"
-    return root / "presets.json"
+    from . import paths
+    return paths.config_dir() / "presets.json"
 
 
 def locks_path() -> Path:
