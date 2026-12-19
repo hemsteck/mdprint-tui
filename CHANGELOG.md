@@ -4,6 +4,9 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Section cross-references**: add `{#sec:name}` labels to h2/h3 headings (removed from the
+  printed heading/TOC text) and refer to them with `@sec:name` or `@section:name`; references
+  resolve to `Section N` / `Section N.M`. Missing labels print `?` and report a reference warning.
 - **Inline footnote margin placement**: new **Inline footnotes ^[…]** setting
   (`content.inline_footnote_style`: endnote/margin). In `margin` mode `^[inline]` notes
   become margin sidenotes (`^^[…]`) when the sidenote width fits the column; otherwise

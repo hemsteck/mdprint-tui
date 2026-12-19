@@ -120,7 +120,7 @@ def _named_classes(markup: str) -> str:
     return re.sub(pattern, r'class="mdp-\1"', markup)
 
 
-_REFERENCE = re.compile(r"@(fig|figure|tbl|table):([A-Za-z0-9_-]+)")
+_REFERENCE = re.compile(r"@(fig|figure|tbl|table|sec|section):([A-Za-z0-9_-]+)")
 
 
 def canonical_label(label: str) -> str:
@@ -130,7 +130,8 @@ def canonical_label(label: str) -> str:
     `figure:` where the caption said `fig:` would be a papercut, not a feature.
     """
     head, _, tail = str(label or "").partition(":")
-    words = {"fig": "figure", "figure": "figure", "tbl": "table", "table": "table"}
+    words = {"fig": "figure", "figure": "figure", "tbl": "table", "table": "table",
+             "sec": "section", "section": "section"}
     return f"{words.get(head.lower(), head)}:{tail}"
 
 
@@ -145,7 +146,8 @@ def _reference_plugin(parser) -> None:
         if not match or (state.pos and state.src[state.pos - 1].isalnum()):
             return False
         if not silent:
-            kind = "figure" if match.group(1) in ("fig", "figure") else "table"
+            kind = {"fig": "figure", "figure": "figure", "tbl": "table", "table": "table",
+                    "sec": "section", "section": "section"}[match.group(1).lower()]
             token = state.push("mdp_ref", "", 0)
             token.content = f"{kind}:{match.group(2)}"
         state.pos = match.end()
@@ -306,6 +308,21 @@ def _captions_of(markup: str, job: Job, stats: RenderStats) -> str:
     if mode not in ("document", "section") and "<span class=\"mdp-ref\"" not in markup:
         return markup
     numbers: dict[str, str] = {}
+    section_refs: dict[str, str] = {}
+    sec_count = sub_count = 0
+    for heading in re.finditer(r"<h([23])[^>]*>(.*?)</h\1>", markup, re.S):
+        level = int(heading.group(1))
+        raw = heading.group(2)
+        label_match = _CAPTION_LABEL.search(raw)
+        if level == 2:
+            sec_count += 1
+            sub_count = 0
+            number = str(sec_count)
+        else:
+            sub_count += 1
+            number = f"{sec_count}.{sub_count}"
+        if label_match:
+            section_refs[canonical_label(label_match.group("label"))] = f"Section {number}"
     counters = {"figure": 0, "table": 0}
     section = [0]
     html_words = {"figure": "Figure", "table": "Table"}
@@ -353,6 +370,8 @@ def _captions_of(markup: str, job: Job, stats: RenderStats) -> str:
     def reference(match: re.Match) -> str:
         target = match.group(1)
         stats.references += 1
+        if target in section_refs:
+            return section_refs[target]
         number = numbers.get(target, "")
         if number and mode != "off":
             return number
@@ -363,7 +382,7 @@ def _captions_of(markup: str, job: Job, stats: RenderStats) -> str:
             stats.reference_warnings.append(f"reference not found: @{target}")
         return "?"
 
-    stats.references_found = len(numbers)
+    stats.references_found = len(numbers) + len(section_refs)
     return re.sub(r'<span class="mdp-ref" data-target="([^"]*)">\?</span>', reference, numbered)
 
 
@@ -633,6 +652,9 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
     def repl(m):
         nonlocal seen_h1
         level, inner = int(m.group(1)), m.group(2)
+        heading_label = _CAPTION_LABEL.search(inner)
+        if heading_label:
+            inner = inner[:heading_label.start()].rstrip()
         label = re.sub(r"<[^>]+>", "", inner)
         label = _html.unescape(label).strip()
         base = slug = slugify(label)
