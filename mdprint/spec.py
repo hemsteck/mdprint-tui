@@ -164,6 +164,7 @@ class ContentSpec:
     markdown_emoji: bool = True          # :shortcode: → unicode glyph in GitHub modes
     markdown_math: str = "source"      # source|hide|report|mathml
     markdown_mermaid: str = "source"   # source|hide|report|image
+    geojson_rendering: str = "source"  # source|map — static SVG for GeoJSON fences
     markdown_attachments: str = "link" # link|source|hide
     media_treatment: str = "link"      # link|card|hide — audio/video/other attachments
     markdown_embeds: bool = True         # resolve ![[note]] and ![[image.png]] (Obsidian)

@@ -596,6 +596,9 @@ FIELDS: tuple[Field, ...] = (
          "Typeset equations as MathML, retain source, hide, or retain source with a notice."),
     _fmt("content.markdown_mermaid", "Mermaid handling", "Document", "enum", ("source", "hide", "report", "image"),
          "image renders automatically with an offline Mermaid CLI (mmdc, or set MDPRINT_MERMAID_CLI); image=\"file.svg\" supplies a diagram, otherwise retain/hide/report source."),
+    _fmt("content.geojson_rendering", "GeoJSON blocks", "Document", "enum", ("source", "map"),
+         "source keeps GeoJSON fences as code · map draws point, line and polygon geometry "
+         "as a static SVG figure offline (TopoJSON stays source)"),
     _fmt("content.markdown_attachments", "Obsidian media attachments", "Document", "enum", ("link", "source", "hide"),
          "Link to local PDF, audio and video attachments, retain their source, or hide them."),
     _fmt("content.media_treatment", "Audio/video attachment style", "Document", "enum",

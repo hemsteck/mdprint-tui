@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Static GeoJSON map figures**: new **GeoJSON blocks** setting (`content.geojson_rendering`,
+  source/map). `map` draws GeoJSON points, lines and polygons as an offline SVG
+  `.mdp-map` figure with caption; invalid JSON or TopoJSON falls back to source with a
+  warning. New module: `mdprint/geomap.py`.
 - **Markdown feature report**: **View → Markdown feature report…** opens a source-located
   table of present Markdown constructs with status (parsed/preserved/reported/hidden/
   unresolved/unsupported), occurrence count, source lines and configured fallback note;

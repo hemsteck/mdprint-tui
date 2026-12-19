@@ -494,6 +494,10 @@ figure.mdp-code-figure figcaption, caption.mdp-table-caption {
   margin: var(--mdp-block-gap) 0;
 }
 .mdp-media p { margin: 0; }
+.mdp-map { break-inside: avoid; margin: var(--mdp-block-gap) 0; }
+.mdp-map svg { display: block; width: 100%; height: auto; }
+.mdp-map figcaption { font-size: var(--mdp-figure-size, 0.9em);
+  color: var(--mdp-figure-color, inherit); text-align: left; margin: 0.4mm 0 0; }
 
 /* the number a caption carries, and the reference that names it */
 .mdp-caption-number { font-weight: 650; }

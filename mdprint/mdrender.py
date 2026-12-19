@@ -251,6 +251,18 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
         longest = max((code_cells(line) for line in lines), default=1)
         stats.code_blocks += 1
         lang, mark_lines, title = _fence_extras(info)
+        if lang.lower() == "geojson" and getattr(c, "geojson_rendering", "source") == "map":
+            from . import geomap
+            try:
+                svg = geomap.build_svg(code)
+            except geomap.MapError as error:
+                stats.markdown_warnings.append(
+                    f"GeoJSON map unavailable: {error} The JSON printed as source.")
+            else:
+                caption = geomap.caption_for(code, title or "GeoJSON map")
+                stats.geojson_maps += 1
+                return (f'<figure class="mdp-map">{svg}'
+                        f'<figcaption>{caption}</figcaption></figure>\n')
         if lang.lower() == "mermaid":
             if c.markdown_mermaid == "hide":
                 return ""
