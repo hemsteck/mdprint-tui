@@ -85,6 +85,40 @@ class CliGithubTest(unittest.TestCase):
             self.assertEqual(seen["job"].css.style_id, "01-ieee-compact")
             self.assertIn("2 pages", out)
 
+    def test_multiple_repositories_are_fetched_combined_and_built(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch as mock_patch
+
+        from mdprint import pipeline
+        with tempfile.TemporaryDirectory() as tmp:
+            first = Path(tmp) / "a" / "README.md"
+            second = Path(tmp) / "b" / "docs.md"
+            combined = {"repositories": [
+                {"owner": "one", "repo": "alpha", "branch": "main",
+                 "commit": "abc12345", "root": str(first.parent), "files": [str(first)],
+                 "assets": []},
+                {"owner": "two", "repo": "beta", "branch": "main",
+                 "commit": "def67890", "root": str(second.parent), "files": [str(second)],
+                 "assets": []}],
+                "files": [str(first), str(second)], "assets": [], "paths": ["README.md"],
+                "mode": "all"}
+            seen = {}
+
+            def fake_build(job, style=None):
+                seen["job"] = job
+                return [SimpleNamespace(source=str(first), print_pdf=str(Path(tmp) / "out.pdf"),
+                                        warnings=[], summary=lambda: "ok")]
+
+            with patch.object(github_import, "fetch_repositories", return_value=combined),                     mock_patch.object(pipeline, "build_job", side_effect=fake_build):
+                code, out = run_cli("github", "one/alpha", "two/beta", "--all",
+                                    "--build", tmp)
+            self.assertEqual(code, 0)
+            self.assertTrue(seen["job"].combine)
+            self.assertEqual(seen["job"].inputs, [str(first), str(second)])
+            self.assertIn("from 2 repositories", out)
+            self.assertIn("one/alpha", out)
+            self.assertIn("two/beta", out)
+
     def test_errors_and_missing_argument_return_two(self):
         code, out = run_cli("github")
         self.assertEqual(code, 2)

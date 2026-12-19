@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -42,6 +43,8 @@ class GitHubDialog(QDialog):
         entry.addWidget(self.search_button)
         self.results = QListWidget()
         self.results.setAccessibleName("GitHub repositories")
+        self.results.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.results.setToolTip("Select one repository, or several to combine their documents")
         self.results.itemDoubleClicked.connect(lambda _item: self.run_fetch())
         self.mode = QComboBox()
         self.mode.addItem("README.md only", "readme")
@@ -174,8 +177,11 @@ class GitHubDialog(QDialog):
                 self.branch_button.rect().bottomLeft()))
 
     def run_fetch(self):
-        item = self.results.currentItem()
-        if item is None:
+        selected = [item for item in self.results.selectedItems()
+                    if isinstance(item.data(Qt.ItemDataRole.UserRole), dict)]
+        if not selected and self.results.currentItem() is not None:
+            selected = [self.results.currentItem()]
+        if not selected:
             text = self.input.text().strip()
             if gh.looks_like_repo_reference(text):
                 try:
@@ -183,33 +189,47 @@ class GitHubDialog(QDialog):
                 except ValueError as error:
                     self.status.setText(str(error))
                     return
+                item = QListWidgetItem(data["full_name"])
+                item.setData(Qt.ItemDataRole.UserRole, data)
+                selected = [item]
             else:
                 self.search()
-                item = self.results.currentItem()
-                if item is None:
+                selected = [self.results.currentItem()] if self.results.currentItem() else []
+                if not selected:
                     return
-                data = item.data(Qt.ItemDataRole.UserRole)
-        else:
-            data = item.data(Qt.ItemDataRole.UserRole)
-        branch = self.branch.text().strip() or data.get("branch") or ""
+        repos = [item.data(Qt.ItemDataRole.UserRole) for item in selected]
+        data = repos[0]
+        branch = self.branch.text().strip() or (data.get("branch") if len(repos) == 1 else "") or ""
         subdir = self.subdir.text().strip()
         mode = self.mode.currentData() or "readme"
         self.fetch_button.setEnabled(False)
-        self.status.setText(f"Fetching {data['full_name']}…")
+        label = ("/".join(f"{item.get('owner', '')}/{item.get('repo', '')}" for item in repos)
+                 if len(repos) > 1 else data.get("full_name", ""))
+        self.status.setText(f"Fetching {label}…")
         QApplication.processEvents()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            result = gh.fetch_repository(
-                data["full_name"], mode=mode, branch=branch, subdir=subdir,
-                include_assets=self.assets.isChecked())
+            if len(repos) == 1:
+                result = gh.fetch_repository(
+                    data["full_name"], mode=mode, branch=branch, subdir=subdir,
+                    include_assets=self.assets.isChecked())
+            else:
+                result = gh.fetch_repositories(
+                    [item["full_name"] for item in repos], mode=mode, branch=branch,
+                    subdir=subdir, include_assets=self.assets.isChecked())
         except (gh.GitHubError, ValueError, OSError) as error:
             self.status.setText(str(error))
         else:
             self.result_info = result
             self.selected_files = list(result.get("files", []))
             noun = "file" if len(self.selected_files) == 1 else "files"
-            self.status.setText(f"Fetched {len(self.selected_files)} Markdown {noun} from "
-                                f"{data['full_name']}@{result['branch']}.")
+            if len(repos) > 1:
+                self.status.setText(
+                    f"Fetched {len(self.selected_files)} Markdown {noun} from "
+                    f"{len(repos)} repositories; files will be combined in order.")
+            else:
+                self.status.setText(f"Fetched {len(self.selected_files)} Markdown {noun} from "
+                                    f"{data['full_name']}@{result['branch']}.")
             self.accept()
         finally:
             QApplication.restoreOverrideCursor()

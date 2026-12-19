@@ -47,7 +47,8 @@ for layout, missing desktop controls, and print verification.
    to build the selected file. Use **Build › Build all separate PDFs** for the batch.
    **GitHub…** (also **File › Import GitHub repository…**) accepts a repository link
    such as `https://github.com/owner/repo` or `owner/repo`, or searches public GitHub
-   repositories by words. Choose **README.md only** or **All Markdown files** (plus an
+   repositories by words. Select one repository, or several (Ctrl/Shift-click) to combine
+   their documents in order. Choose **README.md only** or **All Markdown files** (plus an
    optional branch—**Choose…** loads the repository's branches—and subfolder), optionally
    download referenced local images, and
    the fetched files are appended in order with combining enabled. Set

@@ -711,43 +711,67 @@ def cmd_github(args) -> int:
             if description:
                 print(f"     {description}")
         return 0
-    if not args.repo:
+    repos = list(args.repo or [])
+    if not repos:
         print("Give a repository link or owner/repo, or use --search QUERY.",
               file=sys.stderr)
         return 2
     if getattr(args, "branches", False):
+        all_branches = {}
         try:
-            ref = github_import.parse_repo_reference(args.repo)
-            branches = github_import.list_branches(ref["owner"], ref["repo"])
+            for reference in repos:
+                ref = github_import.parse_repo_reference(reference)
+                key = f"{ref['owner']}/{ref['repo']}"
+                all_branches[key] = github_import.list_branches(ref["owner"], ref["repo"])
         except (github_import.GitHubError, OSError, ValueError) as error:
             print(f"Branch lookup failed: {error}", file=sys.stderr)
             return 2
         if args.json:
-            print(json.dumps(branches, indent=2, ensure_ascii=False))
+            payload = next(iter(all_branches.values())) if len(all_branches) == 1 else all_branches
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
         else:
-            for number, name in enumerate(branches, start=1):
-                print(f"  {number}. {name}")
-            if not branches:
-                print("No branches returned.")
+            for repo_name, branches in all_branches.items():
+                if len(all_branches) > 1:
+                    print(f"{repo_name}:")
+                for number, name in enumerate(branches, start=1):
+                    print(f"  {number}. {name}")
+                if not branches:
+                    print("No branches returned.")
         return 0
+    mode = "all" if args.all else "readme"
     try:
-        fetched = github_import.fetch_repository(
-            args.repo, "all" if args.all else "readme",
-            destination=args.dest, branch=args.branch, subdir=args.subdir)
+        if len(repos) == 1:
+            fetched = github_import.fetch_repository(
+                repos[0], mode, destination=args.dest, branch=args.branch,
+                subdir=args.subdir)
+        else:
+            fetched = github_import.fetch_repositories(
+                repos, mode, destination=args.dest, branch=args.branch,
+                subdir=args.subdir)
     except (github_import.GitHubError, OSError, ValueError) as error:
         print(f"GitHub import failed: {error}", file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(fetched, indent=2, ensure_ascii=False))
         return 0
-    print(f"{fetched['owner']}/{fetched['repo']} @ {fetched['branch']} "
-          f"({fetched['commit'][:8]}) → {fetched['root']}")
     if github_import.auth_source():
         print(f"Authenticated with token from {github_import.auth_source()}.")
-    print(f"Fetched {len(fetched['files'])} Markdown file(s)"
-          + (f", {len(fetched['assets'])} image(s)" if fetched.get("assets") else ""))
-    for path in fetched.get("files", []):
-        print(f"  {path}")
+    if "repositories" in fetched:
+        for repo in fetched["repositories"]:
+            print(f"{repo['owner']}/{repo['repo']} @ {repo['branch']} "
+                  f"({repo['commit'][:8]}) → {repo['root']}")
+        print(f"Fetched {len(fetched['files'])} Markdown file(s) from "
+              f"{len(fetched['repositories'])} repositories"
+              + (f", {len(fetched['assets'])} image(s)" if fetched.get("assets") else ""))
+        for path in fetched.get("files", []):
+            print(f"  {path}")
+    else:
+        print(f"{fetched['owner']}/{fetched['repo']} @ {fetched['branch']} "
+              f"({fetched['commit'][:8]}) → {fetched['root']}")
+        print(f"Fetched {len(fetched['files'])} Markdown file(s)"
+              + (f", {len(fetched['assets'])} image(s)" if fetched.get("assets") else ""))
+        for path in fetched.get("files", []):
+            print(f"  {path}")
     if getattr(args, "build", ""):
         from . import pipeline, presets
         from .styles import get_style

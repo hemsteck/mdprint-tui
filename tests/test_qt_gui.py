@@ -1487,6 +1487,32 @@ class TestQtWorkbench(unittest.TestCase):
         self.assertEqual(dialog.selected_files, fetched["files"])
         self.assertEqual(fetch.call_args.kwargs["mode"], "all")
 
+    def test_github_dialog_multi_select_combines_repositories(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QDialog, QListWidgetItem
+
+        from mdprint import github_import as gh
+        from mdprint.qt_gui.github_import import GitHubDialog
+
+        dialog = GitHubDialog(self.window)
+        for owner, repo in (("one", "alpha"), ("two", "beta")):
+            item = QListWidgetItem(f"{owner}/{repo}")
+            item.setData(Qt.ItemDataRole.UserRole, {
+                "owner": owner, "repo": repo, "full_name": f"{owner}/{repo}",
+                "description": "", "stars": 0, "html_url": ""})
+            dialog.results.addItem(item)
+        dialog.results.selectAll()
+        files = [str(self.root / "alpha.md"), str(self.root / "beta.md")]
+        combined = {"repositories": [{"owner": "one"}, {"owner": "two"}],
+                    "files": files, "assets": [], "paths": ["README.md", "README.md"],
+                    "mode": "readme"}
+        with patch.object(gh, "fetch_repositories", return_value=combined) as fetch:
+            dialog.run_fetch()
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+        self.assertEqual(dialog.selected_files, files)
+        self.assertEqual(fetch.call_args.args[0], ["one/alpha", "two/beta"])
+        self.assertIn("2 repositories", dialog.status.text())
+
     def test_import_github_adds_files_and_combines(self):
         from PySide6.QtWidgets import QDialog
 

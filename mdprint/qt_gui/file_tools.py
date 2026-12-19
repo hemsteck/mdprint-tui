@@ -277,7 +277,11 @@ class FileActionsMixin:
         self.settings.bind_job(self.job)
         self._sync_inputs()
         self.refresh()
-        repo = f"{info.get('owner', '')}/{info.get('repo', '')}".strip("/")
+        repositories = info.get("repositories") or []
+        if len(repositories) > 1:
+            repo = f"{len(repositories)} repositories"
+        else:
+            repo = f"{info.get('owner', '')}/{info.get('repo', '')}".strip("/")
         self._report(f"Imported {len(added)} GitHub Markdown file"
                      f"{'' if len(added) == 1 else 's'} · {repo}")
 

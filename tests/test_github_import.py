@@ -138,6 +138,44 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class GitHubMultiRepoTest(unittest.TestCase):
+    def test_fetch_repositories_combines_in_order_without_duplicates(self):
+        from unittest.mock import patch
+
+        from mdprint import github_import as gh
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+
+            def fake_fetch(reference, mode="readme", **kwargs):
+                calls.append((reference, mode, kwargs))
+                owner, repo = reference.split("/")
+                return {"owner": owner, "repo": repo, "branch": "main",
+                        "commit": "abc12345", "root": str(Path(tmp) / f"{owner}-{repo}"),
+                        "files": [str(Path(tmp) / f"{owner}-{repo}" / "README.md"),
+                                  str(Path(tmp) / f"{owner}-{repo}" / "docs" / "b.md")],
+                        "paths": ["README.md", "docs/b.md"],
+                        "assets": [str(Path(tmp) / f"{owner}-{repo}" / "img.png")],
+                        "readme": "README.md", "mode": mode}
+            with patch.object(gh, "fetch_repository", side_effect=fake_fetch):
+                combined = gh.fetch_repositories(["one/alpha", "two/beta"], "all",
+                                                 destination=tmp)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0][0], "one/alpha")
+            self.assertTrue(str(calls[0][2]["destination"]).endswith("one-alpha"))
+            self.assertTrue(str(calls[1][2]["destination"]).endswith("two-beta"))
+            self.assertEqual(combined["mode"], "all")
+            self.assertEqual([r["owner"] for r in combined["repositories"]], ["one", "two"])
+            self.assertEqual(len(combined["files"]), 4)
+            self.assertEqual(combined["files"][0], combined["files"][0])
+            self.assertEqual(len(combined["assets"]), 2)
+            self.assertEqual(combined["paths"], ["README.md", "docs/b.md"])
+
+    def test_fetch_repositories_rejects_empty_input(self):
+        from mdprint import github_import as gh
+        with self.assertRaises(gh.GitHubError):
+            gh.fetch_repositories(["", "  "])
+
+
 class GitHubAuthTest(unittest.TestCase):
     def test_token_env_is_read_without_being_exposed_and_adds_auth_header(self):
         import os

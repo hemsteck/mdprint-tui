@@ -515,8 +515,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_gh = sub.add_parser(
         "github", help="search GitHub or fetch a repository's Markdown files")
-    p_gh.add_argument("repo", nargs="?",
-                      help="repository link, owner/repo, or link to a branch/subfolder")
+    p_gh.add_argument("repo", nargs="*", metavar="REPO",
+                      help="one or more repository links/owner/repo (combine multiple)")
     p_gh.add_argument("--search", default="", metavar="QUERY",
                       help="search GitHub repositories instead of fetching one")
     p_gh.add_argument("--all", action="store_true",

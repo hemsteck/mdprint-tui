@@ -338,6 +338,51 @@ def fetch_repository(reference: str, mode: str = "readme", *, destination=None, 
     }
 
 
+def fetch_repositories(references, mode: str = "readme", *, destination=None,
+                       branch: str = "", subdir: str = "", include_assets: bool = True,
+                       opener=None, max_files: int = 200) -> dict:
+    """Fetch several repositories in order and return their combined Markdown file list."""
+    refs = [str(item).strip() for item in references if str(item).strip()]
+    if not refs:
+        raise GitHubError("Give at least one repository link or owner/repo.")
+    repositories = []
+    files: list[str] = []
+    assets: list[str] = []
+    paths: list[str] = []
+    seen_files: set[str] = set()
+    seen_assets: set[str] = set()
+    for reference in refs:
+        parsed = parse_repo_reference(reference)
+        repo_destination = None
+        if destination is not None:
+            repo_destination = (Path(destination).expanduser()
+                                / f"{parsed['owner']}-{parsed['repo']}")
+        fetched = fetch_repository(
+            reference, mode, destination=repo_destination, branch=branch, subdir=subdir,
+            include_assets=include_assets, opener=opener, max_files=max_files)
+        repositories.append(fetched)
+        for path in fetched.get("files", []):
+            key = str(Path(path)).lower()
+            if key not in seen_files:
+                files.append(path)
+                seen_files.add(key)
+        for path in fetched.get("paths", []):
+            if path not in paths:
+                paths.append(path)
+        for path in fetched.get("assets", []):
+            key = str(Path(path)).lower()
+            if key not in seen_assets:
+                assets.append(path)
+                seen_assets.add(key)
+    return {
+        "repositories": repositories,
+        "files": files,
+        "paths": paths,
+        "assets": assets,
+        "mode": mode if mode in {"readme", "all"} else "readme",
+    }
+
+
 def add_to_job(job, fetched: dict) -> list[str]:
     """Append fetched Markdown files to a job in order and enable combining."""
     existing = list(job.inputs or [])

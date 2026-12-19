@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **GitHub multi-repository import and combine**: select several repositories in the Qt
+  import dialog (multi-selection) or give several references to `mdprint github one/a two/b
+  --all --build OUT`. `github_import.fetch_repositories()` fetches repositories in order,
+  caches each under its own destination subfolder, removes duplicate file paths, and feeds
+  all Markdown files into one combined build.
 - **One-click gap-fix candidates in the flow preview**: selecting a ranked Gaps finding now
   shows **Try a fix** buttons relevant to its cause (split tables/rows, relax keeps, stop
   balancing columns, widen/shrink tables, wrap code, avoid forced chapter breaks). Each
