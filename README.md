@@ -53,7 +53,9 @@ for layout, missing desktop controls, and print verification.
    download referenced local images, and
    the fetched files are appended in order with combining enabled. Set
    `GITHUB_TOKEN` (or `GH_TOKEN` / `MDPRINT_GITHUB_TOKEN`) for private repositories or a
-   higher rate limit; the token is never stored or printed.
+   higher rate limit; the token is never stored or printed. Cached downloads are reused
+   offline when they match; tick **Refresh cached download** (or pass `--refresh` on the
+   CLI) to fetch from GitHub again.
    **Style › AI style preset…** (also **AI style…** in the Style sidebar) turns a
    plain-language description into a previewed style preset. It calls an OpenAI-compatible
    chat endpoint; configure it with `MDPRINT_AI_API_KEY`, `MDPRINT_AI_BASE_URL` and

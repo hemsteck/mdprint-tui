@@ -527,6 +527,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="destination folder for fetched files (default: cache)")
     p_gh.add_argument("--branches", action="store_true",
                       help="list the repository's branches and exit")
+    p_gh.add_argument("--refresh", action="store_true",
+                      help="ignore cached downloads and fetch from GitHub again")
     p_gh.add_argument("--build", default="", metavar="OUTDIR",
                       help="build the fetched Markdown as ONE combined document into OUTDIR")
     p_gh.add_argument("--style", default="", metavar="STYLE",

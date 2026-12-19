@@ -740,14 +740,15 @@ def cmd_github(args) -> int:
         return 0
     mode = "all" if args.all else "readme"
     try:
+        refresh = bool(getattr(args, "refresh", False))
         if len(repos) == 1:
             fetched = github_import.fetch_repository(
                 repos[0], mode, destination=args.dest, branch=args.branch,
-                subdir=args.subdir)
+                subdir=args.subdir, refresh=refresh)
         else:
             fetched = github_import.fetch_repositories(
                 repos, mode, destination=args.dest, branch=args.branch,
-                subdir=args.subdir)
+                subdir=args.subdir, refresh=refresh)
     except (github_import.GitHubError, OSError, ValueError) as error:
         print(f"GitHub import failed: {error}", file=sys.stderr)
         return 2
@@ -756,6 +757,8 @@ def cmd_github(args) -> int:
         return 0
     if github_import.auth_source():
         print(f"Authenticated with token from {github_import.auth_source()}.")
+    if fetched.get("cached"):
+        print("Using cached download (use --refresh to fetch from GitHub again).")
     if "repositories" in fetched:
         for repo in fetched["repositories"]:
             print(f"{repo['owner']}/{repo['repo']} @ {repo['branch']} "

@@ -268,15 +268,115 @@ def _safe_target(root: Path, relative: str) -> Path:
     return target
 
 
+def _read_metadata(root: Path) -> dict | None:
+    path = root / "_github.json"
+    if not path.is_file():
+        return None
+    try:
+        metadata = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return metadata if isinstance(metadata, dict) else None
+
+
+def _cached_result(root: Path, metadata: dict | None, *, owner: str, repo: str,
+                   branch: str, mode: str, scope: str) -> dict | None:
+    if not isinstance(metadata, dict):
+        return None
+    if metadata.get("repository") != f"{owner}/{repo}":
+        return None
+    stored_mode = str(metadata.get("mode") or "readme")
+    if stored_mode != (mode if mode in {"readme", "all"} else "readme"):
+        return None
+    if str(metadata.get("subdir") or "").strip("/") != scope:
+        return None
+    if "requested_branch" in metadata:
+        requested = str(metadata.get("requested_branch") or "")
+        if branch and requested and requested != branch:
+            return None
+        if branch and not requested and str(metadata.get("branch") or "") != branch:
+            return None
+        if not branch and requested:
+            return None
+    elif branch and str(metadata.get("branch") or "") != branch:
+        return None
+    files = []
+    for relative in metadata.get("files") or []:
+        target = root / str(relative)
+        if not target.is_file():
+            return None
+        files.append(str(target))
+    assets = []
+    for relative in metadata.get("assets") or []:
+        target = root / str(relative)
+        if not target.is_file():
+            return None
+        assets.append(str(target))
+    actual_branch = str(metadata.get("branch") or branch)
+    return {
+        "owner": owner,
+        "repo": repo,
+        "branch": actual_branch,
+        "commit": str(metadata.get("tree") or ""),
+        "root": str(root),
+        "files": files,
+        "paths": list(metadata.get("files") or []),
+        "assets": assets,
+        "readme": str(metadata.get("readme") or ""),
+        "mode": stored_mode,
+        "info": {"owner": owner, "repo": repo, "full_name": f"{owner}/{repo}",
+                 "description": "", "default_branch": actual_branch,
+                 "html_url": f"https://github.com/{owner}/{repo}"},
+        "cached": True,
+    }
+
+
+def _find_cached(owner: str, repo: str, branch: str, mode: str, scope: str) -> dict | None:
+    folder = cache_dir() / "github"
+    if not folder.is_dir():
+        return None
+    best = None
+    best_stamp = ""
+    for candidate in folder.iterdir():
+        if not candidate.is_dir():
+            continue
+        metadata = _read_metadata(candidate)
+        cached = _cached_result(candidate, metadata, owner=owner, repo=repo,
+                                branch=branch, mode=mode, scope=scope)
+        if cached is None:
+            continue
+        stamp = str((metadata or {}).get("fetched") or "")
+        if best is None or stamp > best_stamp:
+            best, best_stamp = cached, stamp
+    return best
+
+
 def fetch_repository(reference: str, mode: str = "readme", *, destination=None, branch: str = "",
                      subdir: str = "", include_assets: bool = True, opener=None,
-                     max_files: int = 200) -> dict:
-    """Download a repository's README or all Markdown files into a local cache folder."""
+                     max_files: int = 200, refresh: bool = False) -> dict:
+    """Download a repository's README or all Markdown files into a local cache folder.
+
+    An existing matching cache entry is reused (also offline); ``refresh=True`` ignores
+    the cache and downloads again.
+    """
     ref = parse_repo_reference(reference)
     owner, repo = ref["owner"], ref["repo"]
-    info = repository_info(owner, repo, opener=opener)
-    branch = str(branch or ref["branch"] or info["default_branch"]).strip()
+    requested_branch = str(branch or ref["branch"] or "").strip()
     scope = str(subdir if subdir is not None and subdir != "" else ref["subdir"]).strip("/")
+    normalized_mode = mode if mode in {"readme", "all"} else "readme"
+    if not refresh:
+        if destination is not None:
+            root = Path(destination).expanduser()
+            cached = _cached_result(root, _read_metadata(root), owner=owner, repo=repo,
+                                    branch=requested_branch, mode=normalized_mode, scope=scope)
+            if cached is not None:
+                return cached
+        else:
+            cached = _find_cached(owner, repo, requested_branch, normalized_mode, scope)
+            if cached is not None:
+                return cached
+    info = repository_info(owner, repo, opener=opener)
+    branch = str(requested_branch or info["default_branch"]).strip()
     sha, tree = list_tree(owner, repo, branch, opener=opener)
     selected, readme = select_markdown(tree, mode, scope)
     if len(selected) > max_files:
@@ -314,8 +414,9 @@ def fetch_repository(reference: str, mode: str = "readme", *, destination=None, 
     metadata = {
         "repository": f"{owner}/{repo}",
         "branch": branch,
+        "requested_branch": requested_branch,
         "tree": sha,
-        "mode": mode if mode in {"readme", "all"} else "readme",
+        "mode": normalized_mode,
         "subdir": scope,
         "readme": readme,
         "files": selected,
@@ -335,12 +436,13 @@ def fetch_repository(reference: str, mode: str = "readme", *, destination=None, 
         "readme": readme,
         "mode": metadata["mode"],
         "info": info,
+        "cached": False,
     }
 
 
 def fetch_repositories(references, mode: str = "readme", *, destination=None,
                        branch: str = "", subdir: str = "", include_assets: bool = True,
-                       opener=None, max_files: int = 200) -> dict:
+                       opener=None, max_files: int = 200, refresh: bool = False) -> dict:
     """Fetch several repositories in order and return their combined Markdown file list."""
     refs = [str(item).strip() for item in references if str(item).strip()]
     if not refs:
@@ -359,7 +461,8 @@ def fetch_repositories(references, mode: str = "readme", *, destination=None,
                                 / f"{parsed['owner']}-{parsed['repo']}")
         fetched = fetch_repository(
             reference, mode, destination=repo_destination, branch=branch, subdir=subdir,
-            include_assets=include_assets, opener=opener, max_files=max_files)
+            include_assets=include_assets, opener=opener, max_files=max_files,
+            refresh=refresh)
         repositories.append(fetched)
         for path in fetched.get("files", []):
             key = str(Path(path)).lower()

@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Offline GitHub cache reuse and refresh**: matching downloads are reused without
+  network access when the cached metadata matches repository, mode, requested branch and
+  subfolder and all files still exist. Qt adds **Refresh cached download**; CLI adds
+  `--refresh` to bypass the cache; cached imports are marked in CLI/Qt output.
 - **AI always generates three previewed versions**: the AI style dialog's **Generate 3 versions**
   calls `generate_style_candidates(count=3)` and opens the side-by-side candidate comparison
   with highlighted differences and a preview pane; the CLI defaults to three candidates.

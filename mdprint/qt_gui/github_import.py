@@ -61,6 +61,8 @@ class GitHubDialog(QDialog):
         self.subdir = QLineEdit(placeholderText="Optional folder, e.g. docs")
         self.assets = QCheckBox("Download referenced local images")
         self.assets.setChecked(True)
+        self.refresh = QCheckBox("Refresh cached download (fetch from GitHub again)")
+        self.refresh.setChecked(False)
         auth = gh.auth_source()
         self.auth_note = QLabel(
             f"Using GitHub token from {auth} (private repositories / higher rate limit)."
@@ -84,6 +86,7 @@ class GitHubDialog(QDialog):
         layout.addWidget(self.results, 1)
         layout.addLayout(form)
         layout.addWidget(self.assets)
+        layout.addWidget(self.refresh)
         layout.addWidget(self.auth_note)
         layout.addWidget(self.status)
         layout.addWidget(buttons)
@@ -209,27 +212,29 @@ class GitHubDialog(QDialog):
         QApplication.processEvents()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
+            refresh = self.refresh.isChecked()
             if len(repos) == 1:
                 result = gh.fetch_repository(
                     data["full_name"], mode=mode, branch=branch, subdir=subdir,
-                    include_assets=self.assets.isChecked())
+                    include_assets=self.assets.isChecked(), refresh=refresh)
             else:
                 result = gh.fetch_repositories(
                     [item["full_name"] for item in repos], mode=mode, branch=branch,
-                    subdir=subdir, include_assets=self.assets.isChecked())
+                    subdir=subdir, include_assets=self.assets.isChecked(), refresh=refresh)
         except (gh.GitHubError, ValueError, OSError) as error:
             self.status.setText(str(error))
         else:
             self.result_info = result
             self.selected_files = list(result.get("files", []))
             noun = "file" if len(self.selected_files) == 1 else "files"
+            cached = " (from cache)" if result.get("cached") else ""
             if len(repos) > 1:
                 self.status.setText(
                     f"Fetched {len(self.selected_files)} Markdown {noun} from "
-                    f"{len(repos)} repositories; files will be combined in order.")
+                    f"{len(repos)} repositories{cached}; files will be combined in order.")
             else:
                 self.status.setText(f"Fetched {len(self.selected_files)} Markdown {noun} from "
-                                    f"{data['full_name']}@{result['branch']}.")
+                                    f"{data['full_name']}@{result['branch']}{cached}.")
             self.accept()
         finally:
             QApplication.restoreOverrideCursor()

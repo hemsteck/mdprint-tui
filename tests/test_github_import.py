@@ -225,6 +225,94 @@ class GitHubAuthTest(unittest.TestCase):
             self.assertNotIn("secret", str(caught.exception))
 
 
+class GitHubCacheTest(unittest.TestCase):
+    def test_explicit_destination_reuses_cache_and_refresh_downloads_again(self):
+        import tempfile
+        from unittest.mock import patch
+
+        from mdprint import github_import as gh
+        tree = ["README.md", "img.png"]
+        files = {"README.md": b"# Docs\n![x](img.png)\n", "img.png": b"PNG"}
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "repo"
+            opener, state = _fake_opener(tree, files)
+            first = gh.fetch_repository("octo/docs", destination=folder, opener=opener)
+            self.assertFalse(first["cached"])
+            self.assertEqual(len(state["raw"]), 2)
+            def fail(_url):
+                raise AssertionError("network must not be touched on a cache hit")
+            second = gh.fetch_repository("octo/docs", destination=folder, opener=fail)
+            self.assertTrue(second["cached"])
+            self.assertEqual([Path(x).resolve() for x in second["files"]],
+                             [Path(x).resolve() for x in first["files"]])
+            self.assertEqual([Path(x).resolve() for x in second["assets"]],
+                             [Path(x).resolve() for x in first["assets"]])
+            opener2, state2 = _fake_opener(tree, files)
+            refreshed = gh.fetch_repository("octo/docs", destination=folder,
+                                            opener=opener2, refresh=True)
+            self.assertFalse(refreshed["cached"])
+            self.assertEqual(len(state2["raw"]), 2)
+            # a different mode is not served from a readme-only cache
+            opener3, _state3 = _fake_opener(["README.md", "docs/a.md"],
+                                            {"README.md": b"# Docs\n", "docs/a.md": b"# A\n"})
+            self.assertFalse(gh.fetch_repository("octo/docs", mode="all",
+                                                 destination=folder, opener=opener3)["cached"])
+
+    def test_default_cache_reuses_offline_and_matches_branch_requests(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+
+        from mdprint import github_import as gh
+        tree = ["README.md"]
+        files = {"README.md": b"# Docs\n"}
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"MDPRINT_CACHE": tmp}
+            with patch.dict(os.environ, env):
+                opener, state = _fake_opener(tree, files)
+                first = gh.fetch_repository("octo/docs", opener=opener)
+                self.assertFalse(first["cached"])
+                self.assertEqual(len(state["raw"]), 1)
+                def fail(_url):
+                    raise AssertionError("network must not be touched on an offline cache hit")
+                cached = gh.fetch_repository("octo/docs", opener=fail)
+                self.assertTrue(cached["cached"])
+                self.assertEqual([Path(x).resolve() for x in cached["files"]],
+                                 [Path(x).resolve() for x in first["files"]])
+                opener2, _state2 = _fake_opener(tree, files)
+                refreshed = gh.fetch_repository("octo/docs", opener=opener2, refresh=True)
+                self.assertFalse(refreshed["cached"])
+                # a branch-specific request must not silently return the default-branch cache
+                opener3, _state3 = _fake_opener(tree, files, default_branch="stable")
+                branch_fetch = gh.fetch_repository("octo/docs", branch="stable", opener=opener3)
+                self.assertEqual(branch_fetch["branch"], "stable")
+                self.assertFalse(branch_fetch["cached"])
+                self.assertTrue(gh.fetch_repository("octo/docs", branch="stable",
+                                                    opener=fail)["cached"])
+
+    def test_cli_refresh_flag_is_forwarded_and_reports_cache_use(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+
+        from mdprint import github_import as gh
+        from mdprint.cli import main
+        fetched = {"owner": "o", "repo": "r", "branch": "main", "commit": "abc12345",
+                   "root": "/tmp/r", "files": ["/tmp/r/README.md"], "assets": [],
+                   "paths": ["README.md"], "cached": True}
+        seen = []
+        def fake_fetch(reference, mode="readme", **kwargs):
+            seen.append(kwargs)
+            return fetched
+        with patch.object(gh, "fetch_repository", side_effect=fake_fetch):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = main(["github", "o/r", "--refresh"])
+            self.assertEqual(code, 0)
+            self.assertTrue(seen[-1]["refresh"])
+            self.assertIn("Using cached download", out.getvalue())
+
+
 class GitHubBranchesTest(unittest.TestCase):
     def test_list_branches_returns_names_and_rejects_bad_payload(self):
         import json
