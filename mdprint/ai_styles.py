@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
-from . import fields, presets
+from . import ai_providers, fields, presets
 from .spec import Job
 from .validation import parse_entry
 
@@ -63,9 +63,13 @@ class AIResponseError(RuntimeError):
 def ai_config(base_url: str = "", model: str = "", api_key: str = "") -> dict:
     """Resolve endpoint configuration: explicit > MDPRINT_AI_* > OPENAI_* > Ollama."""
     env = os.environ
-    key = (api_key or env.get("MDPRINT_AI_API_KEY") or env.get("OPENAI_API_KEY") or "").strip()
-    url = (base_url or env.get("MDPRINT_AI_BASE_URL") or env.get("OPENAI_BASE_URL") or "").strip()
-    chosen_model = (model or env.get("MDPRINT_AI_MODEL") or env.get("OPENAI_MODEL") or "").strip()
+    saved = ai_providers.active_config()
+    key = (api_key or env.get("MDPRINT_AI_API_KEY") or env.get("OPENAI_API_KEY")
+           or saved.get("api_key") or "").strip()
+    url = (base_url or env.get("MDPRINT_AI_BASE_URL") or env.get("OPENAI_BASE_URL")
+           or saved.get("base_url") or "").strip()
+    chosen_model = (model or env.get("MDPRINT_AI_MODEL") or env.get("OPENAI_MODEL")
+                    or saved.get("model") or "").strip()
     if not url:
         url = (DEFAULT_OPENAI_URL if (env.get("MDPRINT_AI_API_KEY") or env.get("OPENAI_API_KEY"))
                else DEFAULT_OLLAMA_URL)
@@ -134,6 +138,59 @@ def build_prompt(description: str, base_job: Job | None = None) -> str:
         f"{style_variables_text()}\n\n"
         "Return the JSON object now."
     )
+
+
+def list_models(base_url: str = "", model: str = "", api_key: str = "",
+                opener=None, timeout: int = 30) -> list[str]:
+    """Fetch the model ids offered by an OpenAI-compatible endpoint (`/models`)."""
+    config = ai_config(base_url=base_url, model=model, api_key=api_key)
+    url = config["base_url"].rstrip("/") + "/models"
+    if opener is not None:
+        try:
+            raw = opener(url, None)
+        except (OSError, TimeoutError) as error:
+            raise AIUnavailable(f"Could not fetch models from {url}: {error}") from error
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise AIResponseError(f"Model list from {url} was not valid JSON: {error}") from error
+    else:
+        headers = {"Accept": "application/json", "User-Agent": "mdprint"}
+        if config["api_key"]:
+            headers["Authorization"] = f"Bearer {config['api_key']}"
+        request = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                raw = response.read()
+            data = json.loads(raw.decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            if error.code in {401, 403}:
+                raise AIResponseError(
+                    "The endpoint refused the API key while fetching models. "
+                    "Check the saved provider key or MDPRINT_AI_API_KEY.") from error
+            raise AIUnavailable(f"Model list request failed ({error.code}) at {url}.") from error
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            raise AIUnavailable(f"Could not fetch models from {url}: {error}") from error
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise AIResponseError(f"Model list from {url} was not valid JSON: {error}") from error
+    items = data.get("data", []) if isinstance(data, dict) else data
+    if isinstance(items, dict):
+        items = list(items.values())
+    models = []
+    if isinstance(items, list):
+        for item in items:
+            if isinstance(item, str):
+                model_id = item
+            elif isinstance(item, dict):
+                model_id = item.get("id") or item.get("name") or ""
+            else:
+                model_id = ""
+            if str(model_id).strip():
+                models.append(str(model_id).strip())
+    models = sorted(set(models), key=str.lower)
+    if not models:
+        raise AIResponseError("The endpoint returned an empty model list.")
+    return models
 
 
 def _post_json(endpoint: str, payload: dict, api_key: str, opener=None, timeout: int = 90) -> dict:
@@ -496,12 +553,15 @@ def restore_history_entry(entry: dict) -> dict:
 MAX_CANDIDATES = 4
 
 
-def generate_style_candidates(description: str, count: int = 2, *,
+CANDIDATE_COUNT = 3
+
+
+def generate_style_candidates(description: str, count: int = CANDIDATE_COUNT, *,
                               base_job: Job | None = None, base_url: str = "",
                               model: str = "", api_key: str = "",
                               opener=None, timeout: int = 90) -> list[dict]:
-    """Generate several distinct style proposals for one look brief."""
-    count = max(2, min(int(count), MAX_CANDIDATES))
+    """Generate distinct style proposals for one look brief (three by default)."""
+    count = max(CANDIDATE_COUNT, min(int(count), MAX_CANDIDATES))
     original = str(description or "").strip()
     candidates = []
     for index in range(count):

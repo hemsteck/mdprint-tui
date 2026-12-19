@@ -1552,12 +1552,18 @@ class TestQtWorkbench(unittest.TestCase):
         dialog = AIStyleDialog(self.window, self.window.job)
         dialog.description.setPlainText("warm academic handout with serif body")
         job = Job.from_dict(self.window.job.to_dict())
-        generated = {"name": "Warm Academic", "description": "Serif handout",
-                     "rationale": "Warm serif body", "settings": {"content.body_font": "Georgia"},
-                     "warnings": [], "job": job, "model": "test-model"}
-        with patch.object(ai_styles, "generate_style_preset", return_value=generated) as call:
+        generated = [
+            {"name": "Warm Academic", "description": "Serif handout",
+             "rationale": "Warm serif body", "settings": {"content.body_font": "Georgia"},
+             "warnings": [], "job": job, "model": "test-model", "candidate": index}
+            for index in (1, 2, 3)]
+        with patch.object(ai_styles, "generate_style_candidates", return_value=generated) as call, \
+                patch("mdprint.qt_gui.ai_styles.AICandidateDialog") as candidate_class:
+            candidate_class.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            candidate_class.return_value.selected_candidate.return_value = generated[1]
             dialog.generate()
         self.assertEqual(call.call_args.args[0], "warm academic handout with serif body")
+        self.assertEqual(call.call_args.kwargs["count"], 3)
         self.assertTrue(dialog.save_button.isEnabled())
         self.assertIn("Name: Warm Academic", dialog.preview.toPlainText())
         self.assertEqual(dialog.preset_name.text(), "Warm Academic")

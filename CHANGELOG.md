@@ -4,6 +4,15 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **AI always generates three previewed versions**: the AI style dialog's **Generate 3 versions**
+  calls `generate_style_candidates(count=3)` and opens the side-by-side candidate comparison
+  with highlighted differences and a preview pane; the CLI defaults to three candidates.
+- **OpenAI-compatible model fetching and saved providers**: **Fetch models** loads model ids
+  from the configured `/models` endpoint (`ai_styles.list_models`). Providers (name, base URL,
+  model and optional API key) can be saved locally in `ai-providers.json`, selected from the
+  Qt Provider picker, and managed from the CLI (`--provider`, `--save-provider`,
+  `--list-providers`, `--delete-provider`, `--list-models`, `--api-key`). Saved keys are not
+  printed by CLI listings or included in presets, history, jobs or bundles.
 - **GitHub multi-repository import and combine**: select several repositories in the Qt
   import dialog (multi-selection) or give several references to `mdprint github one/a two/b
   --all --build OUT`. `github_import.fetch_repositories()` fetches repositories in order,

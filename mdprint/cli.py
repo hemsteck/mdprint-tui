@@ -548,13 +548,25 @@ def build_parser() -> argparse.ArgumentParser:
                       help="restore generation N from history instead of calling AI")
     p_ai.add_argument("--base-preset", default="", metavar="NAME",
                       help="start from this existing preset instead of the defaults")
+    p_ai.add_argument("--provider", default="", metavar="NAME",
+                      help="use a saved provider profile")
+    p_ai.add_argument("--save-provider", default="", metavar="NAME",
+                      help="save the current endpoint/model/key as a named provider")
+    p_ai.add_argument("--delete-provider", default="", metavar="NAME",
+                      help="delete a saved provider profile and exit")
+    p_ai.add_argument("--list-providers", action="store_true",
+                      help="list saved providers (keys are never printed) and exit")
+    p_ai.add_argument("--list-models", action="store_true",
+                      help="fetch and list model ids from the endpoint and exit")
+    p_ai.add_argument("--api-key", default=None,
+                      help="API key for this call/saving (prefer MDPRINT_AI_API_KEY)")
     p_ai.add_argument("--base-url", default="", help="OpenAI-compatible API base URL")
     p_ai.add_argument("--model", default="", help="model name")
     p_ai.add_argument("--name", default="", help="preset name to save (default: AI suggestion)")
     p_ai.add_argument("--refine", default="", metavar="FEEDBACK",
                       help="after generating, refine the proposal with this feedback")
-    p_ai.add_argument("--candidates", type=int, default=1, metavar="N",
-                      help="generate N (2-4) alternative styles and compare them")
+    p_ai.add_argument("--candidates", type=int, default=3, metavar="N",
+                      help="generate N (3-4) style versions and compare them (default 3)")
     p_ai.add_argument("--pick", type=int, default=1, metavar="N",
                       help="with --candidates, use candidate N (1-based; default 1)")
     p_ai.add_argument("--save", action="store_true", help="save the generated style preset")

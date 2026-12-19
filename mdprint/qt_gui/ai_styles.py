@@ -16,13 +16,12 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
 )
 
-from .. import ai_styles, presets
+from .. import ai_providers, ai_styles, presets
 
 
 class AICandidateDialog(QDialog):
@@ -68,7 +67,7 @@ class AICandidateDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            f"{len(self.candidates)} candidates; highlighted rows differ between them."))
+            f"{len(self.candidates)} versions; highlighted rows differ between them."))
         layout.addWidget(self.table, 1)
         layout.addLayout(pick_row)
         layout.addWidget(self.preview)
@@ -102,20 +101,41 @@ class AIStyleDialog(QDialog):
             "leading, restrained navy accents, compact tables and narrow margins'")
         self.description.setMaximumHeight(90)
         config = ai_styles.ai_config()
+        self.provider = QComboBox()
+        self.provider.setAccessibleName("AI provider")
+        self.provider.currentIndexChanged.connect(self._provider_chosen)
+        self.provider_name = QLineEdit(placeholderText="Provider name")
+        self.provider_name.setClearButtonEnabled(True)
+        self.save_provider_button = QPushButton("Save provider")
+        self.save_provider_button.setToolTip("Save endpoint, model and API key for reuse")
+        self.save_provider_button.clicked.connect(self.save_provider)
+        provider_save_row = QHBoxLayout()
+        provider_save_row.addWidget(self.provider_name, 1)
+        provider_save_row.addWidget(self.save_provider_button)
         self.base_url = QLineEdit(config["base_url"])
         self.base_url.setClearButtonEnabled(True)
-        self.model = QLineEdit(config["model"])
-        self.model.setClearButtonEnabled(True)
+        self.model = QComboBox()
+        self.model.setEditable(True)
+        self.model.setCurrentText(config["model"])
+        self.model.setAccessibleName("AI model")
+        self.fetch_models_button = QPushButton("Fetch models")
+        self.fetch_models_button.setToolTip("Load model names from the configured endpoint")
+        self.fetch_models_button.clicked.connect(self.fetch_models)
+        model_row = QHBoxLayout()
+        model_row.addWidget(self.model, 1)
+        model_row.addWidget(self.fetch_models_button)
         self.api_key = QLineEdit()
         self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key.setPlaceholderText(
             "Using environment key" if config["api_key"] else
             "Optional for local Ollama; or set MDPRINT_AI_API_KEY / OPENAI_API_KEY")
         form = QFormLayout()
+        form.addRow("Provider", self.provider)
         form.addRow("Endpoint", self.base_url)
-        form.addRow("Model", self.model)
+        form.addRow("Model", model_row)
         form.addRow("API key", self.api_key)
-        self.generate_button = QPushButton("Generate style")
+        form.addRow("Save as", provider_save_row)
+        self.generate_button = QPushButton("Generate 3 versions")
         self.generate_button.clicked.connect(self.generate)
         self.preset_name = QLineEdit(placeholderText="Preset name")
         self.preset_name.setClearButtonEnabled(True)
@@ -139,21 +159,12 @@ class AIStyleDialog(QDialog):
         refine_row.addWidget(QLabel("Refine"))
         refine_row.addWidget(self.feedback, 1)
         refine_row.addWidget(self.refine_button)
-        self.alternatives_button = QPushButton("Compare candidates")
-        self.alternatives_button.setToolTip(
-            "Generate several alternative styles and compare them side by side")
-        self.alternatives_button.clicked.connect(self.generate_candidates)
-        self.candidate_count = QSpinBox(minimum=2, maximum=ai_styles.MAX_CANDIDATES, value=2)
-        self.candidate_count.setAccessibleName("Number of candidates")
-        alternative_row = QHBoxLayout()
-        alternative_row.addWidget(self.alternatives_button)
-        alternative_row.addWidget(QLabel("Count"))
-        alternative_row.addWidget(self.candidate_count)
-        alternative_row.addStretch(1)
         self.preview = QPlainTextEdit(readOnly=True)
         self.preview.setPlaceholderText(
-            "Generated settings and rationale appear here before anything is saved.")
-        self.status = QLabel("Describe a look and press Generate style. Nothing is saved yet.")
+            "Three generated versions open in a comparison with preview; "
+            "the chosen one appears here before saving.")
+        self.status = QLabel(
+            "Describe a look and press Generate 3 versions. Nothing is saved yet.")
         self.status.setWordWrap(True)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
@@ -177,10 +188,82 @@ class AIStyleDialog(QDialog):
         layout.addLayout(form)
         layout.addLayout(actions)
         layout.addLayout(refine_row)
-        layout.addLayout(alternative_row)
         layout.addWidget(self.preview, 1)
         layout.addWidget(self.status)
         layout.addWidget(buttons)
+        self._load_providers()
+
+    def _load_providers(self, select=None):
+        self.provider.blockSignals(True)
+        self.provider.clear()
+        self.provider.addItem("Custom / unsaved", "")
+        names = []
+        for item in ai_providers.list_providers():
+            name = item["name"]
+            names.append(name)
+            label = f"{name} (key saved)" if item.get("has_key") else name
+            self.provider.addItem(label, name)
+        active = select or ai_providers.active_provider()
+        if active in names:
+            self.provider.setCurrentIndex(names.index(active) + 1)
+            profile = ai_providers.get_provider(active)
+            if profile:
+                self.provider_name.setText(active)
+                self.base_url.setText(profile.get("base_url", ""))
+                self.model.setCurrentText(profile.get("model", ""))
+                self.api_key.setText(profile.get("api_key", ""))
+        self.provider.blockSignals(False)
+
+    def _provider_chosen(self, *_args):
+        name = self.provider.currentData()
+        if not name:
+            return
+        profile = ai_providers.get_provider(name)
+        if not profile:
+            return
+        self.provider_name.setText(name)
+        self.base_url.setText(profile.get("base_url", ""))
+        self.model.setCurrentText(profile.get("model", ""))
+        self.api_key.setText(profile.get("api_key", ""))
+        self.status.setText(f"Loaded provider “{name}”.")
+
+    def fetch_models(self):
+        self.fetch_models_button.setEnabled(False)
+        self.status.setText("Fetching models from the endpoint…")
+        QApplication.processEvents()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            models = ai_styles.list_models(
+                base_url=self.base_url.text().strip(),
+                model=self.model.currentText().strip(),
+                api_key=self.api_key.text().strip())
+        except (ai_styles.AIUnavailable, ai_styles.AIResponseError, ValueError, OSError) as error:
+            self.status.setText(str(error))
+        else:
+            current = self.model.currentText().strip()
+            self.model.clear()
+            self.model.addItems(models)
+            self.model.setCurrentText(current if current in models else models[0])
+            self.status.setText(
+                f"Fetched {len(models)} model(s) from {self.base_url.text().strip()}; choose one.")
+        finally:
+            QApplication.restoreOverrideCursor()
+            self.fetch_models_button.setEnabled(True)
+
+    def save_provider(self):
+        name = self.provider_name.text().strip() or str(self.provider.currentData() or "")
+        if not name:
+            self.status.setText("Enter a provider name before saving it.")
+            return
+        try:
+            path = ai_providers.save_provider(
+                name, self.base_url.text().strip(), self.model.currentText().strip(),
+                self.api_key.text().strip() or None)
+        except (OSError, ValueError) as error:
+            self.status.setText(f"Could not save provider: {error}")
+            return
+        self._load_providers(select=name)
+        self.status.setText(f"Saved provider “{name}” locally ({path.name}).")
 
     def _preset_chosen(self):
         brief = self.prompt_choice.currentData()
@@ -218,47 +301,14 @@ class AIStyleDialog(QDialog):
             self.status.setText("Describe the look you want in a few words.")
             return
         self.generate_button.setEnabled(False)
-        self.status.setText("Asking the AI endpoint for a style…")
-        QApplication.processEvents()
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            result = ai_styles.generate_style_preset(
-                description, base_job=self.base_job,
-                base_url=self.base_url.text().strip(),
-                model=self.model.text().strip(),
-                api_key=self.api_key.text().strip())
-        except (ai_styles.AIUnavailable, ai_styles.AIResponseError, ValueError, OSError) as error:
-            self.status.setText(str(error))
-        else:
-            self.generated = result
-            self._remember(result)
-            self.preset_name.setText(result.get("name", "AI style"))
-            self.preview.setPlainText(ai_styles.describe_result(result))
-            self.save_button.setEnabled(True)
-            self.refine_button.setEnabled(True)
-            count = len(result.get("settings", {}))
-            self.status.setText(
-                f"Generated {count} settings with {result.get('model', 'the model')}. "
-                "Review them, then name and save the style preset.")
-        finally:
-            QApplication.restoreOverrideCursor()
-            self.generate_button.setEnabled(True)
-
-    def generate_candidates(self):
-        description = self.description.toPlainText().strip()
-        if len(description) < 3:
-            self.status.setText("Describe the look you want in a few words.")
-            return
-        self.generate_button.setEnabled(False)
-        self.alternatives_button.setEnabled(False)
-        self.status.setText("Asking the AI endpoint for style candidates…")
+        self.status.setText("Generating 3 style versions with preview…")
         QApplication.processEvents()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             candidates = ai_styles.generate_style_candidates(
-                description, count=self.candidate_count.value(), base_job=self.base_job,
+                description, count=ai_styles.CANDIDATE_COUNT, base_job=self.base_job,
                 base_url=self.base_url.text().strip(),
-                model=self.model.text().strip(),
+                model=self.model.currentText().strip(),
                 api_key=self.api_key.text().strip())
         except (ai_styles.AIUnavailable, ai_styles.AIResponseError, ValueError, OSError) as error:
             self.status.setText(str(error))
@@ -277,11 +327,10 @@ class AIStyleDialog(QDialog):
                 self.save_button.setEnabled(True)
                 self.refine_button.setEnabled(True)
                 self.status.setText(
-                    "Selected candidate is ready to refine or save as a style preset.")
+                    "Selected version is ready to refine or save as a style preset.")
         finally:
             QApplication.restoreOverrideCursor()
             self.generate_button.setEnabled(True)
-            self.alternatives_button.setEnabled(True)
 
     def refine(self):
         if self.generated is None:
@@ -299,7 +348,7 @@ class AIStyleDialog(QDialog):
             result = ai_styles.refine_style_preset(
                 self.generated, feedback, base_job=self.base_job,
                 base_url=self.base_url.text().strip(),
-                model=self.model.text().strip(),
+                model=self.model.currentText().strip(),
                 api_key=self.api_key.text().strip())
         except (ai_styles.AIUnavailable, ai_styles.AIResponseError, ValueError, OSError) as error:
             self.status.setText(str(error))

@@ -57,6 +57,76 @@ class PromptAndHistoryTest(unittest.TestCase):
                 self.assertEqual(ai.load_history(), [])
 
 
+class ProviderStoreTest(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "ai-providers.json"
+        self._old = os.environ.get("MDPRINT_AI_PROVIDERS")
+        self.addCleanup(self._restore)
+        os.environ["MDPRINT_AI_PROVIDERS"] = str(self.path)
+
+    def _restore(self):
+        if self._old is None:
+            os.environ.pop("MDPRINT_AI_PROVIDERS", None)
+        else:
+            os.environ["MDPRINT_AI_PROVIDERS"] = self._old
+
+    def test_provider_profiles_save_with_key_hide_it_in_lists_and_can_be_deleted(self):
+        from mdprint import ai_providers
+        self.assertEqual(ai_providers.list_providers(), [])
+        ai_providers.save_provider("OpenAI", "https://api.openai.com/v1",
+                                   "gpt-4o-mini", "sk-saved")
+        ai_providers.save_provider("Local", "http://127.0.0.1:11434/v1",
+                                   "llama3.2", "", activate=False)
+        items = ai_providers.list_providers()
+        self.assertEqual([item["name"] for item in items], ["OpenAI", "Local"])
+        self.assertTrue(items[0]["has_key"])
+        self.assertNotIn("api_key", items[0])
+        self.assertNotIn("sk-saved", json.dumps(items))
+        profile = ai_providers.get_provider("OpenAI")
+        self.assertEqual(profile["api_key"], "sk-saved")
+        self.assertEqual(ai_providers.active_provider(), "OpenAI")
+        self.assertEqual(ai_providers.active_config()["model"], "gpt-4o-mini")
+        with patch.dict(os.environ, {"MDPRINT_AI_PROVIDERS": str(self.path)}, clear=True):
+            config = ai.ai_config()
+        self.assertEqual(config["base_url"], "https://api.openai.com/v1")
+        self.assertEqual(config["model"], "gpt-4o-mini")
+        self.assertEqual(config["api_key"], "sk-saved")
+        self.assertTrue(ai_providers.set_active_provider("Local"))
+        self.assertEqual(ai_providers.active_provider(), "Local")
+        self.assertFalse(ai_providers.delete_provider("missing"))
+        self.assertTrue(ai_providers.delete_provider("Local"))
+        self.assertEqual(ai_providers.active_provider(), "")
+        with self.assertRaises(ValueError):
+            ai_providers.save_provider("", "https://x/v1", "m", "k")
+
+    def test_list_models_sorts_ids_and_reports_protocol_errors(self):
+        seen = {}
+
+        def opener(url, payload):
+            seen["url"] = url
+            seen["payload"] = payload
+            return json.dumps({"data": [{"id": "gpt-z"}, {"id": "GPT-a"},
+                                        {"id": "gpt-z"}, {"name": "alt"}]}).encode()
+
+        models = ai.list_models(base_url="https://api.openai.com/v1",
+                                api_key="sk-test", opener=opener)
+        self.assertEqual(seen["url"], "https://api.openai.com/v1/models")
+        self.assertIsNone(seen["payload"])
+        self.assertEqual(models, sorted({"gpt-z", "GPT-a", "alt"}, key=str.lower))
+        with self.assertRaises(ai.AIResponseError):
+            ai.list_models(base_url="https://x/v1", opener=lambda _u, _p: b'{"data": []}')
+        with self.assertRaises(ai.AIResponseError):
+            ai.list_models(base_url="https://x/v1", opener=lambda _u, _p: b"not json")
+        def fail(_url, _payload):
+            raise OSError("refused")
+        with self.assertRaises(ai.AIUnavailable):
+            ai.list_models(base_url="https://x/v1", opener=fail)
+
+
 class AIConfigTest(unittest.TestCase):
     def test_env_configuration_prefers_mdprint_and_falls_back_to_ollama(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -222,26 +292,28 @@ class AIStudioTest(unittest.TestCase):
                     "warnings": [], "job": Job(), "model": "m", "base_url": "u"}
 
         with patch.object(ai, "generate_style_preset", side_effect=fake_generate):
-            candidates = ai.generate_style_candidates("warm handout", count=2)
-        self.assertEqual(len(candidates), 2)
+            candidates = ai.generate_style_candidates("warm handout", count=3)
+        self.assertEqual(len(candidates), 3)
         self.assertEqual(briefs[0], "warm handout")
         self.assertIn("alternative #2", briefs[1])
-        self.assertEqual([c["candidate"] for c in candidates], [1, 2])
-        self.assertEqual([c["request"] for c in candidates], ["warm handout", "warm handout"])
+        self.assertIn("alternative #3", briefs[2])
+        self.assertEqual([c["candidate"] for c in candidates], [1, 2, 3])
+        self.assertEqual([c["request"] for c in candidates], ["warm handout"] * 3)
         rows = ai.comparison_rows(candidates)
         size = next(row for row in rows if row["key"] == "content.body_size_pt")
-        self.assertEqual(size["values"], ["11", "12"])
+        self.assertEqual(size["values"], ["11", "12", "13"])
         self.assertTrue(size["differs"])
         self.assertEqual(size["label"], "Body size (pt)")
         justify = next(row for row in rows if row["key"] == "content.justify")
-        self.assertEqual(justify["values"], ["True", "True"])
+        self.assertEqual(justify["values"], ["True", "True", "True"])
         self.assertFalse(justify["differs"])
         text = ai.describe_candidates(candidates)
         self.assertIn("Candidate 1: Style 1", text)
         self.assertIn("Candidate 2: Style 2", text)
+        self.assertIn("Candidate 3: Style 3", text)
         self.assertIn("* Body size (pt)", text)
 
-    def test_candidate_count_is_clamped_to_two_through_four(self):
+    def test_candidate_count_is_clamped_to_three_through_four(self):
         calls = []
 
         def fake_generate(description, **kwargs):
@@ -250,8 +322,9 @@ class AIStudioTest(unittest.TestCase):
                     "settings": {"content.justify": True}, "warnings": [], "job": Job()}
 
         with patch.object(ai, "generate_style_preset", side_effect=fake_generate):
-            self.assertEqual(len(ai.generate_style_candidates("brief", count=1)), 2)
+            self.assertEqual(len(ai.generate_style_candidates("brief", count=1)), 3)
             self.assertEqual(len(ai.generate_style_candidates("brief", count=9)), 4)
+            self.assertEqual(ai.CANDIDATE_COUNT, 3)
 
     def test_describe_result_lists_labels_and_warnings(self):
         result = {"name": "Warm", "description": "desc", "rationale": "why",
@@ -321,6 +394,36 @@ class AICandidateDialogTest(unittest.TestCase):
                 self.assertTrue(dialog.use_button.isEnabled())
                 self.assertEqual(dialog.selected_result()["name"], "Stored")
                 self.assertIn("Name: Stored", dialog.preview.toPlainText())
+
+    def test_provider_save_and_fetch_models_in_dialog(self):
+        import tempfile
+        from pathlib import Path
+
+        from mdprint.qt_gui.ai_styles import AIStyleDialog
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "providers.json"
+            with patch.dict(os.environ, {"MDPRINT_AI_PROVIDERS": str(path)}):
+                dialog = AIStyleDialog(None, Job())
+                self.addCleanup(dialog.deleteLater)
+                dialog.base_url.setText("https://api.openai.com/v1")
+                dialog.model.setCurrentText("gpt-4o-mini")
+                dialog.api_key.setText("sk-ui-key")
+                dialog.provider_name.setText("My OpenAI")
+                dialog.save_provider()
+                self.assertIn("Saved provider", dialog.status.text())
+                self.assertGreater(dialog.provider.count(), 1)
+                from mdprint import ai_providers
+                saved = ai_providers.get_provider("My OpenAI")
+                self.assertEqual(saved["api_key"], "sk-ui-key")
+                self.assertNotIn("sk-ui-key", dialog.provider.currentText())
+                with patch.object(ai, "list_models",
+                                  return_value=["gpt-4o", "gpt-4o-mini"]):
+                    dialog.fetch_models()
+                self.assertEqual([dialog.model.itemText(i)
+                                  for i in range(dialog.model.count())],
+                                 ["gpt-4o", "gpt-4o-mini"])
+                self.assertEqual(dialog.model.currentText(), "gpt-4o-mini")
+                self.assertIn("Fetched 2 model", dialog.status.text())
 
     def test_candidate_dialog_highlights_differences_and_picks_second(self):
         from mdprint.qt_gui.ai_styles import AICandidateDialog

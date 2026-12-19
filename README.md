@@ -58,16 +58,20 @@ for layout, missing desktop controls, and print verification.
    plain-language description into a previewed style preset. It calls an OpenAI-compatible
    chat endpoint; configure it with `MDPRINT_AI_API_KEY`, `MDPRINT_AI_BASE_URL` and
    `MDPRINT_AI_MODEL` (or `OPENAI_*`), or use a local Ollama server at
-   `http://127.0.0.1:11434/v1`. Review the generated settings and name, then save the preset.
-   After generating, add follow-up feedback and press **Refine style** to revise the
-   proposal before saving, or press **Compare candidates** to generate 2–4 alternatives
-   and pick one from a side-by-side table with differences highlighted. Choose a built-in
-   **Prompt preset** to fill the brief, or open **History…** to reuse a previous generation
-   (history keeps the last 20 and never stores API keys). The same integrations are available
+   `http://127.0.0.1:11434/v1`. **Generate 3 versions** always produces three alternatives
+   and opens them in a side-by-side comparison with differences highlighted and a preview
+   of the selected version; choose one, then save the preset. Press **Fetch models** to load
+   model names from the endpoint's `/models` list, and save endpoint, model and API key as a
+   named provider with **Save provider** (stored locally in `ai-providers.json`, never
+   printed or copied into presets/history/bundles). After generating, add follow-up feedback
+   and press **Refine style** to revise the chosen proposal. Choose a built-in **Prompt
+   preset** to fill the brief, or open **History…** to reuse a previous generation (history
+   keeps the last 20 and never stores API keys). The same integrations are available
    from the CLI: `mdprint github owner/repo --all --build OUT` (or several repositories:
    `mdprint github one/a two/b --all --build OUT`; also `--search QUERY`, or `--branches`
-   to list branches) and `mdprint ai-style "warm academic handout" --candidates 2
-   --pick 2 --save` (also `--list-prompts`, `--prompt-preset NAME`, `--history`, `--restore N`).
+   to list branches) and `mdprint ai-style "warm academic handout" --pick 2 --save`
+   (also `--list-prompts`, `--prompt-preset NAME`, `--history`, `--restore N`,
+   `--provider NAME`, `--save-provider NAME`, `--list-providers`, `--list-models`).
 2. **Choose Imposition and Style independently.** Search across settings and expand
    **Show all settings** for more controls. Right-click a setting for its effective
    value and source. Dimensions such as `3mm` or `0.3cm` are accepted. Invalid values

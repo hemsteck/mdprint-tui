@@ -798,9 +798,26 @@ def cmd_github(args) -> int:
 
 
 def cmd_ai_style(args) -> int:
-    """Ask the configured AI endpoint for a style preset; preview or save it."""
-    from . import ai_styles, presets
+    """Ask the configured AI endpoint for style presets; preview or save one."""
+    from . import ai_providers, ai_styles, presets
 
+    if getattr(args, "list_providers", False):
+        items = ai_providers.list_providers()
+        if args.json:
+            print(json.dumps(items, indent=2, ensure_ascii=False))
+        elif not items:
+            print("No saved AI providers yet.")
+        else:
+            for item in items:
+                status = "API key saved" if item.get("has_key") else "no key saved"
+                print(f"  {item['name']} · {item['base_url']} · {item['model']} · {status}")
+        return 0
+    if getattr(args, "delete_provider", ""):
+        if ai_providers.delete_provider(args.delete_provider):
+            print(f"Deleted provider: {args.delete_provider}")
+            return 0
+        print(f"Unknown provider: {args.delete_provider}", file=sys.stderr)
+        return 2
     if getattr(args, "list_prompts", False):
         presets_list = ai_styles.prompt_presets()
         if args.json:
@@ -826,6 +843,49 @@ def cmd_ai_style(args) -> int:
                     print(f"     {request}")
         return 0
     description = " ".join(args.description).strip()
+    provider_base_url = ""
+    provider_model = ""
+    provider_api_key = ""
+    if getattr(args, "provider", ""):
+        profile = ai_providers.get_provider(args.provider)
+        if profile is None:
+            print(f"Unknown provider: {args.provider}", file=sys.stderr)
+            return 2
+        provider_base_url = profile.get("base_url", "")
+        provider_model = profile.get("model", "")
+        provider_api_key = profile.get("api_key", "")
+    base_url = args.base_url or provider_base_url
+    model = args.model or provider_model
+    api_key = args.api_key if getattr(args, "api_key", None) is not None else provider_api_key
+    if getattr(args, "save_provider", ""):
+        config = ai_styles.ai_config(base_url=base_url, model=model, api_key=api_key)
+        try:
+            path = ai_providers.save_provider(
+                args.save_provider, config["base_url"], config["model"], config["api_key"])
+        except (OSError, ValueError) as error:
+            print(f"Could not save provider: {error}", file=sys.stderr)
+            return 2
+        if not args.json:
+            print(f"Saved provider: {args.save_provider} ({path})")
+        if (not description and not getattr(args, "restore", 0)
+                and not getattr(args, "list_models", False)):
+            if args.json:
+                print(json.dumps({"saved_provider": args.save_provider,
+                                  "base_url": config["base_url"],
+                                  "model": config["model"]}, indent=2))
+            return 0
+    if getattr(args, "list_models", False):
+        try:
+            models = ai_styles.list_models(base_url=base_url, model=model, api_key=api_key)
+        except (ai_styles.AIUnavailable, ai_styles.AIResponseError, ValueError, OSError) as error:
+            print(f"Could not fetch models: {error}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(models, indent=2, ensure_ascii=False))
+        else:
+            for number, name in enumerate(models, start=1):
+                print(f"  {number}. {name}")
+        return 0
     base_job = None
     if args.base_preset:
         try:
@@ -839,8 +899,9 @@ def cmd_ai_style(args) -> int:
             print(f"Unknown prompt preset: {args.prompt_preset}", file=sys.stderr)
             return 2
         description = preset["description"]
-    candidates_count = max(1, min(int(getattr(args, "candidates", 1) or 1),
-                                  ai_styles.MAX_CANDIDATES))
+    candidates_count = max(ai_styles.CANDIDATE_COUNT,
+                           min(int(getattr(args, "candidates", 3) or 3),
+                               ai_styles.MAX_CANDIDATES))
     candidates = []
     try:
         if getattr(args, "restore", 0):
@@ -851,10 +912,14 @@ def cmd_ai_style(args) -> int:
                       f"(1-{len(entries)}).", file=sys.stderr)
                 return 2
             result = ai_styles.restore_history_entry(entries[restore_index - 1])
-        elif candidates_count > 1:
+        else:
+            if not description:
+                print("Describe the look you want, or use --prompt-preset/--restore.",
+                      file=sys.stderr)
+                return 2
             candidates = ai_styles.generate_style_candidates(
                 description, count=candidates_count, base_job=base_job,
-                base_url=args.base_url, model=args.model)
+                base_url=base_url, model=model, api_key=api_key)
             pick = int(getattr(args, "pick", 1) or 1)
             if not 1 <= pick <= len(candidates):
                 print(f"Candidate {pick} is out of range (1-{len(candidates)}).",
@@ -864,17 +929,10 @@ def cmd_ai_style(args) -> int:
                 print(ai_styles.describe_candidates(candidates))
                 print()
             result = candidates[pick - 1]
-        else:
-            if not description:
-                print("Describe the look you want, or use --prompt-preset/--restore.",
-                      file=sys.stderr)
-                return 2
-            result = ai_styles.generate_style_preset(
-                description, base_job=base_job, base_url=args.base_url, model=args.model)
         if getattr(args, "refine", ""):
             result = ai_styles.refine_style_preset(
                 result, args.refine, base_job=base_job,
-                base_url=args.base_url, model=args.model)
+                base_url=base_url, model=model, api_key=api_key)
         if not getattr(args, "restore", 0):
             try:
                 ai_styles.record_history(result)
@@ -902,7 +960,7 @@ def cmd_ai_style(args) -> int:
         payload = {key: value for key, value in result.items() if key != "job"}
         payload["saved_name"] = saved_name
         payload["saved_path"] = saved_path
-        if len(candidates) > 1:
+        if candidates:
             payload["candidates"] = [
                 {key: item.get(key) for key in ("candidate", "name", "description", "settings")}
                 for item in candidates]

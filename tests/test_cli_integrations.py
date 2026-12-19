@@ -136,9 +136,11 @@ class CliAIStyleTest(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self._old = os.environ.get("MDPRINT_PRESETS")
         self._old_history = os.environ.get("MDPRINT_AI_HISTORY")
+        self._old_providers = os.environ.get("MDPRINT_AI_PROVIDERS")
         self.addCleanup(self._restore)
         os.environ["MDPRINT_PRESETS"] = str(Path(self._tmp.name) / "presets.json")
         os.environ["MDPRINT_AI_HISTORY"] = str(Path(self._tmp.name) / "ai-history.json")
+        os.environ["MDPRINT_AI_PROVIDERS"] = str(Path(self._tmp.name) / "ai-providers.json")
 
     def _restore(self):
         if self._old is None:
@@ -149,6 +151,10 @@ class CliAIStyleTest(unittest.TestCase):
             os.environ.pop("MDPRINT_AI_HISTORY", None)
         else:
             os.environ["MDPRINT_AI_HISTORY"] = self._old_history
+        if self._old_providers is None:
+            os.environ.pop("MDPRINT_AI_PROVIDERS", None)
+        else:
+            os.environ["MDPRINT_AI_PROVIDERS"] = self._old_providers
 
     def _result(self):
         return {"name": "Warm Handout", "description": "Warm academic handout",
@@ -167,7 +173,7 @@ class CliAIStyleTest(unittest.TestCase):
         with patch.object(ai_styles, "generate_style_preset", side_effect=fake_generate):
             code, out = run_cli("ai-style", "warm", "academic", "handout")
             self.assertEqual(code, 0)
-            self.assertEqual(calls[-1][0], "warm academic handout")
+            self.assertEqual(calls[0][0], "warm academic handout")
             self.assertIn("Name: Warm Handout", out)
             self.assertIn("Nothing saved yet", out)
             self.assertNotIn("Warm Handout", presets.all_presets())
@@ -202,9 +208,14 @@ class CliAIStyleTest(unittest.TestCase):
 
         with patch.object(ai_styles, "generate_style_preset", side_effect=fake_generate), \
                 patch.object(ai_styles, "refine_style_preset", side_effect=fake_refine):
-            code, out = run_cli("ai-style", "warm handout", "--refine", "more contrast")
+                code, out = run_cli("ai-style", "warm handout", "--refine", "more contrast")
         self.assertEqual(code, 0)
-        self.assertEqual(calls, [("generate", "warm handout"), ("refine", "more contrast")])
+        self.assertEqual([kind for kind, _text in calls],
+                         ["generate", "generate", "generate", "refine"])
+        self.assertEqual(calls[0], ("generate", "warm handout"))
+        self.assertEqual(calls[-1], ("refine", "more contrast"))
+        self.assertIn("Candidate 1:", out)
+        self.assertIn("Candidate 3:", out)
         self.assertIn("Name: Refined Handout", out)
         self.assertIn("Refinement 1: more contrast", out)
 
@@ -245,7 +256,7 @@ class CliAIStyleTest(unittest.TestCase):
             self.assertIn("warm-academic", out)
             code, out = run_cli("ai-style", "--prompt-preset", "warm-academic")
             self.assertEqual(code, 0)
-            self.assertEqual(calls[-1], preset["description"])
+            self.assertEqual(calls[0], preset["description"])
             code, out = run_cli("ai-style", "--prompt-preset", "missing")
             self.assertEqual(code, 2)
             self.assertIn("Unknown prompt preset", out)
@@ -264,6 +275,44 @@ class CliAIStyleTest(unittest.TestCase):
                                 "Restored Style")
             self.assertEqual(code, 0)
             self.assertIn("Saved style preset: Restored Style", out)
+
+    def test_provider_save_list_fetch_models_and_delete(self):
+        from mdprint import ai_providers
+        code, out = run_cli("ai-style", "--save-provider", "OpenAI",
+                            "--base-url", "https://api.openai.com/v1",
+                            "--model", "gpt-4o-mini", "--api-key", "sk-secret")
+        self.assertEqual(code, 0)
+        self.assertIn("Saved provider: OpenAI", out)
+        self.assertNotIn("sk-secret", out)
+        saved = ai_providers.get_provider("OpenAI")
+        self.assertEqual(saved["api_key"], "sk-secret")
+        self.assertEqual(saved["model"], "gpt-4o-mini")
+        code, out = run_cli("ai-style", "--list-providers")
+        self.assertEqual(code, 0)
+        self.assertIn("OpenAI", out)
+        self.assertIn("API key saved", out)
+        self.assertNotIn("sk-secret", out)
+        seen = []
+
+        def fake_models(**kwargs):
+            seen.append(kwargs)
+            return ["gpt-4o-mini", "gpt-4o"]
+
+        with patch.object(ai_styles, "list_models", side_effect=fake_models):
+            code, out = run_cli("ai-style", "--provider", "OpenAI", "--list-models")
+            self.assertEqual(code, 0)
+            self.assertIn("1. gpt-4o-mini", out)
+            self.assertEqual(seen[-1]["api_key"], "sk-secret")
+            code, out = run_cli("ai-style", "--provider", "OpenAI", "--list-models", "--json")
+            self.assertEqual(code, 0)
+            self.assertIn('"gpt-4o"', out)
+        code, out = run_cli("ai-style", "--provider", "missing")
+        self.assertEqual(code, 2)
+        self.assertIn("Unknown provider", out)
+        code, out = run_cli("ai-style", "--delete-provider", "OpenAI")
+        self.assertEqual(code, 0)
+        self.assertIn("Deleted provider: OpenAI", out)
+        self.assertIsNone(ai_providers.get_provider("OpenAI"))
 
     def test_json_and_errors(self):
         with patch.object(ai_styles, "generate_style_preset",
