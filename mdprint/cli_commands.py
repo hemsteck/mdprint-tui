@@ -748,6 +748,28 @@ def cmd_github(args) -> int:
           + (f", {len(fetched['assets'])} image(s)" if fetched.get("assets") else ""))
     for path in fetched.get("files", []):
         print(f"  {path}")
+    if getattr(args, "build", ""):
+        from . import pipeline, presets
+        from .styles import get_style
+
+        job = presets.default_job()
+        github_import.add_to_job(job, fetched)
+        job.output_dir = str(Path(args.build).expanduser())
+        if getattr(args, "style", ""):
+            job.css.style_id = args.style
+            job.style_id = args.style
+        style = get_style(job.css.style_id or job.style_id,
+                          job.css.style_dir or None)
+        results = pipeline.build_job(job, style=style)
+        failed = [result for result in results if not result.print_pdf]
+        for result in results:
+            if result.print_pdf:
+                print("\n" + f"{Path(result.source).name}: {result.summary()}")
+            else:
+                reason = "; ".join(str(item) for item in result.warnings if item) or "build failed"
+                print("\n" + f"{Path(result.source).name}: FAILED — {reason}",
+                      file=sys.stderr)
+        return 1 if failed else 0
     return 0
 
 

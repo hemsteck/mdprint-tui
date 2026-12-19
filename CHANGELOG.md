@@ -4,6 +4,9 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **GitHub CLI one-step combined build**: `mdprint github owner/repo --all --build OUTDIR`
+  (optionally `--style ID`) adds the fetched Markdown files to one combined job and builds a
+  single PDF into `OUTDIR`, matching the Qt import dialog's automatic combining.
 - **GitHub branch picker**: `github_import.list_branches()` loads branch names; the Qt
   import dialog adds a **Choose…** button beside Branch that fills a menu of branches, and
   CLI `mdprint github owner/repo --branches [--json]` lists them.

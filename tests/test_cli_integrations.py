@@ -55,6 +55,36 @@ class CliGithubTest(unittest.TestCase):
             self.assertEqual(calls[-1][2]["branch"], "dev")
             self.assertEqual(calls[-1][2]["subdir"], "docs")
 
+    def test_build_flag_combines_fetched_markdown_and_builds_into_outdir(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch as mock_patch
+
+        from mdprint import pipeline
+        with tempfile.TemporaryDirectory() as tmp:
+            first = Path(tmp) / "fetched" / "README.md"
+            second = Path(tmp) / "fetched" / "docs" / "b.md"
+            fetched = {"owner": "o", "repo": "r", "branch": "main", "commit": "abc12345",
+                       "root": str(first.parent), "files": [str(first), str(second)],
+                       "assets": [], "paths": ["README.md", "docs/b.md"]}
+            seen = {}
+
+            def fake_build(job, style=None):
+                seen["job"] = job
+                seen["style"] = style
+                result = SimpleNamespace(source=str(first), print_pdf=str(Path(tmp) / "out.pdf"),
+                                         warnings=[], summary=lambda: "2 pages")
+                return [result]
+
+            with patch.object(github_import, "fetch_repository", return_value=fetched),                     mock_patch.object(pipeline, "build_job", side_effect=fake_build):
+                code, out = run_cli("github", "owner/repo", "--all", "--build", tmp,
+                                    "--style", "01-ieee-compact")
+            self.assertEqual(code, 0)
+            self.assertTrue(seen["job"].combine)
+            self.assertEqual(seen["job"].inputs, [str(first), str(second)])
+            self.assertEqual(seen["job"].output_dir, tmp)
+            self.assertEqual(seen["job"].css.style_id, "01-ieee-compact")
+            self.assertIn("2 pages", out)
+
     def test_errors_and_missing_argument_return_two(self):
         code, out = run_cli("github")
         self.assertEqual(code, 2)

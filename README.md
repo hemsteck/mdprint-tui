@@ -60,7 +60,7 @@ for layout, missing desktop controls, and print verification.
    `http://127.0.0.1:11434/v1`. Review the generated settings and name, then save the preset.
    After generating, add follow-up feedback and press **Refine style** to revise the
    proposal before saving. The same integrations are available from the CLI:
-   `mdprint github owner/repo --all` (or `--search QUERY`, or `--branches` to list branches) and
+   `mdprint github owner/repo --all --build OUT` (or `--search QUERY`, or `--branches` to list branches) and
    `mdprint ai-style "warm academic handout" --refine "warmer accents" --save`.
 2. **Choose Imposition and Style independently.** Search across settings and expand
    **Show all settings** for more controls. Right-click a setting for its effective
