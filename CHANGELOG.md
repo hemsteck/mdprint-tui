@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Ranked gap fixes**: the reading-proof **Gaps** view now lists ranked empty bands by
+  wasted area (mm²) with page/column, a classified cause (keep rule, hard break, oversized
+  block, short continuation/balance, empty column), explanation and suggestion. Selecting
+  a gap shows the detail and jumps to its page. New module: `mdprint/gaps.py`.
 - **Baseline grid**: new **Baseline grid (mm)** layout setting (`content.baseline_grid_mm`,
   0 = off) snaps body line height to whole grid multiples and rounds paragraph and block
   gaps to whole grid steps.

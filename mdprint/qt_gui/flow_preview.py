@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QHBoxLayout,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import gaps
 from ..source_map import TableCell
 from ..units import PT_PER_MM
 
@@ -243,6 +246,13 @@ class FlowPreview(QDialog):
         self.canvas = FlowCanvas()
         scroll = QScrollArea(widgetResizable=True)
         scroll.setWidget(self.canvas)
+        self.gap_list = QListWidget()
+        self.gap_list.setAccessibleName("Ranked gap fixes")
+        self.gap_list.setMaximumWidth(310)
+        self.gap_list.hide()
+        self.gap_list.itemClicked.connect(self._gap_clicked)
+        self.gap_findings = []
+        self._gaps_ready = False
         self.page = QSpinBox(minimum=1, maximum=len(pdf), value=min(max(1, page + 1), len(pdf)))
         self.mode = QComboBox()
         self.mode.addItems(list(MODES))
@@ -271,7 +281,10 @@ class FlowPreview(QDialog):
         layout = QVBoxLayout(self)
         layout.addLayout(controls)
         layout.addWidget(self.status)
-        layout.addWidget(scroll, 1)
+        body = QHBoxLayout()
+        body.addWidget(scroll, 1)
+        body.addWidget(self.gap_list)
+        layout.addLayout(body, 1)
         layout.addWidget(self.details)
         layout.addWidget(close)
         self.page.valueChanged.connect(self._load_page)
@@ -307,9 +320,42 @@ class FlowPreview(QDialog):
         except (OSError, UnicodeError) as error:
             self.status.setText(f"Could not open the table source · {error}")
 
+    def _populate_gaps(self):
+        if self._gaps_ready:
+            return
+        self._gaps_ready = True
+        self.gap_findings = gaps.analyze_pdf(self.pdf, self.geometry)
+        self.gap_list.clear()
+        if not self.gap_findings:
+            item = QListWidgetItem("No empty bands of 14 pt or more were detected in the column grid.")
+            item.setData(Qt.ItemDataRole.UserRole, -1)
+            self.gap_list.addItem(item)
+            return
+        for index, finding in enumerate(self.gap_findings):
+            item = QListWidgetItem(f"{index + 1}. {finding.summary()}\n   {finding.suggestion}")
+            item.setData(Qt.ItemDataRole.UserRole, index)
+            self.gap_list.addItem(item)
+
+    def _gap_clicked(self, item):
+        index = item.data(Qt.ItemDataRole.UserRole)
+        if index is None or index < 0 or index >= len(self.gap_findings):
+            return
+        finding = self.gap_findings[index]
+        self.details.setText(finding.detail())
+        self.details.setVisible(True)
+        if self.page.value() != finding.page:
+            self.page.setValue(finding.page)
+
     def _update_mode(self):
         mode = self.canvas.mode = self.mode.currentText()
         text = MODES[mode]
+        self.gap_list.setVisible(mode == "Gaps")
+        if mode == "Gaps":
+            self._populate_gaps()
+            if self.gap_findings:
+                text += f" {len(self.gap_findings)} ranked gap(s) by wasted area; select one."
+            else:
+                text += " No usable empty bands were detected."
         if mode in {"Columns", "Gaps"} and not self.canvas.columns:
             text = "Column geometry is unavailable for this proof page. Text block and order views are available."
         elif mode in {"Text blocks", "PDF text order"} and not self.canvas.blocks:
