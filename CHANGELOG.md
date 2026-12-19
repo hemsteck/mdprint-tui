@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **One-click gap-fix candidates in the flow preview**: selecting a ranked Gaps finding now
+  shows **Try a fix** buttons relevant to its cause (split tables/rows, relax keeps, stop
+  balancing columns, widen/shrink tables, wrap code, avoid forced chapter breaks). Each
+  button applies the setting to the job, refreshes controls, rebuilds the proof, and reports
+  the previous gap area; already-matching settings are omitted. Core logic lives in
+  `mdprint/gaptrials.py`.
 - **AI prompt presets and generation history**: six built-in prompt presets fill the look
   brief from a chooser in the AI style dialog; a **History…** gallery reopens previous
   generations for refinement or saving. Generations are stored in a bounded 20-entry JSON

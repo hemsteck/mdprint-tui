@@ -686,7 +686,8 @@ class MainWindow(FileActionsMixin, QMainWindow):
                       and item.result.table_hits and item.files_current() else None)
             with open_pdf(pane.path) as pdf:
                 options = {"table_hits": mapped.result.table_hits, "sources_current": mapped.files_current} if mapped else {}
-                dialog = FlowPreview(self, pdf, self.reader_geometry, pane.nav.currentPage(), mode, **options)
+                dialog = FlowPreview(self, pdf, self.reader_geometry, pane.nav.currentPage(), mode,
+                                     job=self.job, apply_fix=self.apply_gap_fix, **options)
                 if mode == "Inspect element":
                     if source:
                         dialog.add_inspector_action("Open Markdown", lambda: QDesktopServices.openUrl(
@@ -721,6 +722,20 @@ class MainWindow(FileActionsMixin, QMainWindow):
                     dialog.deleteLater()
         except (OSError, ValueError, RuntimeError) as error:
             self._report(f"Could not inspect text flow · {error}")
+
+    def apply_gap_fix(self, fix, finding):
+        """Apply one candidate gap fix to the job, bind the controls and refresh."""
+        if self.settings.errors:
+            return "Fix the invalid settings before applying a gap fix."
+        try:
+            updated = fix.apply(self.job)
+        except (KeyError, ValueError) as error:
+            return f"Could not apply gap fix: {error}"
+        self.settings.bind_job(updated)
+        self._report(f"Applied gap fix · {fix.label} · {fix.change_text()} "
+                     f"(gap was {finding.area_mm2:.1f} mm² on page {finding.page})")
+        self.refresh()
+        return f"Applied {fix.label} · {fix.change_text()}"
 
     def compare_density(self):
         if not self.density.isEnabled() or self.settings.errors:

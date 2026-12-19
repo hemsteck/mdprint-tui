@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import gaps
+from .. import gaps, gaptrials
 from ..source_map import TableCell
 from ..units import PT_PER_MM
 
@@ -234,7 +234,8 @@ class FlowCanvas(QWidget):
 
 
 class FlowPreview(QDialog):
-    def __init__(self, parent, pdf, geometry, page=0, mode="Columns", *, table_hits=(), sources_current=None):
+    def __init__(self, parent, pdf, geometry, page=0, mode="Columns", *, table_hits=(),
+                 sources_current=None, job=None, apply_fix=None):
         super().__init__(parent)
         self.setWindowTitle("Text flow")
         self.resize(930, 780)
@@ -243,6 +244,12 @@ class FlowPreview(QDialog):
         for hit in table_hits:
             self.table_hits.setdefault(hit.page, []).append(hit)
         self.sources_current = sources_current
+        self.job = job
+        self.apply_fix = apply_fix
+        self.fix_bar = QWidget()
+        self.fix_layout = QHBoxLayout(self.fix_bar)
+        self.fix_layout.setContentsMargins(0, 0, 0, 0)
+        self.fix_bar.hide()
         self.canvas = FlowCanvas()
         scroll = QScrollArea(widgetResizable=True)
         scroll.setWidget(self.canvas)
@@ -286,6 +293,7 @@ class FlowPreview(QDialog):
         body.addWidget(self.gap_list)
         layout.addLayout(body, 1)
         layout.addWidget(self.details)
+        layout.addWidget(self.fix_bar)
         layout.addWidget(close)
         self.page.valueChanged.connect(self._load_page)
         self.mode.currentTextChanged.connect(self._update_mode)
@@ -336,20 +344,62 @@ class FlowPreview(QDialog):
             item.setData(Qt.ItemDataRole.UserRole, index)
             self.gap_list.addItem(item)
 
+    def _clear_fix_buttons(self):
+        while self.fix_layout.count():
+            item = self.fix_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self.fix_bar.hide()
+
     def _gap_clicked(self, item):
         index = item.data(Qt.ItemDataRole.UserRole)
         if index is None or index < 0 or index >= len(self.gap_findings):
+            self._clear_fix_buttons()
             return
         finding = self.gap_findings[index]
         self.details.setText(finding.detail())
         self.details.setVisible(True)
         if self.page.value() != finding.page:
             self.page.setValue(finding.page)
+        self._show_fix_buttons(finding)
+
+    def _show_fix_buttons(self, finding):
+        self._clear_fix_buttons()
+        if self.job is None or self.apply_fix is None:
+            return
+        fixes = gaptrials.candidate_fixes(finding, self.job)
+        if not fixes:
+            return
+        self.fix_layout.addWidget(QLabel("Try a fix:"))
+        for fix in fixes:
+            button = QPushButton(fix.label)
+            button.setToolTip(gaptrials.describe_gap_fix(finding, fix))
+            button.clicked.connect(
+                lambda _checked=False, chosen=fix: self._apply_gap_fix(chosen, finding))
+            self.fix_layout.addWidget(button)
+        self.fix_layout.addStretch(1)
+        self.fix_bar.show()
+
+    def _apply_gap_fix(self, fix, finding):
+        if self.apply_fix is None:
+            self.status.setText("Applying a fix needs the main window.")
+            return
+        try:
+            message = self.apply_fix(fix, finding)
+        except (KeyError, ValueError, OSError) as error:
+            self.status.setText(f"Could not apply the gap fix · {error}")
+            return
+        if message:
+            self.status.setText(str(message))
+            self.accept()
 
     def _update_mode(self):
         mode = self.canvas.mode = self.mode.currentText()
         text = MODES[mode]
         self.gap_list.setVisible(mode == "Gaps")
+        if mode != "Gaps":
+            self._clear_fix_buttons()
         if mode == "Gaps":
             self._populate_gaps()
             if self.gap_findings:
