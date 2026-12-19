@@ -4,6 +4,9 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Baseline grid**: new **Baseline grid (mm)** layout setting (`content.baseline_grid_mm`,
+  0 = off) snaps body line height to whole grid multiples and rounds paragraph and block
+  gaps to whole grid steps.
 - **Layout trace explanations**: Vivliostyle block layout decisions in `stats.block_layouts`
   (and CLI `--json`) now include a label, measured width/height, short-table flag, panel
   count, placement kind, source (annotation/job/automatic), accepted constraints and a

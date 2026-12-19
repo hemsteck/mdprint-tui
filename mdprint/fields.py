@@ -358,6 +358,9 @@ FIELDS: tuple[Field, ...] = (
     _slider("content.orphans", "Orphans (min lines kept)", "Paragraphs", 1, 5, 1, 3,
             "fewest lines a paragraph may carry onto a fresh page", var="--mdp-orphans",
             integral=True),
+    _slider("content.baseline_grid_mm", "Baseline grid (mm)", "Layout", 0, 12, 0.1, 0.0,
+            "0 = off. Snaps body line height to whole multiples of this grid (one to many "
+            "baselines) and rounds paragraph and block gaps to whole grid steps"),
     _slider("content.block_gap_mm", "Block spacing (mm)", "Paragraphs", 0, 6, 0.02, 0.3,
             "space above and below a block (table, code, quote, figure) — empty = the "
             "style's value", var="--mdp-block-gap"),

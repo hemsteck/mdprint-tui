@@ -78,5 +78,39 @@ class ChapterDividerTest(unittest.TestCase):
                          "Chapter divider pages")
 
 
+class BaselineGridTest(unittest.TestCase):
+    def test_baseline_grid_snaps_leading_and_gaps_to_whole_steps(self):
+        from mdprint import cssbuild, geometry, presets
+        from mdprint.styles import get_style
+        from mdprint.units import PT_PER_MM, parse_mm
+
+        job = presets.default_job()
+        job.content.body_size_pt = 10
+        job.content.baseline_grid_mm = 0
+        style = get_style(job.effective_style_id())
+        geom = geometry.resolve(job, style)
+        plain = cssbuild.override_vars(job, style, geom)
+        self.assertNotIn("--mdp-leading", plain)
+        job.content.baseline_grid_mm = 5.0
+        grid = cssbuild.override_vars(job, style, geom)
+        grid_pt = 5.0 * PT_PER_MM
+        leading_pt = float(grid["--mdp-leading"]) * 10
+        self.assertAlmostEqual(leading_pt / grid_pt, round(leading_pt / grid_pt), places=4)
+        self.assertGreaterEqual(leading_pt + 1e-6, 10 * 1.13)
+        self.assertAlmostEqual(parse_mm(grid["--mdp-para-gap"]) / 5.0,
+                               round(parse_mm(grid["--mdp-para-gap"]) / 5.0), places=4)
+        self.assertGreater(parse_mm(grid["--mdp-para-gap"]), 0)
+        self.assertAlmostEqual(parse_mm(grid["--mdp-block-gap"]) / 5.0,
+                               round(parse_mm(grid["--mdp-block-gap"]) / 5.0), places=4)
+
+    def test_baseline_grid_is_a_layout_setting(self):
+        job = Job()
+        self.assertEqual(job.content.baseline_grid_mm, 0.0)
+        fields.set_value(job, "content.baseline_grid_mm", 4.5)
+        self.assertEqual(job.content.baseline_grid_mm, 4.5)
+        self.assertEqual(fields.FIELDS_BY_KEY["content.baseline_grid_mm"].label,
+                         "Baseline grid (mm)")
+
+
 if __name__ == "__main__":
     unittest.main()

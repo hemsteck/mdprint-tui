@@ -10,13 +10,14 @@ Resolution order (later wins, no !important needed):
 """
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
 from .geometry import Geometry
 from .spec import Job
 from .styles import Style, base_css_text, base_vars, strip_at_page
-from .units import css_len, css_relative
+from .units import PT_PER_MM, css_len, css_relative, parse_mm
 
 FONT_EXT = (".ttf", ".otf", ".woff2", ".woff")
 
@@ -527,6 +528,26 @@ def override_vars(job: Job, style: Style, geom: Geometry, *, include_raw: bool =
         out["--mdp-table-row-break"] = "auto"
 
     # ---- raw user variables win over everything derived above
+    # A baseline grid snaps body leading to whole grid lines and rounds the main
+    # vertical gaps to the same grid.  Zero leaves every value untouched.
+    grid_mm = float(getattr(c, "baseline_grid_mm", 0) or 0)
+    if grid_mm > 0:
+        grid_pt = grid_mm * PT_PER_MM
+        factor = out.get("--mdp-leading") or val("--mdp-leading", "1.13")
+        try:
+            factor = float(factor)
+        except (TypeError, ValueError):
+            factor = 1.13
+        lines = max(1, math.ceil(body_pt * factor / grid_pt - 1e-9))
+        out["--mdp-leading"] = _fmt(lines * grid_pt / body_pt)
+        for name, fallback in (("--mdp-para-gap", "0.8mm"), ("--mdp-block-gap", "0.9mm")):
+            raw = out.get(name) or val(name, fallback)
+            try:
+                gap_mm = float(parse_mm(str(raw)))
+            except (ValueError, TypeError):
+                continue
+            steps = max(0 if gap_mm <= 0 else 1, round(gap_mm / grid_mm))
+            out[name] = f"{_fmt(steps * grid_mm)}mm"
     if include_raw:
         for variables in (c.variables, job.css.variables):
             out.update((custom_property_name(key), str(value))
