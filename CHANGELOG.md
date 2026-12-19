@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Layout trace explanations**: Vivliostyle block layout decisions in `stats.block_layouts`
+  (and CLI `--json`) now include a label, measured width/height, short-table flag, panel
+  count, placement kind, source (annotation/job/automatic), accepted constraints and a
+  human-readable reason for each wide/controlled block.
 - **Static media attachment cards**: new **Audio/video attachment style** setting
   (`content.media_treatment`: link / card / hide) renders Obsidian audio, video and file
   embeds as readable link, a shaded `.mdp-media` card with type badge, file size and

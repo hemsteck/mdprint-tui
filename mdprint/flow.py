@@ -170,6 +170,13 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
     blocks = Blocks()
     decisions = []
 
+    def note_placement(key, placement, columns=None):
+        for decision in decisions:
+            if decision["key"] == key:
+                decision["placement"] = placement
+                if columns is not None:
+                    decision["placement_columns"] = columns
+
     def prepare(children):
         prepared = []
         plans = {}
@@ -241,9 +248,30 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                     plans[id(panel)] = span, height, short
                     prepared.append(panel)
                     if options or block.kind in ("table", "code"):
-                        decisions.append({"key": block.key, "kind": block.kind, "span": span,
-                                          "size_pt": round(size, 3), "requested": options,
-                                          "width_pt": round(track_width(settings, span), 2), "panels": len(panels)})
+                        constraints = {key: options[key] for key in (
+                            "span", "min_span", "max_span", "size_pt", "min_pt", "max_pt",
+                            "width_mm", "min_mm", "max_mm", "overflow", "rows", "panels") if key in options}
+                        if block.kind == "code" and size < type_size(options, code_pt):
+                            reason = f"code shrunk from {type_size(options, code_pt):g} pt to {size:g} pt to fit {span} column(s)"
+                        elif block.kind == "table":
+                            reason = (f"table placed in {span} column(s); measured height {height:.1f} pt"
+                                      + ("; short-table float candidate" if short else ""))
+                        elif block.kind == "figure" and any(key in options for key in WIDTHS):
+                            reason = f"figure fitted into {span} column(s) by requested width limits"
+                        elif options:
+                            reason = f"{block.kind} placed in {span} column(s) by requested constraints"
+                        else:
+                            reason = f"{block.kind} automatically uses {span} column(s)"
+                        decisions.append({
+                            "key": block.key, "kind": block.kind, "label": block.title[:85],
+                            "span": span, "size_pt": round(size, 3), "requested": options,
+                            "width_pt": round(track_width(settings, span), 2),
+                            "measured_height_pt": round(float(height), 2),
+                            "short_table": bool(short), "panels": len(panels),
+                            "source": ("annotation" if block.source else
+                                       "job" if block.key in job.block_layouts else "automatic"),
+                            "constraints": constraints, "reason": reason,
+                            "placement": "column"})
             except ValueError as error:
                 raise ValueError(f"{block.kind.title()} “{block.title}” · {error}") from error
         return prepared, plans
@@ -290,6 +318,7 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                 width = span * settings.column_width + (span - 1) * settings.gap
                 mark_float(flow[-1], item, len(chosen))
                 flush()
+                note_placement(item.attrs.get("data-mdp-block", ""), "foot-float", span)
                 groups.append(f'<div class="mdp-fluid-float" style="width:{width:.4f}pt">{markup(item)}</div>')
                 continue
             heading = []
@@ -299,6 +328,8 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
             band = ""
             if heading and "data-mdp-panel" in item.attrs:
                 band = cell(settings.columns, markup(heading.pop()))
+            note_placement(item.attrs.get("data-mdp-block", "") if isinstance(item, Element) else "",
+                           "band", span)
             band += cell(span, "".join(map(markup, heading + [item])), "mdp-fluid-keep" if short_table else "")
             slots = settings.columns - span
             if compact and tag == "table" and "data-mdp-panel" in item.attrs:
@@ -322,6 +353,8 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                     height += measure_prose_height(heading[0], settings, font)
                 companion, consumed = adjacent_flow(children, index, slots, height, settings, font)
                 if consumed:
+                    note_placement(item.attrs.get("data-mdp-block", "") if isinstance(item, Element) else "",
+                                   "companion", slots)
                     band += cell(slots, companion, "mdp-fluid-companion")
                     index += consumed
             groups.append(f'<div class="mdp-fluid-band">{band}</div>')

@@ -178,3 +178,24 @@ class BlockLayouts(unittest.TestCase):
                 captions = [actual[0].search_for(f"Panel {i} of 3")[0] for i in range(1, 4)]
                 self.assertAlmostEqual(captions[0].y0, captions[1].y0, delta=1)
                 self.assertLess(captions[0].y0, captions[2].y0)
+
+    def test_layout_trace_records_constraints_measurements_and_reasons(self):
+        doc = self.document()
+        table = doc.blocks()[1]
+        self.job.block_layouts[table.key] = {"span": 2, "rows": "split", "overflow": "wrap"}
+        _html, stats = doc.typeset()
+        entries = stats["block_layouts"]
+        table_entries = [entry for entry in entries if entry["kind"] == "table"]
+        self.assertTrue(table_entries)
+        for entry in table_entries:
+            for key in ("key", "label", "span", "size_pt", "width_pt", "measured_height_pt",
+                        "constraints", "reason", "placement", "source"):
+                self.assertIn(key, entry)
+            self.assertEqual(entry["source"], "job")
+            self.assertEqual(entry["constraints"]["rows"], "split")
+            self.assertIn("table placed in", entry["reason"])
+            self.assertGreater(entry["width_pt"], 0)
+        code_entries = [entry for entry in entries if entry["kind"] == "code"]
+        self.assertTrue(code_entries)
+        self.assertIn(code_entries[0]["placement"], {"column", "band", "companion", "foot-float"})
+        self.assertTrue(code_entries[0]["reason"])
