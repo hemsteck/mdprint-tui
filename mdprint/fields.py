@@ -476,6 +476,10 @@ FIELDS: tuple[Field, ...] = (
          ("above", "below", "off"),
          "a line reading \"Table: …\" directly above a table becomes its caption, with the "
          "same styling as a figure caption"),
+    _fmt("content.inline_footnote_style", "Inline footnotes ^[…]", "Document", "enum",
+         ("endnote", "margin"),
+         "endnote = ordinary endnote · margin = place ^[inline] footnotes in the margin "
+         "as sidenotes when the column is wide enough; otherwise they fall back to endnotes"),
     _fmt("content.sidenotes", "Sidenotes", "Document", "bool", (),
          "a note written as ^^[like this] hangs in the margin beside its line — Chromium has no "
          "float: footnote, so it stays with its paragraph and cannot move to the foot of the page; "

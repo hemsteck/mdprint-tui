@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Inline footnote margin placement**: new **Inline footnotes ^[…]** setting
+  (`content.inline_footnote_style`: endnote/margin). In `margin` mode `^[inline]` notes
+  become margin sidenotes (`^^[…]`) when the sidenote width fits the column; otherwise
+  they fall back to endnotes with a warning. Inline code, fences, already-doubled markers
+  and escaped markers stay literal.
 - **References list from links**: new **References list from links** setting
   (`content.bibliography`, Document) appends a styled References section collecting external
   http(s) links once in first-appearance order, showing label + URL, and entering the TOC/outline

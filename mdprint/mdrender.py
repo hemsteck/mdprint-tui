@@ -394,6 +394,20 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
                                       placeholders=pdf_embeds)
     if obsidian and c.markdown_tasks:
         body = dialects.convert_checkboxes(body)
+    margin_inline = str(getattr(c, "inline_footnote_style", "endnote")) == "margin"
+    if margin_inline:
+        try:
+            note_width = float(getattr(c, "sidenote_width_mm", 34.0) or 34.0)
+        except (TypeError, ValueError):
+            note_width = 34.0
+        available = max(0.0, getattr(geom, "column_w_mm", 0.0) - 4.0)
+        if available <= 0 or note_width > available:
+            margin_inline = False
+            stats.markdown_warnings.append(
+                f"Inline footnotes kept as endnotes: sidenote width {note_width:g} mm does "
+                f"not fit the {getattr(geom, 'column_w_mm', 0):g} mm column.")
+        else:
+            body = dialects.convert_inline_notes(body)
     # document language: front matter wins, then the job field, then the English default.
     # Chromium uses it for hyphenation and line breaking, so a German default on an
     # English document hyphenates with the wrong rules.  Resolved once, here, and shared by the
@@ -463,7 +477,7 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     if obsidian:
         dialects.inline_plugin(parser, stats=stats, wikilinks=c.markdown_wikilinks)
     _reference_plugin(parser)
-    if getattr(c, "sidenotes", False):
+    if getattr(c, "sidenotes", False) or margin_inline:
         _sidenote_plugin(parser, job, stats)
     renderer = _code_renderer(geom, job, style, stats, code_base_pt)
     parser.add_render_rule("fence", renderer)

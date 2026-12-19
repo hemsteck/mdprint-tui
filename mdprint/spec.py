@@ -221,6 +221,7 @@ class ContentSpec:
     #: than a footnote — and cannot be collected at the foot of the page.  Off by default, so a
     #: document containing `^^[` renders as written until this is turned on.
     sidenotes: bool = False
+    inline_footnote_style: str = "endnote"  # endnote|margin — ^[inline] notes
     #: which side the notes hang on.  Chromium cannot know which page is the outer one, so the
     #: side is a choice rather than "outer".
     sidenote_side: str = "right"        # right|left

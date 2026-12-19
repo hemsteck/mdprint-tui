@@ -161,6 +161,46 @@ def convert_checkboxes(text: str) -> str:
     return re.sub(r"^(\s*[-*+]\s*)\[([ xX\-?/])\]", r"\1[\2]", text, flags=re.M)
 
 
+def convert_inline_notes(text: str) -> str:
+    """`^[note]` → `^^[note]` so the sidenote rule claims it as a margin note.
+
+    Inline code spans, fenced code and an already-doubled marker are left untouched.
+    """
+
+    def transform(chunk: str) -> str:
+        out: list[str] = []
+        index = 0
+        fence = ""
+        size = len(chunk)
+        while index < size:
+            if chunk[index] == "`":
+                run = 1
+                while index + run < size and chunk[index + run] == "`":
+                    run += 1
+                ticks = "`" * run
+                out.append(ticks)
+                index += run
+                if not fence:
+                    fence = ticks
+                elif fence == ticks:
+                    fence = ""
+                continue
+            if (not fence and chunk.startswith("^[", index) and index + 1 < size
+                    and (index == 0 or chunk[index - 1] != "^")):
+                if index != 0 and chunk[index - 1] == "\\":
+                    out.append(chunk[index])
+                    index += 1
+                    continue
+                out.append("^^[")
+                index += 2
+                continue
+            out.append(chunk[index])
+            index += 1
+        return "".join(out)
+
+    return _transform_outside_fences(text, transform)
+
+
 def _transform_outside_fences(text: str, transform) -> str:
     """Apply `transform` to the parts of the text that are *not* inside a code fence.
 
