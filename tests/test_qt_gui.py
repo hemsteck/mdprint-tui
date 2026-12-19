@@ -1594,3 +1594,17 @@ class TestQtWorkbench(unittest.TestCase):
         with patch("mdprint.qt_gui.md_report.MarkdownReportDialog", FakeReport):
             self.window.show_markdown_report()
         self.assertEqual(opened[0][0], Path(self.window.source()).name)
+
+    def test_changed_regions_respects_colour_tolerance(self):
+        from PySide6.QtGui import QColor, QImage
+
+        from mdprint.qt_gui.comparison import changed_regions
+
+        left = QImage(32, 32, QImage.Format.Format_RGB32)
+        left.fill(QColor("white"))
+        right = left.copy()
+        right.setPixelColor(20, 20, QColor(240, 240, 240))
+        exact = changed_regions(left, right, tile=16, tolerance=0)
+        self.assertTrue(exact)
+        self.assertTrue(changed_regions(left, right, tile=16, tolerance=10))
+        self.assertEqual(changed_regions(left, right, tile=16, tolerance=20), [])

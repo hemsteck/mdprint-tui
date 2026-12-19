@@ -2,7 +2,7 @@
 from itertools import zip_longest
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QSignalBlocker, Qt
+from PySide6.QtCore import QRect, QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
+    QSpinBox,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -89,8 +90,29 @@ def changed_pages(left, right):
             for number, (first, second) in enumerate(zip_longest(left, right)) if first != second]
 
 
-def changed_regions(left, right, tile=16):
-    """Return horizontal runs of differing tiles in equal-size proof thumbnails."""
+def _tile_differs(a, b, stride, x, end, y, bottom, tolerance):
+    if tolerance <= 0:
+        return any(a[row * stride + 4 * x:row * stride + 4 * end] !=
+                   b[row * stride + 4 * x:row * stride + 4 * end]
+                   for row in range(y, bottom))
+    limit = int(tolerance)
+    for row in range(y, bottom):
+        offset = row * stride + 4 * x
+        finish = row * stride + 4 * end
+        for pos in range(offset, finish, 4):
+            if (abs(a[pos] - b[pos]) > limit or abs(a[pos + 1] - b[pos + 1]) > limit
+                    or abs(a[pos + 2] - b[pos + 2]) > limit
+                    or abs(a[pos + 3] - b[pos + 3]) > limit):
+                return True
+    return False
+
+
+def changed_regions(left, right, tile=16, tolerance=0):
+    """Return horizontal runs of differing tiles in equal-size proof thumbnails.
+
+    ``tolerance`` is the largest per-channel difference (0-255) allowed before a pixel
+    counts as changed; 0 reproduces exact byte comparison.
+    """
     width, height = left.width(), left.height()
     first, second = (image.convertToFormat(QImage.Format.Format_RGBA8888) for image in (left, right))
     a, b = first.constBits(), second.constBits()
@@ -101,9 +123,7 @@ def changed_regions(left, right, tile=16):
         run = None
         for x in range(0, width, tile):
             end = min(x + tile, width)
-            different = any(a[row * stride + 4 * x:row * stride + 4 * end] !=
-                            b[row * stride + 4 * x:row * stride + 4 * end]
-                            for row in range(y, bottom))
+            different = _tile_differs(a, b, stride, x, end, y, bottom, tolerance)
             if different and run is None:
                 run = x
             if not different and run is not None:
@@ -130,6 +150,15 @@ class CandidateProofReview(QDialog):
         self.changes = QComboBox()
         self.changes.setAccessibleName("Changed pages")
         self.regions = QCheckBox("Highlight changed regions")
+        self.resolution = QComboBox()
+        self.resolution.setAccessibleName("Difference resolution")
+        for label, size in (("Low · 120 px", 120), ("Preview · 240 px", 240),
+                            ("High · 480 px", 480), ("Fine · 720 px", 720)):
+            self.resolution.addItem(label, size)
+        self.resolution.setCurrentIndex(1)
+        self.tolerance = QSpinBox(minimum=0, maximum=64, value=0, suffix=" levels")
+        self.tolerance.setAccessibleName("Colour tolerance")
+        self.tolerance.setToolTip("Largest per-channel colour difference ignored when finding changed regions")
         self.thumbnails = tuple(QLabel(alignment=Qt.AlignmentFlag.AlignCenter) for _ in range(2))
         self.thumbnail_row = QWidget()
         thumbnails = QHBoxLayout(self.thumbnail_row)
@@ -141,6 +170,8 @@ class CandidateProofReview(QDialog):
         tools = QHBoxLayout()
         tools.addWidget(self.display)
         tools.addWidget(self.changes)
+        tools.addWidget(self.resolution)
+        tools.addWidget(self.tolerance)
         tools.addWidget(self.regions)
         tools.addStretch()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -158,6 +189,8 @@ class CandidateProofReview(QDialog):
         self.display.currentIndexChanged.connect(self._select)
         self.changes.currentIndexChanged.connect(self._jump)
         self.regions.toggled.connect(lambda: self._show_regions(self.highlight_page))
+        self.resolution.currentIndexChanged.connect(lambda: self._show_regions(self.highlight_page))
+        self.tolerance.valueChanged.connect(lambda: self._show_regions(self.highlight_page))
         for pane in self.proofs.panes:
             pane.nav.currentPageChanged.connect(self._page_changed)
         self._select()
@@ -214,12 +247,18 @@ class CandidateProofReview(QDialog):
         if not visible:
             return
         panes = self.proofs.panes
+        max_size = int(self.resolution.currentData() or 240)
+        tolerance = int(self.tolerance.value())
         sizes = [pane.doc.pagePointSize(page) if 0 <= page < pane.doc.pageCount() else None for pane in panes]
-        images = [pane.doc.render(page, size.toSize().scaled(240, 260, Qt.AspectRatioMode.KeepAspectRatio))
+        images = [pane.doc.render(page, size.toSize().scaled(
+                      QSize(max_size, round(max_size * 13 / 12)),
+                      Qt.AspectRatioMode.KeepAspectRatio))
                   if size else QImage() for pane, size in zip(panes, sizes)]
         if all(not image.isNull() for image in images) and sizes[0] == sizes[1]:
-            regions = changed_regions(*images)
-            message = "Changed tiles at thumbnail resolution" if regions else "No changes in this thumbnail"
+            regions = changed_regions(*images, tolerance=tolerance)
+            level = f" · tolerance {tolerance}" if tolerance else ""
+            message = (f"Changed tiles at {max_size} px{level}" if regions
+                       else f"No changes at {max_size} px{level}")
             outlines = (regions, regions)
         else:
             message = "Page size changed" if all(sizes) else "Page added or removed"

@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Comparison resolution and tolerance**: candidate proof review now offers **Difference
+  resolution** (120/240/480/720 px) and **Colour tolerance** (0–64 per-channel levels);
+  changed-region detection accepts a per-pixel tolerance so tiny rendering/AA differences
+  can be ignored.
 - **Adjustable budget ranking**: the sheet-budget comparison dialog now offers **Ranking**
   presets (Balanced, Density first, Readability first, Fragmentation first). Candidates are
   scored from sheet density, body/gap readability, warnings + content findings and
