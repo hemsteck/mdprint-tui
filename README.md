@@ -86,6 +86,11 @@ fallback, or Vivliostyle for measured multi-column flow). The former built-in De
 renderer has been removed, so every style, CSS variable and colour setting now reaches
 the proof.
 
+
+Local PDF pages embed as figures with page selectors: `![Caption](report.pdf#page=2-4)`
+or Obsidian `![[report.pdf#page=2|Caption]]`. Pages are rasterised and cached at
+**PDF embed resolution (DPI)** (default 144); out-of-range pages are reported with warnings.
+
 Mermaid fences can render offline to cached SVG with a local `mmdc` CLI when **Mermaid
 handling** is set to `image` (`MDPRINT_MERMAID_CLI` or PATH; otherwise the diagram falls
 back to source with a warning). `image="diagram.svg"` in the fence info uses a supplied file.

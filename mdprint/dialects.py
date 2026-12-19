@@ -211,6 +211,17 @@ def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
         if found is None:
             stats.embed_warnings.append(f"embed not found: {target or section}")
             return f"[embed: {target or section}]"
+        if found.suffix.lower() == ".pdf":
+            label = alias or found.stem
+            selector = ""
+            if section:
+                heading = section.strip()
+                if heading.lower().startswith("page="):
+                    selector = "#" + heading
+                elif heading.isdigit():
+                    selector = f"#page={heading}"
+            stats.embeds += 1
+            return f"![{label}](<{_relative(found)}{selector}>)"
         if found.suffix.lower() in IMAGE_EXT:
             # a plain Markdown image: the figure pass gives it the caption and the scaling
             label = alias or found.stem

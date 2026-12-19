@@ -509,6 +509,10 @@ FIELDS: tuple[Field, ...] = (
             "multiplier on block-quote type"),
     _slider("content.image_scale", "Image width ×", "Quotes & figures", 0.2, 1.0, 0.05, 1.0,
             "maximum width of images", var="--mdp-img-scale"),
+    _slider("content.pdf_embed_dpi", "PDF embed resolution (DPI)", "Quotes & figures",
+            72, 300, 6, 144,
+            "raster resolution used when a local PDF page is embedded as a figure "
+            "(pages are cached by file, page and DPI)", integral=True),
     _slider("content.quote_pad_mm", "Quote padding (mm)", "Quotes & figures", 0, 4, 0.01, 0.8,
             "space between a quote's text and its rule, all four sides — empty = the style's "
             "value", var="--mdp-quote-pad"),

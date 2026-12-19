@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Local PDF page embeds**: `![Caption](report.pdf#page=2)`, ranges (`#page=2-4`),
+  lists (`#page=1,3`) and Obsidian `![[report.pdf#page=2|Caption]]` embeds now rasterise
+  the selected local PDF pages with PyMuPDF, preserving page crop/rotation, cache PNGs by
+  file/page/DPI and emit captioned figures. Out-of-range pages, missing files and render
+  errors produce visible placeholders and warnings. New **PDF embed resolution (DPI)**
+  setting (`content.pdf_embed_dpi`, 72–300). New module: `mdprint/pdfembed.py`.
 - **Offline Mermaid SVG rendering**: with `markdown_mermaid=image`, Mermaid fences now
   render automatically to a cached SVG through a local `mmdc` CLI (found via
   `MDPRINT_MERMAID_CLI` or PATH), preserving titles as captions; a missing/failing CLI

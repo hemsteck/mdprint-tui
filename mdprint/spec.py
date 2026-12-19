@@ -141,6 +141,7 @@ class ContentSpec:
     letter_spacing: str = ""            # e.g. "0.02em" or "0.6pt"
     table_banding: str = "off"          # off|shade|accent — zebra rows
     table_spacing: str = ""             # extra margin AROUND tables, e.g. "1.5mm"
+    pdf_embed_dpi: int = 144            # raster resolution for local PDF page embeds
     table_wrap: str = "off"             # off|left|right — text flows around the table
     wide_table_flow: str = "compact"    # compact|prose-below
     table_page_floats: bool = True      # allow compact captioned tables at the foot of a page

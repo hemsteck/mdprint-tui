@@ -360,6 +360,11 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
         if stats.embed_stamps and body != before_embeds:
             # Expanded notes can introduce rows that belong to a different file.
             origins = None
+    from . import pdfembed
+    pdf_embeds: dict[str, str] = {}
+    body = pdfembed.expand_pdf_embeds(body, base_dir, stats,
+                                      dpi=int(getattr(c, "pdf_embed_dpi", 144) or 144),
+                                      placeholders=pdf_embeds)
     if obsidian and c.markdown_tasks:
         body = dialects.convert_checkboxes(body)
     # document language: front matter wins, then the job field, then the English default.
@@ -437,6 +442,11 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
 
         register_table_sources(parser, origins, table_sources[1], table_sources[2])
     markup = parser.render(body)
+    for token, figure_html in pdf_embeds.items():
+        if f"<p>{token}</p>" in markup:
+            markup = markup.replace(f"<p>{token}</p>", figure_html)
+        else:
+            markup = markup.replace(token, figure_html)
     if getattr(c, "named_blocks", True):
         markup = _named_classes(markup)
     if (gfm or obsidian) and c.markdown_alerts:
