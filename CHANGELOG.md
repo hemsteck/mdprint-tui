@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Static STL model figures**: new **STL blocks** setting (`content.stl_rendering`,
+  source/figure). `figure` parses ASCII STL triangle meshes, projects them with painter's
+  order and face shading into an offline SVG `.mdp-stl` figure, uses the `solid` name as
+  caption, and falls back to source with a warning on invalid meshes. New module:
+  `mdprint/stl.py`.
 - **Comparison resolution and tolerance**: candidate proof review now offers **Difference
   resolution** (120/240/480/720 px) and **Colour tolerance** (0–64 per-channel levels);
   changed-region detection accepts a per-pixel tolerance so tiny rendering/AA differences

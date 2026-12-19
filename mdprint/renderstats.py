@@ -33,6 +33,7 @@ class RenderStats:
     wikilinks: int = 0
     emojis: int = 0
     geojson_maps: int = 0
+    stl_models: int = 0
     wikilink_targets: list[str] = field(default_factory=list)
     embeds: int = 0
     pdf_embeds: int = 0

@@ -599,6 +599,9 @@ FIELDS: tuple[Field, ...] = (
     _fmt("content.geojson_rendering", "GeoJSON blocks", "Document", "enum", ("source", "map"),
          "source keeps GeoJSON fences as code · map draws point, line and polygon geometry "
          "as a static SVG figure offline (TopoJSON stays source)"),
+    _fmt("content.stl_rendering", "STL blocks", "Document", "enum", ("source", "figure"),
+         "source keeps ASCII STL fences as code · figure draws the triangle mesh as a "
+         "shaded static SVG projection offline"),
     _fmt("content.markdown_attachments", "Obsidian media attachments", "Document", "enum", ("link", "source", "hide"),
          "Link to local PDF, audio and video attachments, retain their source, or hide them."),
     _fmt("content.media_treatment", "Audio/video attachment style", "Document", "enum",

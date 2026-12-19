@@ -263,6 +263,18 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
                 stats.geojson_maps += 1
                 return (f'<figure class="mdp-map">{svg}'
                         f'<figcaption>{caption}</figcaption></figure>\n')
+        if lang.lower() == "stl" and getattr(c, "stl_rendering", "source") == "figure":
+            from . import stl
+            try:
+                svg = stl.build_svg(code)
+            except stl.StlError as error:
+                stats.markdown_warnings.append(
+                    f"STL model unavailable: {error} The STL printed as source.")
+            else:
+                caption = stl.caption_for(code, title or "STL model")
+                stats.stl_models += 1
+                return (f'<figure class="mdp-stl">{svg}'
+                        f'<figcaption>{caption}</figcaption></figure>\n')
         if lang.lower() == "mermaid":
             if c.markdown_mermaid == "hide":
                 return ""
