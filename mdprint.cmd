@@ -29,7 +29,7 @@ if "%~1"=="" (
       exit /b 1
     )
   )
-  "%PY%" -m mdprint gui
+  start "" "%~dp0.venv\Scripts\pythonw.exe" -m mdprint gui
   goto :done
 )
 
