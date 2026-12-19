@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Table continuation captions**: new Tables setting **Continuation captions**
+  (`content.table_continuation_caption`, off by default). When enabled, captioned tables get
+  `Table N. Caption (continued)` stamped above each repeated header on continuation pages of
+  the logical PDF, including multi-row headers and one-row continuation pages. Includes a
+  long captioned split-table Markdown fixture and PDF/HTML tests.
 - **Offline GitHub cache reuse and refresh**: matching downloads are reused without
   network access when the cached metadata matches repository, mode, requested branch and
   subfolder and all files still exist. Qt adds **Refresh cached download**; CLI adds

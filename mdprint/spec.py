@@ -146,6 +146,7 @@ class ContentSpec:
     wide_table_flow: str = "compact"    # compact|prose-below
     table_page_floats: bool = True      # allow compact captioned tables at the foot of a page
     table_repeat_headers: bool = True   # repeat the header row on continuation pages
+    table_continuation_caption: bool = False  # stamp "Table N ... (continued)" on continuations
     table_row_break: str = "avoid"       # avoid|auto — allow a tall row to split across pages
     toc: bool = False
     toc_page_numbers: bool = False      # page numbers in the TOC (needs extra renders)

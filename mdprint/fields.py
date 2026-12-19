@@ -505,6 +505,9 @@ FIELDS: tuple[Field, ...] = (
          "Vivliostyle can put a compact wide table at the foot of a nearby reading page"),
     _fmt("content.table_repeat_headers", "Repeat table headers", "Tables", "bool", (),
          "repeat the header row on every page a table continues onto — off prints headers once"),
+    _fmt("content.table_continuation_caption", "Continuation captions", "Tables", "bool", (),
+         "stamp the table caption with \"(continued)\" above the repeated header on every page "
+         "a captioned table continues onto (off default)"),
     _fmt("content.table_row_break", "Row split policy", "Tables", "enum", ("avoid", "auto"),
          "avoid keeps each row on one page; auto lets a very tall row split across pages "
          "at the renderer's legal break points"),

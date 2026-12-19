@@ -21,6 +21,7 @@ from . import (
     render,
     source_map,
     table_preflight,
+    tablecaptions,
 )
 from .geometry import Geometry
 from .geometry import default_pages_per_sheet as default_pages_per_sheet
@@ -336,6 +337,8 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         table_findings = table_preflight.inspect_tables(
             html_text, raw_pdf, document.table_prefix, document.table_cells, table_hits, cover=job.sheet.cover_page,
         )
+        table_caption_infos = (tablecaptions.tables_from_html(html_text)
+                               if job.content.table_continuation_caption else [])
         if document.table_cells:
             html_text = source_map.clean_html(html_text, document.table_prefix)
         if not pdfops.size_matches(raw_pdf, geom.page_w_mm, geom.page_h_mm):
@@ -346,6 +349,17 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             table_hits = ()
         else:
             logical_raw = raw_pdf
+        if table_caption_infos:
+            continued = tmpdir / "table-continuations.pdf"
+            try:
+                drawn = tablecaptions.stamp_table_continuations(
+                    logical_raw, continued, table_caption_infos)
+            except (OSError, ValueError, RuntimeError) as error:
+                warnings.append(f"Table continuation captions could not be stamped: {error}")
+            else:
+                if drawn:
+                    logical_raw = continued
+                    say("captions", f"{drawn} table continuation caption(s) stamped")
 
         content_findings = []
         if job.renderer == "vivliostyle":
