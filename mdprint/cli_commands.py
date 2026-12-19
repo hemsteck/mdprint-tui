@@ -663,10 +663,26 @@ def cmd_printlog(args) -> int:
     if not records:
         print("  no entries yet \u2014 build or print once to start the log")
         return 0
-    for record in records:
-        print("  " + printlog.describe(record))
+    target = None
+    if getattr(args, "latest", False):
+        target = records[-1]
+    elif getattr(args, "open", None) is not None:
+        index = int(args.open)
+        if not 1 <= index <= len(records):
+            print(f"History entry {index} is out of range (1-{len(records)}).", file=sys.stderr)
+            return 2
+        target = records[index - 1]
+    for number, record in enumerate(records, start=1):
+        print(f"  {number}. " + printlog.describe(record))
     print(f"  {len(records)} entr{'y' if len(records) == 1 else 'ies'}"
           + (f" (last {tail})" if tail and len(records) == tail else ""))
+    if target is not None:
+        try:
+            opened = printlog.open_record(target)
+        except (OSError, FileNotFoundError) as error:
+            print(f"Could not open proof PDF: {error}", file=sys.stderr)
+            return 2
+        print(f"Opened proof PDF: {opened}")
     return 0
 
 

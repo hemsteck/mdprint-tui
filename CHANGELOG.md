@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Build & print history with reopenable proofs**: build records now retain the print/reader
+  PDF paths and job path. New Qt **File → Build & print history…** dialog lists entries newest
+  first, opens a linked proof PDF (double-click or button) or its folder, and reports when a proof
+  no longer exists. CLI `mdprint printlog` numbers entries and adds `--open N` / `--latest` to
+  reopen a linked proof PDF.
 - **Section cross-references**: add `{#sec:name}` labels to h2/h3 headings (removed from the
   printed heading/TOC text) and refer to them with `@sec:name` or `@section:name`; references
   resolve to `Section N` / `Section N.M`. Missing labels print `?` and report a reference warning.

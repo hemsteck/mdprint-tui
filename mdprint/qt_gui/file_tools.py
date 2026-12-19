@@ -209,6 +209,15 @@ class FileActionsMixin:
         else:
             self._report(f"Saved rebuild bundle · {Path(path).name}")
 
+    def show_history(self):
+        from .history import HistoryDialog
+
+        dialog = HistoryDialog(self)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
     def show_markdown_report(self):
         source = self.source()
         if not source or not Path(source).is_file():

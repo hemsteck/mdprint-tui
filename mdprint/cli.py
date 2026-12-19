@@ -324,6 +324,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_printlog.add_argument("--tail", type=int, default=20,
                             help="show only the last N entries (0 = all; default %(default)s)")
     p_printlog.add_argument("--json", action="store_true", help="machine-readable output")
+    p_printlog.add_argument("--open", type=int, metavar="N",
+                            help="open the proof PDF of displayed history entry N (1-based)")
+    p_printlog.add_argument("--latest", action="store_true",
+                            help="open the proof PDF of the newest history entry")
     p_printlog.set_defaults(func=cmd_printlog)
 
     p_watch = sub.add_parser("watch", help="rebuild whenever an input file changes "

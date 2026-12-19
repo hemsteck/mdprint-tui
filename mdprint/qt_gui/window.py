@@ -290,6 +290,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         file_menu.addAction("Printer calibration…", self.configure_calibration)
         file_menu.addAction("Print recipes…", self.choose_recipe)
         file_menu.addAction("Recent jobs…", self.open_recent_job)
+        file_menu.addAction("Build && print history…", self.show_history)
         file_menu.addAction("Open current proof PDF", self.open_current_pdf)
         file_menu.addAction("Export sheet map SVG…", self.export_map_svg)
         file_menu.addAction("Export rebuild bundle…", self.export_bundle)

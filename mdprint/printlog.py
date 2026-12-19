@@ -29,7 +29,7 @@ from pathlib import Path
 from .keys import stable_digest
 
 __all__ = ["LOG_ENV", "log_path", "settings_digest", "record_build", "record_print",
-           "describe", "read"]
+           "record_pdf", "open_record", "describe", "read"]
 
 #: environment override for the log file (tests point this at a scratch folder)
 LOG_ENV = "MDPRINT_PRINTLOG"
@@ -98,9 +98,41 @@ def record_build(result, job, *, path: str | Path | None = None) -> Path:
         "logical_pages": int(getattr(result, "logical_pages", 0) or 0),
         "sheets": int(getattr(result, "sheets", 0) or 0),
         "engine": str(getattr(result, "engine", "") or ""),
+        "pdf": str(getattr(result, "print_pdf", "") or ""),
+        "reader_pdf": str(getattr(result, "reader_pdf", "") or ""),
+        "job_path": str(getattr(result, "job_path", "") or ""),
         "digest": settings_digest(job),
     }
     return _append(record, path)
+
+
+def record_pdf(record: dict) -> Path | None:
+    """The existing proof PDF for a history entry (print build pdf first, then reader)."""
+    for key in ("pdf", "reader_pdf"):
+        raw = str((record or {}).get(key, "") or "").strip()
+        if raw:
+            candidate = Path(raw).expanduser()
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def _launch(path: Path) -> None:
+    if os.name == "nt":
+        os.startfile(str(path))  # type: ignore[attr-defined]
+    else:
+        import subprocess
+
+        subprocess.Popen(["xdg-open", str(path)])
+
+
+def open_record(record: dict, launcher=None) -> Path:
+    """Open the proof PDF linked to a history entry, returning its path."""
+    path = record_pdf(record)
+    if path is None:
+        raise FileNotFoundError("No existing proof PDF is linked to this history entry.")
+    (launcher or _launch)(path)
+    return path
 
 
 def record_print(report: dict, job=None, *, path: str | Path | None = None) -> Path:
