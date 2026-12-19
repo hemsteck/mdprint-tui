@@ -8,6 +8,7 @@ working, and referenced local images can be downloaded too.
 from __future__ import annotations
 
 import json
+import os
 import posixpath
 import re
 import urllib.error
@@ -66,13 +67,43 @@ def looks_like_repo_reference(text: str) -> bool:
     return True
 
 
+TOKEN_ENVS = ("MDPRINT_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN")
+
+
+def github_token() -> str:
+    """Optional GitHub token from the environment (never stored or logged)."""
+    for name in TOKEN_ENVS:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    return ""
+
+
+def auth_source() -> str:
+    """Environment variable name supplying a token, or empty string."""
+    for name in TOKEN_ENVS:
+        if os.environ.get(name, "").strip():
+            return name
+    return ""
+
+
+def request_headers(url: str = "") -> dict[str, str]:
+    """Headers for GitHub API/raw requests, adding auth when a token is configured."""
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/vnd.github.raw+json" if "raw.githubusercontent.com" in url
+        else "application/vnd.github+json",
+    }
+    token = github_token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
 def _get_bytes(url: str, opener=None, timeout: int = 30) -> bytes:
     if opener is not None:
         return opener(url)
-    request = urllib.request.Request(url, headers={
-        "User-Agent": USER_AGENT,
-        "Accept": "application/vnd.github+json",
-    })
+    request = urllib.request.Request(url, headers=request_headers(url))
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.read()
@@ -83,12 +114,21 @@ def _get_bytes(url: str, opener=None, timeout: int = 30) -> bytes:
         except (OSError, AttributeError):
             pass
         if error.code == 404:
+            hint = "" if github_token() else (
+                " For a private repository, set GITHUB_TOKEN (or GH_TOKEN / MDPRINT_GITHUB_TOKEN).")
             raise GitHubError(
-                "Not found on GitHub (404). Check the repository, branch, folder or file.") from error
+                "Not found on GitHub (404). Check the repository, branch, folder or file."
+                + hint) from error
         if error.code in {403, 429} and "rate limit" in detail.lower():
+            hint = "" if github_token() else (
+                " Set GITHUB_TOKEN to raise the rate limit.")
             raise GitHubError(
                 "GitHub API rate limit reached. Paste the repository link directly instead of "
-                "searching, or try again later.") from error
+                "searching, or try again later." + hint) from error
+        if error.code in {401, 403} and github_token():
+            raise GitHubError(
+                "GitHub refused the configured token. Check that it is valid and has access "
+                "to this repository.") from error
         snippet = detail.strip().replace("\n", " ")[:180]
         raise GitHubError(f"GitHub request failed ({error.code}): {snippet or error.reason}") from error
     except (urllib.error.URLError, TimeoutError, OSError) as error:

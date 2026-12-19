@@ -136,3 +136,52 @@ class GitHubFetchTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GitHubAuthTest(unittest.TestCase):
+    def test_token_env_is_read_without_being_exposed_and_adds_auth_header(self):
+        import os
+        from unittest.mock import patch
+
+        from mdprint import github_import as gh
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(gh.github_token(), "")
+            self.assertEqual(gh.auth_source(), "")
+            self.assertNotIn("Authorization", gh.request_headers("https://api.github.com/x"))
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "secret"}, clear=True):
+            self.assertEqual(gh.github_token(), "secret")
+            self.assertEqual(gh.auth_source(), "GITHUB_TOKEN")
+            headers = gh.request_headers("https://api.github.com/repos/x/y")
+            self.assertEqual(headers["Authorization"], "Bearer secret")
+            self.assertEqual(headers["Accept"], "application/vnd.github+json")
+            raw = gh.request_headers("https://raw.githubusercontent.com/x/y/main/a.md")
+            self.assertEqual(raw["Accept"], "application/vnd.github.raw+json")
+            self.assertEqual(raw["Authorization"], "Bearer secret")
+        with patch.dict(os.environ, {"MDPRINT_GITHUB_TOKEN": "one", "GH_TOKEN": "two"},
+                        clear=True):
+            self.assertEqual(gh.auth_source(), "MDPRINT_GITHUB_TOKEN")
+            self.assertEqual(gh.github_token(), "one")
+
+    def test_404_mentions_token_hint_only_when_unauthenticated(self):
+        import io
+        import os
+        import urllib.error
+        from unittest.mock import patch
+
+        from mdprint import github_import as gh
+
+        def fail(*_args, **_kwargs):
+            raise urllib.error.HTTPError("https://api.github.com/x", 404, "Not Found",
+                                         {}, io.BytesIO(b""))
+
+        with patch.dict(os.environ, {}, clear=True), \
+                patch("urllib.request.urlopen", side_effect=fail):
+            with self.assertRaises(gh.GitHubError) as caught:
+                gh._get_bytes("https://api.github.com/x")
+            self.assertIn("GITHUB_TOKEN", str(caught.exception))
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "secret"}, clear=True), \
+                patch("urllib.request.urlopen", side_effect=fail):
+            with self.assertRaises(gh.GitHubError) as caught:
+                gh._get_bytes("https://api.github.com/x")
+            self.assertNotIn("GITHUB_TOKEN", str(caught.exception))
+            self.assertNotIn("secret", str(caught.exception))

@@ -50,6 +50,12 @@ class GitHubDialog(QDialog):
         self.subdir = QLineEdit(placeholderText="Optional folder, e.g. docs")
         self.assets = QCheckBox("Download referenced local images")
         self.assets.setChecked(True)
+        auth = gh.auth_source()
+        self.auth_note = QLabel(
+            f"Using GitHub token from {auth} (private repositories / higher rate limit)."
+            if auth else
+            "No GitHub token set — public repositories only. Set GITHUB_TOKEN for private repos.")
+        self.auth_note.setWordWrap(True)
         self.status = QLabel("Paste a repository link or enter search words.")
         self.status.setWordWrap(True)
         form = QFormLayout()
@@ -67,6 +73,7 @@ class GitHubDialog(QDialog):
         layout.addWidget(self.results, 1)
         layout.addLayout(form)
         layout.addWidget(self.assets)
+        layout.addWidget(self.auth_note)
         layout.addWidget(self.status)
         layout.addWidget(buttons)
 

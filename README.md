@@ -49,7 +49,9 @@ for layout, missing desktop controls, and print verification.
    such as `https://github.com/owner/repo` or `owner/repo`, or searches public GitHub
    repositories by words. Choose **README.md only** or **All Markdown files** (plus an
    optional branch and subfolder), optionally download referenced local images, and
-   the fetched files are appended in order with combining enabled.
+   the fetched files are appended in order with combining enabled. Set
+   `GITHUB_TOKEN` (or `GH_TOKEN` / `MDPRINT_GITHUB_TOKEN`) for private repositories or a
+   higher rate limit; the token is never stored or printed.
    **Style › AI style preset…** (also **AI style…** in the Style sidebar) turns a
    plain-language description into a previewed style preset. It calls an OpenAI-compatible
    chat endpoint; configure it with `MDPRINT_AI_API_KEY`, `MDPRINT_AI_BASE_URL` and

@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **GitHub token authentication**: GitHub API/raw requests use an optional token from
+  `MDPRINT_GITHUB_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN` for private repositories and higher
+  rate limits. The token is never written or logged; the Qt dialog and CLI show only the
+  supplying variable name. Unauthenticated 404/rate-limit errors point to the token hint.
 - **AI style refinement**: after generating a style proposal, enter follow-up feedback and
   press **Refine style** in the AI style dialog (or pass `--refine "feedback"` to
   `mdprint ai-style`). The previous proposal and settings are sent back for revision, earlier

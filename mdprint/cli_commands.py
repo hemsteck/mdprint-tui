@@ -727,6 +727,8 @@ def cmd_github(args) -> int:
         return 0
     print(f"{fetched['owner']}/{fetched['repo']} @ {fetched['branch']} "
           f"({fetched['commit'][:8]}) → {fetched['root']}")
+    if github_import.auth_source():
+        print(f"Authenticated with token from {github_import.auth_source()}.")
     print(f"Fetched {len(fetched['files'])} Markdown file(s)"
           + (f", {len(fetched['assets'])} image(s)" if fetched.get("assets") else ""))
     for path in fetched.get("files", []):
