@@ -48,7 +48,8 @@ for layout, missing desktop controls, and print verification.
    **GitHub…** (also **File › Import GitHub repository…**) accepts a repository link
    such as `https://github.com/owner/repo` or `owner/repo`, or searches public GitHub
    repositories by words. Choose **README.md only** or **All Markdown files** (plus an
-   optional branch and subfolder), optionally download referenced local images, and
+   optional branch—**Choose…** loads the repository's branches—and subfolder), optionally
+   download referenced local images, and
    the fetched files are appended in order with combining enabled. Set
    `GITHUB_TOKEN` (or `GH_TOKEN` / `MDPRINT_GITHUB_TOKEN`) for private repositories or a
    higher rate limit; the token is never stored or printed.
@@ -59,7 +60,7 @@ for layout, missing desktop controls, and print verification.
    `http://127.0.0.1:11434/v1`. Review the generated settings and name, then save the preset.
    After generating, add follow-up feedback and press **Refine style** to revise the
    proposal before saving. The same integrations are available from the CLI:
-   `mdprint github owner/repo --all` (or `--search QUERY` to find repositories) and
+   `mdprint github owner/repo --all` (or `--search QUERY`, or `--branches` to list branches) and
    `mdprint ai-style "warm academic handout" --refine "warmer accents" --save`.
 2. **Choose Imposition and Style independently.** Search across settings and expand
    **Show all settings** for more controls. Right-click a setting for its effective

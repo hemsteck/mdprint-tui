@@ -4,6 +4,9 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **GitHub branch picker**: `github_import.list_branches()` loads branch names; the Qt
+  import dialog adds a **Choose…** button beside Branch that fills a menu of branches, and
+  CLI `mdprint github owner/repo --branches [--json]` lists them.
 - **Baseline-grid breaking switches**: new Layout settings
   `content.baseline_snap_headings` (**Snap heading spacing to grid**) and
   `content.baseline_snap_floats` (**Snap float/block spacing to grid**). With a baseline

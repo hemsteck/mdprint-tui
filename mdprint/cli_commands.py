@@ -715,6 +715,21 @@ def cmd_github(args) -> int:
         print("Give a repository link or owner/repo, or use --search QUERY.",
               file=sys.stderr)
         return 2
+    if getattr(args, "branches", False):
+        try:
+            ref = github_import.parse_repo_reference(args.repo)
+            branches = github_import.list_branches(ref["owner"], ref["repo"])
+        except (github_import.GitHubError, OSError, ValueError) as error:
+            print(f"Branch lookup failed: {error}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(branches, indent=2, ensure_ascii=False))
+        else:
+            for number, name in enumerate(branches, start=1):
+                print(f"  {number}. {name}")
+            if not branches:
+                print("No branches returned.")
+        return 0
     try:
         fetched = github_import.fetch_repository(
             args.repo, "all" if args.all else "readme",

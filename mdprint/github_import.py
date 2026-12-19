@@ -168,6 +168,19 @@ def search_repositories(query: str, limit: int = 10, opener=None) -> list[dict]:
     return results
 
 
+def list_branches(owner: str, repo: str, limit: int = 100, opener=None) -> list[str]:
+    """Branch names of a repository, most recently updated first."""
+    if not owner or not repo:
+        raise GitHubError("A repository is needed to list branches.")
+    data = _get_json(
+        f"{API_ROOT}/repos/{owner}/{repo}/branches?per_page={max(1, min(int(limit), 100))}",
+        opener=opener)
+    if not isinstance(data, list):
+        raise GitHubError("GitHub returned an unexpected branch list.")
+    names = [str(item.get("name") or "").strip() for item in data if isinstance(item, dict)]
+    return [name for name in names if name]
+
+
 def repository_info(owner: str, repo: str, opener=None) -> dict:
     data = _get_json(f"{API_ROOT}/repos/{owner}/{repo}", opener=opener)
     return {

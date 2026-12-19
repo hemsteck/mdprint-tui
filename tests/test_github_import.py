@@ -185,3 +185,49 @@ class GitHubAuthTest(unittest.TestCase):
                 gh._get_bytes("https://api.github.com/x")
             self.assertNotIn("GITHUB_TOKEN", str(caught.exception))
             self.assertNotIn("secret", str(caught.exception))
+
+
+class GitHubBranchesTest(unittest.TestCase):
+    def test_list_branches_returns_names_and_rejects_bad_payload(self):
+        import json
+
+        from mdprint import github_import as gh
+        seen = {}
+
+        def opener(url):
+            seen["url"] = url
+            return json.dumps([{"name": "main"}, {"name": "dev"},
+                               {"name": ""}, "skip"]).encode()
+
+        self.assertEqual(gh.list_branches("octo", "docs", opener=opener), ["main", "dev"])
+        self.assertIn("/repos/octo/docs/branches", seen["url"])
+        with self.assertRaises(gh.GitHubError):
+            gh.list_branches("octo", "docs", opener=lambda _url: b"{}")
+        with self.assertRaises(gh.GitHubError):
+            gh.list_branches("", "docs")
+
+    def test_cli_branches_lists_numbered_names_and_json(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+
+        from mdprint import github_import as gh
+        from mdprint.cli import main
+        with patch.object(gh, "list_branches", return_value=["main", "release"]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = main(["github", "octo/docs", "--branches"])
+            self.assertEqual(code, 0)
+            self.assertIn("1. main", out.getvalue())
+            self.assertIn("2. release", out.getvalue())
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = main(["github", "octo/docs", "--branches", "--json"])
+            self.assertEqual(code, 0)
+            self.assertIn('"main"', out.getvalue())
+        with patch.object(gh, "list_branches", side_effect=gh.GitHubError("no access")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = main(["github", "octo/docs", "--branches"])
+            self.assertEqual(code, 2)
+            self.assertIn("Branch lookup failed: no access", out.getvalue())

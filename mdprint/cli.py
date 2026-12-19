@@ -525,6 +525,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_gh.add_argument("--subdir", default="", help="only Markdown under this folder")
     p_gh.add_argument("--dest", default=None,
                       help="destination folder for fetched files (default: cache)")
+    p_gh.add_argument("--branches", action="store_true",
+                      help="list the repository's branches and exit")
     p_gh.add_argument("--json", action="store_true", help="machine-readable output")
     p_gh.set_defaults(func=cmd_github)
 

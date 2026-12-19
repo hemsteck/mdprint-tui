@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QVBoxLayout,
 )
@@ -47,6 +48,13 @@ class GitHubDialog(QDialog):
         self.mode.addItem("All Markdown files", "all")
         self.mode.setAccessibleName("Markdown files to fetch")
         self.branch = QLineEdit(placeholderText="Empty = repository default branch")
+        self.branch_button = QPushButton("Choose…")
+        self.branch_button.setToolTip("Load the repository's branches and pick one")
+        self.branch_button.clicked.connect(self.choose_branch)
+        self.branch_menu = QMenu(self)
+        branch_row = QHBoxLayout()
+        branch_row.addWidget(self.branch, 1)
+        branch_row.addWidget(self.branch_button)
         self.subdir = QLineEdit(placeholderText="Optional folder, e.g. docs")
         self.assets = QCheckBox("Download referenced local images")
         self.assets.setChecked(True)
@@ -60,7 +68,7 @@ class GitHubDialog(QDialog):
         self.status.setWordWrap(True)
         form = QFormLayout()
         form.addRow("Files", self.mode)
-        form.addRow("Branch", self.branch)
+        form.addRow("Branch", branch_row)
         form.addRow("Subfolder", self.subdir)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.fetch_button = QPushButton("Fetch")
@@ -121,6 +129,49 @@ class GitHubDialog(QDialog):
         self.results.addItem(item)
         if self.results.count() == 1:
             self.results.setCurrentItem(item)
+
+    def _current_repo(self) -> dict | None:
+        item = self.results.currentItem()
+        if item is not None:
+            data = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(data, dict):
+                return data
+        text = self.input.text().strip()
+        if gh.looks_like_repo_reference(text):
+            try:
+                return self._repo_data(text)
+            except ValueError:
+                return None
+        return None
+
+    def load_branches(self) -> list[str]:
+        """Fetch branch names for the selected repository into the branch menu."""
+        repo = self._current_repo()
+        if repo is None:
+            self.status.setText("Search for a repository or paste its link first.")
+            return []
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            branches = gh.list_branches(repo["owner"], repo["repo"])
+        except (gh.GitHubError, OSError, ValueError) as error:
+            self.status.setText(str(error))
+            return []
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.branch_menu.clear()
+        for name in branches:
+            action = self.branch_menu.addAction(name)
+            action.triggered.connect(lambda _checked=False, branch=name: self.branch.setText(branch))
+        self.status.setText(f"{len(branches)} branch(es) loaded for "
+                            f"{repo.get('full_name', '')}; choose one."
+                            if branches else "No branches returned for this repository.")
+        return branches
+
+    def choose_branch(self):
+        branches = self.load_branches()
+        if branches:
+            self.branch_menu.exec(self.branch_button.mapToGlobal(
+                self.branch_button.rect().bottomLeft()))
 
     def run_fetch(self):
         item = self.results.currentItem()
