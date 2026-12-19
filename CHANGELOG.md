@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Oversized table row fallback**: the Vivliostyle planner measures each table row; a row
+  taller than the printable area gets class `mdp-row-split` (`break-inside:auto !important`)
+  and a warning naming the table and row, and appears in `stats.block_layouts` under
+  `tall_rows` and the trace reason.
 - **Static GeoJSON map figures**: new **GeoJSON blocks** setting (`content.geojson_rendering`,
   source/map). `map` draws GeoJSON points, lines and polygons as an offline SVG
   `.mdp-map` figure with caption; invalid JSON or TopoJSON falls back to source with a

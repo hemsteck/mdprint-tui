@@ -224,7 +224,7 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                 else:
                     panels = [(node, 0)]
                 for panel, need in panels:
-                    height, short = 0, False
+                    height, short, tall_rows = 0, False, []
                     if block.kind == "code" and span > 1:
                         pre = node if node.tag == "pre" else next(elements(node, {"pre"}))
                         height = len(pre.text().splitlines()) * size
@@ -241,8 +241,25 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                             if span != natural:
                                 widths = [track_width(settings, span) / count] * count
                             height = measure_table_height(rows, widths, font, size)
+                            printable_height = (settings.height - settings.margins[0]
+                                                - settings.margins[2])
+                            row_elements = list(elements(panel, {"tr"}))
+                            for row_index, (row, row_element) in enumerate(
+                                    zip(rows, row_elements), start=1):
+                                row_height = measure_table_height([row], widths, font, size)
+                                if row_height > printable_height:
+                                    tall_rows.append(row_index)
+                                    classes = row_element.attrs.get("class", "").split()
+                                    if "mdp-row-split" not in classes:
+                                        classes.append("mdp-row-split")
+                                    row_element.attrs["class"] = " ".join(filter(None, classes))
+                                    if stats is not None:
+                                        stats["markdown_warnings"].append(
+                                            f"Table “{block.title[:40]}” row {row_index} needs "
+                                            f"{row_height:.0f} pt, taller than the "
+                                            f"{printable_height:.0f} pt printable area; row split allowed.")
                             short = (len(panels) == 1 and not options and
-                                     height < (settings.height - settings.margins[0] - settings.margins[2]) / 3)
+                                     height < printable_height / 3)
                             if options or len(panels) > 1:
                                 style(panel, "float:none;width:100%")
                     plans[id(panel)] = span, height, short
@@ -255,7 +272,8 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                             reason = f"code shrunk from {type_size(options, code_pt):g} pt to {size:g} pt to fit {span} column(s)"
                         elif block.kind == "table":
                             reason = (f"table placed in {span} column(s); measured height {height:.1f} pt"
-                                      + ("; short-table float candidate" if short else ""))
+                                      + ("; short-table float candidate" if short else "")
+                                      + (f"; split allowed for tall row(s) {tall_rows}" if tall_rows else ""))
                         elif block.kind == "figure" and any(key in options for key in WIDTHS):
                             reason = f"figure fitted into {span} column(s) by requested width limits"
                         elif options:
@@ -271,7 +289,7 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                             "source": ("annotation" if block.source else
                                        "job" if block.key in job.block_layouts else "automatic"),
                             "constraints": constraints, "reason": reason,
-                            "placement": "column"})
+                            "tall_rows": tall_rows, "placement": "column"})
             except ValueError as error:
                 raise ValueError(f"{block.kind.title()} “{block.title}” · {error}") from error
         return prepared, plans

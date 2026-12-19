@@ -112,5 +112,37 @@ class BaselineGridTest(unittest.TestCase):
                          "Baseline grid (mm)")
 
 
+class OversizedTableRowTest(unittest.TestCase):
+    def test_row_taller_than_printable_area_is_marked_to_split_with_warning(self):
+        import shutil
+        import tempfile
+        from pathlib import Path
+
+        from mdprint import geometry, presets
+        from mdprint.spec import Job
+        from mdprint.styles import get_style
+        from mdprint.typesetting import Document
+
+        folder = Path(tempfile.mkdtemp(prefix="mdp-tall-row-"))
+        self.addCleanup(lambda: shutil.rmtree(folder, ignore_errors=True))
+        path = folder / "tall.md"
+        words = " ".join("word" for _ in range(900))
+        path.write_text("# T\n\n| Key | Text |\n|---|---|\n| 1 | " + words + " |\n", encoding="utf-8")
+        job = presets.default_job()
+        job.renderer = "vivliostyle"
+        job.inputs = [str(path)]
+        job.content.columns = 4
+        job.content.span_wide_tables = False
+        style = get_style(job.effective_style_id())
+        geom = geometry.resolve(job, style)
+        html, stats = Document(job, path, style, geom).typeset()
+        self.assertIn("mdp-row-split", html)
+        self.assertTrue(any("taller than" in warning and "row split allowed" in warning
+                            for warning in stats["markdown_warnings"]))
+        table = next(entry for entry in stats["block_layouts"] if entry["kind"] == "table")
+        self.assertEqual(table["tall_rows"], [2])
+        self.assertIn("split allowed", table["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -387,6 +387,7 @@ caption { caption-side: top; font-size: var(--mdp-figure-size); color: var(--mdp
           text-align: left; font-style: var(--mdp-figure-style); padding-bottom: 0.1mm; }
 thead { display: var(--mdp-table-heading, table-header-group); }
 tr { break-inside: var(--mdp-table-row-break, avoid); }
+tr.mdp-row-split { break-inside: auto !important; }
 th, td { padding: var(--mdp-cell-pad); border-bottom: var(--mdp-cell-rule);
          vertical-align: top; overflow-wrap: anywhere; word-break: break-word; }
 th { font-weight: var(--mdp-head-weight); background: var(--mdp-head-bg);
