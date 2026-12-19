@@ -248,7 +248,13 @@ def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
             stats.embed_warnings.append(f"embed unreadable: {found.name} ({exc})")
             return f"[embed: {target}]"
         inner = _front_matter_body(inner)
-        if section:
+        if section.startswith("^"):
+            block_body = _block_of(inner, section)
+            if block_body is None:
+                stats.embed_warnings.append(f"block not found: {target}#{section}")
+                return f"[embed: {target}#{section}]"
+            inner = block_body
+        elif section:
             section_body = _section_of(inner, section)
             if section_body is None:
                 stats.embed_warnings.append(f"section not found: {target}#{section}")
@@ -454,9 +460,75 @@ def _front_matter_body(text: str) -> str:
     return text[end + 4:].lstrip("\n") if end > 0 else text
 
 
+def _block_of(text: str, block_id: str) -> str | None:
+    """The paragraph/list item carrying an Obsidian ``^block-id`` marker."""
+    wanted = block_id.strip().lstrip("^").strip().lower()
+    if not wanted:
+        return None
+    lines = text.split("\n")
+    marker = re.compile(r"\s*\^" + re.escape(wanted) + r"\s*$", re.IGNORECASE)
+    for index, line in enumerate(lines):
+        match = marker.search(line)
+        if not match:
+            continue
+        if line[:match.start()].strip():
+            end = index
+            start = end
+            while (start > 0 and lines[start - 1].strip()
+                   and not re.match(r"^#{1,6}\s", lines[start - 1])):
+                start -= 1
+            block = lines[start:end + 1]
+            block[-1] = marker.sub("", block[-1]).rstrip()
+            return "\n".join(block).strip()
+        end = index - 1
+        while end >= 0 and not lines[end].strip():
+            end -= 1
+        if end < 0:
+            return ""
+        start = end
+        while (start > 0 and lines[start - 1].strip()
+               and not re.match(r"^#{1,6}\s", lines[start - 1])):
+            start -= 1
+        return "\n".join(lines[start:end + 1]).strip()
+    return None
+
+
+def _heading_range(text: str, first: str, last: str) -> str | None:
+    """Lines from heading ``first`` through the section of heading ``last``."""
+    wanted_start, wanted_end = first.strip().lower(), last.strip().lower()
+    lines = text.split("\n")
+    start_index = end_index = end_level = None
+    for index, line in enumerate(lines):
+        match = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if not match:
+            continue
+        title = match.group(2).strip().lower()
+        level = len(match.group(1))
+        if start_index is None:
+            if title == wanted_start:
+                start_index = index
+            continue
+        if end_index is None:
+            if title == wanted_end:
+                end_index, end_level = index, level
+        elif level <= end_level:
+            return "\n".join(lines[start_index:index]).strip()
+    if start_index is not None and end_index is not None:
+        return "\n".join(lines[start_index:]).strip()
+    return None
+
+
 def _section_of(text: str, heading: str) -> str | None:
-    """The body of `#heading` up to the next heading of the same or a higher level."""
+    """The body of `#heading` up to the next heading of the same or a higher level.
+
+    ``first#last`` selects a heading range from the first heading through the
+    section of the last heading (Obsidian's heading-range transclusion).
+    """
     wanted = heading.strip().lower().lstrip("#").strip()
+    if "#" in wanted:
+        parts = [part.strip() for part in wanted.split("#") if part.strip()]
+        if len(parts) >= 2:
+            return _heading_range(text, parts[0], parts[-1])
     lines = text.split("\n")
     start = level = None
     for index, line in enumerate(lines):

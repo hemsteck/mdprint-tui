@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Obsidian block and heading-range transclusion**: `![[Note#^block-id]]` now inlines the
+  paragraph, list item or standalone block carrying that marker, and
+  `![[Note#Heading#EndHeading]]` inlines from the first heading through the second
+  heading's section. Missing blocks/sections remain visible placeholders with warnings.
 - **Local PDF page embeds**: `![Caption](report.pdf#page=2)`, ranges (`#page=2-4`),
   lists (`#page=1,3`) and Obsidian `![[report.pdf#page=2|Caption]]` embeds now rasterise
   the selected local PDF pages with PyMuPDF, preserving page crop/rotation, cache PNGs by

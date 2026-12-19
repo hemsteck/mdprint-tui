@@ -91,6 +91,9 @@ Local PDF pages embed as figures with page selectors: `![Caption](report.pdf#pag
 or Obsidian `![[report.pdf#page=2|Caption]]`. Pages are rasterised and cached at
 **PDF embed resolution (DPI)** (default 144); out-of-range pages are reported with warnings.
 
+Obsidian transclusion supports block IDs (`![[Note#^block-id]]`) and heading ranges
+(`![[Note#Heading#EndHeading]]`) in addition to whole notes, images and PDF pages.
+
 Mermaid fences can render offline to cached SVG with a local `mmdc` CLI when **Mermaid
 handling** is set to `image` (`MDPRINT_MERMAID_CLI` or PATH; otherwise the diagram falls
 back to source with a warning). `image="diagram.svg"` in the fence info uses a supplied file.
