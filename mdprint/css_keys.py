@@ -43,6 +43,8 @@ CSS_FIELD_VARS: dict[str, tuple[str, ...]] = {'content.accent_color': ('--mdp-ac
  'content.keep_lists_together': ('--mdp-keep-list',),
  'content.keep_quotes_together': ('--mdp-keep-quote',),
  'content.keep_tables_together': ('--mdp-table-break',),
+ 'content.table_repeat_headers': ('--mdp-table-heading',),
+ 'content.table_row_break': ('--mdp-table-row-break',),
  'content.leading': ('--mdp-leading',),
  'content.letter_spacing': ('--mdp-letter-spacing',),
  'content.link_color': ('--mdp-link-color',),

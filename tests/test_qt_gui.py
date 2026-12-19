@@ -1461,3 +1461,57 @@ class TestQtWorkbench(unittest.TestCase):
         self.assertTrue((target / "README.txt").is_file())
         self.assertTrue((target / "manifest.json").is_file())
         self.assertIn("Extracted", window.status.text())
+
+    def test_github_dialog_searches_and_fetches_all_markdown(self):
+        from PySide6.QtWidgets import QDialog
+
+        from mdprint import github_import as gh
+        from mdprint.qt_gui.github_import import GitHubDialog
+
+        dialog = GitHubDialog(self.window)
+        dialog.input.setText("markdown docs")
+        found = [{"owner": "octo", "repo": "docs", "full_name": "octo/docs",
+                  "description": "Docs", "stars": 9, "default_branch": "main",
+                  "html_url": "https://github.com/octo/docs"}]
+        with patch.object(gh, "search_repositories", return_value=found):
+            dialog.search()
+        self.assertEqual(dialog.results.count(), 1)
+        self.assertIn("octo/docs", dialog.results.item(0).text())
+        dialog.mode.setCurrentIndex(1)
+        fetched = {"owner": "octo", "repo": "docs", "branch": "main",
+                   "files": [str(self.root / "a.md"), str(self.root / "b.md")],
+                   "paths": ["README.md", "docs/b.md"]}
+        with patch.object(gh, "fetch_repository", return_value=fetched) as fetch:
+            dialog.run_fetch()
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+        self.assertEqual(dialog.selected_files, fetched["files"])
+        self.assertEqual(fetch.call_args.kwargs["mode"], "all")
+
+    def test_import_github_adds_files_and_combines(self):
+        from PySide6.QtWidgets import QDialog
+
+        extra = self.root / "repo-readme.md"
+        extra.write_text("# Imported\n", encoding="utf-8")
+        second = self.root / "repo-docs.md"
+        second.write_text("# Docs\n", encoding="utf-8")
+
+        class FakeDialog:
+            def __init__(self, _parent):
+                self.selected_files = [str(extra), str(second)]
+                self.result_info = {"owner": "octo", "repo": "docs"}
+
+            def exec(self):
+                return QDialog.DialogCode.Accepted
+
+            def deleteLater(self):
+                pass
+
+        with patch("mdprint.qt_gui.github_import.GitHubDialog", FakeDialog):
+            self.window.import_github()
+        self.assertIn(canonical(extra), self.window.job.inputs)
+        self.assertIn(canonical(second), self.window.job.inputs)
+        self.assertTrue(self.window.job.combine)
+        self.assertIn("Imported 2 GitHub Markdown files", self.window.status.text())
+        with patch("mdprint.qt_gui.github_import.GitHubDialog", FakeDialog):
+            self.window.import_github()
+        self.assertIn("already in this job", self.window.status.text())

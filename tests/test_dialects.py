@@ -323,7 +323,7 @@ class DialectPrintTest(DialectTestBase):
         _, stats, html, _ = self.build(markdown_math="mathml", markdown_mermaid="image")
         self.assertIn("<math ", html)
         self.assertIn("<msup>", html)
-        self.assertIn(self.dir.joinpath("shot.png").as_uri(), html)
+        self.assertIn(self.dir.resolve().joinpath("shot.png").as_uri(), html)
         self.assertIn("<figcaption>Flow</figcaption>", html)
         self.assertNotIn("graph TD", html)
         self.assertFalse(stats["markdown_warnings"])

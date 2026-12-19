@@ -209,6 +209,40 @@ class FileActionsMixin:
         else:
             self._report(f"Saved rebuild bundle · {Path(path).name}")
 
+    def import_github(self):
+        from .github_import import GitHubDialog
+
+        dialog = GitHubDialog(self)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            files = list(dialog.selected_files)
+            info = dict(dialog.result_info or {})
+        finally:
+            dialog.deleteLater()
+        if not files:
+            return
+        existing = [canonical(path) for path in (self.job.inputs or [])]
+        seen = {path.lower() for path in existing}
+        added = []
+        for path in files:
+            fixed = canonical(path)
+            if fixed.lower() not in seen:
+                existing.append(fixed)
+                seen.add(fixed.lower())
+                added.append(fixed)
+        if not added:
+            self._report("Those GitHub files are already in this job.")
+            return
+        self.job.inputs = existing
+        self.job.combine = True
+        self.settings.bind_job(self.job)
+        self._sync_inputs()
+        self.refresh()
+        repo = f"{info.get('owner', '')}/{info.get('repo', '')}".strip("/")
+        self._report(f"Imported {len(added)} GitHub Markdown file"
+                     f"{'' if len(added) == 1 else 's'} · {repo}")
+
     def open_bundle(self):
         path, _ = QFileDialog.getOpenFileName(self, "Open rebuild bundle", "",
                                               "mdprint bundle (*.zip)")

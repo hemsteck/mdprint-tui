@@ -77,8 +77,10 @@ def typography_rules(content):
         if not match:
             raise ValueError("Use language and hyphenation pairs such as de=auto, en=manual")
         rules.append(f"main :lang({match[1]}) {{ hyphens: {match[2]}; }}")
-    for level in range(1, 7):
-        spacing = getattr(content, f"h{level}_spacing").strip()
+    heading_spacings = (content.h1_spacing, content.h2_spacing, content.h3_spacing,
+                        content.h4_spacing, content.h5_spacing, content.h6_spacing)
+    for level, raw_spacing in enumerate(heading_spacings, start=1):
+        spacing = raw_spacing.strip()
         if spacing:
             if not re.fullmatch(r"(?:0|\d*\.?\d+(?:mm|pt|em|rem|px))(?:\s+(?:0|\d*\.?\d+(?:mm|pt|em|rem|px)))?", spacing):
                 raise ValueError(f"Use H{level} spacing above and below such as 2mm 0.5mm")

@@ -144,6 +144,8 @@ class ContentSpec:
     table_wrap: str = "off"             # off|left|right — text flows around the table
     wide_table_flow: str = "compact"    # compact|prose-below
     table_page_floats: bool = True      # allow compact captioned tables at the foot of a page
+    table_repeat_headers: bool = True   # repeat the header row on continuation pages
+    table_row_break: str = "avoid"       # avoid|auto — allow a tall row to split across pages
     toc: bool = False
     toc_page_numbers: bool = False      # page numbers in the TOC (needs extra renders)
     toc_title: str = ""                 # heading printed above the TOC (e.g. "Contents")
@@ -154,6 +156,8 @@ class ContentSpec:
     markdown_comments: bool = True       # drop %%comments%% (Obsidian's hidden text)
     markdown_tables: bool = True
     markdown_tasks: bool = True
+    task_style: str = "box"              # box|glyph|plain — task checkbox appearance
+    task_visibility: str = "all"         # all|hide-checked|hide-unchecked
     markdown_alerts: bool = True
     markdown_wikilinks: bool = True
     markdown_math: str = "source"      # source|hide|report|mathml

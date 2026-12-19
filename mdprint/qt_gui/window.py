@@ -186,6 +186,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         outer.setContentsMargins(14, 12, 14, 10)
         toolbar = QHBoxLayout()
         for widget in (self.heading, button("Add Markdown…", self.add_files),
+                       button("GitHub…", self.import_github),
                        button("Open job…", self.open_job), button("Save job…", self.save_job)):
             toolbar.addWidget(widget)
         toolbar.addStretch()
@@ -283,6 +284,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
             action.triggered.connect(callback)
             menu.addAction(action)
         self.rebuild = build_menu.addAction("Rebuild & preview", lambda: self._start_build())
+        file_menu.addAction("Import GitHub repository…", self.import_github)
         file_menu.addAction("Printer calibration…", self.configure_calibration)
         file_menu.addAction("Print recipes…", self.choose_recipe)
         file_menu.addAction("Recent jobs…", self.open_recent_job)

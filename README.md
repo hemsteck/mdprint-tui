@@ -45,6 +45,11 @@ for layout, missing desktop controls, and print verification.
 1. **Add Markdown** or open a saved job. The plan immediately shows stock and the
    sheet grid. New jobs combine files in the order shown. Choose **Separate PDFs**
    to build the selected file. Use **Build › Build all separate PDFs** for the batch.
+   **GitHub…** (also **File › Import GitHub repository…**) accepts a repository link
+   such as `https://github.com/owner/repo` or `owner/repo`, or searches public GitHub
+   repositories by words. Choose **README.md only** or **All Markdown files** (plus an
+   optional branch and subfolder), optionally download referenced local images, and
+   the fetched files are appended in order with combining enabled.
 2. **Choose Imposition and Style independently.** Search across settings and expand
    **Show all settings** for more controls. Right-click a setting for its effective
    value and source. Dimensions such as `3mm` or `0.3cm` are accepted. Invalid values

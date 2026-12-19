@@ -33,8 +33,9 @@ def slugify(text: str) -> str:
 
 
 # --------------------------------------------------------------------------- post-processing
-def _tasks(markup: str, stats: RenderStats) -> str:
-    """`- [x]` becomes a drawn box — and Obsidian's extra states get their own look."""
+def _tasks(markup: str, stats: RenderStats, *, style: str = "box",
+           visibility: str = "all") -> str:
+    """`- [x]` becomes a drawn box (or a glyph/plain mark) with optional state filtering."""
     states = {
         "x": ("mdp-done-item", "mdp-done"),
         "-": ("mdp-cancelled-item", "mdp-cancelled"),
@@ -43,10 +44,19 @@ def _tasks(markup: str, stats: RenderStats) -> str:
     }
 
     def repl(m):
-        state = m.group(1).lower()
+        raw = m.group(1)
+        state = raw.lower()
         stats.tasks += 1
         extra, box_extra = states.get(state, ("", ""))
-        cls = " ".join(part for part in ("mdp-task", extra) if part)
+        hidden = ((visibility == "hide-checked" and state == "x")
+                  or (visibility == "hide-unchecked" and state == " "))
+        cls = " ".join(part for part in (
+            "mdp-task", extra, "mdp-task-hidden" if hidden else "") if part)
+        if style == "glyph":
+            glyph = "☑" if state == "x" else "☐"
+            return f'<li class="{cls}"><span class="mdp-task-glyph">{glyph}</span> '
+        if style == "plain":
+            return f'<li class="{cls}"><span class="mdp-task-mark">[{raw}]</span> '
         box = " ".join(part for part in ("mdp-box", box_extra) if part)
         return f'<li class="{cls}"><span class="{box}"></span>'
 

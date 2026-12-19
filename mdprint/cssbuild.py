@@ -520,6 +520,11 @@ def override_vars(job: Job, style: Style, geom: Geometry, *, include_raw: bool =
         out["--mdp-table-layout"] = c.table_layout
     if c.keep_tables_together:
         out["--mdp-table-break"] = "avoid"
+    out["--mdp-table-heading"] = (
+        "table-header-group" if getattr(c, "table_repeat_headers", True) else "table-row-group")
+    row_break = str(getattr(c, "table_row_break", "avoid") or "avoid")
+    if row_break == "auto":
+        out["--mdp-table-row-break"] = "auto"
 
     # ---- raw user variables win over everything derived above
     if include_raw:

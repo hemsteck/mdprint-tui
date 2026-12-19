@@ -886,5 +886,31 @@ class CssVariableCoverageTest(unittest.TestCase):
                          "Quotes & figures", "Layout", "Colour"}.issubset(sections))
 
 
+
+class TableContinuationControlsTest(unittest.TestCase):
+    def test_repeat_headers_and_row_split_emit_stylesheet_variables(self):
+        from pathlib import Path
+
+        import mdprint
+        from mdprint import cssbuild, presets
+        from mdprint.geometry import resolve
+        from mdprint.styles import get_style
+
+        job = presets.default_job()
+        style = get_style(job.effective_style_id())
+        values = cssbuild.override_vars(job, style, resolve(job, style))
+        self.assertEqual(values["--mdp-table-heading"], "table-header-group")
+        self.assertNotIn("--mdp-table-row-break", values)
+        F.set_value(job, "content.table_repeat_headers", False)
+        F.set_value(job, "content.table_row_break", "auto")
+        values = cssbuild.override_vars(job, style, resolve(job, style))
+        self.assertEqual(values["--mdp-table-heading"], "table-row-group")
+        self.assertEqual(values["--mdp-table-row-break"], "auto")
+        base = (Path(mdprint.__file__).parent / "styles" / "00_base.css").read_text(encoding="utf-8")
+        self.assertIn("display: var(--mdp-table-heading", base)
+        self.assertIn("break-inside: var(--mdp-table-row-break", base)
+        self.assertEqual(F.FIELDS_BY_KEY["content.table_repeat_headers"].label,
+                         "Repeat table headers")
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,16 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **GitHub documentation import**: new **GitHub…** toolbar button and **File → Import
+  GitHub repository…** dialog accept a repository URL or `owner/repo`, search public
+  repositories by words, offer **README.md only** or **All Markdown files**, optional
+  branch/subfolder and local-image download, then append files to the job with combining
+  enabled. `mdprint/github_import.py` exposes parsing, search, tree listing, fetching,
+  caching and `add_to_job()`.
+- **Layout/formatting controls**: table continuation policy adds **Repeat table headers**
+  (`--mdp-table-heading`) and **Row split policy** (`--mdp-table-row-break`); task lists add
+  **Task checkbox style** (box/glyph/plain) and **Which task items print** (all/hide checked/
+  hide unchecked). Heading spacing reads h1–h6 explicitly for audit coverage.
 - **Rebuild bundles carry a versioned manifest**: `manifest.json` records format/version,
   inputs and assets in order with byte sizes and SHA-256 digests, stylesheet and job
   digests, mode, renderer and style. `mdprint.bundle.inspect_bundle()` validates member

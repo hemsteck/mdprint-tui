@@ -431,7 +431,8 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
         markup = dialects.render_callouts(markup, stats)
 
     if c.markdown_tasks:
-        markup = _tasks(markup, stats)
+        markup = _tasks(markup, stats, style=getattr(c, "task_style", "box"),
+                        visibility=getattr(c, "task_visibility", "all"))
     table_widths = _table_widths(body)
     markup = _tables(markup, job, geom, stats, widths=table_widths, captions=table_captions)
     markup = _figures(markup, job, figure_captions)

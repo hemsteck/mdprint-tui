@@ -485,6 +485,11 @@ FIELDS: tuple[Field, ...] = (
          "beneath the table across the reading width. Applies to Vivliostyle."),
     _fmt("content.table_page_floats", "Float short captioned tables", "Tables", "bool", (),
          "Vivliostyle can put a compact wide table at the foot of a nearby reading page"),
+    _fmt("content.table_repeat_headers", "Repeat table headers", "Tables", "bool", (),
+         "repeat the header row on every page a table continues onto — off prints headers once"),
+    _fmt("content.table_row_break", "Row split policy", "Tables", "enum", ("avoid", "auto"),
+         "avoid keeps each row on one page; auto lets a very tall row split across pages "
+         "at the renderer's legal break points"),
     _fmt("content.table_wrap", "Wrap text around tables", "Tables", "enum",
          ("off", "left", "right"),
          "off = the table fills the column · left/right = the table floats there and the "
@@ -568,6 +573,11 @@ FIELDS: tuple[Field, ...] = (
          "(text inside code fences is left alone)"),
     _fmt("content.markdown_tables", "Markdown tables", "Document", "bool", (), "Parse pipe tables."),
     _fmt("content.markdown_tasks", "Task checkboxes", "Document", "bool", (), "Style GitHub and Obsidian task markers."),
+    _fmt("content.task_style", "Task checkbox style", "Document", "enum", ("box", "glyph", "plain"),
+         "box = drawn square · glyph = ☑ / ☐ · plain = literal [x] / [ ] text"),
+    _fmt("content.task_visibility", "Which task items print", "Document", "enum",
+         ("all", "hide-checked", "hide-unchecked"),
+         "all prints every task item; hide-checked or hide-unchecked drops those list items from the print"),
     _fmt("content.markdown_alerts", "Alerts and callouts", "Document", "bool", (), "Style Markdown alert blocks."),
     _fmt("content.markdown_wikilinks", "Obsidian wikilinks", "Document", "bool", (), "Format Obsidian wiki references."),
     _fmt("content.markdown_math", "Math handling", "Document", "enum", ("source", "hide", "report", "mathml"),
