@@ -64,8 +64,9 @@ for layout, missing desktop controls, and print verification.
    and pick one from a side-by-side table with differences highlighted. Choose a built-in
    **Prompt preset** to fill the brief, or open **History…** to reuse a previous generation
    (history keeps the last 20 and never stores API keys). The same integrations are available
-   from the CLI: `mdprint github owner/repo --all --build OUT` (or `--search QUERY`, or
-   `--branches` to list branches) and `mdprint ai-style "warm academic handout" --candidates 2
+   from the CLI: `mdprint github owner/repo --all --build OUT` (or several repositories:
+   `mdprint github one/a two/b --all --build OUT`; also `--search QUERY`, or `--branches`
+   to list branches) and `mdprint ai-style "warm academic handout" --candidates 2
    --pick 2 --save` (also `--list-prompts`, `--prompt-preset NAME`, `--history`, `--restore N`).
 2. **Choose Imposition and Style independently.** Search across settings and expand
    **Show all settings** for more controls. Right-click a setting for its effective
