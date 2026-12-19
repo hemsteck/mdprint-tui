@@ -1,0 +1,132 @@
+"""CLI parity for GitHub import and AI style presets."""
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from mdprint import ai_styles, github_import, presets
+from mdprint.cli import main
+
+
+def run_cli(*argv: str) -> tuple[int, str]:
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+        code = main(list(argv))
+    return code, buffer.getvalue()
+
+
+class CliGithubTest(unittest.TestCase):
+    def test_search_prints_numbered_results_and_json(self):
+        results = [{"full_name": "hemsteck/mdprint-tui", "description": "Markdown printer",
+                    "stargazers_count": 7}]
+        with patch.object(github_import, "search_repositories", return_value=results):
+            code, out = run_cli("github", "--search", "mdprint")
+            self.assertEqual(code, 0)
+            self.assertIn("1. hemsteck/mdprint-tui", out)
+            self.assertIn("Markdown printer", out)
+            code, out = run_cli("github", "--search", "mdprint", "--json")
+            self.assertEqual(code, 0)
+            self.assertIn('"full_name": "hemsteck/mdprint-tui"', out)
+
+    def test_fetch_defaults_to_readme_and_all_flag_requests_all(self):
+        fetched = {"owner": "o", "repo": "r", "branch": "main", "commit": "abcdef1234567890",
+                   "root": "/tmp/r", "files": ["/tmp/r/README.md"], "assets": [],
+                   "paths": ["README.md"], "readme": "README.md", "mode": "readme"}
+        calls = []
+
+        def fake_fetch(reference, mode="readme", **kwargs):
+            calls.append((reference, mode, kwargs))
+            return fetched
+
+        with patch.object(github_import, "fetch_repository", side_effect=fake_fetch):
+            code, out = run_cli("github", "owner/repo", "--dest", "/tmp/r")
+            self.assertEqual(code, 0)
+            self.assertIn("Fetched 1 Markdown file", out)
+            self.assertEqual(calls[-1][1], "readme")
+            code, _out = run_cli("github", "https://github.com/o/r/tree/dev/docs", "--all",
+                                 "--branch", "dev", "--subdir", "docs")
+            self.assertEqual(code, 0)
+            self.assertEqual(calls[-1][1], "all")
+            self.assertEqual(calls[-1][2]["branch"], "dev")
+            self.assertEqual(calls[-1][2]["subdir"], "docs")
+
+    def test_errors_and_missing_argument_return_two(self):
+        code, out = run_cli("github")
+        self.assertEqual(code, 2)
+        self.assertIn("Give a repository link", out)
+        with patch.object(github_import, "fetch_repository",
+                          side_effect=github_import.GitHubError("not found")):
+            code, out = run_cli("github", "owner/missing")
+            self.assertEqual(code, 2)
+            self.assertIn("GitHub import failed: not found", out)
+
+
+class CliAIStyleTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self._old = os.environ.get("MDPRINT_PRESETS")
+        self.addCleanup(self._restore)
+        os.environ["MDPRINT_PRESETS"] = str(Path(self._tmp.name) / "presets.json")
+
+    def _restore(self):
+        if self._old is None:
+            os.environ.pop("MDPRINT_PRESETS", None)
+        else:
+            os.environ["MDPRINT_PRESETS"] = self._old
+
+    def _result(self):
+        return {"name": "Warm Handout", "description": "Warm academic handout",
+                "rationale": "Serif body", "request": "warm academic handout",
+                "settings": {"css.var.body-size": "11pt"}, "warnings": [],
+                "job": presets.default_job(), "model": "test-model",
+                "base_url": "http://localhost"}
+
+    def test_preview_then_save_creates_format_preset(self):
+        calls = []
+
+        def fake_generate(description, **kwargs):
+            calls.append((description, kwargs))
+            return self._result()
+
+        with patch.object(ai_styles, "generate_style_preset", side_effect=fake_generate):
+            code, out = run_cli("ai-style", "warm", "academic", "handout")
+            self.assertEqual(code, 0)
+            self.assertEqual(calls[-1][0], "warm academic handout")
+            self.assertIn("Name: Warm Handout", out)
+            self.assertIn("Nothing saved yet", out)
+            self.assertNotIn("Warm Handout", presets.all_presets())
+            code, out = run_cli("ai-style", "warm academic handout", "--save",
+                                "--name", "My Warm Style")
+            self.assertEqual(code, 0)
+            self.assertIn("Saved style preset: My Warm Style", out)
+            self.assertIn("My Warm Style", presets.all_presets())
+            self.assertIn("My Warm Style", presets.presets_of_kind("format"))
+            code, out = run_cli("ai-style", "warm academic handout", "--save",
+                                "--name", "My Warm Style")
+            self.assertEqual(code, 2)
+            self.assertIn("use --force", out)
+            code, out = run_cli("ai-style", "warm academic handout", "--save",
+                                "--name", "My Warm Style", "--force")
+            self.assertEqual(code, 0)
+
+    def test_json_and_errors(self):
+        with patch.object(ai_styles, "generate_style_preset",
+                          side_effect=ai_styles.AIUnavailable("no endpoint")):
+            code, out = run_cli("ai-style", "modern report")
+            self.assertEqual(code, 2)
+            self.assertIn("AI style failed: no endpoint", out)
+        with patch.object(ai_styles, "generate_style_preset", return_value=self._result()):
+            code, out = run_cli("ai-style", "modern report", "--json")
+            self.assertEqual(code, 0)
+            self.assertIn('"name": "Warm Handout"', out)
+            self.assertNotIn('"job"', out)
+
+
+if __name__ == "__main__":
+    unittest.main()

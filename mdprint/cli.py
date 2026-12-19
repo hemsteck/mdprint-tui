@@ -6,6 +6,7 @@ import sys
 
 from . import cache as cachelib
 from .cli_commands import (
+    cmd_ai_style,
     cmd_audit,
     cmd_build,
     cmd_cache,
@@ -14,6 +15,7 @@ from .cli_commands import (
     cmd_doctor,
     cmd_explain,
     cmd_fonts,
+    cmd_github,
     cmd_lint,
     cmd_locks,
     cmd_plan,
@@ -510,6 +512,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--copies", type=int, default=1,
                          help="copies GET /print sends (default: 1)")
     p_serve.set_defaults(func=cmd_serve)
+
+    p_gh = sub.add_parser(
+        "github", help="search GitHub or fetch a repository's Markdown files")
+    p_gh.add_argument("repo", nargs="?",
+                      help="repository link, owner/repo, or link to a branch/subfolder")
+    p_gh.add_argument("--search", default="", metavar="QUERY",
+                      help="search GitHub repositories instead of fetching one")
+    p_gh.add_argument("--all", action="store_true",
+                      help="fetch every Markdown file (default: README only)")
+    p_gh.add_argument("--branch", default="", help="branch or tag to fetch")
+    p_gh.add_argument("--subdir", default="", help="only Markdown under this folder")
+    p_gh.add_argument("--dest", default=None,
+                      help="destination folder for fetched files (default: cache)")
+    p_gh.add_argument("--json", action="store_true", help="machine-readable output")
+    p_gh.set_defaults(func=cmd_github)
+
+    p_ai = sub.add_parser(
+        "ai-style", help="generate a style preset from a description with AI")
+    p_ai.add_argument("description", nargs="+",
+                      help="plain-language description of the look")
+    p_ai.add_argument("--base-preset", default="", metavar="NAME",
+                      help="start from this existing preset instead of the defaults")
+    p_ai.add_argument("--base-url", default="", help="OpenAI-compatible API base URL")
+    p_ai.add_argument("--model", default="", help="model name")
+    p_ai.add_argument("--name", default="", help="preset name to save (default: AI suggestion)")
+    p_ai.add_argument("--save", action="store_true", help="save the generated style preset")
+    p_ai.add_argument("--force", action="store_true", help="overwrite an existing preset with --save")
+    p_ai.add_argument("--json", action="store_true", help="machine-readable output")
+    p_ai.set_defaults(func=cmd_ai_style)
 
     p_gui = sub.add_parser("gui", aliases=["gui-qt"], help="open the Qt desktop (default)")
     p_gui.add_argument("inputs", nargs="*")

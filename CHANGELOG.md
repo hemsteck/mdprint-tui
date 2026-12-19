@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **CLI parity for GitHub and AI style presets**: `mdprint github` searches repositories
+  (`--search QUERY`), fetches a README by default or every Markdown file (`--all`) with
+  optional `--branch`, `--subdir`, `--dest`, and `--json`. `mdprint ai-style "description"`
+  previews an AI-generated style preset; `--save` stores it, `--name`, `--base-preset`,
+  `--model`, `--base-url`, `--force` and `--json` are supported. API keys still come only
+  from environment variables.
 - **Build & print history with reopenable proofs**: build records now retain the print/reader
   PDF paths and job path. New Qt **File → Build & print history…** dialog lists entries newest
   first, opens a linked proof PDF (double-click or button) or its folder, and reports when a proof

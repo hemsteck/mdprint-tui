@@ -55,6 +55,9 @@ for layout, missing desktop controls, and print verification.
    chat endpoint; configure it with `MDPRINT_AI_API_KEY`, `MDPRINT_AI_BASE_URL` and
    `MDPRINT_AI_MODEL` (or `OPENAI_*`), or use a local Ollama server at
    `http://127.0.0.1:11434/v1`. Review the generated settings and name, then save the preset.
+   The same integrations are available from the CLI: `mdprint github owner/repo --all`
+   (or `--search QUERY` to find repositories) and `mdprint ai-style "warm academic
+   handout" --save`.
 2. **Choose Imposition and Style independently.** Search across settings and expand
    **Show all settings** for more controls. Right-click a setting for its effective
    value and source. Dimensions such as `3mm` or `0.3cm` are accepted. Invalid values

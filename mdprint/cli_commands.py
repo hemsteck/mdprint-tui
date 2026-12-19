@@ -686,6 +686,101 @@ def cmd_printlog(args) -> int:
     return 0
 
 
+def cmd_github(args) -> int:
+    """Search GitHub or fetch a repository's README/all Markdown files."""
+    from . import github_import
+
+    if args.search:
+        try:
+            results = github_import.search_repositories(args.search, limit=10)
+        except (github_import.GitHubError, OSError) as error:
+            print(f"GitHub search failed: {error}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(results, indent=2, ensure_ascii=False))
+            return 0
+        if not results:
+            print("No repositories found.")
+            return 0
+        for number, item in enumerate(results, start=1):
+            full = str(item.get("full_name") or item.get("name") or "?")
+            description = str(item.get("description") or "").strip()
+            stars = item.get("stargazers_count")
+            suffix = f"  ({stars} stars)" if stars is not None else ""
+            print(f"  {number}. {full}{suffix}")
+            if description:
+                print(f"     {description}")
+        return 0
+    if not args.repo:
+        print("Give a repository link or owner/repo, or use --search QUERY.",
+              file=sys.stderr)
+        return 2
+    try:
+        fetched = github_import.fetch_repository(
+            args.repo, "all" if args.all else "readme",
+            destination=args.dest, branch=args.branch, subdir=args.subdir)
+    except (github_import.GitHubError, OSError, ValueError) as error:
+        print(f"GitHub import failed: {error}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(fetched, indent=2, ensure_ascii=False))
+        return 0
+    print(f"{fetched['owner']}/{fetched['repo']} @ {fetched['branch']} "
+          f"({fetched['commit'][:8]}) → {fetched['root']}")
+    print(f"Fetched {len(fetched['files'])} Markdown file(s)"
+          + (f", {len(fetched['assets'])} image(s)" if fetched.get("assets") else ""))
+    for path in fetched.get("files", []):
+        print(f"  {path}")
+    return 0
+
+
+def cmd_ai_style(args) -> int:
+    """Ask the configured AI endpoint for a style preset; preview or save it."""
+    from . import ai_styles, presets
+
+    description = " ".join(args.description).strip()
+    base_job = None
+    if args.base_preset:
+        try:
+            base_job = presets.get_preset(args.base_preset)
+        except KeyError:
+            print(f"Unknown base preset: {args.base_preset}", file=sys.stderr)
+            return 2
+    try:
+        result = ai_styles.generate_style_preset(
+            description, base_job=base_job, base_url=args.base_url, model=args.model)
+    except (ai_styles.AIUnavailable, ai_styles.AIResponseError, ValueError, OSError) as error:
+        print(f"AI style failed: {error}", file=sys.stderr)
+        return 2
+    saved_name = ""
+    saved_path = ""
+    if args.save:
+        name = (args.name or result.get("name") or "AI style").strip()
+        if name in presets.all_presets() and not args.force:
+            print(f"Preset already exists: {name} (use --force to replace it)",
+                  file=sys.stderr)
+            return 2
+        try:
+            path = presets.save_preset(name, result["job"], kind="format")
+        except (OSError, ValueError, KeyError) as error:
+            print(f"Could not save preset: {error}", file=sys.stderr)
+            return 2
+        saved_name = name
+        saved_path = str(path)
+    if args.json:
+        payload = {key: value for key, value in result.items() if key != "job"}
+        payload["saved_name"] = saved_name
+        payload["saved_path"] = saved_path
+        print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
+        return 0
+    print(ai_styles.describe_result(result))
+    if saved_name:
+        print(f"\nSaved style preset: {saved_name} ({saved_path})")
+    else:
+        print("\nNothing saved yet — rerun with --save to store this preset.")
+    return 0
+
+
 def cmd_preset_diff(args) -> int:
     """Which settings two presets disagree about — both values shown.
 
