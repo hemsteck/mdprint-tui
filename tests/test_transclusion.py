@@ -115,5 +115,47 @@ class TransclusionTest(unittest.TestCase):
         self.assertGreaterEqual(stats["embeds"], 2)
 
 
+class StaticMediaTreatmentTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp(prefix="mdp-media-"))
+        self.addCleanup(lambda: shutil.rmtree(self.folder, ignore_errors=True))
+        (self.folder / "interview.mp3").write_bytes(b"0" * 4096)
+        (self.folder / "clip.mp4").write_bytes(b"0" * 8192)
+
+    def test_media_cards_show_type_badge_size_and_link(self):
+        stats = RenderStats()
+        text = "![[interview.mp3|Interview]]"
+        card = dialects.resolve_embeds(text, base=self.folder, vault=None, stats=stats,
+                                        media="card")
+        self.assertIn(":::media", card)
+        self.assertIn("**Audio**", card)
+        self.assertIn("[Interview]", card)
+        self.assertIn("4 KB", card)
+        self.assertEqual(stats.embeds, 1)
+        hidden = dialects.resolve_embeds(text, base=self.folder, vault=None, stats=RenderStats(),
+                                         media="hide")
+        self.assertEqual(hidden, "")
+        linked = dialects.resolve_embeds(text, base=self.folder, vault=None, stats=RenderStats())
+        self.assertTrue(linked.startswith("[Interview]("))
+
+    def test_media_card_renders_as_styled_named_block(self):
+        source = self.folder / "doc.md"
+        source.write_text("# Clip\n\n![[clip.mp4|Demo]]\n", encoding="utf-8")
+        job = presets.default_job()
+        job.inputs = [str(source)]
+        job.content.markdown_flavor = "obsidian"
+        job.content.media_treatment = "card"
+        style = get_style(job.effective_style_id())
+        geom = geometry.resolve(job, style)
+        markup, _body, _stats = mdrender.build_html(
+            source.read_text(encoding="utf-8"), geom, style, job, 10.0, mdrender.RenderStats())
+        self.assertIn('class="mdp-block mdp-media"', markup)
+        self.assertIn("**Video**".replace("**", ""), markup)
+        self.assertIn("Demo", markup)
+        self.assertIn("8 KB", markup)
+        css = (Path(__file__).resolve().parents[1] / "mdprint" / "styles" / "00_base.css").read_text(encoding="utf-8")
+        self.assertIn(".mdp-media", css)
+
+
 if __name__ == "__main__":
     unittest.main()

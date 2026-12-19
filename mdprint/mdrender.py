@@ -356,7 +356,9 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     if obsidian and getattr(c, "markdown_embeds", True):
         before_embeds = body
         body = dialects.resolve_embeds(body, base=base_dir, vault=vault, stats=stats,
-                                       attachments=c.markdown_attachments, comments=c.markdown_comments)
+                                       attachments=c.markdown_attachments,
+                                       media=getattr(c, "media_treatment", "link"),
+                                       comments=c.markdown_comments)
         if stats.embed_stamps and body != before_embeds:
             # Expanded notes can introduce rows that belong to a different file.
             origins = None

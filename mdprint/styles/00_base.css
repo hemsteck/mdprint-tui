@@ -484,6 +484,17 @@ figure.mdp-code-figure { margin: var(--mdp-block-gap) 0; }
 figure.mdp-code-figure figcaption, caption.mdp-table-caption {
   font-size: var(--mdp-figure-size, 0.9em); color: var(--mdp-figure-color, inherit);
   text-align: left; margin: 0 0 0.4mm; }
+.mdp-media {
+  border: var(--mdp-hr-width) solid var(--mdp-ink-3);
+  border-inline-start: 2.2pt solid var(--mdp-accent);
+  border-radius: var(--mdp-code-radius);
+  padding: var(--mdp-code-pad) 2mm;
+  background: var(--mdp-shade-2);
+  break-inside: avoid;
+  margin: var(--mdp-block-gap) 0;
+}
+.mdp-media p { margin: 0; }
+
 /* the number a caption carries, and the reference that names it */
 .mdp-caption-number { font-weight: 650; }
 .mdp-ref { color: inherit; }

@@ -592,6 +592,10 @@ FIELDS: tuple[Field, ...] = (
          "image renders automatically with an offline Mermaid CLI (mmdc, or set MDPRINT_MERMAID_CLI); image=\"file.svg\" supplies a diagram, otherwise retain/hide/report source."),
     _fmt("content.markdown_attachments", "Obsidian media attachments", "Document", "enum", ("link", "source", "hide"),
          "Link to local PDF, audio and video attachments, retain their source, or hide them."),
+    _fmt("content.media_treatment", "Audio/video attachment style", "Document", "enum",
+         ("link", "card", "hide"),
+         "link = ordinary Markdown link · card = shaded static media card with type badge, "
+         "file size and link · hide = omit the attachment"),
     _fmt("content.markdown_embeds", "Resolve ![[embeds]]", "Document", "bool", (),
          "an embedded image goes through the normal figure path; an embedded note is read "
          "and inlined (3 levels deep, cycles stopped); anything missing prints visibly as "

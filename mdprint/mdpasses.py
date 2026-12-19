@@ -68,7 +68,7 @@ _CAPTION_LINE = re.compile(r"^\s*(Table|Figure)\s*:\s*(\S.*)$")
 #: The block styles a document may name.  A fixed vocabulary, not free-form classes: a
 #: rendered class is printed CSS, so letting the source invent one would let it invent
 #: styling, and an unknown name stays literal text where the author can see it.
-NAMED_BLOCKS = ("lead", "aside", "note", "warning", "tip", "smallprint")
+NAMED_BLOCKS = ("lead", "aside", "note", "warning", "tip", "smallprint", "media")
 
 
 def _named_block_renderer(_self, tokens, idx, _options, _env):

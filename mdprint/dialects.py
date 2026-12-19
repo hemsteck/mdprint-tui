@@ -41,6 +41,8 @@ CALLOUT_LOOKS = ("note", "tip", "important", "question", "warning", "caution",
                  "example", "quote")
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp", ".pdf", ".avif")
+AUDIO_EXT = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".opus")
+VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v")
 EMBED_MAX_DEPTH = 3
 
 _FENCE = re.compile(r"^\s*(```+|~~~+)")
@@ -188,7 +190,7 @@ def _transform_outside_fences(text: str, transform) -> str:
 
 def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
                    depth: int = 0, seen: set[str] | None = None,
-                   attachments="link", comments=True) -> str:
+                   attachments="link", media="link", comments=True) -> str:
     """`![[note]]`, `![[note#section]]`, `![[image.png|alt]]` → Markdown the engine knows.
 
     An image becomes a normal `![alt](path)`, so it goes through the same figure/caption
@@ -228,12 +230,25 @@ def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
             stats.embeds += 1
             return f"![{label}]({_relative(found)})"
         if found.suffix.lower() not in {".md", ".markdown", ".txt"}:
-            if attachments == "hide":
+            if attachments == "hide" or media == "hide":
                 return ""
             if attachments == "source":
                 return match.group(0)
             stats.embeds += 1
             label = (alias or found.name).replace("[", r"\[").replace("]", r"\]")
+            suffix = found.suffix.lower()
+            kind = ("Audio" if suffix in AUDIO_EXT else "Video" if suffix in VIDEO_EXT
+                    else "PDF" if suffix == ".pdf" else "File")
+            if media == "card":
+                try:
+                    size = found.stat().st_size
+                    size_text = f"{size / 1048576:.1f} MB" if size >= 1048576 else f"{size / 1024:.0f} KB"
+                except OSError:
+                    size_text = ""
+                detail = f" · {size_text}" if size_text else ""
+                return ("\n\n:::media\n"
+                        f"**{kind}** · [{label}](<{_relative(found)}>){detail}\n"
+                        ":::\n\n")
             return f"[{label}](<{_relative(found)}>)"
         key = str(found)
         if key in seen:
@@ -266,7 +281,8 @@ def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
         # warning, not an embed, and counting it would make the number mean nothing
         stats.embeds += 1
         return resolve_embeds(inner, base=found.parent, vault=vault, stats=stats,
-                              depth=depth + 1, seen=seen | {key}, attachments=attachments, comments=comments)
+                              depth=depth + 1, seen=seen | {key}, attachments=attachments, media=media,
+                              comments=comments)
 
     return _transform_outside_fences(text, lambda chunk: _EMBED.sub(repl, chunk))
 

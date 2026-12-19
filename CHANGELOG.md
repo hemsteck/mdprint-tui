@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Static media attachment cards**: new **Audio/video attachment style** setting
+  (`content.media_treatment`: link / card / hide) renders Obsidian audio, video and file
+  embeds as readable link, a shaded `.mdp-media` card with type badge, file size and
+  link, or omits them.
 - **Chapter divider pages**: new **Chapter divider pages** setting
   (`content.chapter_dividers`) puts every h1 alone on a centred, column-spanning title
   page with page breaks before and after, so chapter content starts on the next page.
