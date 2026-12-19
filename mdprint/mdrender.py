@@ -431,6 +431,10 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     parser.use(deflist_plugin)
     if getattr(c, "named_blocks", True):
         _use_named_blocks(parser)
+    if (gfm or obsidian) and getattr(c, "markdown_emoji", True):
+        from .emoji import emoji_plugin
+
+        emoji_plugin(parser, stats)
     if obsidian:
         dialects.inline_plugin(parser, stats=stats, wikilinks=c.markdown_wikilinks)
     _reference_plugin(parser)

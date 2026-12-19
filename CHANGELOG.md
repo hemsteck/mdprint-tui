@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **GitHub emoji shortcodes**: known `:name:` shortcodes (`:rocket:`, `:+1:`, `:heart:` and
+  ~100 common names) render as Unicode glyphs in GitHub/Obsidian modes; code spans, fences,
+  unknown names and CommonMark stay literal. New **Emoji shortcodes** setting
+  (`content.markdown_emoji`, default on) and auto-dialect detection for known shortcodes.
 - **Ranked gap fixes**: the reading-proof **Gaps** view now lists ranked empty bands by
   wasted area (mm²) with page/column, a classified cause (keep rule, hard break, oversized
   block, short continuation/balance, empty column), explanation and suggestion. Selecting

@@ -589,6 +589,9 @@ FIELDS: tuple[Field, ...] = (
          "all prints every task item; hide-checked or hide-unchecked drops those list items from the print"),
     _fmt("content.markdown_alerts", "Alerts and callouts", "Document", "bool", (), "Style Markdown alert blocks."),
     _fmt("content.markdown_wikilinks", "Obsidian wikilinks", "Document", "bool", (), "Format Obsidian wiki references."),
+    _fmt("content.markdown_emoji", "Emoji shortcodes", "Document", "bool", (),
+         "convert :smile:, :rocket: and other known GitHub emoji names to Unicode glyphs "
+         "outside code spans and fences"),
     _fmt("content.markdown_math", "Math handling", "Document", "enum", ("source", "hide", "report", "mathml"),
          "Typeset equations as MathML, retain source, hide, or retain source with a notice."),
     _fmt("content.markdown_mermaid", "Mermaid handling", "Document", "enum", ("source", "hide", "report", "image"),

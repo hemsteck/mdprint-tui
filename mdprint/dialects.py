@@ -61,8 +61,13 @@ def detect_flavors(text: str) -> set[str]:
     body = _outside_fences(text)
     if re.search(r"\[\[|%%|==[^=\s].*?==", body):
         flavors.add("obsidian")
+    from .emoji import SHORTCODES
+
+    inline_free = re.sub(r"`[^`]*`", "", body)
+    shortcode = any(name.lower() in SHORTCODES for name in
+                    re.findall(r":([a-z0-9_+\-]+):", inline_free, re.I))
     if "obsidian" in flavors or re.search(r"^\s*>\s*\[!", body, re.M) \
-            or re.search(r"^\s*[-*+]\s*\[[ xX]\]", body, re.M) or "~~" in body:
+            or re.search(r"^\s*[-*+]\s*\[[ xX]\]", body, re.M) or "~~" in body or shortcode:
         flavors.add("gfm")
     return flavors
 

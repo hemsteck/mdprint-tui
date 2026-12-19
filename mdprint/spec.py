@@ -161,6 +161,7 @@ class ContentSpec:
     task_visibility: str = "all"         # all|hide-checked|hide-unchecked
     markdown_alerts: bool = True
     markdown_wikilinks: bool = True
+    markdown_emoji: bool = True          # :shortcode: → unicode glyph in GitHub modes
     markdown_math: str = "source"      # source|hide|report|mathml
     markdown_mermaid: str = "source"   # source|hide|report|image
     markdown_attachments: str = "link" # link|source|hide
