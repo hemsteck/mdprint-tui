@@ -749,6 +749,10 @@ def cmd_ai_style(args) -> int:
     try:
         result = ai_styles.generate_style_preset(
             description, base_job=base_job, base_url=args.base_url, model=args.model)
+        if getattr(args, "refine", ""):
+            result = ai_styles.refine_style_preset(
+                result, args.refine, base_job=base_job,
+                base_url=args.base_url, model=args.model)
     except (ai_styles.AIUnavailable, ai_styles.AIResponseError, ValueError, OSError) as error:
         print(f"AI style failed: {error}", file=sys.stderr)
         return 2

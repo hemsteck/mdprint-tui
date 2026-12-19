@@ -130,6 +130,43 @@ class AIStudioTest(unittest.TestCase):
             ai.generate_style_preset("modern report", base_job=Job(),
                                      base_url="http://local/v1", opener=empty_settings)
 
+    def test_refine_sends_previous_proposal_and_feedback_and_keeps_base_settings(self):
+        first = ai.generate_style_preset(
+            "warm academic handout", base_job=Job(), base_url="http://local.test/v1",
+            model="test-model",
+            opener=lambda _url, _payload: _reply({
+                "name": "Warm", "description": "Warm", "rationale": "why",
+                "settings": {"content.body_size_pt": 10.5, "content.justify": True}}))
+        seen = {}
+
+        def opener(url, payload):
+            seen["payload"] = payload
+            return _reply({
+                "name": "Warmer",
+                "settings": {"css.var.mdp-h1-bg": "#8b2e1f", "content.body_size_pt": 11}})
+
+        refined = ai.refine_style_preset(first, "use a warmer accent and slightly larger body",
+                                         base_job=Job(), base_url="http://local.test/v1",
+                                         model="test-model", opener=opener)
+        messages = seen["payload"]["messages"]
+        self.assertEqual(messages[2]["role"], "assistant")
+        self.assertIn("content.body_size_pt", messages[2]["content"])
+        self.assertIn("warmer accent", messages[3]["content"])
+        self.assertEqual(refined["name"], "Warmer")
+        self.assertEqual(refined["revision"], 1)
+        self.assertEqual(refined["feedback"], "use a warmer accent and slightly larger body")
+        self.assertEqual(refined["settings"]["css.var.mdp-h1-bg"], "#8b2e1f")
+        self.assertEqual(refined["job"].css.variables["--mdp-h1-bg"], "#8b2e1f")
+        self.assertEqual(refined["job"].content.body_size_pt, 11)
+        self.assertTrue(refined["job"].content.justify)
+        self.assertIn("Refinement 1", ai.describe_result(refined))
+
+    def test_refine_rejects_empty_feedback_or_missing_previous(self):
+        with self.assertRaises(ValueError):
+            ai.refine_style_preset({}, "tighter")
+        with self.assertRaises(ValueError):
+            ai.refine_style_preset({"settings": {}}, "x")
+
     def test_describe_result_lists_labels_and_warnings(self):
         result = {"name": "Warm", "description": "desc", "rationale": "why",
                   "settings": {"content.body_size_pt": 10}, "warnings": ["note"],

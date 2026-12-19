@@ -62,6 +62,17 @@ class AIStyleDialog(QDialog):
         actions.addWidget(QLabel("Name"))
         actions.addWidget(self.preset_name, 1)
         actions.addWidget(self.save_button)
+        self.feedback = QLineEdit()
+        self.feedback.setPlaceholderText(
+            "Follow-up feedback, e.g. 'use warmer accents and tighter tables'")
+        self.feedback.setClearButtonEnabled(True)
+        self.refine_button = QPushButton("Refine style")
+        self.refine_button.setEnabled(False)
+        self.refine_button.clicked.connect(self.refine)
+        refine_row = QHBoxLayout()
+        refine_row.addWidget(QLabel("Refine"))
+        refine_row.addWidget(self.feedback, 1)
+        refine_row.addWidget(self.refine_button)
         self.preview = QPlainTextEdit(readOnly=True)
         self.preview.setPlaceholderText(
             "Generated settings and rationale appear here before anything is saved.")
@@ -74,6 +85,7 @@ class AIStyleDialog(QDialog):
         layout.addWidget(self.description)
         layout.addLayout(form)
         layout.addLayout(actions)
+        layout.addLayout(refine_row)
         layout.addWidget(self.preview, 1)
         layout.addWidget(self.status)
         layout.addWidget(buttons)
@@ -100,6 +112,7 @@ class AIStyleDialog(QDialog):
             self.preset_name.setText(result.get("name", "AI style"))
             self.preview.setPlainText(ai_styles.describe_result(result))
             self.save_button.setEnabled(True)
+            self.refine_button.setEnabled(True)
             count = len(result.get("settings", {}))
             self.status.setText(
                 f"Generated {count} settings with {result.get('model', 'the model')}. "
@@ -107,6 +120,40 @@ class AIStyleDialog(QDialog):
         finally:
             QApplication.restoreOverrideCursor()
             self.generate_button.setEnabled(True)
+
+    def refine(self):
+        if self.generated is None:
+            self.status.setText("Generate a style first, then refine it.")
+            return
+        feedback = self.feedback.text().strip()
+        if len(feedback) < 3:
+            self.status.setText("Describe the refinement you want in a few words.")
+            return
+        self.refine_button.setEnabled(False)
+        self.status.setText("Asking the AI endpoint to refine the style…")
+        QApplication.processEvents()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            result = ai_styles.refine_style_preset(
+                self.generated, feedback, base_job=self.base_job,
+                base_url=self.base_url.text().strip(),
+                model=self.model.text().strip(),
+                api_key=self.api_key.text().strip())
+        except (ai_styles.AIUnavailable, ai_styles.AIResponseError, ValueError, OSError) as error:
+            self.status.setText(str(error))
+        else:
+            self.generated = result
+            self.preset_name.setText(result.get("name", "AI style"))
+            self.preview.setPlainText(ai_styles.describe_result(result))
+            self.save_button.setEnabled(True)
+            count = len(result.get("settings", {}))
+            self.status.setText(
+                f"Refined to {count} settings (revision {result.get('revision', 1)}). "
+                "Review the changes, then save the style preset.")
+            self.feedback.clear()
+        finally:
+            QApplication.restoreOverrideCursor()
+            self.refine_button.setEnabled(True)
 
     def save_preset(self):
         if self.generated is None:

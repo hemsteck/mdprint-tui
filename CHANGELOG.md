@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **AI style refinement**: after generating a style proposal, enter follow-up feedback and
+  press **Refine style** in the AI style dialog (or pass `--refine "feedback"` to
+  `mdprint ai-style`). The previous proposal and settings are sent back for revision, earlier
+  valid settings are retained, and the preview shows the refinement and revision number.
 - **CLI parity for GitHub and AI style presets**: `mdprint github` searches repositories
   (`--search QUERY`), fetches a README by default or every Markdown file (`--all`) with
   optional `--branch`, `--subdir`, `--dest`, and `--json`. `mdprint ai-style "description"`

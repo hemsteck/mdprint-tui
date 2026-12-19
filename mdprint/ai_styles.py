@@ -322,9 +322,69 @@ def generate_style_preset(description: str, *, base_job: Job | None = None,
     }
 
 
+def refine_style_preset(previous: dict, feedback: str, *, base_job: Job | None = None,
+                        base_url: str = "", model: str = "", api_key: str = "",
+                        opener=None, timeout: int = 90) -> dict:
+    """Revise a generated style proposal using follow-up feedback."""
+    feedback = str(feedback or "").strip()
+    if len(feedback) < 3:
+        raise ValueError("Describe the refinement in a few words.")
+    if not isinstance(previous, dict) or not isinstance(previous.get("settings"), dict):
+        raise ValueError("Generate a style first, then refine it.")
+    base = previous.get("job")
+    if not isinstance(base, Job):
+        base = base_job or presets.default_job()
+    config = ai_config(base_url=base_url, model=model, api_key=api_key)
+    original_request = (str(previous.get("request") or "") or
+                        str(previous.get("description") or "") or "a print style")
+    proposed = {
+        "name": previous.get("name", "AI style"),
+        "description": previous.get("description", ""),
+        "rationale": previous.get("rationale", ""),
+        "settings": previous.get("settings", {}),
+    }
+    payload = {
+        "model": config["model"],
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": build_prompt(original_request, base)},
+            {"role": "assistant", "content": json.dumps(proposed, ensure_ascii=False)},
+            {"role": "user", "content": (
+                "Revise the style using this follow-up feedback: " + feedback +
+                "\nKeep what works, change what the feedback asks for, and return the "
+                "complete revised JSON object in the same shape (name, description, "
+                "rationale, settings). Return ONLY the JSON object.")},
+        ],
+        "temperature": 0.4,
+        "response_format": {"type": "json_object"},
+    }
+    data = _post_json(config["endpoint"], payload, config["api_key"], opener=opener, timeout=timeout)
+    parsed = _parse_json_object(_message_text(data))
+    raw_settings = parsed.get("settings")
+    if raw_settings is None and isinstance(parsed.get("values"), dict):
+        raw_settings = parsed["values"]
+    job, applied, warnings = apply_ai_settings(base, raw_settings or {})
+    name = " ".join(str(parsed.get("name") or previous.get("name") or "AI style").split())[:60]
+    return {
+        "name": name or "AI style",
+        "description": str(parsed.get("description") or previous.get("description") or feedback).strip(),
+        "rationale": str(parsed.get("rationale") or previous.get("rationale") or "").strip(),
+        "request": str(previous.get("request") or original_request),
+        "feedback": feedback,
+        "revision": int(previous.get("revision", 0) or 0) + 1,
+        "settings": applied,
+        "warnings": warnings,
+        "job": job,
+        "model": config["model"],
+        "base_url": config["base_url"],
+    }
+
+
 def describe_result(result: dict) -> str:
     """Human-readable preview of an AI-generated style before saving."""
     lines = [f"Name: {result.get('name', '')}", f"Description: {result.get('description', '')}"]
+    if result.get("feedback"):
+        lines.append(f"Refinement {result.get('revision', 1)}: {result['feedback']}")
     if result.get("rationale"):
         lines.append(f"Why: {result['rationale']}")
     settings = result.get("settings", {})

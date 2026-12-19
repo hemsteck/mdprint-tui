@@ -115,6 +115,29 @@ class CliAIStyleTest(unittest.TestCase):
                                 "--name", "My Warm Style", "--force")
             self.assertEqual(code, 0)
 
+    def test_refine_flag_calls_refinement_after_generation(self):
+        calls = []
+
+        def fake_generate(description, **kwargs):
+            calls.append(("generate", description))
+            return self._result()
+
+        def fake_refine(previous, feedback, **kwargs):
+            calls.append(("refine", feedback))
+            refined = self._result()
+            refined["name"] = "Refined Handout"
+            refined["feedback"] = feedback
+            refined["revision"] = 1
+            return refined
+
+        with patch.object(ai_styles, "generate_style_preset", side_effect=fake_generate), \
+                patch.object(ai_styles, "refine_style_preset", side_effect=fake_refine):
+            code, out = run_cli("ai-style", "warm handout", "--refine", "more contrast")
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [("generate", "warm handout"), ("refine", "more contrast")])
+        self.assertIn("Name: Refined Handout", out)
+        self.assertIn("Refinement 1: more contrast", out)
+
     def test_json_and_errors(self):
         with patch.object(ai_styles, "generate_style_preset",
                           side_effect=ai_styles.AIUnavailable("no endpoint")):

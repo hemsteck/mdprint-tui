@@ -537,6 +537,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ai.add_argument("--base-url", default="", help="OpenAI-compatible API base URL")
     p_ai.add_argument("--model", default="", help="model name")
     p_ai.add_argument("--name", default="", help="preset name to save (default: AI suggestion)")
+    p_ai.add_argument("--refine", default="", metavar="FEEDBACK",
+                      help="after generating, refine the proposal with this feedback")
     p_ai.add_argument("--save", action="store_true", help="save the generated style preset")
     p_ai.add_argument("--force", action="store_true", help="overwrite an existing preset with --save")
     p_ai.add_argument("--json", action="store_true", help="machine-readable output")
