@@ -540,7 +540,13 @@ def override_vars(job: Job, style: Style, geom: Geometry, *, include_raw: bool =
             factor = 1.13
         lines = max(1, math.ceil(body_pt * factor / grid_pt - 1e-9))
         out["--mdp-leading"] = _fmt(lines * grid_pt / body_pt)
-        for name, fallback in (("--mdp-para-gap", "0.8mm"), ("--mdp-block-gap", "0.9mm")):
+        gaps = [("--mdp-para-gap", "0.8mm")]
+        if bool(getattr(c, "baseline_snap_floats", True)):
+            gaps.append(("--mdp-block-gap", "0.9mm"))
+        if bool(getattr(c, "baseline_snap_headings", True)):
+            gaps.extend((("--mdp-heading-gap-above", "1.2mm"),
+                         ("--mdp-heading-gap-below", "0.6mm")))
+        for name, fallback in gaps:
             raw = out.get(name) or val(name, fallback)
             try:
                 gap_mm = float(parse_mm(str(raw)))

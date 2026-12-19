@@ -265,6 +265,8 @@ class ContentSpec:
     quote_bg: str = ""                  # --mdp-quote-bg: block quote background
     block_gap_mm: float | None = 0.9    # --mdp-block-gap: space around a block
     baseline_grid_mm: float = 0.0       # 0 = off; snap leading/gaps to this grid
+    baseline_snap_headings: bool = True  # snap heading spacing to the baseline grid
+    baseline_snap_floats: bool = True    # snap float/block spacing to the baseline grid
 
     # ---- document ----------------------------------------------------------
     chapter_breaks: bool = False        # every h1 starts a new page

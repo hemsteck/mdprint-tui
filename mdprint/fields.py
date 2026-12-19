@@ -364,6 +364,12 @@ FIELDS: tuple[Field, ...] = (
     _slider("content.baseline_grid_mm", "Baseline grid (mm)", "Layout", 0, 12, 0.1, 0.0,
             "0 = off. Snaps body line height to whole multiples of this grid (one to many "
             "baselines) and rounds paragraph and block gaps to whole grid steps"),
+    _fmt("content.baseline_snap_headings", "Snap heading spacing to grid", "Layout", "bool",
+         (), "on: heading gaps above/below are rounded to grid steps; off: headings may "
+         "break the baseline grid"),
+    _fmt("content.baseline_snap_floats", "Snap float/block spacing to grid", "Layout",
+         "bool", (), "on: block and float gaps are rounded to grid steps; off: figures, "
+         "tables and other blocks may break the baseline grid"),
     _slider("content.block_gap_mm", "Block spacing (mm)", "Paragraphs", 0, 6, 0.02, 0.3,
             "space above and below a block (table, code, quote, figure) — empty = the "
             "style's value", var="--mdp-block-gap"),

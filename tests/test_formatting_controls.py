@@ -106,10 +106,47 @@ class BaselineGridTest(unittest.TestCase):
     def test_baseline_grid_is_a_layout_setting(self):
         job = Job()
         self.assertEqual(job.content.baseline_grid_mm, 0.0)
+        self.assertTrue(job.content.baseline_snap_headings)
+        self.assertTrue(job.content.baseline_snap_floats)
         fields.set_value(job, "content.baseline_grid_mm", 4.5)
         self.assertEqual(job.content.baseline_grid_mm, 4.5)
         self.assertEqual(fields.FIELDS_BY_KEY["content.baseline_grid_mm"].label,
                          "Baseline grid (mm)")
+        self.assertEqual(fields.FIELDS_BY_KEY["content.baseline_snap_headings"].label,
+                         "Snap heading spacing to grid")
+        self.assertEqual(fields.FIELDS_BY_KEY["content.baseline_snap_floats"].label,
+                         "Snap float/block spacing to grid")
+
+    def test_heading_and_float_grid_breaking_switches(self):
+        from mdprint import cssbuild, geometry, presets
+        from mdprint.styles import get_style
+        from mdprint.units import parse_mm
+
+        job = presets.default_job()
+        job.content.baseline_grid_mm = 5.0
+        style = get_style(job.effective_style_id())
+        geom = geometry.resolve(job, style)
+        snapped = cssbuild.override_vars(job, style, geom)
+        for name in ("--mdp-heading-gap-above", "--mdp-heading-gap-below",
+                     "--mdp-block-gap", "--mdp-para-gap"):
+            value = parse_mm(snapped[name])
+            self.assertAlmostEqual(value / 5.0, round(value / 5.0), places=4, msg=name)
+            self.assertGreaterEqual(value, 0, msg=name)
+        job.content.baseline_grid_mm = 0
+        plain = cssbuild.override_vars(job, style, geom)
+        job.content.baseline_grid_mm = 5.0
+        job.content.baseline_snap_headings = False
+        headings_break = cssbuild.override_vars(job, style, geom)
+        self.assertEqual(headings_break["--mdp-heading-gap-above"],
+                         plain["--mdp-heading-gap-above"])
+        self.assertEqual(headings_break["--mdp-heading-gap-below"],
+                         plain["--mdp-heading-gap-below"])
+        self.assertIn("--mdp-block-gap", headings_break)
+        job.content.baseline_snap_floats = False
+        floats_break = cssbuild.override_vars(job, style, geom)
+        self.assertEqual(floats_break["--mdp-block-gap"], plain["--mdp-block-gap"])
+        self.assertIn("--mdp-para-gap", floats_break)
+        self.assertEqual(floats_break["--mdp-para-gap"], "5mm")
 
 
 class OversizedTableRowTest(unittest.TestCase):

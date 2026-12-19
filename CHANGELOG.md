@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Baseline-grid breaking switches**: new Layout settings
+  `content.baseline_snap_headings` (**Snap heading spacing to grid**) and
+  `content.baseline_snap_floats` (**Snap float/block spacing to grid**). With a baseline
+  grid active, heading gaps are now rounded to grid steps by default, and either switch
+  can be turned off to let headings or figures/tables/other blocks keep their style spacing
+  and break the grid.
 - **GitHub token authentication**: GitHub API/raw requests use an optional token from
   `MDPRINT_GITHUB_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN` for private repositories and higher
   rate limits. The token is never written or logged; the Qt dialog and CLI show only the
