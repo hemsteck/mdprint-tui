@@ -320,6 +320,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         view_menu.addAction("Sheet layout", lambda: self.preview.setCurrentWidget(self.map))
         view_menu.addAction("Renderer support and PDF fonts…", self.show_capabilities)
         view_menu.addAction("Inspect text flow…", lambda: self.show_text_flow())
+        view_menu.addAction("Markdown feature report…", self.show_markdown_report)
         view_menu.addAction("Inspect element…", lambda: self.show_text_flow("Inspect element"))
         view_menu.addAction("Live type (1:1)", lambda: self.preview.setCurrentWidget(self.live))
 

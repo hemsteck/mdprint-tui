@@ -1564,3 +1564,33 @@ class TestQtWorkbench(unittest.TestCase):
         refresh.assert_called_once()
         apply.assert_called_once_with("format", "ai-warm")
         self.assertIn("Saved AI style preset", self.window.status.text())
+
+    def test_markdown_report_dialog_and_view_action(self):
+        from unittest.mock import patch
+
+        from mdprint.qt_gui.md_report import MarkdownReportDialog
+
+        source = self.root / "report.md"
+        source.write_text("# Heading\n\n- [x] task\n\n$math$ and :rocket:\n", encoding="utf-8")
+        dialog = MarkdownReportDialog(self.window, source, self.window.job)
+        self.assertIn("report.md", dialog.header.text())
+        self.assertGreaterEqual(dialog.table.rowCount(), 2)
+        features = [dialog.table.item(row, 0).text() for row in range(dialog.table.rowCount())]
+        self.assertIn("Heading", features)
+
+        opened = []
+
+        class FakeReport:
+            def __init__(self, _parent, path, job):
+                opened.append((Path(path).name, job))
+
+            def exec(self):
+                return 0
+
+            def deleteLater(self):
+                pass
+
+        self.window.items.setCurrentRow(0)
+        with patch("mdprint.qt_gui.md_report.MarkdownReportDialog", FakeReport):
+            self.window.show_markdown_report()
+        self.assertEqual(opened[0][0], Path(self.window.source()).name)

@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Markdown feature report**: **View → Markdown feature report…** opens a source-located
+  table of present Markdown constructs with status (parsed/preserved/reported/hidden/
+  unresolved/unsupported), occurrence count, source lines and configured fallback note;
+  double-click opens the first source line. New module: `mdprint/mdreport.py` plus Qt
+  dialog `mdprint/qt_gui/md_report.py`.
 - **GitHub emoji shortcodes**: known `:name:` shortcodes (`:rocket:`, `:+1:`, `:heart:` and
   ~100 common names) render as Unicode glyphs in GitHub/Obsidian modes; code spans, fences,
   unknown names and CommonMark stay literal. New **Emoji shortcodes** setting

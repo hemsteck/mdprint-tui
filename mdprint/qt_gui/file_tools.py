@@ -209,6 +209,19 @@ class FileActionsMixin:
         else:
             self._report(f"Saved rebuild bundle · {Path(path).name}")
 
+    def show_markdown_report(self):
+        source = self.source()
+        if not source or not Path(source).is_file():
+            self._report("Choose a Markdown file first to run the feature report.")
+            return
+        from .md_report import MarkdownReportDialog
+
+        dialog = MarkdownReportDialog(self, source, self.job)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
     def create_ai_style(self):
         from .ai_styles import AIStyleDialog
 
