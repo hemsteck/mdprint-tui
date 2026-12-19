@@ -256,14 +256,26 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
                 return ""
             if c.markdown_mermaid == "image":
                 image = re.search(r'\bimage="([^"]+)"', info)
+                path = None
                 if image:
                     base = Path(job.inputs[0]).expanduser().parent if job.inputs else Path.cwd()
-                    path = base / image[1]
-                    if path.suffix.lower() in {".svg", ".png", ".jpg", ".jpeg", ".webp"} and path.is_file():
-                        src = _html.escape(path.resolve().as_uri())
-                        caption = _html.escape(title or path.stem)
-                        return f'<figure><img src="{src}" alt="{caption}"><figcaption>{caption}</figcaption></figure>'
-                stats.markdown_warnings.append("Mermaid image unavailable. The diagram printed as source.")
+                    candidate = base / image[1]
+                    if (candidate.suffix.lower() in {".svg", ".png", ".jpg", ".jpeg", ".webp"}
+                            and candidate.is_file()):
+                        path = candidate
+                if path is None and not image:
+                    from . import mermaid
+                    try:
+                        path = mermaid.render(code)
+                    except mermaid.MermaidError as error:
+                        stats.markdown_warnings.append(
+                            f"Mermaid render unavailable: {error} The diagram printed as source.")
+                if path is not None:
+                    src = _html.escape(path.resolve().as_uri())
+                    caption = _html.escape(title or path.stem or "Mermaid diagram")
+                    return f'<figure><img src="{src}" alt="{caption}"><figcaption>{caption}</figcaption></figure>'
+                if image:
+                    stats.markdown_warnings.append("Mermaid image unavailable. The diagram printed as source.")
             if c.markdown_mermaid == "report":
                 stats.markdown_warnings.append("Mermaid diagram printed as source.")
         art = lang.lower() in {"ascii", "asciiart", "ascii-art"}

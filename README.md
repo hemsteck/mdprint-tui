@@ -86,6 +86,10 @@ fallback, or Vivliostyle for measured multi-column flow). The former built-in De
 renderer has been removed, so every style, CSS variable and colour setting now reaches
 the proof.
 
+Mermaid fences can render offline to cached SVG with a local `mmdc` CLI when **Mermaid
+handling** is set to `image` (`MDPRINT_MERMAID_CLI` or PATH; otherwise the diagram falls
+back to source with a warning). `image="diagram.svg"` in the fence info uses a supplied file.
+
 Choose **Vivliostyle** in Output for a CSS-based layout with measured table spans.
 Compact captioned tables can move to the foot of the same or following reading page.
 Following paragraphs can use the remaining columns beside an inline table, with a

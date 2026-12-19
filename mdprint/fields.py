@@ -583,7 +583,7 @@ FIELDS: tuple[Field, ...] = (
     _fmt("content.markdown_math", "Math handling", "Document", "enum", ("source", "hide", "report", "mathml"),
          "Typeset equations as MathML, retain source, hide, or retain source with a notice."),
     _fmt("content.markdown_mermaid", "Mermaid handling", "Document", "enum", ("source", "hide", "report", "image"),
-         "Use a supplied diagram image, retain source, hide, or retain source with a notice."),
+         "image renders automatically with an offline Mermaid CLI (mmdc, or set MDPRINT_MERMAID_CLI); image=\"file.svg\" supplies a diagram, otherwise retain/hide/report source."),
     _fmt("content.markdown_attachments", "Obsidian media attachments", "Document", "enum", ("link", "source", "hide"),
          "Link to local PDF, audio and video attachments, retain their source, or hide them."),
     _fmt("content.markdown_embeds", "Resolve ![[embeds]]", "Document", "bool", (),

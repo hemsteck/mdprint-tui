@@ -70,7 +70,7 @@ The inspector uses Chromium’s DevTools protocol for matched and computed style
 
 | Feature | State | What to add and how to verify it |
 | --- | --- | --- |
-| 4.1 Offline Mermaid | Partial | Convert Mermaid fences to cached static SVG or PDF locally. Pin the runtime used for reproducible builds and respect a job’s resource policy. Preserve captions, descriptions, and size constraints. Verify two diagram types offline and a useful source fallback for invalid input. |
+| 4.1 Offline Mermaid | Partial | With `markdown_mermaid=image`, Mermaid fences render to cached SVG through a local `mmdc` CLI (`MDPRINT_MERMAID_CLI` or PATH), preserving captions and falling back to readable source with a warning when the CLI is unavailable; `image="file.svg"` still supplies a prebuilt diagram. Remaining: bundled runtime pinning, resource policy and multi-diagram fixture verification. |
 | 4.2 PDF-page embeds | Proposed | Honor explicit page and range selectors on local PDFs. Preserve crop, rotation, width, and captions through imposition. Check a multi-page embed, an out-of-range request, and PDF links or accessibility metadata where the engine supports preserving them. |
 | 4.3 Obsidian block-level transclusion | Partial | Add selected block IDs and reliable heading-range selection, with vault-relative scope and source locations on embedded fragments. Test duplicate filenames, nested embeds, cycles, and same-name assets in separate folders. |
 | 4.4 Static rich media | Partial | Provide readable poster or link treatments for audio and video, and test static map, 3D, Canvas, and Bases representations as optional features. Make unsupported and intentionally hidden content visible in the Markdown report. |

@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Offline Mermaid SVG rendering**: with `markdown_mermaid=image`, Mermaid fences now
+  render automatically to a cached SVG through a local `mmdc` CLI (found via
+  `MDPRINT_MERMAID_CLI` or PATH), preserving titles as captions; a missing/failing CLI
+  falls back to the Mermaid source with a warning. `image="path.svg"` still uses a
+  supplied diagram. New module `mdprint/mermaid.py` with source+CLI-keyed cache.
 - **AI style presets**: **Style → AI style preset…** and the **AI style…** button in the
   Style preset bar create a reusable style preset from a plain-language look description.
   The dialog accepts endpoint, model and API key (or reads `MDPRINT_AI_BASE_URL`,
