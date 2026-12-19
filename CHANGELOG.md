@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Adjustable budget ranking**: the sheet-budget comparison dialog now offers **Ranking**
+  presets (Balanced, Density first, Readability first, Fragmentation first). Candidates are
+  scored from sheet density, body/gap readability, warnings + content findings and
+  out-of-limit/tighter penalties; ties break by sheets and columns.
 - **Oversized table row fallback**: the Vivliostyle planner measures each table row; a row
   taller than the printable area gets class `mdp-row-split` (`break-inside:auto !important`)
   and a warning naming the table and row, and appears in `stats.block_layouts` under

@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
@@ -17,6 +18,15 @@ from .. import pipeline
 from ..geometry import resolve
 from .work import Finished, proof_signatures, style_for
 
+#: Ranking profiles: weights for sheet density, readability (larger type/gap) and
+#: fragmentation (warnings + content findings).
+RANKING_PRESETS = {
+    "Balanced": {"density": 3.0, "readability": 1.0, "fragmentation": 0.5},
+    "Density first": {"density": 6.0, "readability": 0.3, "fragmentation": 0.2},
+    "Readability first": {"density": 0.4, "readability": 12.0, "fragmentation": 0.5},
+    "Fragmentation first": {"density": 1.0, "readability": 0.5, "fragmentation": 10.0},
+}
+
 
 @dataclass(frozen=True)
 class Budget:
@@ -25,6 +35,39 @@ class Budget:
     type_max: float
     gap_min: float
     gap_max: float
+    ranking: str = "Balanced"
+
+
+def trial_score(trial, budget, ranking: str | None = None) -> float:
+    """Lower is better; weights trade physical sheets, generous type/gaps and findings."""
+    weights = RANKING_PRESETS.get(ranking or getattr(budget, "ranking", "Balanced"),
+                                  RANKING_PRESETS["Balanced"])
+    density = trial.sheets / max(1, budget.sheets)
+    body = 8.0 if trial.body is None else float(trial.body)
+    gap = 0.8 if trial.gap is None else float(trial.gap)
+    readability = max(0.0, 12.0 - body) / 12.0 + max(0.0, 5.0 - gap) / 50.0
+    warnings = len(trial.proof.result.stats.get("markdown_warnings", ()) or ())
+    findings = len(getattr(trial.proof.result, "content_findings", ()) or ())
+    fragmentation = warnings + 0.5 * findings
+    return (weights["density"] * density + weights["readability"] * readability
+            + weights["fragmentation"] * fragmentation + effort_penalty(trial, budget))
+
+
+def effort_penalty(trial, budget) -> float:
+    """Keep candidates inside the requested type/gap bounds strongly preferred."""
+    penalty = 0.0
+    if trial.body is not None and not budget.type_min <= trial.body <= budget.type_max:
+        penalty += 0.25
+    if trial.gap is not None and not budget.gap_min <= trial.gap <= budget.gap_max:
+        penalty += 0.25
+    if getattr(trial, "tighter", False):
+        penalty += 0.1
+    return penalty
+
+
+def rank_trials(trials, budget) -> list:
+    return sorted(trials, key=lambda trial: (
+        trial_score(trial, budget), trial.sheets, trial.columns, trial.body if trial.body is not None else 99))
 
 
 class BudgetDialog(QDialog):
@@ -39,6 +82,9 @@ class BudgetDialog(QDialog):
         self.type_max = QDoubleSpinBox(minimum=2, maximum=24, value=body, suffix=" pt")
         self.gap_min = QDoubleSpinBox(minimum=0, maximum=5, value=gap, suffix=" mm")
         self.gap_max = QDoubleSpinBox(minimum=0, maximum=5, value=gap, suffix=" mm")
+        self.ranking = QComboBox()
+        self.ranking.addItems(list(RANKING_PRESETS))
+        self.ranking.setAccessibleName("Candidate ranking")
         self.type_min.valueChanged.connect(self.type_max.setMinimum)
         self.gap_min.valueChanged.connect(self.gap_max.setMinimum)
         self.type_max.setMinimum(body)
@@ -46,7 +92,7 @@ class BudgetDialog(QDialog):
         for label, control in (
                 ("Physical sheets", self.sheets), ("Smallest body type", self.type_min),
                 ("Largest body type", self.type_max), ("Smallest paragraph gap", self.gap_min),
-                ("Largest paragraph gap", self.gap_max)):
+                ("Largest paragraph gap", self.gap_max), ("Ranking", self.ranking)):
             form.addRow(label, control)
         hint = QLabel("If every layout misses the target, review one option up to 0.5 pt "
                       "smaller and 0.1 mm tighter. Applying it requires confirmation.", wordWrap=True)
@@ -58,7 +104,8 @@ class BudgetDialog(QDialog):
 
     def limits(self):
         return Budget(*(control.value() for control in
-                        (self.sheets, self.type_min, self.type_max, self.gap_min, self.gap_max)))
+                        (self.sheets, self.type_min, self.type_max, self.gap_min, self.gap_max)),
+                      self.ranking.currentText())
 
 
 @dataclass(frozen=True)
@@ -135,7 +182,8 @@ def compare(request, budget, workspace, *, cancelled, progress=None):
 
         for index, candidate in enumerate(candidates, 1):
             render(candidate, index, current_layout=index == 1)
-        trials.options.sort(key=lambda t: (max(0, t.sheets - budget.sheets), -(t.body or 0), t.sheets))
+        ranked = rank_trials(trials.options, budget)
+        trials.options[:] = ranked
         eligible = [trial for trial in trials.options if
                     trial.body is not None and budget.type_min <= trial.body <= budget.type_max
                     and trial.gap is not None and budget.gap_min <= trial.gap <= budget.gap_max]
