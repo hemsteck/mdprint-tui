@@ -56,6 +56,9 @@ class SizingEditor(QWidget):
         self.family.currentTextChanged.connect(lambda label: self.selector.setText(ELEMENTS[label]))
         form.addRow("Content type", self.family)
         form.addRow("CSS selector", self.selector)
+        inspect = QPushButton("Explain CSS and find matched rules")
+        inspect.clicked.connect(lambda: self.rules_requested.emit(self.selector.text().strip()))
+        form.addRow(inspect)
         self.entries = {}
         for name in PROPERTIES:
             field = self.entries[name] = QLineEdit(placeholderText="Inherit")
@@ -64,9 +67,6 @@ class SizingEditor(QWidget):
         button = QPushButton("Add to inline CSS")
         button.clicked.connect(self._add)
         form.addRow(button)
-        inspect = QPushButton("Find matching rules in draft HTML")
-        inspect.clicked.connect(lambda: self.rules_requested.emit(self.selector.text().strip()))
-        form.addRow(inspect)
         form.addRow(self.feedback)
 
     def _add(self):

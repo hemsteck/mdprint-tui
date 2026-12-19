@@ -275,7 +275,7 @@ def _code_renderer(geom: Geometry, job: Job, style: Style, stats: RenderStats, b
         wrap = c.code_ascii_art == "wrap" if art else c.code_wrap
         if wrap:
             classes.append("mdp-wrap")
-        else:
+        elif job.renderer != "vivliostyle" or token.level:
             size, wide = fit_code_size(longest, narrow_pt, wide_pt, base_pt, ratio,
                                        c.code_min_pt if c.code_autofit else base_pt)
             if wide:

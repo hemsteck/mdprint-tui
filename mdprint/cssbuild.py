@@ -584,6 +584,12 @@ def stylesheet_parts(job: Job, style: Style, geom: Geometry, *, include_base: bo
     overrides = _vars_block(override_vars(job, style, geom))
     if overrides:
         engine.append(("Job settings", "/* --- job overrides (spec) --- */\n" + overrides))
+    from .typography import module_rules, typography_rules
+    typography = typography_rules(job.content)
+    if typography:
+        engine.append(("Typography", typography))
+    for scope, text in job.css.module_css.items():
+        engine.append((f"Module · {scope}", module_rules(scope, text)))
     if job.css.extra_css_file:
         p = Path(job.css.extra_css_file).expanduser()
         if not p.is_file():

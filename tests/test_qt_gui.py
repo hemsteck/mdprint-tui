@@ -69,6 +69,39 @@ class TestQtWorkbench(unittest.TestCase):
         with self.assertRaises(ValueError):
             sizing_rule("td", {"width": "4mm; color: red"})
 
+    def test_css_editor_scopes_diagnostics_conflicts_and_reset(self):
+        from mdprint.qt_gui.capabilities import Capabilities
+        from mdprint.qt_gui.css_workspace import CssWorkspace
+
+        window = self.window
+        path = self.root / "external.css"
+        path.write_text("body { color: red }")
+        window.job.css.extra_css_file = str(path)
+        editor = CssWorkspace(window.settings, window.job)
+        self.addCleanup(editor.deleteLater)
+        editor.module_text.setPlainText("td { padding: 1mm }")
+        editor.module_scope.setCurrentIndex(1)
+        editor.module_text.setPlainText("--mono: 8pt; font-size: var(--mono)")
+        self.assertEqual(set(editor.draft().css.module_css), {"tables", "code"})
+        editor.inline.setPlainText("p { width: 10bogus }")
+        editor.refresh()
+        self.assertIn("invalid length", editor.diagnostics.toPlainText())
+        self.assertFalse(editor.buttons.button(editor.buttons.StandardButton.Ok).isEnabled())
+        editor.inline.setPlainText("p { width: 20mm }")
+        path.write_text("body { color: blue }")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            editor.draft()
+        editor.reload_external()
+        self.assertIn("body { color: blue }", editor.assembled.toPlainText())
+        self.assertTrue(editor.buttons.button(editor.buttons.StandardButton.Ok).isEnabled())
+        window.job.content.h2_spacing = "3mm 0"
+        window.settings.bind_job(window.job)
+        window.settings.rows["content.h2_spacing"].control.setText("4mm 0")
+        window.settings._inherit("content.h2_spacing")
+        self.assertEqual(window.job.content.h2_spacing, "3mm 0")
+        dialog = Capabilities(window, window.job, None)
+        self.addCleanup(dialog.deleteLater)
+
     def test_css_workspace_applies_edits_together_and_updates_sources(self):
         from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import QApplication
@@ -436,6 +469,150 @@ class TestQtWorkbench(unittest.TestCase):
         self.assertIn("<!-- mdprint:span=3 -->\r\n\r\n| A |", updated)
         self.assertIn("```\r\n<!-- mdprint:span=1 -->", updated)
 
+    def test_block_editor_validates_saves_and_refuses_stale_edits(self):
+        from PySide6.QtWidgets import QDialog
+
+        from mdprint.qt_gui.block_editor import BlockEditor
+        from mdprint.qt_gui.span_editor import with_span
+        from mdprint.spec import Job
+
+        source = "<!-- mdprint:span = 2 repeat=1 -->\n\nTable: Values\n| ID | Name |\n|---|---|\n| A | B |\n"
+        updated = with_span(source, 3, 3)
+        self.assertIn("<!-- mdprint:span=3 repeat=1 -->", updated)
+        self.assertIn("<!-- mdprint:repeat=1 -->", with_span(updated, 3, 0))
+        self.source.write_text(source)
+        self.window.job.renderer = "vivliostyle"
+        self.window.job.content.columns = 4
+        self.window.refresh()
+
+        def apply(editor):
+            self.assertFalse(editor.apply.isEnabled())
+            editor.fields["repeat"].setText("1,1")
+            self.assertFalse(editor.compare.isEnabled())
+            editor.fields["repeat"].setText("")
+            editor.fields["decimal"].setText("3:comma")
+            self.assertFalse(editor.apply.isEnabled())
+            editor.fields["decimal"].setText("2:comma")
+            self.assertTrue(editor.compare.isEnabled())
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(BlockEditor, "exec", new=apply):
+            self.assertTrue(self.window.edit_block_layout())
+        saved = self.window.job.save(self.root / "block.json")
+        self.assertEqual(list(Job.load(saved).block_layouts.values()), [{"decimal": "2:comma"}])
+        self.assertEqual(self.source.read_text(), source)
+
+        def stale(editor):
+            self.assertEqual(editor.fields["decimal"].text(), "2:comma")
+            editor.fields["decimal"].setText("auto")
+            self.source.write_text(source + "\nChanged.")
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(BlockEditor, "exec", new=stale):
+            self.assertFalse(self.window.edit_block_layout())
+        self.assertEqual(self.window.job.block_layouts, Job.load(saved).block_layouts)
+
+    def test_automatic_baseline_and_bounded_candidate_reuse(self):
+        from dataclasses import replace
+        from shutil import copyfile
+
+        from mdprint.desktop_state import Finished
+        from mdprint.qt_gui import work
+
+        window = self.window
+        source = window.source()
+        current = work.Request.capture(window.job, source)
+        proposed = work.Request.capture(replace(window.job, name_suffix="_draft"), source)
+        dependency = self.root / "asset.txt"
+        dependency.write_text("before")
+        original = self.pdf("original", 1)
+        result = pipeline.BuildResult(source=source, mode="pages", style="", style_name="", engine="test",
+                                      print_pdf=str(original), reader_pdf=str(original), assets=[str(dependency)])
+        finished = Finished.capture(result)
+        window.automatic_proof = finished, tempfile.TemporaryDirectory(dir=self.root)
+        window.displayed_draft = (current.revision, source)
+        self.assertIs(window._comparison_baseline(current), finished)
+        self.assertIsNone(window._comparison_baseline(proposed))
+
+        def build(job, source, *, outdir, **_kwargs):
+            outdir.mkdir()
+            path = copyfile(original, outdir / "doc.pdf")
+            return replace(result, print_pdf=str(path), reader_pdf=str(path))
+
+        def compare(cache):
+            versions = work.compare_candidate_proofs(current, proposed, self.root, lambda: False,
+                                                     cached_current=window._comparison_baseline(current), cache=cache)
+            self.assertEqual(versions.current.reading, versions.proposed.reading)
+            self.assertTrue(versions.files_current())
+            versions.close()
+
+        with patch.object(pipeline, "build_file", side_effect=build) as render, \
+                patch.object(work, "proof_signatures", wraps=work.proof_signatures) as signatures:
+            cache = work.ProofCache()
+            compare(cache)
+            compare(cache)
+            self.assertEqual(render.call_count, 1)
+            self.assertEqual(signatures.call_count, 2)
+            limited = work.ProofCache(budget=1)
+            compare(limited)
+            self.assertFalse(limited.entries)
+            dependency.write_text("another version")
+            self.assertIsNone(window._comparison_baseline(current))
+            compare(cache)
+            self.assertEqual(render.call_count, 4)
+
+    def test_setting_provenance_survives_reopen_and_omits_preset_exports(self):
+        from mdprint.preset_scope import Change, project
+
+        panel = self.window.settings
+        key = "content.body_size_pt"
+        panel.record_sources([("Narrow", Change(key, 9, 7.5, False)),
+                              ("Retain", Change(key, 7.5, 6, True))])
+        panel._edit(key, "8")
+        saved = self.window.job.save(self.root / "provenance.json")
+        self.assertTrue(self.window.load_job_path(saved))
+        history = panel.origin_trace[key]
+        self.assertIn("Narrow · applied", history[0])
+        self.assertIn("Retain · pinned · kept", history[1])
+        self.assertIn("Job override · 8", history[2])
+        for kind in ("format", "output"):
+            self.assertNotIn("setting_sources", project(self.window.job, kind))
+
+    @unittest.skipUnless(os.environ.get("MDPRINT_RUN_VIVLIOSTYLE_TESTS"), "requires a print runtime")
+    def test_explain_selected_table_cell_shows_winning_scope_and_reason(self):
+        from types import SimpleNamespace
+
+        from PySide6.QtWidgets import QDialog, QLineEdit, QPlainTextEdit
+
+        from mdprint.qt_gui.css_workspace import CssWorkspace
+        from mdprint.source_map import TableCell
+
+        self.source.write_text("| ID | Value |\n|---|---|\n| A | 12 |\n")
+        job = self.window.job
+        job.renderer = "vivliostyle"
+        job.css.module_css = {"tables": "td {color: red !important}"}
+        job.css.extra_css = "td {color: green}"
+        editor = CssWorkspace(self.window, job)
+        self.addCleanup(editor.deleteLater)
+        editor.source = self.window.source()
+        editor.select_proof(SimpleNamespace(table_cell=TableCell(editor.source, 3, 2), description="",
+                                            details=lambda: "test cell"))
+        self.assertIn("data-mdp-block", editor.sizing.selector.text())
+        reports = []
+
+        def inspect(dialog):
+            search = next(field for field in dialog.findChildren(QLineEdit)
+                          if field.placeholderText().startswith("Filter by property"))
+            search.setText("Module · tables")
+            reports.append(dialog.findChild(QPlainTextEdit).toPlainText())
+            return QDialog.DialogCode.Rejected
+
+        with patch.object(QDialog, "exec", new=inspect):
+            editor._find_matches(editor.sizing.selector.text())
+        self.assertIn("color · computed on selection = rgb(255, 0, 0)", reports[0])
+        self.assertIn("!important beats a normal declaration", reports[0])
+        self.assertIn("Inline CSS", reports[0])
+
     def test_build_progress_tracks_batch_stages_and_ignores_late_updates(self):
         from threading import Event
 
@@ -709,6 +886,9 @@ class TestQtWorkbench(unittest.TestCase):
             dialog.module_choice.setCurrentIndex(dialog.module_choice.findData(name))
             dialog.add_module.click()
         dialog.module_up.click()
+        trace = dialog.trace.toPlainText()
+        self.assertIn("content.table_banding · Quiet tables · pinned", trace)
+        self.assertLess(trace.index("content.table_rules · Quiet tables"), trace.index("content.table_rules · Ruled tables"))
         dialog.save.click()
         refs = saved_recipes(settings)["Table proof"].modules
         self.assertEqual(tuple(ref.name for ref in refs), ("Quiet tables", "Ruled tables"))

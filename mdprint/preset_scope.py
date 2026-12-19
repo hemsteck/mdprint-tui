@@ -43,6 +43,7 @@ def module_keys(module: str) -> frozenset[str]:
         key for field in FIELDS if field.tab in tabs and field.group == "format"
         for key in _ALIASES.get(field.key, (field.key,))
     )
+    keys = keys | {"css.module_css"}
     if module == "blocks":
         return keys | _BLOCK_KEEPS
     return keys - _BLOCK_KEEPS
@@ -87,6 +88,10 @@ def project(job: Job, kind: str, *, module: str = "") -> dict:
     data: dict = {}
     for key, value in entries(job.to_dict()):
         if owner(key) == kind and (supplied is None or key in supplied):
+            if module and key == "css.module_css":
+                if module not in value:
+                    continue
+                value = {module: value[module]}
             section, dot, attr = key.partition(".")
             if dot:
                 data.setdefault(section, {})[attr] = value
@@ -103,7 +108,7 @@ class Change:
     pinned: bool
 
 
-def compose(job: Job, source: Job, kind: str, locks=()) -> tuple[Job, list[Change]]:
+def compose(job: Job, source: Job, kind: str, locks=(), *, trace=None) -> tuple[Job, list[Change]]:
     """Preview and Apply use exactly the same transaction, including unopened tabs."""
     pinned = {path for k in locks for path in _ALIASES.get(k, (k,))}
     data = job.to_dict()
@@ -112,8 +117,13 @@ def compose(job: Job, source: Job, kind: str, locks=()) -> tuple[Job, list[Chang
         section, dot, attr = key.partition(".")
         target = data[section] if dot else data
         field = attr or section
+        if key == "css.module_css" and getattr(source, "_style_module", ""):
+            value = {**target[field], **value}
+        assignment = Change(key, target[field], value, key in pinned)
+        if trace is not None:
+            trace.append(assignment)
         if target[field] != value:
-            changes.append(Change(key, target[field], value, key in pinned))
+            changes.append(assignment)
             if key not in pinned:
                 target[field] = value
     return Job.from_dict(data), changes

@@ -155,12 +155,22 @@ def inspect_content(html: str, path: Path) -> list[tuple[int | None, str]]:
     parser.close()
     body = next(elements(parser.root, {"body"}), None)
     expected_text = letters(body.text()) if body else Counter()
+    code = [node for node in elements(parser.root, {"pre"})
+            if "mdp-code" in node.attrs.get("class", "").split()]
+
+    def compact(text):
+        return "".join(unicodedata.normalize("NFKC", text).split())
+
     with pdfops.open_pdf(path) as pdf:
         found_text = Counter()
+        printed_lines = Counter()
         for page in pdf:
             bounds = fitz.Rect(page.rect)
             bounds += (-1, -1, 1, 1)
-            found_text.update(letters(page.get_text()))
+            extracted = page.get_text()
+            found_text.update(letters(extracted))
+            if code:
+                printed_lines.update(compact(line) for line in extracted.splitlines())
             if any(not bounds.contains(fitz.Rect(word[:4]))
                    for word in page.get_text("words", clip=fitz.INFINITE_RECT())):
                 findings.append((page.number, f"Reading page {page.number + 1} has text outside its page box."))
@@ -170,6 +180,22 @@ def inspect_content(html: str, path: Path) -> list[tuple[int | None, str]]:
             if actual < expected:
                 findings.append((None, f"Vivliostyle tagged {actual} of {expected} expected table rows. "
                                        "Check the tables in this proof."))
+        # For unwrapped code, even missing punctuation matters. Compare
+        # complete extracted lines, allowing PDF span boundaries within a line.
+        if code:
+            for index, pre in enumerate(code, 1):
+                if "mdp-wrap" in pre.attrs["class"].split():
+                    continue
+                lines = [compact(line) for line in pre.text().splitlines()]
+                missing = []
+                for i, line in enumerate(lines, 1):
+                    if line and printed_lines[line]:
+                        printed_lines[line] -= 1
+                    elif line:
+                        missing.append(i)
+                if missing:
+                    findings.append((None, f"Code block {index} · line {missing[0]} could not be verified in full "
+                                           f"({len(missing)} unverified). Check for clipping or font substitution."))
         incomplete = sum((expected_text - found_text).values())
         if incomplete:
             findings.append((None, f"The PDF has fewer extractable letters or digits than the rendered source "

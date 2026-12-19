@@ -87,8 +87,6 @@ hiddenimports = (
 excludes = [
     "weasyprint",
     "pydyf",
-    "tinycss2",
-    "cssselect2",
     "pyphen",
     "fontTools",
     "cffi",

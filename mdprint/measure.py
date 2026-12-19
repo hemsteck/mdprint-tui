@@ -147,7 +147,7 @@ class Table:
                 natural = font.text_length(text, fontsize=settings.table)
                 minimum[index] = max(minimum[index], min(longest * 1.03, 90) + 2 * PADDING)
                 preferred[index] = max(preferred[index], min(natural, 90) + 2 * PADDING, minimum[index])
-        candidates = sorted({*range(1, min(3, settings.columns) + 1), settings.columns})
+        candidates = range(1, settings.columns + 1)
         span = candidates[-1]
         column_width = settings.column_width
         width = span * column_width + (span - 1) * settings.gap

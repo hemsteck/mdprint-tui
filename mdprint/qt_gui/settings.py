@@ -77,6 +77,7 @@ class SettingRow(QWidget):
     changed = Signal(str, object)
     pin_changed = Signal(str, bool)
     explain_requested = Signal(str)
+    inherit_requested = Signal(str)
     reset_requested = Signal(str)
 
     def __init__(self, field):
@@ -154,6 +155,8 @@ class SettingRow(QWidget):
         action = menu.addAction("Explain setting")
         action.triggered.connect(lambda: self.explain_requested.emit(self.field.key))
         if self.field.group == "format":
+            inherited = menu.addAction("Restore inherited setting")
+            inherited.triggered.connect(lambda: self.inherit_requested.emit(self.field.key))
             reset = menu.addAction("Restore field default")
             reset.triggered.connect(lambda: self.reset_requested.emit(self.field.key))
         menu.exec(self.control.mapToGlobal(pos))
@@ -231,6 +234,8 @@ class SettingsPanel(QWidget):
         self.job = job
         self.locks = presets.load_locks()
         self.style_dir = None
+        self.origin_trace = job.setting_sources
+        self.inherited = Job.from_dict(job.to_dict())
         self.applied = {}
         self.errors = {}
         self.layout_error = ""
@@ -285,6 +290,7 @@ class SettingsPanel(QWidget):
                     row.changed.connect(self._edit)
                     row.pin_changed.connect(self._pin)
                     row.explain_requested.connect(self._explain)
+                    row.inherit_requested.connect(self._inherit)
                     row.reset_requested.connect(self._reset)
                     form.addWidget(row)
                 form.addStretch(1)
@@ -427,6 +433,8 @@ class SettingsPanel(QWidget):
 
     def bind_job(self, job: Job):
         self.job = job
+        self.origin_trace = job.setting_sources
+        self.inherited = Job.from_dict(job.to_dict())
         self.errors.clear()
         self._style_suggestions()
         for key, row in self.rows.items():
@@ -480,6 +488,7 @@ class SettingsPanel(QWidget):
             self.errors[key] = str(error)
         else:
             self.errors.pop(key, None)
+            self.record_override(key, fields.get_value(self.job, key))
             if key == "css.style_dir":
                 self._style_suggestions()
             if key == "renderer":
@@ -556,9 +565,11 @@ class SettingsPanel(QWidget):
     def _apply(self, group):
         if self.errors or self.pickers[group].currentData() is None:
             return
-        job, _ = self._compare(group)
+        trace = []
+        job, _ = compose(self.job, self.pickers[group].currentData(), group, self.locks, trace=trace)
         self.applied[group] = self.pickers[group].currentText()
         self.bind_job(job)
+        self.record_sources((self.applied[group], change) for change in trace)
         self.job_changed.emit()
 
     def _save(self, group):
@@ -588,10 +599,34 @@ class SettingsPanel(QWidget):
         current = fields.FIELDS_BY_KEY[key]
         try:
             value, source, _ = explain(self.job, key, self.applied.get(current.group, ""))
+            trace = self.origin_trace.get(key, [])
+            if trace:
+                source = "\n".join(trace)
             details = f"{current.label} · {value}\n{source}\n\n{self.rows[key].toolTip()}"
         except (OSError, ValueError, KeyError) as error:
             details = str(error)
         QMessageBox.information(self, current.label, details)
+
+    def record_override(self, key, value):
+        lines = self.origin_trace.get(key)
+        if lines:
+            if lines[-1].startswith("Job override · "):
+                lines.pop()
+            lines.append(f"Job override · {str(value)[:300]}")
+            del lines[:-32]
+
+    def record_sources(self, trace):
+        for name, change in trace:
+            action = "pinned · kept" if change.pinned else "unchanged" if change.before == change.after else "applied"
+            value = change.before if change.pinned else change.after
+            lines = self.origin_trace.setdefault(change.key, [])
+            lines.append(f"{name} · {action} · {str(value)[:300]}")
+            del lines[:-32]
+
+    def _inherit(self, key):
+        value = fields.get_value(self.inherited, key)
+        self.rows[key].set_value(value, key in self.locks)
+        self._edit(key, value)
 
     def _reset(self, key):
         baseline = fields.get_value(Job(), key)
@@ -607,11 +642,20 @@ class SettingsPanel(QWidget):
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 return
             edited = dialog.edited_job
+            if dialog.pin_modules.isChecked() != ("css.module_css" in self.locks):
+                self._pin("css.module_css", dialog.pin_modules.isChecked())
             if (edited.content, edited.css) == (self.job.content, self.job.css):
                 return
+            for key, before, after in (("content.variables", self.job.content.variables, edited.content.variables),
+                                       ("css.variables", self.job.css.variables, edited.css.variables),
+                                       ("css.extra_css", self.job.css.extra_css, edited.css.extra_css),
+                                       ("css.module_css", self.job.css.module_css, edited.css.module_css)):
+                if before != after:
+                    self.record_override(key, after)
             self.job.content.variables = edited.content.variables
             self.job.css.variables = edited.css.variables
             self.job.css.extra_css = edited.css.extra_css
+            self.job.css.module_css = edited.css.module_css
             key = "css.extra_css"
             self.rows[key].set_value(edited.css.extra_css, key in self.locks)
             self._update_comparisons()

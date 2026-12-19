@@ -73,7 +73,7 @@ class Recipe:
     printer: str
     modules: tuple[PresetRef, ...] = ()
 
-    def apply(self, job, preferences, locks, catalogs):
+    def apply(self, job, preferences, locks, catalogs, *, trace=None):
         changes = []
         for kind, slot in RECIPE_PRESETS:
             reference = getattr(self, slot)
@@ -83,14 +83,20 @@ class Recipe:
                 if reference.name:
                     raise ValueError(f"{label.capitalize()} preset “{reference.name}” is missing. Choose another preset.")
                 raise ValueError(f"Choose an available {label} preset.")
-            job, change = compose(job, catalogs[kind][name], kind, locks)
+            assignments = []
+            job, change = compose(job, catalogs[kind][name], kind, locks, trace=assignments)
+            if trace is not None:
+                trace.extend((name, item) for item in assignments)
             changes.extend(change)
         modules = catalogs.get("module", {})
         for reference in self.modules:
             name = reference.resolve(modules)
             if not name:
                 raise ValueError(f"Style module “{reference.name}” is missing. Remove or replace it.")
-            job, change = presets.compose_module(job, modules[name], locks)
+            assignments = []
+            job, change = presets.compose_module(job, modules[name], locks, trace=assignments)
+            if trace is not None:
+                trace.extend((name, item) for item in assignments)
             changes.extend(change)
         job = calibration.apply_profile(job, preferences, self.printer)
         geometry_for(job)
@@ -293,6 +299,13 @@ class RecipeDialog(QDialog):
         form.addRow("Imposition preset", self.imposition)
         form.addRow("Printer profile", self.printer)
         form.addRow(self.summary)
+        details = QPushButton("Show setting sources", checkable=True)
+        self.trace = QPlainTextEdit(readOnly=True)
+        self.trace.hide()
+        self.trace.setMaximumHeight(150)
+        details.toggled.connect(self.trace.setVisible)
+        form.addRow(details)
+        form.addRow(self.trace)
         form.addRow(self.status)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.save = buttons.addButton("Save recipe", QDialogButtonBox.ButtonRole.ActionRole)
@@ -413,13 +426,22 @@ class RecipeDialog(QDialog):
                             all(ref.resolve(self.catalogs["module"]) for ref in recipe.modules))
         self.save.setEnabled(references_exist and bool(self.name.text().strip()))
         try:
-            job, changes = recipe.apply(self.job, self.preferences, self.locks, self.catalogs)
+            trace = []
+            self.trace.clear()
+            job, changes = recipe.apply(self.job, self.preferences, self.locks, self.catalogs, trace=trace)
         except (OSError, ValueError, KeyError) as error:
             self.summary.setText(str(error))
             self.apply.setEnabled(False)
             self.proposed_job = None
             self.compare.setEnabled(False)
             return
+        self.setting_sources = trace
+        lines = []
+        for name, item in trace:
+            action = "pinned · skipped" if item.pinned else "applied"
+            value = str(item.after) if item.before == item.after else f"{item.before} → {item.after}"
+            lines.append(f"{item.key} · {name} · {action} · {value}")
+        self.trace.setPlainText("\n".join(lines) or "No values changed.")
         pinned = sum(change.pinned for change in changes)
         self.summary.setText(f"{len(changes) - pinned} preset changes · {pinned} pinned\n"
                              f"{recipe.printer or 'System default printer'} · "

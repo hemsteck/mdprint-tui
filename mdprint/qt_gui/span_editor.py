@@ -1,11 +1,12 @@
 """Write an explicit mdprint span next to a selected Markdown block."""
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from markdown_it import MarkdownIt
 from PySide6.QtWidgets import QInputDialog, QMessageBox
 
-from ..flow import SPAN
+from ..block_layout import ANNOTATION
 
 
 def blocks(source):
@@ -26,12 +27,17 @@ def blocks(source):
 
 def with_span(source, line, span):
     lines = source.splitlines(keepends=True)
+    if line and lines[line - 1].strip().lower().startswith("table:"):
+        line -= 1
     annotation = line - 1
     while annotation >= 0 and not lines[annotation].strip():
         annotation -= 1
     newline = "\r\n" if "\r\n" in source else "\n"
-    if annotation >= 0 and SPAN.fullmatch(lines[annotation].strip()):
-        lines[annotation:line] = [f"<!-- mdprint:span={span} -->{newline}{newline}"] if span else []
+    if annotation >= 0 and (match := ANNOTATION.fullmatch(lines[annotation].strip())):
+        settings = re.sub(r"(?:^|\s)span\s*=\s*\S+", "", match[1]).strip()
+        if span:
+            settings = f"span={span} {settings}".strip()
+        lines[annotation:line] = [f"<!-- mdprint:{settings} -->{newline}{newline}"] if settings else []
     elif span:
         separator = newline if line and lines[line - 1].strip() else ""
         lines.insert(line, f"{separator}<!-- mdprint:span={span} -->{newline}{newline}")

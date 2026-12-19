@@ -188,6 +188,17 @@ class ContentSpec:
 
     # ---- the text block ----------------------------------------------------
     measure: str = ""                   # --mdp-measure: extra max-width, e.g. "38em"
+    optical_sizing: str = "style"
+    figure_spacing: str = "style"
+    discretionary_ligatures: str = "style"
+    font_axes: str = ""
+    hyphen_languages: str = ""
+    h1_spacing: str = ""
+    h2_spacing: str = ""
+    h3_spacing: str = ""
+    h4_spacing: str = ""
+    h5_spacing: str = ""
+    h6_spacing: str = ""
     font_features: str = ""             # --mdp-font-features, e.g. "tabular-nums"
 
     #: "Figure 1." / "Table 3." in front of every caption: `document` counts through the whole
@@ -321,6 +332,7 @@ class CssSpec:
     style_dir: str = ""                 # alternative styles/ folder
     font_dir: str = ""                  # optional folder with local .ttf/.otf faces
     extra_css: str = ""                 # appended last (wins)
+    module_css: dict[str, str] = field(default_factory=dict)
     extra_css_file: str = ""
     disable_style_css: bool = False     # use 00_base.css only
     disable_base_css: bool = False
@@ -344,6 +356,8 @@ class Job:
     calibration_printer: str = ""
     calibration_x_mm: float = 0.0
     calibration_y_mm: float = 0.0
+    block_layouts: dict[str, dict] = field(default_factory=dict)
+    setting_sources: dict[str, list[str]] = field(default_factory=dict, repr=False, compare=False)
 
     # ---------------------------------------------------------------- helpers
     def effective_style_id(self) -> str:
@@ -368,6 +382,11 @@ class Job:
         if requested in MODE_ALIASES:
             data["mode"] = MODE_ALIASES[requested]
         job = cls._from_dict_unmigrated(data)
+        if not isinstance(job.setting_sources, dict) or any(
+                not isinstance(key, str) or not isinstance(lines, list)
+                or not all(isinstance(line, str) for line in lines)
+                for key, lines in job.setting_sources.items()):
+            raise ValueError("Invalid job setting history.")
         if requested in MODE_ALIASES:
             job.__dict__["_migrated_mode"] = requested
             # the legacy mode was stated on the portrait face; the fold it maps onto
@@ -415,6 +434,20 @@ class Job:
             raise ValueError(f"mode must be one of {MODES}")
         get_paper(self.sheet.paper)
         c = self.content
+        if not isinstance(self.block_layouts, dict) or not all(isinstance(key, str) for key in self.block_layouts):
+            raise ValueError("Block layouts must be keyed by block ID.")
+        if self.block_layouts:
+            from .block_layout import check_options
+            for options in self.block_layouts.values():
+                check_options(options)
+            if self.renderer != "vivliostyle":
+                warn.append("Block layouts require Vivliostyle. These choices are inactive with this renderer.")
+        from .typography import module_rules, typography_rules
+        typography_rules(c)
+        if not isinstance(self.css.module_css, dict):
+            raise ValueError("Expected CSS declarations by module scope.")
+        for scope, text in self.css.module_css.items():
+            module_rules(scope, text)
         if c.code_block_pt is not None and not 1 <= c.code_block_pt <= 72:
             raise ValueError("Code block type size must be between 1 and 72 pt")
         if c.wide_table_flow not in ("compact", "prose-below"):

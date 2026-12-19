@@ -1,11 +1,26 @@
 """Prepare measured column bands for the Vivliostyle renderer."""
 import re
+from dataclasses import replace
 from html import escape
 from math import ceil
 
 import pymupdf as fitz
 
-from .mdrender import code_cells
+from .block_layout import (
+    SIZES,
+    WIDTHS,
+    Blocks,
+    check_options,
+    code_face,
+    fit_code,
+    fit_figure,
+    fit_text,
+    resolved_size,
+    span_bounds,
+    style,
+    track_width,
+    type_size,
+)
 from .measure import (
     HEADING,
     PADDING,
@@ -16,9 +31,9 @@ from .measure import (
     Table,
     elements,
 )
+from .table_layout import table_panels
 
 MAIN = re.compile(r"<main\b[^>]*>.*?</main>", re.S)
-SPAN = re.compile(r"<!--\s*mdprint:span\s*=\s*(\d{1,2})\s*-->")
 DETAILS = re.compile(r"<details><summary>([^<>]+)</summary>")
 FLOAT_LINK = "https://mdprint.invalid/layout-float/"
 CSS = """
@@ -43,6 +58,8 @@ main.mdp-fluid { column-count: 1; column-width: auto; }
   column-gap: var(--mdp-column-gap);
   column-fill: balance;
 }
+.mdp-decimal { white-space: pre; font-variant-numeric: tabular-nums; }
+.mdp-decimal > span { white-space: pre; font-family: var(--mdp-mono-font); }
 .mdp-fluid-section { break-inside: avoid; }
 .mdp-fluid-keep { break-inside: avoid; }
 .mdp-fluid-float {
@@ -83,7 +100,7 @@ def adjacent_blocks(children, index):
     count = 2 if HEADING.fullmatch(following[0].tag) else 1
     lead = following[count - 1:count]
     if lead and isinstance(lead[0], Element) and lead[0].tag in {"p", "ol", "ul"}:
-        if not SPAN.fullmatch(lead[0].text().strip()):
+        if not any("data-mdp-sized" in node.attrs for node in following):
             return following[:count]
     return []
 
@@ -122,23 +139,121 @@ def adjacent_flow(children, index, slots, height, settings, font):
     return "".join(contents), used
 
 
-def plan_markup(html, job, geom, *, code_pt):
+def main_children(match):
+    parser = DocumentParser()
+    parser.feed(match[0])
+    parser.close()
+    main = next(elements(parser.root, {"main"}))
+    return main, [child for child in main.children if isinstance(child, Element) or child.strip()]
+
+
+def block_catalog(html):
+    blocks = Blocks()
+    for match in MAIN.finditer(html):
+        _, children = main_children(match)
+        for _ in blocks.collect(children):
+            pass
+    return blocks.items
+
+
+def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, stats=None):
     settings = Settings.from_job(job, geom)
+    variables = variables or {}
+    body_pt = resolved_size(variables.get("--mdp-body-size"), settings.body, settings.body)
+    table_pt = resolved_size(variables.get("--mdp-table-size"), settings.table, body_pt)
     compact = job.content.wide_table_flow == "compact"
     font = fitz.Font("hebo")
-    if settings.columns < 2:
-        return html, []
+    face = None
+    if "mdp-code" in html:
+        face = code_face(job.content.code_block_font or job.content.mono_font or mono, job.css.font_dir)
     chosen = []
+    blocks = Blocks()
+    decisions = []
+
+    def prepare(children):
+        prepared = []
+        plans = {}
+        for node, block in blocks.collect(children):
+            if not block:
+                prepared.append(node)
+                continue
+            options = {**block.source, **job.block_layouts.get(block.key, {})}
+            try:
+                check_options(options)
+                minimum, maximum = span_bounds(options, settings.columns)
+                if options:
+                    node.attrs["data-mdp-sized"] = "true"
+                if options.get("notes") == "inline":
+                    for note in elements(node, {"span"}):
+                        if "mdp-sidenote" in note.attrs.get("class", "").split():
+                            style(note, "float:none;display:inline;margin:0;width:auto")
+                span = minimum
+                default = table_pt if block.kind == "table" else body_pt
+                if block.kind == "heading":
+                    default = settings.heading_size(node.tag)
+                size = type_size(options, default)
+                if block.kind == "code":
+                    span, size = fit_code(node, options, settings, job, code_pt, face, variables.get("--mdp-code-pad", ""))
+                    if stats is not None and size < type_size(options, code_pt):
+                        stats["shrunk_code_blocks"] += 1
+                    if stats is not None and span > 1:
+                        stats["wide_code_blocks"] += 1
+                else:
+                    if block.kind == "figure" and any(key in options for key in WIDTHS):
+                        span = fit_figure(node, options, settings)
+                    elif block.kind != "table":
+                        span, size = fit_text(node, options, settings, font, size)
+                    if any(key in options for key in SIZES) or size != default:
+                        style(node, f"font-size:{size:g}pt")
+                if options.get("overflow") == "wrap":
+                    style(node, "overflow-wrap:anywhere")
+                if block.kind == "table":
+                    if not options and (not job.content.span_wide_tables or job.content.table_wrap != "off"):
+                        maximum = 1
+                    local = replace(settings, table=size)
+                    panels, size = table_panels(node, options, local, font, track_width(settings, maximum),
+                                                variables.get("--mdp-cell-pad", ""))
+                    local = replace(local, table=size)
+                else:
+                    panels = [(node, 0)]
+                for panel, need in panels:
+                    height, short = 0, False
+                    if block.kind == "code" and span > 1:
+                        pre = node if node.tag == "pre" else next(elements(node, {"pre"}))
+                        height = len(pre.text().splitlines()) * size
+                    if block.kind == "table":
+                        table = Table.read(panel)
+                        rows = table.headers + table.rows
+                        if rows:
+                            natural, widths = table.choose_widths(local, font)
+                            count = max(map(len, rows))
+                            if count >= job.content.span_min_table_cols:
+                                span = max(minimum, min(natural, maximum))
+                            while span < maximum and track_width(settings, span) < need:
+                                span += 1
+                            if span != natural:
+                                widths = [track_width(settings, span) / count] * count
+                            height = measure_table_height(rows, widths, font, size)
+                            short = (len(panels) == 1 and not options and
+                                     height < (settings.height - settings.margins[0] - settings.margins[2]) / 3)
+                            if options or len(panels) > 1:
+                                style(panel, "float:none;width:100%")
+                    plans[id(panel)] = span, height, short
+                    prepared.append(panel)
+                    if options or block.kind in ("table", "code"):
+                        decisions.append({"key": block.key, "kind": block.kind, "span": span,
+                                          "size_pt": round(size, 3), "requested": options,
+                                          "width_pt": round(track_width(settings, span), 2), "panels": len(panels)})
+            except ValueError as error:
+                raise ValueError(f"{block.kind.title()} “{block.title}” · {error}") from error
+        return prepared, plans
 
     def arrange(match):
-        parser = DocumentParser()
-        parser.feed(match[0])
-        parser.close()
-        main = next(elements(parser.root, {"main"}))
+        main, children = main_children(match)
+        children, plans = prepare(children)
         main.attrs["class"] = f'{main.attrs.get("class", "")} mdp-fluid'.strip()
-        children = [child for child in main.children if isinstance(child, Element) or child.strip()]
         groups, flow = [], []
-        index, override = 0, None
+        index = 0
 
         def flush():
             if flow:
@@ -155,51 +270,21 @@ def plan_markup(html, job, geom, *, code_pt):
             tag = item.tag if isinstance(item, Element) else ""
             if tag == "p":
                 text = item.text().strip()
-                annotation = SPAN.fullmatch(text)
-                if annotation:
-                    override = max(1, min(settings.columns, int(annotation[1])))
-                    continue
                 details = DETAILS.fullmatch(text)
                 if details:
                     item = Element("p", children=[Element("strong", children=[details[1]])])
                 elif text == "</details>":
                     continue
 
-            span = 1
-            natural_span, height = 1, 0
-            short_table = False
-            captioned = False
-            if tag == "table":
-                table = Table.read(item)
-                captioned = bool(table.caption)
-                rows = table.headers + table.rows
-                if (rows and job.content.span_wide_tables and job.content.table_wrap == "off"
-                        and max(map(len, rows)) >= job.content.span_min_table_cols):
-                    natural_span, widths = table.choose_widths(settings, font)
-                    span = natural_span
-                    height = measure_table_height(rows, widths, font, settings.table)
-                    short_table = height < (settings.height - settings.margins[0] - settings.margins[2]) / 3
-            elif tag == "pre" or tag == "figure" and "mdp-code-figure" in item.attrs.get("class", "").split():
-                code = item if tag == "pre" else next(elements(item, {"pre"}), None)
-                if code is not None:
-                    classes = code.attrs.get("class", "").split()
-                    if "mdp-wide" in classes:
-                        span = settings.columns
-                    elif "mdp-wrap" in classes:
-                        line_limit = settings.column_width / (code_pt * job.content.code_font_ratio)
-                        if max(map(code_cells, code.text().splitlines()), default=0) > line_limit:
-                            span = 2
-            image = tag == "p" and len(item.children) == 1 and isinstance(item.children[0], Element)
-            image = image and item.children[0].tag == "img"
-            if override is not None and (tag in {"table", "pre", "figure"} or image):
-                span = override
-            override = None
+            span, height, short_table = plans.get(id(item), (1, 0, False))
+            captioned = tag == "table" and any(elements(item, {"caption"}))
             if tag == "table":
                 chosen.append(span)
             if span == 1:
                 flow.append(item)
                 continue
-            follows_heading = bool(flow and isinstance(flow[-1], Element) and HEADING.fullmatch(flow[-1].tag))
+            follows_heading = bool(flow and isinstance(flow[-1], Element) and HEADING.fullmatch(flow[-1].tag)
+                                   and "data-mdp-sized" not in flow[-1].attrs)
             has_anchor = bool(flow and isinstance(flow[-1], Element) and flow[-1].tag == "p")
             if compact and short_table and captioned and has_anchor and job.content.table_page_floats:
                 width = span * settings.column_width + (span - 1) * settings.gap
@@ -211,13 +296,30 @@ def plan_markup(html, job, geom, *, code_pt):
             if follows_heading:
                 heading.append(flow.pop())
             flush()
-            band = cell(span, "".join(map(markup, heading + [item])), "mdp-fluid-keep" if short_table else "")
-            if compact and tag == "table" and span < settings.columns:
-                if rows and span != natural_span:
-                    track = span * settings.column_width + (span - 1) * settings.gap
-                    count = max(map(len, rows))
-                    height = measure_table_height(rows, [track / count] * count, font, settings.table)
-                slots = settings.columns - span
+            band = ""
+            if heading and "data-mdp-panel" in item.attrs:
+                band = cell(settings.columns, markup(heading.pop()))
+            band += cell(span, "".join(map(markup, heading + [item])), "mdp-fluid-keep" if short_table else "")
+            slots = settings.columns - span
+            if compact and tag == "table" and "data-mdp-panel" in item.attrs:
+                limit = (settings.height - settings.margins[0] - settings.margins[2]) / 3
+                while slots and height < limit and index < len(children):
+                    following = children[index]
+                    if (not isinstance(following, Element) or
+                            following.attrs.get("data-mdp-block") != item.attrs["data-mdp-block"]):
+                        break
+                    width, next_height, _ = plans[id(following)]
+                    if width > slots or next_height >= limit:
+                        break
+                    band += cell(width, markup(following), "mdp-fluid-keep")
+                    chosen.append(width)
+                    slots -= width
+                    index += 1
+            if compact and height and slots:
+                # A listing can share its spare tracks with short following
+                # prose under the same reading-order rules as a wide table.
+                if heading:
+                    height += measure_prose_height(heading[0], settings, font)
                 companion, consumed = adjacent_flow(children, index, slots, height, settings, font)
                 if consumed:
                     band += cell(slots, companion, "mdp-fluid-companion")
@@ -227,4 +329,10 @@ def plan_markup(html, job, geom, *, code_pt):
         attrs = "".join(f' {name}="{escape(value, quote=True)}"' for name, value in main.attrs.items())
         return f"<main{attrs}>" + "".join(groups) + "</main>"
 
-    return MAIN.sub(arrange, html), chosen
+    result = MAIN.sub(arrange, html)
+    if stats is not None:
+        stats["block_layouts"] = decisions
+        missing = job.block_layouts.keys() - {block.key for block in blocks.items}
+        for key in sorted(missing):
+            stats["markdown_warnings"].append(f"Block layout {key} has no matching content in this document.")
+    return result, chosen

@@ -66,6 +66,7 @@ class BuildResult:
     #: order; a plain build: the one input) — never the temporary merged file
     sources: list[str] = field(default_factory=list)
     dependency_stamps: tuple = field(default=(), repr=False)
+    proof_key: str = field(default="", repr=False)
     plan: impose.Plan | None = field(default=None, repr=False)
     proof_report: preflight.Report | None = field(default=None, repr=False)
     content_findings: list[tuple[int | None, str]] = field(default_factory=list)
@@ -75,7 +76,7 @@ class BuildResult:
 
     def as_dict(self) -> dict:
         return {key: value for key, value in vars(self).items()
-                if key not in {"dependency_stamps", "plan", "proof_report", "font_notes", "table_hits", "table_findings"}}
+                if key not in {"proof_key", "dependency_stamps", "plan", "proof_report", "font_notes", "table_hits", "table_findings"}}
 
     def summary(self) -> str:
         g = self.geometry
@@ -99,7 +100,7 @@ def _unique(path: Path) -> Path:
 
 
 #: Job keys that describe *where/how it ran*, not the setting: a delta must ignore them.
-_COSMETIC_KEYS = frozenset({"inputs", "output_dir", "open_after"})
+_COSMETIC_KEYS = frozenset({"inputs", "output_dir", "open_after", "setting_sources"})
 
 
 def _flatten(data: dict, prefix: str = "") -> dict:
@@ -285,11 +286,19 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         html_path = tmpdir / "input.html"
         raw_pdf = tmpdir / "raw.pdf"
 
+        # Key the first unpaginated draft so the workbench can verify that
+        # an existing proof still has exactly the same renderer input.
+        proof_key = ""
+
         def render_pdf(html):
+            nonlocal proof_key
             if cancelled and cancelled():
                 raise CancelledError()
             options = {"cancelled": cancelled} if cancelled else {}
-            return render_raw(html, render_key(html, md, job.renderer), job.renderer, html_path, raw_pdf, **options)
+            key = render_key(html, md, job.renderer)
+            if not proof_key:
+                proof_key = key
+            return render_raw(html, key, job.renderer, html_path, raw_pdf, **options)
 
         have_toc = bool(job.content.toc and stats["outline"])
         column_bands = job.renderer == "vivliostyle"
@@ -484,7 +493,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         warnings=warnings + geom.notes + sidenote_warnings(job, geom),
         assets=resolve_assets(html_text, md.resolve().parent),
         sources=[str(md)],
-        dependency_stamps=dependencies,
+        dependency_stamps=dependencies, proof_key=proof_key,
         plan=plan,
         proof_report=report,
         content_findings=content_findings,
@@ -583,7 +592,7 @@ def font_warnings(job: Job, style: Style) -> list[str]:
 
 def build_job(job: Job, *, progress=None, emit_extras: bool = True,
               style: Style | None = None, proof_dir: Path | None = None,
-              document_progress=None, track_table_sources: bool = False) -> list[BuildResult]:
+              document_progress=None, track_table_sources: bool = True) -> list[BuildResult]:
     """Build every input of a job; per-file errors are collected, not raised.
 
     With `job.combine` (and more than one input) all files are built as ONE document

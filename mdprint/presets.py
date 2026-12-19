@@ -181,11 +181,11 @@ def selected(job: Job, imposition: str = "", format_preset: str = "", modules=()
     return job
 
 
-def compose_module(job: Job, recipe: Job, locks=()):
+def compose_module(job: Job, recipe: Job, locks=(), *, trace=None):
     module = style_module(recipe)
     if not module:
         raise ValueError("Choose a modular style preset.")
-    return compose(job, recipe, "format", locks)
+    return compose(job, recipe, "format", locks, trace=trace)
 
 
 def _decode(data: dict) -> Job:
@@ -198,6 +198,13 @@ def _decode(data: dict) -> Job:
         if kind != "format":
             raise ValueError("A style module must be a format preset.")
         supplied &= module_keys(module)
+        if not isinstance(job.css.module_css, dict):
+            raise ValueError("Expected CSS declarations by module scope.")
+        if module not in job.css.module_css:
+            supplied.discard("css.module_css")
+            job.css.module_css = {}
+        else:
+            job.css.module_css = {module: job.css.module_css[module]}
         if not supplied:
             raise ValueError("The style module contains no settings in its scope.")
         setattr(job, MODULE_ATTR, module)
@@ -247,6 +254,32 @@ def _read_store() -> dict[str, Job]:
     return out
 
 
+def _history():
+    if not store_path().is_file():
+        return {}
+    raw = json.loads(store_path().read_text(encoding="utf-8"))
+    return raw.get("history", {}) if isinstance(raw, dict) and "presets" in raw else {}
+
+
+def revisions(name):
+    job = user_presets()[name]
+    return _history().get(identity(name, job), [])
+
+
+def restore_revision(name, revision, expected):
+    custom = user_presets()
+    job = custom[name]
+    if as_blob(job) != expected or revision not in revisions(name):
+        raise ValueError("This preset changed. Reopen the history.")
+    restored = _decode(revision)
+    if _import_scope(restored) != _import_scope(job) or kind_of(job=restored) != "format":
+        raise ValueError("Choose a revision of the same style or module.")
+    restored.validate()
+    setattr(restored, ID_ATTR, identity(name, job))
+    custom[name] = restored
+    return _write_store(custom)
+
+
 def _write_store(presets: dict[str, Job]) -> Path:
     path = store_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -255,6 +288,18 @@ def _write_store(presets: dict[str, Job]) -> Path:
         "presets": {name: as_blob(job) for name, job in presets.items()},
         IDENTITIES_KEY: {name: identity(name, job) for name, job in presets.items()},
     }
+    previous = {identity(name, job): as_blob(job) for name, job in _read_store().items()}
+    history = _history()
+    payload["history"] = {}
+    for name, job in presets.items():
+        key = identity(name, job)
+        if kind_of(job=job) != "format":
+            continue
+        records = history.get(key, [])
+        if key in previous and previous[key] != payload["presets"][name]:
+            records = [previous[key], *records][:25]
+        if records:
+            payload["history"][key] = records
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
                                      prefix=".presets-", delete=False) as file:
         pending = Path(file.name)
@@ -372,7 +417,7 @@ def export_presets(path: str | Path, names: list[str] | None = None) -> Path:
     """Write the user presets (or a selection) to a shareable JSON file."""
     presets = user_presets()
     if names:
-        presets = {k: v for k, v in presets.items() if k in names}
+        presets = {k: v for k, v in all_presets().items() if k in names}
     path = Path(path).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"version": STORE_VERSION,

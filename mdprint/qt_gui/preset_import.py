@@ -65,6 +65,8 @@ class PresetImportDialog(QDialog):
         for column, width in enumerate((175, 118, 180, 185)):
             self.table.setColumnWidth(column, width)
 
+        self.resources = QLabel(wordWrap=True)
+        self.resources.setTextFormat(Qt.TextFormat.PlainText)
         self.details = QTableWidget(0, 3)
         self.details.setAccessibleName("Settings in the selected preset")
         self.details.setHorizontalHeaderLabels(["Changed setting", "Existing", "Incoming"])
@@ -81,6 +83,7 @@ class PresetImportDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.table, 1)
+        layout.addWidget(self.resources)
         layout.addWidget(self.details, 1)
         if review.rejected:
             warnings = QPlainTextEdit(readOnly=True, maximumHeight=110)
@@ -131,6 +134,20 @@ class PresetImportDialog(QDialog):
             return
         name = self.received[row]
         jobs = self.review.existing.get(name), self.review.incoming[name]
+        from .. import fonts, styles
+        job = jobs[1]
+        warnings = []
+        if presets.kind_of(job=job) != "output":
+            try:
+                styles.get_style(job.effective_style_id())
+            except (KeyError, OSError, ValueError) as error:
+                warnings.append(str(error))
+            for attr in ("body_font", "heading_font", "mono_font", "code_block_font"):
+                note = fonts.missing_installed(getattr(job.content, attr, ""), label=attr)
+                if note:
+                    warnings.append(note)
+        self.resources.setText("\n".join(warnings))
+        self.resources.setVisible(bool(warnings))
         existing, incoming = (dict(entries(presets.as_blob(job))) if job else {} for job in jobs)
         keys = [key for key in sorted(existing.keys() | incoming.keys())
                 if owner(key) != "job" and (key not in existing or key not in incoming

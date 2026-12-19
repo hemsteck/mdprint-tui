@@ -30,7 +30,6 @@ from PySide6.QtWidgets import (
 from .. import impose, pipeline, presets, printout
 from ..desktop_state import revision, stamps_current
 from ..geometry import LayoutError
-from ..spec import Job
 from . import budget, calibration
 from .file_tools import FileActionsMixin
 from .preflight_panel import PreflightPanel
@@ -39,6 +38,7 @@ from .print_dialog import PrintConfirmation
 from .settings import SettingsPanel
 from .work import (
     Finished,
+    ProofCache,
     Request,
     Worker,
     canonical,
@@ -74,6 +74,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.setMinimumSize(900, 590)
         self.preferences = QSettings("mdprint", "Qt desktop")
         self.proofs = TemporaryDirectory(prefix="mdprint-proof-", ignore_cleanup_errors=True)
+        self.proof_cache = ProofCache()
         self.worker = Worker(self)
         self.worker.finished.connect(self._work_finished, Qt.ConnectionType.QueuedConnection)
         self.worker.progress.connect(self._report, Qt.ConnectionType.QueuedConnection)
@@ -91,7 +92,6 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.automatic_proof = None
         self.style_sample_cancel = Event()
         self.style_sample_request = None
-        self.css_review = None
         self.proof_review = None
         self.presented_source = ""
         self.last_revision = None
@@ -267,6 +267,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         style_menu.addAction("CSS workspace…", self.open_css_workspace)
         style_menu.addAction("Choose style…", self.choose_style)
         style_menu.addAction("Choose font…", self.choose_font)
+        self.block_layout = style_menu.addAction("Block layout and table panels…", self.edit_block_layout)
         self.edit_span = style_menu.addAction("Set Markdown block span…", self.edit_markdown_span)
         style_menu.addAction("Export portable style…", self.export_style)
         for menu, label, key, callback in (
@@ -289,6 +290,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         file_menu.addAction("Export sheet map SVG…", self.export_map_svg)
         file_menu.addAction("Export rebuild bundle…", self.export_bundle)
         file_menu.addSeparator()
+        file_menu.addAction("Style and module history…", self.style_history)
         file_menu.addAction("Rename preset…", self.rename_preset)
         file_menu.addAction("Delete preset…", self.delete_preset)
         file_menu.addAction("Import presets…", self.import_presets)
@@ -311,6 +313,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         focus = view_menu.addAction("Toggle proof focus", self._toggle_proof_focus)
         focus.setShortcut(QKeySequence("F11"))
         view_menu.addAction("Sheet layout", lambda: self.preview.setCurrentWidget(self.map))
+        view_menu.addAction("Renderer support and PDF fonts…", self.show_capabilities)
         view_menu.addAction("Inspect text flow…", lambda: self.show_text_flow())
         view_menu.addAction("Inspect element…", lambda: self.show_text_flow("Inspect element"))
         view_menu.addAction("Live type (1:1)", lambda: self.preview.setCurrentWidget(self.live))
@@ -325,6 +328,16 @@ class MainWindow(FileActionsMixin, QMainWindow):
             self.proof_review[2].set()
             self.proof_review = None
 
+    def _comparison_baseline(self, request):
+        current = self._current(request.revision)
+        if current:
+            return current
+        if self.automatic_proof and self.displayed_draft == (request.revision, request.source):
+            item, _ = self.automatic_proof
+            if item.files_current():
+                return item
+        return None
+
     def _compare_proofs(self, dialog, candidate, label, title):
         source = self.source()
         if not source or candidate is None or EXCLUSIVE_WORK & self.active:
@@ -333,26 +346,27 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self._cancel_proof_review()
         current = Request.capture(self.job, source)
         proposed = Request.capture(candidate, source)
-        cached_current = self._current(current.revision)
+        cached_current = self._comparison_baseline(current)
         cancel = Event()
-        self.proof_review = current, dialog, cancel, label, title
+        self.proof_review = current, dialog, cancel, label, title, proposed
         dialog.compare.setEnabled(False)
         dialog.status.setText("Preparing the current and proposed proofs…")
         workspace = self.proofs.name
         self.worker.start("candidate-review", current, lambda request: compare_candidate_proofs(
-            request, proposed, workspace, cancel.is_set, cached_current=cached_current))
+            request, proposed, workspace, cancel.is_set, cached_current=cached_current, cache=self.proof_cache))
 
     def _show_proof_review(self, request, payload, error):
         try:
             if not self.proof_review or self.proof_review[0] is not request:
                 return
-            _, dialog, _, label, title = self.proof_review
+            _, dialog, _, label, title, proposed = self.proof_review
             self.proof_review = None
             dialog.compare.setEnabled(True)
             if error or payload is None:
                 dialog.status.setText(error or "Comparison cancelled.")
                 return
             if (self.source() != request.source or revision(self.job, source=request.source) != request.revision
+                    or revision(proposed.job, source=proposed.source) != proposed.revision
                     or not payload.files_current()):
                 dialog.status.setText("The document or a dependency changed. Compare the proofs again.")
                 return
@@ -456,6 +470,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         was_paired = self.preview.isTabVisible(self.pair_tab)
         self.preview.setTabVisible(self.pair_tab, paired)
         self.edit_span.setEnabled(paired and bool(source))
+        self.block_layout.setEnabled(paired and bool(source) and not self.settings.errors and not EXCLUSIVE_WORK & self.active)
         self.auto.setText("Auto proof" if paired else "Auto draft")
         if paired and (not was_paired or previous_revision is None):
             self.preview.setCurrentWidget(self.proof_pair)
@@ -618,36 +633,34 @@ class MainWindow(FileActionsMixin, QMainWindow):
         dialog.exec()
         dialog.deleteLater()
 
-    def open_css_workspace(self):
+    def open_css_workspace(self, checked=False, *, element=None, explain=False):
         def configure(dialog):
             dialog.source = self.source()
             dialog.compare.setVisible(bool(dialog.source))
-            dialog.compare_requested.connect(lambda draft: self._compare_css(dialog, draft))
-            dialog.finished.connect(self._cancel_css_review)
+            dialog.compare_requested.connect(lambda draft: self._compare_proofs(
+                dialog, draft, "Draft CSS", "Compare CSS proofs"))
+            def invalidate():
+                if self.proof_review and self.proof_review[1] is dialog:
+                    self._cancel_proof_review()
+                    dialog.compare.setEnabled(True)
+            for editor in (dialog.inline, dialog.module_text):
+                editor.textChanged.connect(invalidate)
+            for grid in (dialog.content, dialog.overrides):
+                grid.table.itemChanged.connect(invalidate)
+                grid.table.model().rowsRemoved.connect(invalidate)
+            dialog.finished.connect(invalidate)
+            if element and dialog.source:
+                dialog.select_proof(element)
+                if explain and dialog.sizing.selector.text():
+                    QTimer.singleShot(0, dialog.explain_selection)
         self.settings.show_css(configure=configure)
 
-    def _cancel_css_review(self, *_):
-        if self.css_review:
-            self.css_review[2].set()
-            self.css_review = None
-
-    def _compare_css(self, dialog, draft):
-        self._cancel_css_review()
-        source = self.source()
-        if not source:
-            return
-        token, cancelled = object(), Event()
-        self.css_review = token, dialog, cancelled
-        current = Job.from_dict(self.job.to_dict())
-        dialog.compare.setEnabled(False)
-        dialog.status.setText("Rendering the first two reading pages…")
-
-        def render(_):
-            return tuple(pipeline.render_first_page(job, source, char_limit=0, pages=2,
-                                                    cancelled=cancelled.is_set)
-                         for job in (current, draft))
-
-        self.worker.start("css-review", token, render)
+    def show_capabilities(self):
+        from .capabilities import Capabilities
+        current = self._current()
+        dialog = Capabilities(self, self.job, current.result if current else None)
+        dialog.exec()
+        dialog.deleteLater()
 
     def show_text_flow(self, mode="Columns"):
         from ..pdfops import open_pdf
@@ -671,7 +684,30 @@ class MainWindow(FileActionsMixin, QMainWindow):
                     if source:
                         dialog.add_inspector_action("Open Markdown", lambda: QDesktopServices.openUrl(
                             QUrl.fromLocalFile(source)))
-                    dialog.add_inspector_action("Edit CSS and sizing…", self.open_css_workspace)
+                    state = revision(self.job, source=source)
+                    def edit_selection(checked=False, *, explain=False):
+                        canvas = dialog.canvas
+                        element = canvas.elements[canvas.selected] if canvas.selected is not None else None
+                        if explain and not element:
+                            dialog.status.setText("Select an element to explain its CSS.")
+                            return
+                        if element and (not item or not item.files_current()
+                                        or revision(self.job, source=source) != state):
+                            dialog.status.setText("Refresh the proof before editing the selected element.")
+                            return
+                        self.open_css_workspace(element=element, explain=explain)
+                    dialog.add_inspector_action("Explain CSS…", lambda: edit_selection(explain=True))
+                    dialog.add_inspector_action("Edit CSS and sizing…", edit_selection)
+                    if self.job.renderer == "vivliostyle":
+                        def layout_selection():
+                            canvas = dialog.canvas
+                            if canvas.selected is None or not item or not item.files_current() or (
+                                    revision(self.job, source=source) != state):
+                                dialog.status.setText("Select an element on the current proof first.")
+                                return
+                            if self.edit_block_layout(element=canvas.elements[canvas.selected]):
+                                dialog.accept()
+                        dialog.add_inspector_action("Block layout…", layout_selection)
                 try:
                     dialog.exec()
                 finally:
@@ -730,13 +766,13 @@ class MainWindow(FileActionsMixin, QMainWindow):
         flow = "prose-below" if current.job.content.wide_table_flow == "compact" else "compact"
         candidate = replace(current.job, content=replace(current.job.content, wide_table_flow=flow))
         proposed = Request.capture(candidate, current.source)
-        cached_current = self._current(current.revision)
+        cached_current = self._comparison_baseline(current)
         workspace = self.proofs.name
         self.active.add("table-flow")
         self._report("Rendering wide-table flow proofs…")
         self.refresh()
         self.worker.start("table-flow", current, lambda request: compare_candidate_proofs(
-            request, proposed, workspace, cancel.is_set, cached_current=cached_current))
+            request, proposed, workspace, cancel.is_set, cached_current=cached_current, cache=self.proof_cache))
 
     def _choose_table_flow(self, request, versions):
         from .comparison import CandidateProofReview
@@ -932,20 +968,6 @@ class MainWindow(FileActionsMixin, QMainWindow):
         if action == "candidate-review":
             self._show_proof_review(request, payload, error)
             return
-        if action == "css-review":
-            if self.css_review and self.css_review[0] is request:
-                dialog = self.css_review[1]
-                self.css_review = None
-                dialog.compare.setEnabled(True)
-                dialog.status.setText(error or "Draft comparison ready.")
-                if payload:
-                    from .comparison import Comparison
-
-                    review = Comparison(dialog, *payload)
-                    review.setWindowTitle("Current and draft CSS · first two pages")
-                    review.exec()
-                    review.deleteLater()
-            return
         if action == "style-sample":
             pending = self.style_sample_request
             if pending and pending[0] is request:
@@ -1114,7 +1136,6 @@ class MainWindow(FileActionsMixin, QMainWindow):
         self.timer.stop()
         self.draft_cancel.set()
         self.style_sample_cancel.set()
-        self._cancel_css_review()
         self._cancel_proof_review()
         self.watch.stop()
         self.preferences.setValue("geometry", self.saveGeometry())

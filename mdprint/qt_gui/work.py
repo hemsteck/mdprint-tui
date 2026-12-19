@@ -1,4 +1,5 @@
 """Run PDF and printer operations serially, then deliver results on the Qt main thread."""
+from collections import OrderedDict
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from hashlib import sha256
@@ -9,7 +10,7 @@ from PySide6.QtCore import QObject, Signal
 
 from .. import impose, pipeline
 from ..desktop_state import Finished as Finished
-from ..desktop_state import revision
+from ..desktop_state import revision, stamps_current
 from ..geometry import resolve
 from ..pdfops import open_pdf
 from ..spec import Job
@@ -110,7 +111,71 @@ class ProofVersions:
         self.scratch.cleanup()
 
 
-def compare_candidate_proofs(current, proposed, workspace, cancelled, *, cached_current=None):
+class ProofCache:
+    """Worker-owned LRU. Each review owns its own copies of the PDF files."""
+
+    def __init__(self, budget=32 * 1024 * 1024):
+        self.budget = budget
+        self.entries = OrderedDict()
+        self.signatures = OrderedDict()
+
+    def baseline(self, finished, cancelled):
+        key = finished.outputs
+        if key not in self.signatures:
+            self.signatures[key] = proof_signatures(finished.result, cancelled)
+            if len(self.signatures) > 8:
+                self.signatures.popitem(last=False)
+        self.signatures.move_to_end(key)
+        return ProofVersion(finished, *self.signatures[key])
+
+    def get(self, key, folder):
+        entry = self.entries.get(key)
+        if not entry:
+            return None
+        version, reading, faces = entry
+        if not stamps_current(version.proof.dependencies):
+            del self.entries[key]
+            return None
+        self.entries.move_to_end(key)
+        folder.mkdir()
+        reader, sheet = folder / "reader.pdf", folder / "sheet.pdf"
+        reader.write_bytes(reading)
+        sheet.write_bytes(faces)
+        result = replace(version.proof.result, reader_pdf=str(reader), print_pdf=str(sheet))
+        return replace(version, proof=Finished.capture(result))
+
+    def put(self, key, version):
+        result = version.proof.result
+        if not result.engine or not result.reader_pdf or not version.proof.files_current():
+            return
+        paths = (Path(result.reader_pdf), Path(result.print_pdf))
+        if sum(path.stat().st_size for path in paths) > self.budget:
+            return
+        self.entries[key] = (version, *(path.read_bytes() for path in paths))
+        while len(self.entries) > 6 or sum(len(reader) + len(sheet)
+                                          for _, reader, sheet in self.entries.values()) > self.budget:
+            self.entries.popitem(last=False)
+
+
+def comparison_key(request):
+    """Match the renderer's reuse policy for dynamic HTML and changing local resources."""
+    from ..typesetting import Document, render_key
+
+    job = request.job
+    job = replace(job, sheet=replace(job.sheet, pages_per_sheet=pipeline.default_pages_per_sheet(job)))
+    style = style_for(job)
+    source = Path(job.inputs[0] if job.combine and job.inputs else request.source)
+    document = Document(job, source, style, resolve(job, style),
+                        track_table_sources=job.renderer == "vivliostyle")
+    html, _ = document.typeset()
+    try:
+        return request.revision, render_key(html, source, job.renderer)
+    except (RuntimeError, OSError):
+        # Let the normal build path handle unavailable engines.
+        return None
+
+
+def compare_candidate_proofs(current, proposed, workspace, cancelled, *, cached_current=None, cache=None):
     """Compare the proposal with a current build or render both in scratch space."""
     scratch = TemporaryDirectory(dir=workspace, ignore_cleanup_errors=True)
     try:
@@ -119,18 +184,31 @@ def compare_candidate_proofs(current, proposed, workspace, cancelled, *, cached_
             if cancelled():
                 raise CancelledError()
             finished = cached_current if label == "current" else None
+            key = comparison_key(request) if cache or (finished and finished.result.proof_key) else None
+            if finished and finished.result.proof_key and (not key or key[1] != finished.result.proof_key):
+                finished = None
             if finished and (finished.result.reader_pdf or
                              (finished.result.mode == "pages" and request.job.renderer != "vivliostyle")):
-                # The UI checked the job revision. Assets or output files may have
-                # changed while this comparison was waiting for the worker.
                 if finished.files_current():
-                    versions.append(ProofVersion(finished, *proof_signatures(finished.result, cancelled)))
+                    versions.append(cache.baseline(finished, cancelled) if cache else
+                                    ProofVersion(finished, *proof_signatures(finished.result, cancelled)))
                     continue
+            folder = Path(scratch.name) / label
+            if cache and key and (prior := cache.get(key, folder)):
+                versions.append(prior)
+                continue
             job = replace(request.job, sheet=replace(request.job.sheet, reader_pdf=True), open_after=False)
             source = job.inputs[0] if job.combine and job.inputs else request.source
-            result = pipeline.build_file(job, source, outdir=Path(scratch.name) / label,
-                                         emit_extras=False, log_build=False, cancelled=cancelled)
-            versions.append(ProofVersion(Finished.capture(result), *proof_signatures(result, cancelled)))
+            tracking = {"track_table_sources": True} if job.renderer == "vivliostyle" else {}
+            result = pipeline.build_file(job, source, outdir=folder, emit_extras=False, log_build=False,
+                                         cancelled=cancelled, **tracking)
+            version = ProofVersion(Finished.capture(result), *proof_signatures(result, cancelled))
+            if (cache and key and (not result.proof_key or result.proof_key == key[1]) and not cancelled()
+                    and revision(request.job, source=request.source) == request.revision):
+                cache.put(key, version)
+            versions.append(version)
+        if cancelled():
+            raise CancelledError()
         return ProofVersions(*versions, scratch)
     except BaseException:
         scratch.cleanup()

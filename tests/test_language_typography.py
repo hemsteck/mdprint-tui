@@ -218,14 +218,14 @@ class LanguageTypographyPrintTest(unittest.TestCase):
     def test_the_german_pairs_print(self):
         text = self._build_text("de")
         self.assertIn(DE_PROSE, text)
-        self.assertIn(DASH + " wirklich", text)
+        self.assertRegex(text, DASH + r"[ \n]wirklich")
         self.assertIn(CODE_SPAN, text)          # the code span printed straight
         self.assertIn(FENCE.splitlines()[0], text)
 
     def test_the_english_pairs_print(self):
         text = self._build_text("en")
         self.assertIn(EN_PROSE, text)
-        self.assertIn(DASH + " wirklich", text)
+        self.assertRegex(text, DASH + r"[ \n]wirklich")
         self.assertIn(CODE_SPAN, text)
 
 

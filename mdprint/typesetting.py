@@ -149,6 +149,12 @@ class Document:
             measured = cssbuild.override_vars(job, style, geom, include_raw=False)
             self.code_pt = max(0.1, float(measured["--mdp-code-size"].removesuffix("pt")))
 
+    def blocks(self):
+        from .flow import block_catalog
+        markup, _, stats = mdrender.build_html(self.source, self.geom, self.style, self.job, self.code_pt)
+        self.block_stamps = self.source_stamps + tuple(stats.get("embed_stamps", {}).values())
+        return block_catalog(markup)
+
     def typeset(self, toc_pages=None, toc=None):
         self.table_cells = []
         tracking = (self.origins, self.table_prefix, self.table_cells) if self.origins else None
@@ -158,7 +164,11 @@ class Document:
         if self.job.renderer == "vivliostyle":
             from .flow import plan_markup
 
-            markup, spans = plan_markup(markup, self.job, self.geom, code_pt=self.code_pt)
+            variables = cssbuild.override_vars(self.job, self.style, self.geom)
+            mono = variables.get("--mdp-code-block-font") or variables.get("--mdp-mono-font")
+            mono = mono or self.style.variables.get("--mdp-mono-font", "monospace")
+            markup, spans = plan_markup(markup, self.job, self.geom, code_pt=self.code_pt, mono=mono,
+                                        variables=variables, stats=stats)
             if spans:
                 stats["table_spans"] = spans
                 stats["span_widths"] = [span for span in spans if span > 1]

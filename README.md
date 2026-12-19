@@ -92,9 +92,47 @@ unlocated rows, cell text that could not be verified, and text outside the readi
 their printed bounds, PDF type properties, or image pixel size.
 During **Build & preview**, the progress bar shows the current PDF and build stage.
 Combined documents count as one PDF and separate builds advance one PDF at a time.
-Open **Edit CSS and sizing** from that view to add a sizing rule for a content type
-or custom selector. Look up matching declarations in the draft HTML, or compare the
-first two reading pages before applying edits. The inline editor supports undo.
+Choose **Explain CSS** on a selected element to see the winning declaration, its
+source, competing rules, and the reason it won. The inspector uses a Chromium
+print-media draft with scripts and external loads disabled. The PDF supplies
+printed bounds and fonts. **Edit CSS and sizing** opens the selector for editing.
+Compare all reading pages and imposed faces before applying changes. The inline
+editor supports undo.
+**Style › Block layout and table panels** works on top-level Vivliostyle blocks.
+Choose a block from the list or use **Block layout** on a selected proof element.
+Set span and type limits, review both proofs, then apply and save the job.
+**Inherit** removes the selected job override. The saved choices belong to the
+document, outside both style and imposition presets. Run
+`mdprint build --job packet.job.json --json` to reproduce them and read
+`stats.block_layouts`. A changed block that no longer matches a saved choice
+produces a Markdown warning. Identical blocks are distinguished by occurrence.
+
+For a portable layout, put a comment on its own line with a blank line before
+the block or its caption. The [four-panel example](examples/oversize-blocks.md)
+combines annotations with a [saved job](examples/oversize-blocks.json). From
+the repository root, run `mdprint build --job examples/oversize-blocks.json --json`.
+
+```markdown
+<!-- mdprint:span=2 panel_columns=2 repeat=1,2 decimal=3:dot,4:comma rows=keep -->
+
+| Cell | Bench | Capacity | Drift |
+|---|---|---:|---:|
+| A01 | East | 2.81 Ah | +0,45% |
+```
+
+- Column numbers start at 1. Panels repeat the first column by default.
+  `repeat=none` disables repetition. `panel_columns` counts data columns only.
+  Use `panels=off` to disable splitting. `decimal=auto`, `dot`, `comma`, or
+  `off` sets the whole table. A list such as `3:dot,4:comma` selects individual
+  columns. Richly formatted values keep their original markup.
+- `span=2` fixes the block at two columns. Add `max_span=4` to let it grow.
+  For trees and listings, try `min_span=1 max_span=4 size_pt=7 min_pt=6 overflow=shrink`.
+  The planner tries wider spans first. `overflow=wrap` permits breaking long
+  lines. `overflow=stop` reports an impossible fit. For figures, `min_mm`,
+  `width_mm`, and `max_mm` constrain image width.
+- Saved job options take precedence over matching Markdown options. Use
+  **Style › Set Markdown block span** to write just a span back to the source.
+
 The style gallery renders a sample with the active renderer before you apply a style.
 Qt opens the reader and imposed sheets together and refreshes the full proof after
 edits pause. **Build › Compare layouts for a sheet budget** builds temporary proofs for

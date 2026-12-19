@@ -92,6 +92,44 @@ class FileActionsMixin:
         choice, accepted = QInputDialog.getItem(self, title, prompt, names, 0, False)
         return choice if accepted else ""
 
+    def style_history(self):
+        import json
+        from difflib import unified_diff
+
+        try:
+            custom = presets.user_presets()
+            names = sorted(name for name, job in custom.items() if presets.kind_of(job=job) == "format")
+            if not names:
+                self._report("Save a style or module to start its history.")
+                return
+            name, ok = QInputDialog.getItem(self, "Style history", "Style or module", names, 0, False)
+            if not ok:
+                return
+            records = presets.revisions(name)
+            if not records:
+                self._report(f"No previous revisions for {name}.")
+                return
+            offset, ok = QInputDialog.getInt(self, "Style history", "Revisions back", 1, 1, len(records))
+            if not ok:
+                return
+            expected = presets.as_blob(custom[name])
+            selected = records[offset - 1]
+            def lines(blob):
+                return json.dumps(blob, sort_keys=True, indent=2, ensure_ascii=False).splitlines(True)
+            review = QMessageBox(self)
+            review.setWindowTitle("Restore style revision")
+            review.setText(f"Restore {name} from {offset} revisions ago?")
+            review.setInformativeText("Show details to review removed (−) and added (+) settings.")
+            review.setDetailedText("".join(unified_diff(lines(expected), lines(selected), "Current", "Restored")))
+            review.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
+            review.setDefaultButton(QMessageBox.StandardButton.Cancel)
+            if review.exec() == QMessageBox.StandardButton.Yes:
+                presets.restore_revision(name, selected, expected)
+                self.settings.refresh_catalog()
+                self._report(f"Restored {name}")
+        except (KeyError, ValueError, OSError) as error:
+            self._report(str(error))
+
     def rename_preset(self):
         old = self._pick_preset("Rename preset", "Preset to rename")
         if not old:
@@ -196,6 +234,63 @@ class FileActionsMixin:
         self.status.setText(text)
         self.log.appendPlainText(text)
 
+    def edit_block_layout(self, checked=False, *, element=None):
+        from ..desktop_state import revision, stamps_current
+        from ..geometry import resolve
+        from ..typesetting import Document
+        from .block_editor import BlockEditor
+        from .css_inspection import proof_selector
+        from .work import style_for
+
+        if not self.block_layout.isEnabled():
+            return False
+        source = self.source()
+        state = revision(self.job, source=source)
+        try:
+            style = style_for(self.job)
+            geom = resolve(self.job, style)
+            document = Document(self.job, Path(source), style, geom, track_table_sources=True)
+            blocks = document.blocks()
+            if not blocks:
+                raise ValueError("No supported blocks in the current document.")
+            key = ""
+            if element:
+                html, _ = document.typeset()
+                key = proof_selector(document, html, element, block_only=True)
+                if not key:
+                    raise ValueError("Selection is ambiguous. Choose the block from Style → Block layout.")
+            dialog = BlockEditor(self, self.job, geom, blocks, key=key,
+                                 measured=element.details() if element else "")
+        except (ValueError, KeyError, OSError) as error:
+            self._report(str(error))
+            return False
+
+        def current():
+            return (source == self.source() and revision(self.job, source=source) == state
+                    and stamps_current(document.block_stamps))
+
+        def compare():
+            if not current():
+                dialog.status.setText("The source changed. Reopen block layout.")
+                return
+            self._compare_proofs(dialog, dialog.updated_job, "Proposed block layout", "Compare block layout")
+
+        dialog.selection_changed.connect(self._cancel_proof_review)
+        dialog.compare.clicked.connect(compare)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted or dialog.updated_job is None:
+                return False
+            if not current():
+                self._report("The source changed. Reopen block layout.")
+                return False
+            self.job.block_layouts = dialog.updated_job.block_layouts
+            self.refresh()
+            self._report("Applied block layout. Save the job to keep these choices.")
+            return True
+        finally:
+            self._cancel_proof_review()
+            dialog.deleteLater()
+
     def edit_markdown_span(self):
         item = self.items.currentItem()
         if item and span_editor.edit(self, item.toolTip()):
@@ -273,7 +368,10 @@ class FileActionsMixin:
         dialog.selection_changed.connect(self._cancel_proof_review)
         try:
             if dialog.exec() == QDialog.DialogCode.Accepted and dialog.updated_job is not None:
+                changes = []
+                presets.compose_module(self.job, dialog.preset.currentData(), self.settings.locks, trace=changes)
                 self.settings.bind_job(dialog.updated_job)
+                self.settings.record_sources((dialog.preset.currentText(), item) for item in changes)
                 self._report(f"Applied style module · {dialog.preset.currentText()}")
                 self.refresh()
         finally:
@@ -298,6 +396,7 @@ class FileActionsMixin:
                 recipe = dialog.applied_recipe
                 self.settings.applied.update(format=recipe.style.name, output=recipe.imposition.name)
                 self.settings.bind_job(dialog.updated_job)
+                self.settings.record_sources(dialog.setting_sources)
                 for group, name in self.settings.applied.items():
                     self.settings.pickers[group].setCurrentText(name)
                 self.refresh()

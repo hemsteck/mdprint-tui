@@ -85,3 +85,23 @@ def explain(job, key, preset_name="", session=None):
                            preset_sets_it=preset_sets_it, style_id=style.id, virtual=virtual)
 
     return value_text, layer, style.id
+
+
+def support_level(renderer, field):
+    """Distinguish observed output from portable intent and font-dependent effects."""
+    key = field.key
+    if key in {"content.table_page_floats", "content.wide_table_flow"}:
+        return "PDF tested" if renderer == "vivliostyle" else "Requires Vivliostyle"
+    if key in {"content.optical_sizing", "content.font_axes", "content.figure_spacing",
+               "content.discretionary_ligatures", "content.font_features"}:
+        return "Requires font support · use style default if unavailable"
+    if key in {"content.hyphenate", "content.hyphen_languages"}:
+        return "Language dictionary required · manual breaks available"
+    if renderer in {"vivliostyle", "weasyprint"} and key in {"content.h2_spacing", "css.module_css"}:
+        return "PDF tested"
+    if renderer == "vivliostyle" and key in {"content.column_rule", "content.code_block_pt",
+                                            "content.table_caption", "content.keep_headings_with_next"}:
+        return "PDF tested"
+    if field.group == "output":
+        return "Imposition"
+    return "Verify in proof"

@@ -16,6 +16,8 @@ def dependencies(job, style_folder=None):
     files = list(job.inputs)
     if job.css.extra_css_file:
         files.append(job.css.extra_css_file)
+    if job.css.font_dir:
+        files.append(job.css.font_dir)
     folder = style_dir(style_folder or job.css.style_dir or None)
     files.extend([folder, folder / BASE_CSS, folder / CATALOG, STYLE_DIR / BASE_CSS])
     try:

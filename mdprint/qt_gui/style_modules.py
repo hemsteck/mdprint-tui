@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QInputDialog,
     QLabel,
@@ -43,6 +44,8 @@ class StyleModules(QDialog):
         self.apply = self.buttons.addButton("Apply module", QDialogButtonBox.ButtonRole.AcceptRole)
         self.compare = self.buttons.addButton("Compare proofs", QDialogButtonBox.ButtonRole.ActionRole)
         self.compare.setVisible(can_compare)
+        self.export = self.buttons.addButton("Export module…", QDialogButtonBox.ButtonRole.ActionRole)
+        self.export.clicked.connect(self._export)
         save = self.buttons.addButton("Save current module…", QDialogButtonBox.ButtonRole.ActionRole)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
@@ -74,6 +77,7 @@ class StyleModules(QDialog):
         self.selection_changed.emit()
         recipe = self.preset.currentData()
         self.updated_job = None
+        self.export.setEnabled(recipe is not None)
         self.apply.setEnabled(False)
         self.compare.setEnabled(False)
         self.preview.setRowCount(0)
@@ -98,6 +102,16 @@ class StyleModules(QDialog):
         self.updated_job = candidate
         self.apply.setEnabled(bool(count))
         self.compare.setEnabled(bool(count))
+
+    def _export(self):
+        name = self.preset.currentText()
+        path, _ = QFileDialog.getSaveFileName(self, "Export module", "module.json", "Preset (*.json)")
+        if path:
+            try:
+                presets.export_presets(path, [name])
+                self.status.setText(f"Exported {name}")
+            except (KeyError, ValueError, OSError) as error:
+                self.status.setText(str(error))
 
     def _save(self):
         name, accepted = QInputDialog.getText(self, "Save style module", "Name")

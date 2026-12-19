@@ -122,6 +122,7 @@ class CandidateProofReview(QDialog):
         self.versions = versions
         self.label = label
         self.current_label = current_label
+        self.block_key = getattr(parent, "block_key", "")
         self.highlight_page = 0
         self.display = QComboBox()
         self.display.addItems(["Reading pages", "Imposed faces"])
@@ -160,6 +161,8 @@ class CandidateProofReview(QDialog):
         for pane in self.proofs.panes:
             pane.nav.currentPageChanged.connect(self._page_changed)
         self._select()
+        if self.block_key and self.changes.count() > 1:
+            self.changes.setCurrentIndex(1)
 
     def _select(self):
         imposed = self.display.currentIndex() == 1
@@ -174,6 +177,14 @@ class CandidateProofReview(QDialog):
             warnings = f" · {count} content finding{'s' if count != 1 else ''}" if count else ""
             labels.append(f"{label} · {len(signatures[-1])} {noun}{'s' if len(signatures[-1]) != 1 else ''}"
                           f" · {result.sheets} {'sheet' if result.sheets == 1 else 'sheets'}{warnings}")
+            if self.block_key:
+                plans = [row for row in result.stats.get("block_layouts", ()) if row["key"] == self.block_key]
+                if plans:
+                    spans = ", ".join(dict.fromkeys(str(row["span"]) for row in plans))
+                    plan = plans[0]
+                    labels[-1] += f"\nPlanned span {spans} · {plan['width_pt']:g} pt wide · {plan['size_pt']:g} pt type"
+                    if len(plans) > 1:
+                        labels[-1] += f" · {len(plans)} panels"
             title.setToolTip("\n".join(message for _, message in result.content_findings))
         with QSignalBlocker(self.changes):
             self.changes.clear()

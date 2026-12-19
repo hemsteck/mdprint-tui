@@ -1,0 +1,41 @@
+{
+  "inputs": [
+    "examples/oversize-blocks.md"
+  ],
+  "mode": "pages",
+  "content": {
+    "columns": 4,
+    "body_size_pt": 7.5,
+    "body_font": "Liberation Sans, Arial, sans-serif",
+    "mono_font": "DejaVu Sans Mono, Consolas, monospace",
+    "code_block_pt": 7,
+    "heading_font": "Liberation Sans, Arial, sans-serif",
+    "code_pad_mm": 0.4,
+    "cell_pad": "0.24,0.5,0.24,0.5"
+  },
+  "sheet": {
+    "paper": "A5",
+    "orientation": "landscape",
+    "duplex": false,
+    "pages_per_sheet": 1,
+    "guides": "none",
+    "page_numbers": "off"
+  },
+  "css": {
+    "module_css": {
+      "tables": "th {color: #125752; background-color: #e2f2ef} caption {color: #125752; font-weight: 600; font-size: 7pt}",
+      "code": "pre {background: #eff5f4 !important; color:#183e45 !important}"
+    }
+  },
+  "renderer": "vivliostyle",
+  "block_layouts": {
+    "heading-118185d5e143b636-1": {
+      "span": 4,
+      "size_pt": 14
+    },
+    "paragraph-305ad5928a7725d7-1": {
+      "span": 4,
+      "size_pt": 8
+    }
+  }
+}
