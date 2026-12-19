@@ -4,6 +4,9 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Chapter divider pages**: new **Chapter divider pages** setting
+  (`content.chapter_dividers`) puts every h1 alone on a centred, column-spanning title
+  page with page breaks before and after, so chapter content starts on the next page.
 - **Obsidian block and heading-range transclusion**: `![[Note#^block-id]]` now inlines the
   paragraph, list item or standalone block carrying that marker, and
   `![[Note#Heading#EndHeading]]` inlines from the first heading through the second

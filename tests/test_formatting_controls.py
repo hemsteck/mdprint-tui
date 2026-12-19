@@ -43,5 +43,40 @@ class TaskFormattingTest(unittest.TestCase):
         self.assertEqual(stats.tasks, 3)
 
 
+class ChapterDividerTest(unittest.TestCase):
+    def _build(self, divider):
+        from mdprint import geometry, mdrender, presets
+        from mdprint.spec import Job
+        from mdprint.styles import get_style
+
+        source = "# One\n\nfirst body\n\n# Two\n\nsecond body\n"
+        job = presets.default_job()
+        job.inputs = ["chapter.md"]
+        job.content.chapter_dividers = divider
+        style = get_style(job.effective_style_id())
+        geom = geometry.resolve(job, style)
+        markup, _body, _stats = mdrender.build_html(
+            source, geom, style, job, 10.0, mdrender.RenderStats())
+        return markup
+
+    def test_chapter_dividers_put_each_h1_on_its_own_page(self):
+        markup = self._build(True)
+        self.assertEqual(markup.count('class="mdp-chapter-divider"'), 2)
+        self.assertIn('<h1 id="one" class="mdp-chapter-divider">One</h1><div class="mdp-break">',
+                      markup)
+        self.assertIn('<div class="mdp-break"></div><h1 id="two" class="mdp-chapter-divider">',
+                      markup)
+        self.assertGreaterEqual(markup.count('class="mdp-break"'), 3)
+        self.assertNotIn('class="mdp-chapter-divider"', self._build(False))
+
+    def test_chapter_dividers_field_and_css_exist(self):
+        job = Job()
+        self.assertFalse(job.content.chapter_dividers)
+        fields.set_value(job, "content.chapter_dividers", True)
+        self.assertTrue(job.content.chapter_dividers)
+        self.assertEqual(fields.FIELDS_BY_KEY["content.chapter_dividers"].label,
+                         "Chapter divider pages")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -595,6 +595,7 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
     # demotes a page break there to a *column* break.  The column-spanning break element
     # (the same one the ```pagebreak fence emits) puts the break back into page context.
     break_before_h1 = bool(job.content.chapter_breaks)
+    divider_pages = bool(getattr(job.content, "chapter_dividers", False))
     seen_h1 = False
 
     def repl(m):
@@ -611,11 +612,19 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
         seen.add(slug)
         entries.append((level, slug, label))
         prefix = ""
-        if level == 1 and break_before_h1:
+        suffix = ""
+        classes = ""
+        if level == 1 and divider_pages:
+            if seen_h1:
+                prefix = _BREAK
+            classes = ' class="mdp-chapter-divider"'
+            suffix = _BREAK
+            seen_h1 = True
+        elif level == 1 and break_before_h1:
             if seen_h1:                  # the first chapter starts the document anyway
                 prefix = _BREAK
             seen_h1 = True
-        return f'{prefix}<h{level} id="{slug}">{inner}</h{level}>'
+        return f'{prefix}<h{level} id="{slug}"{classes}>{inner}</h{level}>{suffix}'
 
     markup = re.sub(r"<h([1-3])>(.*?)</h\1>", repl, markup, flags=re.S)
     toc = ""

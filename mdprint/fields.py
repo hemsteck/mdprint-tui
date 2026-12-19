@@ -341,6 +341,8 @@ FIELDS: tuple[Field, ...] = (
          "prepends 1., 1.1 … to headings"),
     _fmt("content.chapter_breaks", "Each h1 on a new page", "Headings", "bool", (),
          "a chapter starts on a fresh page — a sensible default for long texts"),
+    _fmt("content.chapter_dividers", "Chapter divider pages", "Headings", "bool", (),
+         "each h1 gets its own centred title page; chapter text starts on the next page"),
 
     # ----------------------------------------------- format · Paragraphs
     _slider("content.para_gap_mm", "Paragraph spacing (mm)", "Paragraphs", 0, 5, 0.02, 0.8,
