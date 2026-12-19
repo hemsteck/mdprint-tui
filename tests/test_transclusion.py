@@ -157,5 +157,6 @@ class StaticMediaTreatmentTest(unittest.TestCase):
         self.assertIn(".mdp-media", css)
 
 
+
 if __name__ == "__main__":
     unittest.main()

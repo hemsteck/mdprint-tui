@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **References list from links**: new **References list from links** setting
+  (`content.bibliography`, Document) appends a styled References section collecting external
+  http(s) links once in first-appearance order, showing label + URL, and entering the TOC/outline
+  when enabled.
 - **Static STL model figures**: new **STL blocks** setting (`content.stl_rendering`,
   source/figure). `figure` parses ASCII STL triangle meshes, projects them with painter's
   order and face shading into an offline SVG `.mdp-stl` figure, uses the `solid` name as

@@ -268,6 +268,7 @@ class ContentSpec:
     # ---- document ----------------------------------------------------------
     chapter_breaks: bool = False        # every h1 starts a new page
     chapter_dividers: bool = False      # every h1 gets its own centered divider page
+    bibliography: bool = False           # collect external links into a References section
 
 
 @dataclass(slots=True)

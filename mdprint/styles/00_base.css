@@ -500,6 +500,12 @@ figure.mdp-code-figure figcaption, caption.mdp-table-caption {
 .mdp-map figcaption, .mdp-stl figcaption { font-size: var(--mdp-figure-size, 0.9em);
   color: var(--mdp-figure-color, inherit); text-align: left; margin: 0.4mm 0 0; }
 
+.mdp-bibliography { margin-top: calc(var(--mdp-block-gap) * 2); break-inside: auto; }
+.mdp-bibliography h2 { font-size: 1.15em; margin: 0 0 var(--mdp-para-gap); }
+.mdp-bibliography-list { margin: 0; padding-inline-start: 1.4em; font-size: 0.92em; }
+.mdp-bibliography-list li { margin: 0 0 calc(var(--mdp-para-gap) * 0.7); overflow-wrap: anywhere; }
+.mdp-ref-url { color: var(--mdp-ink-3); font-size: 0.9em; word-break: break-all; }
+
 /* the number a caption carries, and the reference that names it */
 .mdp-caption-number { font-weight: 650; }
 .mdp-ref { color: inherit; }

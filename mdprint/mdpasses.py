@@ -63,6 +63,38 @@ def _tasks(markup: str, stats: RenderStats, *, style: str = "box",
     return re.sub(r"<li>\[([ xX\-/?])\]\s*", repl, markup)
 
 
+_LINK_TAG = re.compile(r'<a\b[^>]*\bhref="([^"]+)"[^>]*>(.*?)</a>', re.S | re.I)
+
+
+def _bibliography(markup: str, job: Job) -> str:
+    """Append a References section collecting external links in first-appearance order."""
+    if not getattr(job.content, "bibliography", False):
+        return markup
+    seen: set[str] = set()
+    entries: list[tuple[str, str]] = []
+    for match in _LINK_TAG.finditer(markup):
+        url = _html.unescape(match.group(1)).strip()
+        if not url.lower().startswith(("http://", "https://")):
+            continue
+        if url in seen:
+            continue
+        seen.add(url)
+        label = _html.unescape(re.sub(r"<[^>]+>", "", match.group(2))).strip()
+        entries.append((url, label if label and label != url else ""))
+    if not entries:
+        return markup
+    items = []
+    for url, label in entries:
+        escaped_url = _html.escape(url)
+        if label:
+            items.append(f'<li><a href="{escaped_url}">{_html.escape(label)}</a> '
+                         f'<span class="mdp-ref-url">{escaped_url}</span></li>')
+        else:
+            items.append(f'<li><a href="{escaped_url}">{escaped_url}</a></li>')
+    return (markup + '\n<section class="mdp-bibliography"><h2>References</h2>'
+            '<ol class="mdp-bibliography-list">' + "".join(items) + "</ol></section>\n")
+
+
 _CAPTION_LINE = re.compile(r"^\s*(Table|Figure)\s*:\s*(\S.*)$")
 
 #: The block styles a document may name.  A fixed vocabulary, not free-form classes: a

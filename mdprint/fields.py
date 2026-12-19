@@ -343,6 +343,9 @@ FIELDS: tuple[Field, ...] = (
          "a chapter starts on a fresh page — a sensible default for long texts"),
     _fmt("content.chapter_dividers", "Chapter divider pages", "Headings", "bool", (),
          "each h1 gets its own centred title page; chapter text starts on the next page"),
+    _fmt("content.bibliography", "References list from links", "Document", "bool", (),
+         "collect external http(s) links in order of first appearance into a References "
+         "section at the end; repeated URLs are listed once"),
 
     # ----------------------------------------------- format · Paragraphs
     _slider("content.para_gap_mm", "Paragraph spacing (mm)", "Paragraphs", 0, 5, 0.02, 0.8,

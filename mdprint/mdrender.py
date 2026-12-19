@@ -18,6 +18,7 @@ from .mdpasses import (
     _BREAK,
     NAMED_BLOCKS,
     _alpha,
+    _bibliography,
     _caption_lines,
     _captions_of,
     _clean_footnote_labels,
@@ -488,6 +489,7 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     table_widths = _table_widths(body)
     markup = _tables(markup, job, geom, stats, widths=table_widths, captions=table_captions)
     markup = _figures(markup, job, figure_captions)
+    markup = _bibliography(markup, job)
     markup = _drop_caps(markup, job)
     if c.footnotes:
         markup = _clean_footnote_labels(markup, job)
