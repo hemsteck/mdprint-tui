@@ -157,8 +157,22 @@ class AIStyleDialog(QDialog):
         self.status.setWordWrap(True)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
+        self.prompt_choice = QComboBox()
+        self.prompt_choice.addItem("Choose a prompt preset…", "")
+        for preset in ai_styles.prompt_presets():
+            self.prompt_choice.addItem(preset["name"], preset["description"])
+        self.prompt_choice.setAccessibleName("Prompt presets")
+        self.prompt_choice.currentIndexChanged.connect(self._preset_chosen)
+        self.history_button = QPushButton("History…")
+        self.history_button.setToolTip("Reuse a previous AI style generation")
+        self.history_button.clicked.connect(self.open_history)
+        preset_row = QHBoxLayout()
+        preset_row.addWidget(QLabel("Prompt preset"))
+        preset_row.addWidget(self.prompt_choice, 1)
+        preset_row.addWidget(self.history_button)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Look description"))
+        layout.addLayout(preset_row)
         layout.addWidget(self.description)
         layout.addLayout(form)
         layout.addLayout(actions)
@@ -167,6 +181,36 @@ class AIStyleDialog(QDialog):
         layout.addWidget(self.preview, 1)
         layout.addWidget(self.status)
         layout.addWidget(buttons)
+
+    def _preset_chosen(self):
+        brief = self.prompt_choice.currentData()
+        if brief:
+            self.description.setPlainText(brief)
+            self.status.setText("Prompt preset loaded. Edit it or press Generate style.")
+
+    def _remember(self, result):
+        try:
+            ai_styles.record_history(result)
+        except OSError:
+            pass
+
+    def open_history(self):
+        from .ai_history import AIHistoryDialog
+
+        dialog = AIHistoryDialog(self)
+        try:
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted
+            restored = dialog.selected_result()
+        finally:
+            dialog.deleteLater()
+        if not accepted or restored is None:
+            return
+        self.generated = restored
+        self.preset_name.setText(restored.get("name", "AI style"))
+        self.preview.setPlainText(ai_styles.describe_result(restored))
+        self.save_button.setEnabled(True)
+        self.refine_button.setEnabled(True)
+        self.status.setText("Restored a previous generation; refine or save it.")
 
     def generate(self):
         description = self.description.toPlainText().strip()
@@ -187,6 +231,7 @@ class AIStyleDialog(QDialog):
             self.status.setText(str(error))
         else:
             self.generated = result
+            self._remember(result)
             self.preset_name.setText(result.get("name", "AI style"))
             self.preview.setPlainText(ai_styles.describe_result(result))
             self.save_button.setEnabled(True)
@@ -226,6 +271,7 @@ class AIStyleDialog(QDialog):
                 dialog.deleteLater()
             if accepted and selected is not None:
                 self.generated = selected
+                self._remember(selected)
                 self.preset_name.setText(selected.get("name", "AI style"))
                 self.preview.setPlainText(ai_styles.describe_result(selected))
                 self.save_button.setEnabled(True)
@@ -259,6 +305,7 @@ class AIStyleDialog(QDialog):
             self.status.setText(str(error))
         else:
             self.generated = result
+            self._remember(result)
             self.preset_name.setText(result.get("name", "AI style"))
             self.preview.setPlainText(ai_styles.describe_result(result))
             self.save_button.setEnabled(True)

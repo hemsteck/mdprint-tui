@@ -101,19 +101,25 @@ class CliAIStyleTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self._old = os.environ.get("MDPRINT_PRESETS")
+        self._old_history = os.environ.get("MDPRINT_AI_HISTORY")
         self.addCleanup(self._restore)
         os.environ["MDPRINT_PRESETS"] = str(Path(self._tmp.name) / "presets.json")
+        os.environ["MDPRINT_AI_HISTORY"] = str(Path(self._tmp.name) / "ai-history.json")
 
     def _restore(self):
         if self._old is None:
             os.environ.pop("MDPRINT_PRESETS", None)
         else:
             os.environ["MDPRINT_PRESETS"] = self._old
+        if self._old_history is None:
+            os.environ.pop("MDPRINT_AI_HISTORY", None)
+        else:
+            os.environ["MDPRINT_AI_HISTORY"] = self._old_history
 
     def _result(self):
         return {"name": "Warm Handout", "description": "Warm academic handout",
                 "rationale": "Serif body", "request": "warm academic handout",
-                "settings": {"css.var.body-size": "11pt"}, "warnings": [],
+                "settings": {"content.body_size_pt": "11"}, "warnings": [],
                 "job": presets.default_job(), "model": "test-model",
                 "base_url": "http://localhost"}
 
@@ -190,6 +196,40 @@ class CliAIStyleTest(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn('"picked": 1', out)
             self.assertIn('"candidates"', out)
+
+    def test_prompt_presets_history_and_restore(self):
+        preset = ai_styles.prompt_preset("warm-academic")
+        calls = []
+
+        def fake_generate(description, **kwargs):
+            calls.append(description)
+            return self._result()
+
+        with patch.object(ai_styles, "generate_style_preset", side_effect=fake_generate):
+            code, out = run_cli("ai-style", "--list-prompts")
+            self.assertEqual(code, 0)
+            self.assertIn("warm-academic", out)
+            code, out = run_cli("ai-style", "--prompt-preset", "warm-academic")
+            self.assertEqual(code, 0)
+            self.assertEqual(calls[-1], preset["description"])
+            code, out = run_cli("ai-style", "--prompt-preset", "missing")
+            self.assertEqual(code, 2)
+            self.assertIn("Unknown prompt preset", out)
+            code, out = run_cli("ai-style", "--history")
+            self.assertEqual(code, 0)
+            self.assertIn("Warm Handout", out)
+            code, out = run_cli("ai-style", "--restore", "1", "--json")
+            self.assertEqual(code, 0)
+            self.assertIn('"name": "Warm Handout"', out)
+            self.assertIn('"content.body_size_pt"', out)
+            self.assertIn('11.0', out)
+            code, out = run_cli("ai-style", "--restore", "9")
+            self.assertEqual(code, 2)
+            self.assertIn("out of range", out)
+            code, out = run_cli("ai-style", "--restore", "1", "--save", "--name",
+                                "Restored Style")
+            self.assertEqual(code, 0)
+            self.assertIn("Saved style preset: Restored Style", out)
 
     def test_json_and_errors(self):
         with patch.object(ai_styles, "generate_style_preset",

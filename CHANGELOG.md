@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **AI prompt presets and generation history**: six built-in prompt presets fill the look
+  brief from a chooser in the AI style dialog; a **History…** gallery reopens previous
+  generations for refinement or saving. Generations are stored in a bounded 20-entry JSON
+  history (API keys are never written). CLI: `mdprint ai-style --list-prompts`,
+  `--prompt-preset NAME`, `--history`, `--restore N [--save]`.
 - **AI style candidate comparison**: the AI style dialog adds **Compare candidates** with a
   count (2–4). It generates alternative styles, opens a side-by-side comparison table with
   differing settings highlighted, and lets you pick one for preview, refinement or saving.

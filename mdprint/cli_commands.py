@@ -777,6 +777,30 @@ def cmd_ai_style(args) -> int:
     """Ask the configured AI endpoint for a style preset; preview or save it."""
     from . import ai_styles, presets
 
+    if getattr(args, "list_prompts", False):
+        presets_list = ai_styles.prompt_presets()
+        if args.json:
+            print(json.dumps(presets_list, indent=2, ensure_ascii=False))
+        else:
+            for item in presets_list:
+                print(f"  {item['id']}: {item['name']}")
+                print(f"     {item['description']}")
+        return 0
+    if getattr(args, "history", False):
+        entries = ai_styles.load_history()
+        if args.json:
+            print(json.dumps(entries, indent=2, ensure_ascii=False))
+        elif not entries:
+            print("AI style history is empty.")
+        else:
+            for number, entry in enumerate(entries, start=1):
+                count = len(entry.get("settings") or {})
+                print(f"  {number}. {entry.get('timestamp', '')} · {entry.get('name', '')} "
+                      f"· {count} setting(s) · {entry.get('model', '')}")
+                request = entry.get("request") or entry.get("description") or ""
+                if request:
+                    print(f"     {request}")
+        return 0
     description = " ".join(args.description).strip()
     base_job = None
     if args.base_preset:
@@ -785,11 +809,25 @@ def cmd_ai_style(args) -> int:
         except KeyError:
             print(f"Unknown base preset: {args.base_preset}", file=sys.stderr)
             return 2
+    if getattr(args, "prompt_preset", "") and not description:
+        preset = ai_styles.prompt_preset(args.prompt_preset)
+        if preset is None:
+            print(f"Unknown prompt preset: {args.prompt_preset}", file=sys.stderr)
+            return 2
+        description = preset["description"]
     candidates_count = max(1, min(int(getattr(args, "candidates", 1) or 1),
                                   ai_styles.MAX_CANDIDATES))
     candidates = []
     try:
-        if candidates_count > 1:
+        if getattr(args, "restore", 0):
+            entries = ai_styles.load_history()
+            restore_index = int(args.restore)
+            if not 1 <= restore_index <= len(entries):
+                print(f"History entry {restore_index} is out of range "
+                      f"(1-{len(entries)}).", file=sys.stderr)
+                return 2
+            result = ai_styles.restore_history_entry(entries[restore_index - 1])
+        elif candidates_count > 1:
             candidates = ai_styles.generate_style_candidates(
                 description, count=candidates_count, base_job=base_job,
                 base_url=args.base_url, model=args.model)
@@ -803,12 +841,21 @@ def cmd_ai_style(args) -> int:
                 print()
             result = candidates[pick - 1]
         else:
+            if not description:
+                print("Describe the look you want, or use --prompt-preset/--restore.",
+                      file=sys.stderr)
+                return 2
             result = ai_styles.generate_style_preset(
                 description, base_job=base_job, base_url=args.base_url, model=args.model)
         if getattr(args, "refine", ""):
             result = ai_styles.refine_style_preset(
                 result, args.refine, base_job=base_job,
                 base_url=args.base_url, model=args.model)
+        if not getattr(args, "restore", 0):
+            try:
+                ai_styles.record_history(result)
+            except OSError:
+                pass
     except (ai_styles.AIUnavailable, ai_styles.AIResponseError, ValueError, OSError) as error:
         print(f"AI style failed: {error}", file=sys.stderr)
         return 2

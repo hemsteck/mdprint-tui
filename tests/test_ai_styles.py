@@ -15,6 +15,48 @@ def _reply(payload: dict) -> bytes:
     return json.dumps({"choices": [{"message": {"content": json.dumps(payload)}}]}).encode()
 
 
+class PromptAndHistoryTest(unittest.TestCase):
+    def test_prompt_presets_are_listed_and_found_by_id_or_name(self):
+        listed = ai.prompt_presets()
+        self.assertGreaterEqual(len(listed), 4)
+        self.assertEqual(ai.prompt_preset("warm-academic")["name"], "Warm academic handout")
+        self.assertEqual(ai.prompt_preset("WARM ACADEMIC HANDOUT")["id"], "warm-academic")
+        self.assertIsNone(ai.prompt_preset("not-there"))
+
+    def test_generation_history_is_bounded_restorable_and_never_stores_secrets(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "history.json"
+            with patch.dict(os.environ, {"MDPRINT_AI_HISTORY": str(path)}, clear=False):
+                self.assertEqual(ai.load_history(), [])
+                result = {"name": "Warm", "description": "Warm handout", "rationale": "why",
+                          "request": "warm", "settings": {"content.body_size_pt": 11,
+                                                          "content.justify": True},
+                          "warnings": [], "model": "m", "base_url": "http://local/v1",
+                          "job": Job(), "api_key": "must-not-save"}
+                first = ai.record_history(result)
+                second = ai.record_history({**result, "name": "Second"})
+                entries = ai.load_history()
+                self.assertEqual([item["name"] for item in entries], ["Second", "Warm"])
+                self.assertEqual(first["timestamp"], entries[1]["timestamp"])
+                self.assertEqual(second["name"], "Second")
+                raw = path.read_text(encoding="utf-8")
+                self.assertNotIn("api_key", raw)
+                self.assertNotIn("must-not-save", raw)
+                restored = ai.restore_history_entry(entries[1])
+                self.assertEqual(restored["name"], "Warm")
+                self.assertEqual(restored["job"].content.body_size_pt, 11)
+                self.assertTrue(restored["job"].content.justify)
+                for index in range(ai.HISTORY_LIMIT + 5):
+                    ai.record_history({**result, "name": f"Item {index}"})
+                self.assertEqual(len(ai.load_history()), ai.HISTORY_LIMIT)
+                self.assertEqual(ai.load_history()[0]["name"],
+                                 f"Item {ai.HISTORY_LIMIT + 4}")
+                path.write_text("{broken", encoding="utf-8")
+                self.assertEqual(ai.load_history(), [])
+
+
 class AIConfigTest(unittest.TestCase):
     def test_env_configuration_prefers_mdprint_and_falls_back_to_ollama(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -251,6 +293,34 @@ class AICandidateDialogTest(unittest.TestCase):
         return {"name": name, "description": f"desc {name}", "rationale": "why",
                 "settings": {"content.body_size_pt": size, "content.justify": True},
                 "warnings": [], "job": Job()}
+
+    def test_prompt_preset_and_history_dialog(self):
+        import tempfile
+        from pathlib import Path
+
+        from mdprint.qt_gui.ai_history import AIHistoryDialog
+        from mdprint.qt_gui.ai_styles import AIStyleDialog
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "history.json"
+            with patch.dict(os.environ, {"MDPRINT_AI_HISTORY": str(path)}):
+                style_dialog = AIStyleDialog(None, Job())
+                self.addCleanup(style_dialog.deleteLater)
+                self.assertGreater(style_dialog.prompt_choice.count(), 1)
+                style_dialog.prompt_choice.setCurrentIndex(1)
+                self.assertTrue(style_dialog.description.toPlainText().strip())
+                result = {"name": "Stored", "description": "Stored look",
+                          "rationale": "why", "request": "stored look",
+                          "settings": {"content.body_size_pt": 10.5},
+                          "warnings": [], "model": "m", "base_url": "u", "job": Job()}
+                ai.record_history(result)
+                dialog = AIHistoryDialog(None)
+                self.addCleanup(dialog.deleteLater)
+                self.assertEqual(dialog.table.rowCount(), 1)
+                dialog.table.selectRow(0)
+                self.app.processEvents()
+                self.assertTrue(dialog.use_button.isEnabled())
+                self.assertEqual(dialog.selected_result()["name"], "Stored")
+                self.assertIn("Name: Stored", dialog.preview.toPlainText())
 
     def test_candidate_dialog_highlights_differences_and_picks_second(self):
         from mdprint.qt_gui.ai_styles import AICandidateDialog

@@ -536,8 +536,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_ai = sub.add_parser(
         "ai-style", help="generate a style preset from a description with AI")
-    p_ai.add_argument("description", nargs="+",
+    p_ai.add_argument("description", nargs="*",
                       help="plain-language description of the look")
+    p_ai.add_argument("--list-prompts", action="store_true",
+                      help="list built-in prompt presets and exit")
+    p_ai.add_argument("--prompt-preset", default="", metavar="NAME",
+                      help="start from a built-in prompt preset (id or name)")
+    p_ai.add_argument("--history", action="store_true",
+                      help="list saved AI style generations and exit")
+    p_ai.add_argument("--restore", type=int, default=0, metavar="N",
+                      help="restore generation N from history instead of calling AI")
     p_ai.add_argument("--base-preset", default="", metavar="NAME",
                       help="start from this existing preset instead of the defaults")
     p_ai.add_argument("--base-url", default="", help="OpenAI-compatible API base URL")
