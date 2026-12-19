@@ -31,11 +31,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import fields, presets
+from .. import cssbuild, fields, geometry, presets
 from ..preset_scope import compose
 from ..setting_info import explain, renderer_note
 from ..spec import MODES, Job
-from ..styles import load_styles
+from ..styles import get_style, load_styles
 from ..validation import parse_entry
 from .css_workspace import CssWorkspace
 from .variables_panel import VariablesPanel
@@ -127,6 +127,8 @@ class SettingRow(QWidget):
                 path.setAccessibleName(f"Choose {field.label}")
                 path.clicked.connect(self._choose_color)
         self.control.setAccessibleName(field.label)
+        self._base_tooltip = field.help
+        self._inherited = ""
         self.control.setToolTip(field.help)
         self.control.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.control.customContextMenuRequested.connect(self._menu)
@@ -216,6 +218,27 @@ class SettingRow(QWidget):
         self._sync_slider(text)
         self.set_error("")
 
+    def set_inherited(self, value):
+        """Show the inherited stylesheet value when the input itself is empty."""
+        text = str(value or "").strip()
+        self._inherited = text
+        note = f"Inherited: {text}" if text else ""
+        if isinstance(self.control, QLineEdit):
+            self.control.setPlaceholderText(note)
+        elif isinstance(self.control, QPlainTextEdit):
+            self.control.setPlaceholderText(note)
+        self._refresh_tooltip(text)
+
+    def _refresh_tooltip(self, extra=""):
+        parts = [self._base_tooltip]
+        if self._inherited:
+            parts.append(f"Inherited: {self._inherited}")
+        if extra:
+            parts.append(extra)
+        tooltip = "\n\n".join(parts)
+        self.setToolTip(tooltip)
+        self.control.setToolTip(tooltip)
+
     def set_error(self, error):
         self.error.setText(error)
         self.error.setVisible(bool(error))
@@ -249,6 +272,13 @@ class SettingsPanel(QWidget):
         self.search = search
         self.advanced = QCheckBox("Show all settings")
         self.advanced.toggled.connect(self._filter)
+        release = QPushButton("Release all pins")
+        release.setToolTip("Unpin every setting so presets can update it again")
+        release.clicked.connect(self.release_all_pins)
+        header = QHBoxLayout()
+        header.addWidget(self.advanced)
+        header.addStretch(1)
+        header.addWidget(release)
         self.tabs = QTabWidget()
         self.preset_bars = {}
         preset_host = QWidget()
@@ -264,7 +294,7 @@ class SettingsPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(search)
-        layout.addWidget(self.advanced)
+        layout.addLayout(header)
         layout.addWidget(preset_host)
         layout.addWidget(self.tabs, 1)
         self.variables_panel = None
@@ -315,6 +345,19 @@ class SettingsPanel(QWidget):
         if index >= 0:
             self.pickers[group].setCurrentIndex(index)
             self._apply(group)
+
+    def release_all_pins(self):
+        count = len(self.locks)
+        self.locks.clear()
+        try:
+            presets.save_locks(self.locks)
+        except OSError as error:
+            self.title.emit(str(error))
+        for row in self.rows.values():
+            with QSignalBlocker(row.pin):
+                row.pin.setChecked(False)
+        self._update_comparisons()
+        self.title.emit("Released all pins" if count else "No pinned settings to release")
 
     def _preset_picker(self, layout, group):
         combo = QComboBox()
@@ -439,18 +482,30 @@ class SettingsPanel(QWidget):
         self._style_suggestions()
         for key, row in self.rows.items():
             row.set_value(fields.get_value(job, key), key in self.locks)
+        self._show_inherited(job)
         self._show_renderer_notes()
         self._update_comparisons()
         self._filter()
         if self.variables_panel is not None:
             self.variables_panel.schedule(job)
 
+    def _show_inherited(self, job):
+        """Put the effective stylesheet value beside every empty variable input."""
+        try:
+            style = get_style(job.effective_style_id(), job.css.style_dir or None)
+            geom = geometry.resolve(job, style)
+            values = {name: value for name, value, _source in
+                      cssbuild.css_variables(job, style, geom)}
+        except (OSError, ValueError, KeyError):
+            values = {}
+        for row in self.rows.values():
+            var = row.field.var
+            row.set_inherited(values.get(var, "") if var else "")
+
     def _show_renderer_notes(self):
         for key, row in self.rows.items():
             note = renderer_note(self.job.renderer, key)
-            help_text = f"{row.field.help}\n\n{note}" if note else row.field.help
-            row.setToolTip(help_text)
-            row.control.setToolTip(help_text)
+            row._refresh_tooltip(note)
 
     def _style_suggestions(self):
         folder = self.job.css.style_dir or ""

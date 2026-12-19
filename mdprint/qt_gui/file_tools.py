@@ -209,6 +209,41 @@ class FileActionsMixin:
         else:
             self._report(f"Saved rebuild bundle · {Path(path).name}")
 
+    def open_bundle(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Open rebuild bundle", "",
+                                              "mdprint bundle (*.zip)")
+        if not path:
+            return
+        try:
+            info = bundle.inspect_bundle(path)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            self._report(f"Could not open rebuild bundle · {error}")
+            QMessageBox.warning(self, "Could not open rebuild bundle", str(error))
+            return
+        inputs = info.get("inputs", [])
+        assets = info.get("assets", [])
+        version = f"{info.get('version')} ({'legacy' if info.get('legacy') else 'manifest'})"
+        summary = (f"Bundle version: {version}\n"
+                   f"Chapters: {len(inputs)}   Assets: {len(assets)}\n"
+                   f"Renderer: {info.get('renderer') or 'unspecified'}\n"
+                   f"Style: {info.get('style') or 'unspecified'}\n"
+                   f"Members: {len(info.get('members', []))}")
+        yes = QMessageBox.StandardButton.Yes
+        if QMessageBox.question(self, "Open rebuild bundle",
+                                summary + "\n\nExtract this bundle to a folder?") != yes:
+            self._report(f"Reviewed rebuild bundle · {Path(path).name}")
+            return
+        folder = QFileDialog.getExistingDirectory(self, "Extract rebuild bundle")
+        if not folder:
+            return
+        try:
+            written = bundle.extract_bundle(path, folder)
+        except (OSError, ValueError, KeyError) as error:
+            self._report(f"Could not extract rebuild bundle · {error}")
+            QMessageBox.warning(self, "Could not extract rebuild bundle", str(error))
+            return
+        self._report(f"Extracted {len(written)} files · {Path(folder).name}")
+
     def save_job(self):
         if self.settings.errors:
             self._report("Correct highlighted settings before saving.")

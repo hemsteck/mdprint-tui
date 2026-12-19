@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import struct
 import sys
 import tempfile
@@ -121,6 +122,58 @@ class BuildBundleUnitTest(unittest.TestCase):
                 self.assertNotIn(":", name, name)
             self.assertIn("mdprint build m.md --job job.json",
                           zf.read("README.txt").decode("utf-8"))
+            self.assertIn("manifest.json", names)
+            import json
+            manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+            self.assertEqual(manifest["format"], bundle.MANIFEST_FORMAT)
+            self.assertEqual(manifest["version"], bundle.MANIFEST_VERSION)
+            self.assertEqual([entry["path"] for entry in manifest["inputs"]], ["m.md"])
+            self.assertEqual([entry["path"] for entry in manifest["assets"]], ["images/dot.png"])
+            self.assertEqual(len(manifest["inputs"][0]["sha256"]), 64)
+            info = bundle.inspect_bundle(target)
+            self.assertFalse(info["legacy"])
+            self.assertEqual(info["version"], bundle.MANIFEST_VERSION)
+            self.assertEqual(info["inputs"][0]["path"], "m.md")
+            extracted = folder / "extracted"
+            written = bundle.extract_bundle(target, extracted)
+            self.assertIn("m.md", written)
+            self.assertTrue((extracted / "images" / "dot.png").is_file())
+            self.assertTrue((extracted / "manifest.json").is_file())
+
+    def test_unsafe_archive_members_are_rejected(self):
+        folder = _sample_dir()
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
+        bad = folder / "bad.zip"
+        with zipfile.ZipFile(bad, "w") as zf:
+            zf.writestr("../escape.txt", "no")
+        with self.assertRaises(ValueError):
+            bundle.inspect_bundle(bad)
+        with self.assertRaises(ValueError):
+            bundle.extract_bundle(bad, folder / "dest")
+        self.assertFalse((folder / "escape.txt").exists())
+
+    def test_legacy_bundle_without_manifest_is_inspected(self):
+        folder = _sample_dir()
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
+        legacy = folder / "legacy.zip"
+        with zipfile.ZipFile(legacy, "w") as zf:
+            zf.write(folder / "m.md", "m.md")
+            zf.writestr("job.json", json.dumps({"renderer": "auto", "css": {"style_id": "00_base"}}))
+        info = bundle.inspect_bundle(legacy)
+        self.assertTrue(info["legacy"])
+        self.assertEqual(info["version"], 0)
+        self.assertEqual(info["renderer"], "auto")
+        self.assertEqual(info["inputs"][0]["path"], "m.md")
+
+    def test_unsupported_future_bundle_version_is_rejected(self):
+        folder = _sample_dir()
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
+        future = folder / "future.zip"
+        with zipfile.ZipFile(future, "w") as zf:
+            zf.writestr("manifest.json", json.dumps({
+                "format": bundle.MANIFEST_FORMAT, "version": bundle.MANIFEST_VERSION + 1}))
+        with self.assertRaises(ValueError):
+            bundle.inspect_bundle(future)
 
 
 @unittest.skipUnless(render_ok(), "no Chromium/Edge for rendering")

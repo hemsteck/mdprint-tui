@@ -1411,10 +1411,53 @@ class TestQtWorkbench(unittest.TestCase):
 
         with patch.object(CssWorkspace, "exec", new=capture_workspace):
             panel.open_workspace.emit()
-        self.assertEqual(opened, [(str(self.source), True)])
+        self.assertEqual(opened, [(canonical(self.source), True)])
         self.assertGreaterEqual(window.preview.indexOf(window.live), 0)
         self.assertEqual(window.preview.tabText(window.preview.indexOf(window.live)), "Live type (1:1)")
         self.assertGreaterEqual(window.live.view.zoomFactor(), 1.0)
         window.settings.search.setText("heading")
         self.assertIn("(", window.settings.tabs.tabText(titles.index("Type")))
         window.settings.search.clear()
+
+    def test_release_all_pins_and_inherited_value_placeholders(self):
+        from PySide6.QtWidgets import QLineEdit
+
+        from mdprint import presets
+
+        settings = self.window.settings
+        row = settings.rows["content.body_size_pt"]
+        row.pin.setChecked(True)
+        self.assertIn("content.body_size_pt", presets.load_locks())
+        settings.release_all_pins()
+        self.assertNotIn("content.body_size_pt", presets.load_locks())
+        self.assertFalse(row.pin.isChecked())
+        self.assertIn("Released all pins", self.window.status.text())
+        settings.release_all_pins()
+        self.assertIn("No pinned settings", self.window.status.text())
+        placeholders = [r.control.placeholderText() for r in settings.rows.values()
+                        if isinstance(r.control, QLineEdit) and not r.control.text()]
+        self.assertTrue(any(text.startswith("Inherited: ") for text in placeholders))
+
+    def test_open_bundle_reviews_then_extracts(self):
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QMessageBox
+
+        window = self.window
+        self.fake_build()
+        bundle_path = self.root / "bundle.zip"
+        with patch("mdprint.qt_gui.window.QFileDialog.getSaveFileName",
+                   return_value=(str(bundle_path), "")):
+            window.export_bundle()
+        self.assertTrue(bundle_path.is_file())
+        target = self.root / "unpacked"
+        with patch("mdprint.qt_gui.file_tools.QFileDialog.getOpenFileName",
+                   return_value=(str(bundle_path), "")), \
+                patch("mdprint.qt_gui.file_tools.QMessageBox.question",
+                      return_value=QMessageBox.StandardButton.Yes), \
+                patch("mdprint.qt_gui.file_tools.QFileDialog.getExistingDirectory",
+                      return_value=str(target)):
+            window.open_bundle()
+        self.assertTrue((target / "README.txt").is_file())
+        self.assertTrue((target / "manifest.json").is_file())
+        self.assertIn("Extracted", window.status.text())

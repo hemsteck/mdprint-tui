@@ -289,6 +289,7 @@ class MainWindow(FileActionsMixin, QMainWindow):
         file_menu.addAction("Open current proof PDF", self.open_current_pdf)
         file_menu.addAction("Export sheet map SVG…", self.export_map_svg)
         file_menu.addAction("Export rebuild bundle…", self.export_bundle)
+        file_menu.addAction("Open rebuild bundle…", self.open_bundle)
         file_menu.addSeparator()
         file_menu.addAction("Style and module history…", self.style_history)
         file_menu.addAction("Rename preset…", self.rename_preset)

@@ -4,6 +4,14 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Rebuild bundles carry a versioned manifest**: `manifest.json` records format/version,
+  inputs and assets in order with byte sizes and SHA-256 digests, stylesheet and job
+  digests, mode, renderer and style. `mdprint.bundle.inspect_bundle()` validates member
+  paths and rejects future versions; `extract_bundle()` safely unpacks. Qt **File → Open
+  rebuild bundle…** previews the summary and extracts to a chosen folder.
+- **Style parity controls**: inherited stylesheet values appear as `Inherited: …`
+  placeholders on empty variable inputs; **Release all pins** clears every preset lock in
+  one action and updates the preset comparisons.
 - **Style & CSS sidebar rebuilt**: right panel now has grouped tabs **Imposition, Output,
   Type, Page, Blocks, Style, Document, Variables**; each tab carries its own preset bar
   (Apply/Details/Save/Rename/Delete) and the full searchable setting list.
