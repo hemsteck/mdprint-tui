@@ -7,7 +7,7 @@ Two forms are produced from one spec:
 
 | Artifact | What it is |
 | --- | --- |
-| `dist/mdprint.exe` | One portable executable (PySide6 + PyMuPDF + Python; rendering uses system Edge/Chrome) |
+| `dist/mdprint.exe` | One portable executable (PySide6 + PyMuPDF + Python + WeasyPrint/GTK; Chromium rendering uses system Edge/Chrome) |
 | `dist/mdprint-portable/` | Self-contained folder with the executable, Qt/Python libraries, bundled Chromium, Node/Vivliostyle CLI and WeasyPrint + GTK/Pango — all renderers work offline |
 
 The all-renderers package keeps settings, font favourites, print history, AI providers and
