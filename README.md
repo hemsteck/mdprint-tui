@@ -50,6 +50,11 @@ for layout, missing desktop controls, and print verification.
    repositories by words. Choose **README.md only** or **All Markdown files** (plus an
    optional branch and subfolder), optionally download referenced local images, and
    the fetched files are appended in order with combining enabled.
+   **Style › AI style preset…** (also **AI style…** in the Style sidebar) turns a
+   plain-language description into a previewed style preset. It calls an OpenAI-compatible
+   chat endpoint; configure it with `MDPRINT_AI_API_KEY`, `MDPRINT_AI_BASE_URL` and
+   `MDPRINT_AI_MODEL` (or `OPENAI_*`), or use a local Ollama server at
+   `http://127.0.0.1:11434/v1`. Review the generated settings and name, then save the preset.
 2. **Choose Imposition and Style independently.** Search across settings and expand
    **Show all settings** for more controls. Right-click a setting for its effective
    value and source. Dimensions such as `3mm` or `0.3cm` are accepted. Invalid values

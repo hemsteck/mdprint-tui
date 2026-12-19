@@ -209,6 +209,22 @@ class FileActionsMixin:
         else:
             self._report(f"Saved rebuild bundle · {Path(path).name}")
 
+    def create_ai_style(self):
+        from .ai_styles import AIStyleDialog
+
+        dialog = AIStyleDialog(self, self.job)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            name = dialog.saved_name
+        finally:
+            dialog.deleteLater()
+        if not name:
+            return
+        self.settings.refresh_catalog()
+        self.settings.apply_preset("format", name)
+        self._report(f"Saved AI style preset · {name}")
+
     def import_github(self):
         from .github_import import GitHubDialog
 

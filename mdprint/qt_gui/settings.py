@@ -251,6 +251,7 @@ class SettingsPanel(QWidget):
     job_changed = Signal()
     title = Signal(str)
     catalog_changed = Signal()
+    ai_style_requested = Signal()
 
     def __init__(self, job):
         super().__init__()
@@ -381,6 +382,11 @@ class SettingsPanel(QWidget):
         manage = QHBoxLayout()
         for widget in (rename, delete):
             manage.addWidget(widget)
+        if group == "format":
+            ai_button = QPushButton("AI style…")
+            ai_button.setToolTip("Describe a look and let an AI endpoint propose style settings")
+            ai_button.clicked.connect(self.ai_style_requested.emit)
+            manage.addWidget(ai_button)
         manage.addStretch()
         layout.addWidget(combo)
         layout.addWidget(summary)

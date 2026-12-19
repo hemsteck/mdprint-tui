@@ -1515,3 +1515,52 @@ class TestQtWorkbench(unittest.TestCase):
         with patch("mdprint.qt_gui.github_import.GitHubDialog", FakeDialog):
             self.window.import_github()
         self.assertIn("already in this job", self.window.status.text())
+
+    def test_ai_style_dialog_generates_previews_and_saves(self):
+        from PySide6.QtWidgets import QDialog
+
+        from mdprint import ai_styles
+        from mdprint.qt_gui.ai_styles import AIStyleDialog
+        from mdprint.spec import Job
+
+        dialog = AIStyleDialog(self.window, self.window.job)
+        dialog.description.setPlainText("warm academic handout with serif body")
+        job = Job.from_dict(self.window.job.to_dict())
+        generated = {"name": "Warm Academic", "description": "Serif handout",
+                     "rationale": "Warm serif body", "settings": {"content.body_font": "Georgia"},
+                     "warnings": [], "job": job, "model": "test-model"}
+        with patch.object(ai_styles, "generate_style_preset", return_value=generated) as call:
+            dialog.generate()
+        self.assertEqual(call.call_args.args[0], "warm academic handout with serif body")
+        self.assertTrue(dialog.save_button.isEnabled())
+        self.assertIn("Name: Warm Academic", dialog.preview.toPlainText())
+        self.assertEqual(dialog.preset_name.text(), "Warm Academic")
+        dialog.preset_name.setText("warm-academic-ai")
+        with patch("mdprint.qt_gui.ai_styles.presets.save_preset",
+                   return_value=self.root / "presets.json") as save:
+            dialog.save_preset()
+        save.assert_called_once()
+        self.assertEqual(save.call_args.kwargs["kind"], "format")
+        self.assertEqual(dialog.saved_name, "warm-academic-ai")
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+
+    def test_window_ai_style_action_refreshes_and_applies_saved_preset(self):
+        from PySide6.QtWidgets import QDialog
+
+        class FakeDialog:
+            def __init__(self, _parent, _job):
+                self.saved_name = "ai-warm"
+
+            def exec(self):
+                return QDialog.DialogCode.Accepted
+
+            def deleteLater(self):
+                pass
+
+        with patch("mdprint.qt_gui.ai_styles.AIStyleDialog", FakeDialog), \
+                patch.object(self.window.settings, "refresh_catalog") as refresh, \
+                patch.object(self.window.settings, "apply_preset") as apply:
+            self.window.create_ai_style()
+        refresh.assert_called_once()
+        apply.assert_called_once_with("format", "ai-warm")
+        self.assertIn("Saved AI style preset", self.window.status.text())

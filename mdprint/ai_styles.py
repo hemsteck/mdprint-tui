@@ -1,0 +1,342 @@
+"""AI-assisted style presets: turn a plain-language look description into settings.
+
+Uses any OpenAI-compatible chat-completions endpoint.  Configure through environment
+variables (``MDPRINT_AI_API_KEY``, ``MDPRINT_AI_BASE_URL``, ``MDPRINT_AI_MODEL`` or the
+``OPENAI_*`` equivalents) or pass values explicitly.  With no configuration it targets
+a local Ollama server at ``http://127.0.0.1:11434/v1``.  API keys are read from the
+environment or the dialog and are never written to disk.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from functools import lru_cache
+
+from . import fields, presets
+from .spec import Job
+from .validation import parse_entry
+
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434/v1"
+DEFAULT_OPENAI_URL = "https://api.openai.com/v1"
+DEFAULT_OLLAMA_MODEL = "llama3.2"
+DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
+
+#: Settings the AI must never rewrite: they select files, styles or modules.
+FORBIDDEN_KEYS = {
+    "css.style_id", "css.style_dir", "css.extra_css_file", "css.module_css",
+    "css.variables", "content.variables", "name_suffix", "output_dir", "mode",
+}
+
+SYSTEM_PROMPT = """You are a print typography and CSS art director for mdprint.
+Turn a plain-language look description into concrete mdprint settings for a reusable
+style preset. Prefer real settings from the supplied catalogue over invented values.
+Return ONLY one JSON object, with no markdown fence or commentary, using this shape:
+{
+  "name": "short preset name (max 48 characters)",
+  "description": "one-sentence description",
+  "rationale": "brief explanation of the visual decisions",
+  "settings": {"field.key": value, "...": "..."}
+}
+Rules:
+- Keys must be listed in SETTINGS. Use "css.var.*" keys for stylesheet variables.
+- Use booleans true/false, numbers without units for sliders/ints where possible,
+  and exact choice text for enum settings.
+- Choose 8 to 40 settings that together realise the requested look.
+- Do not set page/imposition stock, output paths, style ids, style directories,
+  module_css, or arbitrary CSS text.
+- Keep text legible for print and respect slider ranges in the catalogue."""
+
+
+class AIUnavailable(RuntimeError):
+    """No usable AI endpoint is configured or reachable."""
+
+
+class AIResponseError(RuntimeError):
+    """The AI endpoint replied, but not with usable style settings."""
+
+
+def ai_config(base_url: str = "", model: str = "", api_key: str = "") -> dict:
+    """Resolve endpoint configuration: explicit > MDPRINT_AI_* > OPENAI_* > Ollama."""
+    env = os.environ
+    key = (api_key or env.get("MDPRINT_AI_API_KEY") or env.get("OPENAI_API_KEY") or "").strip()
+    url = (base_url or env.get("MDPRINT_AI_BASE_URL") or env.get("OPENAI_BASE_URL") or "").strip()
+    chosen_model = (model or env.get("MDPRINT_AI_MODEL") or env.get("OPENAI_MODEL") or "").strip()
+    if not url:
+        url = (DEFAULT_OPENAI_URL if (env.get("MDPRINT_AI_API_KEY") or env.get("OPENAI_API_KEY"))
+               else DEFAULT_OLLAMA_URL)
+    if not chosen_model:
+        openai_style = "api.openai.com" in url or (
+            "127.0.0.1" not in url and "localhost" not in url and bool(key))
+        chosen_model = DEFAULT_OPENAI_MODEL if openai_style else DEFAULT_OLLAMA_MODEL
+    endpoint = url.rstrip("/")
+    if not endpoint.endswith("/chat/completions"):
+        endpoint += "/chat/completions"
+    return {"base_url": url.rstrip("/"), "endpoint": endpoint, "model": chosen_model,
+            "api_key": key}
+
+
+@lru_cache(maxsize=1)
+def style_catalogue_text() -> str:
+    """Compact, cached catalogue of format field keys the AI may choose."""
+    lines = []
+    for field in fields.FIELDS:
+        if field.group != "format" or field.key in FORBIDDEN_KEYS:
+            continue
+        if not (field.key.startswith("css.") or field.tab in {
+                "Style", "Colour", "Body text", "Headings", "Paragraphs", "Layout", "Scaling",
+                "Lists", "Code", "Tables", "Quotes & figures", "Document", "CSS"}):
+            continue
+        detail = f"{field.key} | {field.label} | {field.kind}"
+        if field.kind == "enum":
+            detail += f" [{', '.join(str(choice) for choice in field.choices)}]"
+        elif field.kind == "slider":
+            detail += f" [{field.lo:g}..{field.hi:g}, step {field.step:g}]"
+        default = fields.spec_default(field.key)
+        if default not in ("", "False"):
+            detail += f" | default {default}"
+        help_text = " ".join(str(field.help or "").split())
+        if help_text:
+            detail += f" | {help_text[:110]}"
+        lines.append(detail)
+    return "\n".join(lines)
+
+
+def style_variables_text() -> str:
+    """Stylesheet variables available as ``css.var.*`` keys, with defaults."""
+    from .styles import base_vars
+
+    defaults = base_vars()
+    lines = []
+    for field in fields.FIELDS:
+        if not field.key.startswith("css.var."):
+            continue
+        var = field.var or ("--" + field.key.split(".", 2)[2])
+        default = defaults.get(var, "")
+        lines.append(f"{field.key} = {var} | {field.label}"
+                     + (f" | base {default}" if default else ""))
+    return "\n".join(lines)
+
+
+def build_prompt(description: str, base_job: Job | None = None) -> str:
+    base_job = base_job or presets.default_job()
+    style_id = base_job.effective_style_id() if hasattr(base_job, "effective_style_id") else ""
+    return (
+        f"Look description: {description.strip()}\n"
+        f"Base style id: {style_id}\n\n"
+        "SETTINGS (key | label | kind [choices/range] | default | help):\n"
+        f"{style_catalogue_text()}\n\n"
+        "STYLESHEET VARIABLES (css.var key = variable | label | base default):\n"
+        f"{style_variables_text()}\n\n"
+        "Return the JSON object now."
+    )
+
+
+def _post_json(endpoint: str, payload: dict, api_key: str, opener=None, timeout: int = 90) -> dict:
+    headers = {"Content-Type": "application/json", "User-Agent": "mdprint"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    body = json.dumps(payload).encode("utf-8")
+    if opener is not None:
+        try:
+            raw = opener(endpoint, payload)
+        except (OSError, TimeoutError) as error:
+            raise AIUnavailable(
+                f"Could not reach the AI endpoint at {endpoint}: {error}. Start a local Ollama "
+                "server or configure MDPRINT_AI_BASE_URL / MDPRINT_AI_API_KEY.") from error
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise AIResponseError(f"AI endpoint returned invalid JSON: {error}") from error
+
+    def send(data: bytes):
+        request = urllib.request.Request(endpoint, data=data, headers=headers, method="POST")
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read()
+
+    try:
+        return json.loads(send(body).decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = ""
+        try:
+            detail = error.read().decode("utf-8", "replace")
+        except (OSError, AttributeError):
+            pass
+        # Some local servers reject response_format; retry once without it.
+        if error.code == 400 and "response_format" in payload:
+            try:
+                retry = dict(payload)
+                retry.pop("response_format", None)
+                return json.loads(send(json.dumps(retry).encode("utf-8")).decode("utf-8"))
+            except (urllib.error.HTTPError, urllib.error.URLError, OSError, json.JSONDecodeError):
+                pass
+        snippet = detail.strip().replace("\n", " ")[:200]
+        if error.code == 401:
+            raise AIResponseError("AI endpoint rejected the API key (401). Check the key or model.") from error
+        if error.code == 404:
+            raise AIResponseError(
+                f"AI endpoint or model not found (404): {endpoint}. Check the base URL and model name."
+            ) from error
+        raise AIResponseError(f"AI request failed ({error.code}): {snippet or error.reason}") from error
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as error:
+        raise AIUnavailable(
+            f"Could not reach the AI endpoint at {endpoint}: {error}. Start a local Ollama "
+            "server or configure MDPRINT_AI_BASE_URL / MDPRINT_AI_API_KEY.") from error
+
+
+def _message_text(data: dict) -> str:
+    try:
+        choice = data["choices"][0]
+        content = choice.get("message", {}).get("content", choice.get("text", ""))
+    except (KeyError, IndexError, TypeError) as error:
+        raise AIResponseError("AI endpoint returned no message choices.") from error
+    if isinstance(content, list):
+        content = "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+    return str(content or "")
+
+
+def _parse_json_object(text: str) -> dict:
+    raw = str(text or "").strip()
+    if raw.startswith("```"):
+        raw = re.sub(r"^```[A-Za-z0-9_-]*\s*", "", raw)
+        raw = re.sub(r"\s*```$", "", raw).strip()
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        start, end = raw.find("{"), raw.rfind("}")
+        if start < 0 or end <= start:
+            raise AIResponseError("AI reply was not a JSON object.") from None
+        try:
+            parsed = json.loads(raw[start:end + 1])
+        except json.JSONDecodeError as error:
+            raise AIResponseError(f"AI reply was not valid JSON: {error.msg}") from error
+    if not isinstance(parsed, dict):
+        raise AIResponseError("AI reply must be a JSON object with a settings map.")
+    return parsed
+
+
+def _as_bool(value) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {"true", "1", "yes", "on"}:
+        return True
+    if text in {"false", "0", "no", "off"}:
+        return False
+    return None
+
+
+def _normalise_key(raw_key: str) -> str:
+    key = str(raw_key or "").strip()
+    if key.startswith("--mdp-"):
+        return "css.var." + key[2:]
+    if key.startswith("css.var."):
+        return key
+    return key
+
+
+def apply_ai_settings(base_job: Job, raw_settings: dict) -> tuple[Job, dict, list[str]]:
+    """Validate and apply AI-chosen values to a copy of the job (format scope only)."""
+    job = Job.from_dict(base_job.to_dict())
+    applied: dict[str, object] = {}
+    warnings: list[str] = []
+    if not isinstance(raw_settings, dict):
+        raise AIResponseError("The AI response has no settings object.")
+    for raw_key, raw_value in raw_settings.items():
+        key = _normalise_key(raw_key)
+        field = fields.FIELDS_BY_KEY.get(key)
+        if field is None:
+            warnings.append(f"Unknown setting ignored: {raw_key}")
+            continue
+        if field.group != "format" or key in FORBIDDEN_KEYS:
+            warnings.append(f"Non-style setting ignored: {key}")
+            continue
+        if raw_value is None or raw_value == "":
+            continue
+        try:
+            if key.startswith("css.var."):
+                value = str(raw_value).strip()
+                fields.set_value(job, key, value)
+            elif field.kind == "bool":
+                value = _as_bool(raw_value)
+                if value is None:
+                    raise ValueError("expected true or false")
+                fields.set_value(job, key, value)
+            elif field.kind == "enum":
+                value = str(raw_value).strip()
+                if value not in [str(choice) for choice in field.choices]:
+                    raise ValueError(f"choose one of {', '.join(map(str, field.choices))}")
+                fields.set_value(job, key, value)
+            elif field.kind in {"int", "float", "slider"}:
+                value = parse_entry(field, str(raw_value))
+                fields.set_value(job, key, value)
+            else:
+                value = str(raw_value)
+                fields.set_value(job, key, value)
+        except (ValueError, TypeError) as error:
+            warnings.append(f"Ignored invalid {key}={raw_value!r}: {error}")
+            continue
+        applied[key] = value
+    if not applied:
+        raise AIResponseError("The AI reply contained no usable style settings.")
+    return job, applied, warnings
+
+
+def generate_style_preset(description: str, *, base_job: Job | None = None,
+                          base_url: str = "", model: str = "", api_key: str = "",
+                          opener=None, timeout: int = 90) -> dict:
+    """Ask the configured AI endpoint for style settings and return a previewable preset."""
+    description = str(description or "").strip()
+    if len(description) < 3:
+        raise ValueError("Describe the look you want in a few words.")
+    base_job = base_job or presets.default_job()
+    config = ai_config(base_url=base_url, model=model, api_key=api_key)
+    payload = {
+        "model": config["model"],
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": build_prompt(description, base_job)},
+        ],
+        "temperature": 0.4,
+        "response_format": {"type": "json_object"},
+    }
+    data = _post_json(config["endpoint"], payload, config["api_key"], opener=opener, timeout=timeout)
+    parsed = _parse_json_object(_message_text(data))
+    raw_settings = parsed.get("settings")
+    if raw_settings is None and isinstance(parsed.get("values"), dict):
+        raw_settings = parsed["values"]
+    job, applied, warnings = apply_ai_settings(base_job, raw_settings or {})
+    name = " ".join(str(parsed.get("name") or "AI style").split())[:60] or "AI style"
+    return {
+        "name": name,
+        "description": str(parsed.get("description") or description).strip(),
+        "rationale": str(parsed.get("rationale") or "").strip(),
+        "request": description,
+        "settings": applied,
+        "warnings": warnings,
+        "job": job,
+        "model": config["model"],
+        "base_url": config["base_url"],
+    }
+
+
+def describe_result(result: dict) -> str:
+    """Human-readable preview of an AI-generated style before saving."""
+    lines = [f"Name: {result.get('name', '')}", f"Description: {result.get('description', '')}"]
+    if result.get("rationale"):
+        lines.append(f"Why: {result['rationale']}")
+    settings = result.get("settings", {})
+    lines.append(f"\n{len(settings)} style settings:")
+    for key in sorted(settings):
+        field = fields.FIELDS_BY_KEY.get(key)
+        label = field.label if field else key
+        lines.append(f"  {label} ({key}) = {settings[key]}")
+    warnings = result.get("warnings") or []
+    if warnings:
+        lines.append("\nNotes:")
+        lines.extend(f"  - {warning}" for warning in warnings)
+    if result.get("model"):
+        lines.append(f"\nModel: {result['model']}")
+    return "\n".join(lines)

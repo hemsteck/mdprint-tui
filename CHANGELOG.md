@@ -4,6 +4,13 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **AI style presets**: **Style → AI style preset…** and the **AI style…** button in the
+  Style preset bar create a reusable style preset from a plain-language look description.
+  The dialog accepts endpoint, model and API key (or reads `MDPRINT_AI_BASE_URL`,
+  `MDPRINT_AI_API_KEY`, `MDPRINT_AI_MODEL` / `OPENAI_*`, defaulting to local Ollama),
+  asks an OpenAI-compatible chat endpoint for validated settings, previews the proposed
+  settings/rationale/warnings, and saves them as a format preset. New module:
+  `mdprint/ai_styles.py`.
 - **GitHub documentation import**: new **GitHub…** toolbar button and **File → Import
   GitHub repository…** dialog accept a repository URL or `owner/repo`, search public
   repositories by words, offer **README.md only** or **All Markdown files**, optional

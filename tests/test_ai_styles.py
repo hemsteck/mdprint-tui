@@ -1,0 +1,152 @@
+"""AI style preset generation: request shape, validation and config resolution."""
+from __future__ import annotations
+
+import json
+import os
+import unittest
+from unittest.mock import patch
+
+from mdprint import ai_styles as ai
+from mdprint import fields, presets
+from mdprint.spec import Job
+
+
+def _reply(payload: dict) -> bytes:
+    return json.dumps({"choices": [{"message": {"content": json.dumps(payload)}}]}).encode()
+
+
+class AIConfigTest(unittest.TestCase):
+    def test_env_configuration_prefers_mdprint_and_falls_back_to_ollama(self):
+        with patch.dict(os.environ, {}, clear=True):
+            config = ai.ai_config()
+        self.assertEqual(config["base_url"], ai.DEFAULT_OLLAMA_URL)
+        self.assertEqual(config["model"], ai.DEFAULT_OLLAMA_MODEL)
+        self.assertEqual(config["endpoint"], ai.DEFAULT_OLLAMA_URL + "/chat/completions")
+        env = {"MDPRINT_AI_BASE_URL": "http://localhost:9000/v1", "MDPRINT_AI_MODEL": "my-model",
+               "MDPRINT_AI_API_KEY": "k"}
+        with patch.dict(os.environ, env, clear=True):
+            config = ai.ai_config()
+        self.assertEqual(config["endpoint"], "http://localhost:9000/v1/chat/completions")
+        self.assertEqual(config["model"], "my-model")
+        self.assertEqual(config["api_key"], "k")
+
+    def test_explicit_values_win(self):
+        config = ai.ai_config(base_url="https://api.openai.com/v1", model="gpt-test")
+        self.assertEqual(config["endpoint"], "https://api.openai.com/v1/chat/completions")
+        self.assertEqual(config["model"], "gpt-test")
+
+    def test_catalogue_contains_style_keys_but_no_identity_keys(self):
+        catalogue = ai.style_catalogue_text()
+        self.assertIn("content.body_size_pt", catalogue)
+        self.assertIn("content.table_repeat_headers", catalogue)
+        self.assertIn("css.var.mdp-h1-bg", catalogue)
+        self.assertNotIn("css.style_id", catalogue)
+        self.assertNotIn("sheet.paper", catalogue)
+
+
+class AIStudioTest(unittest.TestCase):
+    def test_prompt_contains_description_catalogue_and_variables(self):
+        prompt = ai.build_prompt("warm academic handout", Job())
+        self.assertIn("warm academic handout", prompt)
+        self.assertIn("content.body_size_pt", prompt)
+        self.assertIn("css.var.mdp-h1-bg", prompt)
+
+    def test_generate_applies_valid_settings_and_ignores_invalid_ones(self):
+        seen = {}
+
+        def opener(url, payload):
+            seen["url"] = url
+            seen["payload"] = payload
+            return _reply({
+                "name": "Warm Academic",
+                "description": "Serif handout with navy accents",
+                "rationale": "Set the body in a serif, add lead and blue headings.",
+                "settings": {
+                    "content.body_size_pt": 10.5,
+                    "content.body_font": "Georgia, serif",
+                    "content.justify": True,
+                    "content.table_repeat_headers": False,
+                    "content.measure": "46em",
+                    "css.var.mdp-h1-bg": "#123a63",
+                    "--mdp-h1-fg": "navy",
+                    "css.style_id": "forbidden",
+                    "content.not_a_setting": "ignored",
+                    "content.hyphenate": "maybe",
+                },
+            })
+
+        result = ai.generate_style_preset("warm academic handout", base_job=Job(),
+                                          base_url="http://local.test/v1", model="test-model",
+                                          opener=opener)
+        self.assertEqual(seen["url"], "http://local.test/v1/chat/completions")
+        self.assertEqual(seen["payload"]["model"], "test-model")
+        self.assertEqual(seen["payload"]["messages"][1]["role"], "user")
+        self.assertEqual(result["name"], "Warm Academic")
+        self.assertEqual(result["settings"]["content.body_size_pt"], 10.5)
+        self.assertEqual(result["job"].content.body_size_pt, 10.5)
+        self.assertEqual(result["job"].content.body_font, "Georgia, serif")
+        self.assertTrue(result["job"].content.justify)
+        self.assertFalse(result["job"].content.table_repeat_headers)
+        self.assertEqual(result["job"].css.variables["--mdp-h1-bg"], "#123a63")
+        self.assertEqual(result["job"].css.variables["--mdp-h1-fg"], "navy")
+        self.assertEqual(result["job"].css.style_id, Job().css.style_id)
+        self.assertNotIn("content.hyphenate", result["settings"])
+        self.assertTrue(any("not_a_setting" in warning for warning in result["warnings"]))
+        self.assertTrue(any("css.style_id" in warning for warning in result["warnings"]))
+        self.assertTrue(any("content.hyphenate" in warning for warning in result["warnings"]))
+
+    def test_code_fenced_reply_is_parsed(self):
+        def opener(_url, _payload):
+            content = "Here you go:\n```json\n" + json.dumps({
+                "name": "Mono notes",
+                "settings": {"content.mono_font": "Go Mono"},
+            }) + "\n```"
+            return json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+
+        result = ai.generate_style_preset("monospace notes", base_job=Job(),
+                                          base_url="http://local/v1", opener=opener)
+        self.assertEqual(result["job"].content.mono_font, "Go Mono")
+
+    def test_unreachable_endpoint_is_ai_unavailable(self):
+        def opener(_url, _payload):
+            raise OSError("connection refused")
+
+        with self.assertRaises(ai.AIUnavailable):
+            ai.generate_style_preset("modern report", base_job=Job(),
+                                     base_url="http://local/v1", model="m", opener=opener)
+
+    def test_bad_or_empty_response_is_an_ai_error(self):
+        def bad_json(_url, _payload):
+            return json.dumps({"choices": [{"message": {"content": "not json"}}]}).encode()
+
+        with self.assertRaises(ai.AIResponseError):
+            ai.generate_style_preset("modern report", base_job=Job(),
+                                     base_url="http://local/v1", opener=bad_json)
+
+        def empty_settings(_url, _payload):
+            return _reply({"name": "Nothing", "settings": {"content.nope": 1}})
+
+        with self.assertRaises(ai.AIResponseError):
+            ai.generate_style_preset("modern report", base_job=Job(),
+                                     base_url="http://local/v1", opener=empty_settings)
+
+    def test_describe_result_lists_labels_and_warnings(self):
+        result = {"name": "Warm", "description": "desc", "rationale": "why",
+                  "settings": {"content.body_size_pt": 10}, "warnings": ["note"],
+                  "model": "test-model"}
+        text = ai.describe_result(result)
+        self.assertIn("Name: Warm", text)
+        self.assertIn("Body size", text)
+        self.assertIn("note", text)
+        self.assertIn("test-model", text)
+
+    def test_generated_job_can_be_saved_as_a_style_preset_layout(self):
+        result = ai.apply_ai_settings(Job(), {"content.body_size_pt": 11, "content.justify": True})
+        job, applied, warnings = result
+        self.assertEqual(applied["content.body_size_pt"], 11)
+        self.assertTrue(job.content.justify)
+        self.assertEqual(warnings, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
