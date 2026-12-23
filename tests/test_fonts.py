@@ -207,6 +207,7 @@ class FontStackTest(unittest.TestCase):
 
     def test_the_build_reports_how_the_stacks_resolve(self):
         from mdprint import pipeline
+        self.job.content.body_font = '"No Such Face", Arial, sans-serif'
         lines = pipeline.font_warnings(self.job, self.style)
         joined = " | ".join(lines)
         # the catalogue styles lead with a download and fall through to an installed face, so

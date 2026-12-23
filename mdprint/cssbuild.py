@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 
 from .geometry import Geometry
-from .spec import Job
+from .spec import ContentSpec, Job
 from .styles import Style, base_css_text, base_vars, strip_at_page
 from .units import PT_PER_MM, css_len, css_relative, parse_mm
 
@@ -281,10 +281,11 @@ def override_vars(job: Job, style: Style, geom: Geometry, *, include_raw: bool =
     # One knob for the vertical rhythm, multiplied into the same factor "scale spacing too"
     # uses: the spacing preset (a shape the eye reads as tighter or airier) and the
     # everything-bigger knob both scale the gaps, and an explicit gap field still wins.
-    f *= {"tight": 0.85, "airy": 1.35, "normal": 1.0,
-          "style": 1.0}.get(str(getattr(c, "spacing_preset", "style")), 1.0)
+    knob = {"tight": 0.85, "airy": 1.35, "normal": 1.0,
+            "style": 1.0}.get(str(getattr(c, "spacing_preset", "style")), 1.0)
     if getattr(c, "scale_all", None):
-        f *= float(c.scale_all)
+        knob *= float(c.scale_all)
+    f *= knob
     fs = geom.scale
     base = base_vars()
 
@@ -417,8 +418,11 @@ def override_vars(job: Job, style: Style, geom: Geometry, *, include_raw: bool =
         out["--mdp-quote-size"] = f"{_fmt(quote[0] * c.quote_scale)}{quote[1]}"
 
     # ---- rhythm
-    gap = c.para_gap_mm if c.para_gap_mm is not None else None
+    defaults = ContentSpec()
+    gap = c.para_gap_mm
     if gap is not None:
+        if abs(float(gap) - float(defaults.para_gap_mm)) <= 1e-9:
+            gap = float(gap) * knob
         out["--mdp-para-gap"] = f"{_fmt(gap)}mm"
     elif f != 1.0:
         v = _scale_single(val("--mdp-para-gap"), f)
@@ -516,7 +520,10 @@ def override_vars(job: Job, style: Style, geom: Geometry, *, include_raw: bool =
     if c.quote_pad or c.quote_pad_mm is not None:
         out["--mdp-quote-pad"] = box_value(c.quote_pad, c.quote_pad_mm)
     if c.block_gap_mm is not None:
-        out["--mdp-block-gap"] = f"{_fmt(float(c.block_gap_mm))}mm"
+        value = float(c.block_gap_mm)
+        if abs(value - float(defaults.block_gap_mm)) <= 1e-9:
+            value *= knob
+        out["--mdp-block-gap"] = f"{_fmt(value)}mm"
     if c.table_layout in ("fixed", "auto"):
         out["--mdp-table-layout"] = c.table_layout
     if c.keep_tables_together:

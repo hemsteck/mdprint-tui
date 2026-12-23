@@ -111,6 +111,10 @@ def build(stem: str, spec: dict, mode: str, sheet_extra: dict, outdir: str) -> s
     from mdprint import pipeline, presets
 
     job = presets.default_job()
+    # The golden corpus was generated with the classic two-column look; keep the
+    # baseline pinned so a change to the app's default format preset does not
+    # silently reflow the reference PDFs.
+    job.content.columns = 2
     job.mode = mode
     settings = dict(spec.get("content") or {})
     settings.update(spec.get(f"content_{mode}") or {})     # a per-mode override wins

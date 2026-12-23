@@ -123,7 +123,8 @@ def _spec_classes():
 
 
 #: spec leaves reached through a *virtual* field row or through the CLI, not by name
-_INTERNAL_LEAVES = {"content.margins_explicit", "content.variables", "css.variables"}
+_INTERNAL_LEAVES = {"content.margins_explicit", "content.variables", "css.variables",
+                    "css.module_css"}
 #: spec leaves a *virtual* row writes under another name
 _COVERED_BY_VIRTUAL = {"content.margins_mm"}
 
