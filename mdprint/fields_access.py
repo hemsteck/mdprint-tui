@@ -1,6 +1,8 @@
 """Shared field accessors split from fields.py to keep the field table under budget."""
 from __future__ import annotations
 
+from . import provenance
+
 
 def _tables():
     from . import fields
@@ -9,7 +11,7 @@ def _tables():
 
 def spec_default(key: str) -> str:
     """Return a scalar spec default, leaving virtual and job-level rows blank."""
-    return str(_tables()._DEFAULTS.get(key, ""))
+    return _tables().REGISTRY.default(key)
 
 
 def get_value(job, key: str, session=None):
@@ -45,6 +47,7 @@ def set_value(job, key: str, raw, session=None) -> None:
             job.css.variables[name] = value
         else:
             job.css.variables.pop(name, None)
+        provenance.record_write(job, key, raw)
         return
     if key == "sheet.pages_per_sheet_preview":
         pages = int(raw or 8)
@@ -64,6 +67,7 @@ def set_value(job, key: str, raw, session=None) -> None:
         else:
             job.content.auto_scale = True
             job.content.scale_override = None
+        provenance.record_write(job, key, raw)
         return
     if key == "content.margin_mm":
         # a uniform margin is what the user asked for by moving *this* row: it sets all four,
@@ -71,6 +75,7 @@ def set_value(job, key: str, raw, session=None) -> None:
         # made the slider silently dead as soon as the four-value row had been used once.)
         val = _as_float(raw)
         job.content.margins_mm = None if val is None else [_tidy(val)] * 4
+        provenance.record_write(job, key, raw)
         return
     if key == "content.margins_explicit":
         text = str(raw or "").strip()
@@ -78,11 +83,13 @@ def set_value(job, key: str, raw, session=None) -> None:
             m = job.content.margins_mm
             if m and len(set(m)) > 1:
                 job.content.margins_mm = [m[0]] * 4
+            provenance.record_write(job, key, raw)
             return
         parts = [p for p in text.replace(";", ",").split(",") if p.strip()]
         vals = [_as_float(p) for p in parts]
         if all(v is not None for v in vals) and len(vals) in (1, 4):
             job.content.margins_mm = [_tidy(v) for v in vals] * (4 if len(vals) == 1 else 1)
+        provenance.record_write(job, key, raw)
         return
     obj, attr = _container(job, key)
     kind = f.kind if f else "text"
@@ -108,6 +115,7 @@ def set_value(job, key: str, raw, session=None) -> None:
         # means "back to the default", not "break the next plan on int(None)"
         value = _tables().NON_NULLABLE[key]
     setattr(obj, attr, value)
+    provenance.record_write(job, key, raw)
 
 
 def get_locked_values(job, keys) -> dict:

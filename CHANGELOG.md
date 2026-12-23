@@ -4,6 +4,15 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Canonical M04 token registry and provenance**: `mdprint/tokens.py` now owns the
+  setting tokens (`Field`/`TokenRegistry`: key, label, kind, choices, range, CSS
+  variable ownership, unit, spec default, docs and validation); `fields.py` registers
+  rows into it, `css_keys.py` re-exports the moved CSS-variable data, and
+  `mdprint settings --docs` generates `docs/SETTINGS.md` from the registry. Added
+  runtime `field_provenance` (`default`/`preset`/`explicit`, excluded from job JSON) so
+  an explicit gap equal to the spec default is no longer mistaken for an untouched
+  default and still beats the spacing/all-scale knobs. Tests cover registry contents,
+  validation and provenance round-trips.
 - **Architecture boundaries and no TUI surface**: added `docs/ARCHITECTURE.md` with the
   M04/M11/M10 ownership map, signal edges and dependency direction, plus
   `tests/test_architecture_layers.py` guards. Non-GUI modules and the style engine must

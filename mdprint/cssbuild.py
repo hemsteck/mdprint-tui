@@ -14,8 +14,9 @@ import math
 import re
 from pathlib import Path
 
+from . import provenance
 from .geometry import Geometry
-from .spec import ContentSpec, Job
+from .spec import Job
 from .styles import Style, base_css_text, base_vars, strip_at_page
 from .units import PT_PER_MM, css_len, css_relative, parse_mm
 
@@ -418,10 +419,11 @@ def override_vars(job: Job, style: Style, geom: Geometry, *, include_raw: bool =
         out["--mdp-quote-size"] = f"{_fmt(quote[0] * c.quote_scale)}{quote[1]}"
 
     # ---- rhythm
-    defaults = ContentSpec()
     gap = c.para_gap_mm
     if gap is not None:
-        if abs(float(gap) - float(defaults.para_gap_mm)) <= 1e-9:
+        # An explicit/preset value wins even when it happens to equal the spec default;
+        # only an untouched default rides the rhythm knob.
+        if provenance.is_default(job, "content.para_gap_mm"):
             gap = float(gap) * knob
         out["--mdp-para-gap"] = f"{_fmt(gap)}mm"
     elif f != 1.0:
@@ -521,7 +523,7 @@ def override_vars(job: Job, style: Style, geom: Geometry, *, include_raw: bool =
         out["--mdp-quote-pad"] = box_value(c.quote_pad, c.quote_pad_mm)
     if c.block_gap_mm is not None:
         value = float(c.block_gap_mm)
-        if abs(value - float(defaults.block_gap_mm)) <= 1e-9:
+        if provenance.is_default(job, "content.block_gap_mm"):
             value *= knob
         out["--mdp-block-gap"] = f"{_fmt(value)}mm"
     if c.table_layout in ("fixed", "auto"):

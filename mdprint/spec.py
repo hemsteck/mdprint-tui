@@ -374,6 +374,9 @@ class Job:
     calibration_y_mm: float = 0.0
     block_layouts: dict[str, dict] = field(default_factory=dict)
     setting_sources: dict[str, list[str]] = field(default_factory=dict, repr=False, compare=False)
+    #: Runtime-only origin map ("explicit"/"preset") for settings; excluded from job JSON so
+    #: existing files/presets stay byte-compatible.  Absence means the spec/style default.
+    field_provenance: dict[str, str] = field(default_factory=dict, repr=False, compare=False)
 
     # ---------------------------------------------------------------- helpers
     def effective_style_id(self) -> str:
@@ -387,11 +390,14 @@ class Job:
         return self
 
     def to_dict(self) -> dict[str, Any]:
-        return dataclasses.asdict(self)
+        data = dataclasses.asdict(self)
+        data.pop("field_provenance", None)      # runtime-only, never persisted
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Job":
         data = dict(data or {})
+        data.pop("field_provenance", None)      # never accepted from saved JSON
         # a mode that was merged away (e.g. pocketmod → zine) is migrated on load, so
         # jobs and presets written before the change keep working
         requested = str(data.get("mode", "") or "").strip().lower()

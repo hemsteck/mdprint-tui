@@ -21,11 +21,11 @@ which is how the GUI can show the value actually in force.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import fields
 
-from .css_keys import CSS_FIELD_VARS, CSS_VARIABLE_FIELDS
 from .paper import PAPERS
 from .spec import ContentSpec, CssSpec, SheetSpec
+from .tokens import CSS_FIELD_VARS, CSS_VARIABLE_FIELDS, REGISTRY, Field
 
 GROUPS = ("output", "format")
 #: sections shown as notebook tabs (output) and as sidebar blocks (format), in order
@@ -45,28 +45,6 @@ SECTION_TABS = (
 )
 
 
-@dataclass(frozen=True)
-class Field:
-    key: str                    # dotted path into Job, e.g. "content.columns"
-    label: str
-    kind: str = "text"          # text|int|float|bool|enum|multiline|path|slider|color
-    choices: tuple = ()
-    help: str = ""
-    tab: str = "Sheet"
-    width: int = 22
-    lo: float = 0.0             # slider range (kind == "slider")
-    hi: float = 1.0
-    step: float = 0.05
-    default: float = 0.0        # where the slider rests while the field is empty
-    var: str = ""               # the CSS variable the value feeds, when there is one
-    integral: bool = False      # a slider that writes an int (columns, widows…)
-
-    @property
-    def group(self) -> str:
-        from .preset_scope import owner
-        return owner(self.key)
-
-
 PAPER_CHOICES = tuple(sorted(PAPERS))
 GUIDE_CHOICES = ("style", "fold", "fold+cut", "frame", "crop", "none")
 MARK_CHOICES = ("none", "corners", "crosses")
@@ -80,30 +58,35 @@ BORDER_CHOICES = ("style", "none", "left", "full")
 TABLE_LAYOUT_CHOICES = ("style", "fixed", "auto")
 HIGHLIGHT_CHOICES = ("auto", "tango", "friendly", "bw", "github-dark", "monokai", "native")
 
+def _register(field):
+    """Register a row as a canonical token and return it for the field tuple."""
+    return REGISTRY.register(field)
+
+
 def _sheet(key, label, kind="text", choices=(), help="", width=22):
-    return Field(key, label, kind, choices, help, "Sheet", width)
+    return _register(Field(key, label, kind, choices, help, "Sheet", width))
 
 
 def _out(key, label, kind="text", choices=(), help="", width=22):
-    return Field(key, label, kind, choices, help, "Output", width)
+    return _register(Field(key, label, kind, choices, help, "Output", width))
 
 
 def _fmt(key, label, section, kind="text", choices=(), help="", width=22):
-    return Field(key, label, kind, choices, help, section, width)
+    return _register(Field(key, label, kind, choices, help, section, width))
 
 
 def _sheet_slider(key, label, lo, hi, step, default, help="", var="", integral=False):
-    return Field(key, label, "slider", (), help, "Sheet", 22,
-                 lo, hi, step, default, var, integral)
+    return _register(Field(key, label, "slider", (), help, "Sheet", 22,
+                           lo, hi, step, default, var, integral))
 
 
 def _slider(key, label, section, lo, hi, step, default, help="", var="", integral=False):
-    return Field(key, label, "slider", (), help, section, 22,
-                 lo, hi, step, default, var, integral)
+    return _register(Field(key, label, "slider", (), help, section, 22,
+                           lo, hi, step, default, var, integral))
 
 
 def _color(key, label, section, help=""):
-    return Field(key, label, "color", (), help, section, 22)
+    return _register(Field(key, label, "color", (), help, section, 22))
 
 
 FIELDS: tuple[Field, ...] = (
@@ -662,35 +645,39 @@ FIELDS: tuple[Field, ...] = (
 # Every remaining stylesheet variable gets a control.  These rows store their value in
 # job.css.variables, so they feed the stylesheet directly (last in the cascade).
 _EXTRA_CSS_FIELDS: tuple[Field, ...] = tuple(
-    Field(key, label, "text", (), help, section, 22, var=var)
+    _register(Field(key, label, "text", (), help, section, 22, var=var))
     for key, label, help, section, var in CSS_VARIABLE_FIELDS
 )
-FIELDS = FIELDS + _EXTRA_CSS_FIELDS
+FIELDS = REGISTRY.all()
 
-# CSS-variable ownership lives in css_keys.py (imported below as CSS_FIELD_VARS).
+# Only scalar defaults can be displayed or restored by a single form control.
+_DEFAULTS = {
+    f"{owner}.{item.name}": item.default
+    for owner, spec in (("content", ContentSpec), ("sheet", SheetSpec), ("css", CssSpec))
+    for item in fields(spec)
+    if isinstance(item.default, (str, bool, int, float))
+}
+
+# The registry owns labels, defaults, CSS ownership, units and validation from here on.
+REGISTRY.finalize(defaults=_DEFAULTS, css_vars=CSS_FIELD_VARS)
+FIELDS = REGISTRY.all()
 FIELD_VARS: dict[str, tuple[str, ...]] = CSS_FIELD_VARS
 
 #: Reverse index: CSS variable → the field label shown in the variables inspector.
-VARIABLE_FIELDS: dict[str, Field] = {}
-for _field in FIELDS:
-    if _field.var:
-        VARIABLE_FIELDS.setdefault(_field.var, _field)
-    for _name in FIELD_VARS.get(_field.key, ()):
-        VARIABLE_FIELDS.setdefault(_name, _field)
+VARIABLE_FIELDS: dict[str, Field] = REGISTRY.variable_fields()
 
 
 def label_for_var(name: str) -> str:
     """Human setting label for a CSS variable; empty for computed variables."""
-    field = VARIABLE_FIELDS.get(name)
-    return field.label if field is not None else ""
+    return REGISTRY.label_for_var(name)
 
 
 def field_for_var(name: str) -> Field | None:
     """The control that owns a CSS variable, or None for derived/base-only vars."""
-    return VARIABLE_FIELDS.get(name)
+    return REGISTRY.field_for_var(name)
 
 
-FIELDS_BY_KEY = {f.key: f for f in FIELDS}
+FIELDS_BY_KEY = REGISTRY.by_key()
 SECTION_GROUP = {name: "output" for name in SECTIONS_OUTPUT}
 SECTION_GROUP.update({name: "format" for name in SECTIONS_FORMAT})
 SECTION_GROUP["Output"] = "job"
@@ -748,13 +735,6 @@ VIRTUAL_KEYS = (
 )
 
 
-# Only scalar defaults can be displayed or restored by a single form control.
-_DEFAULTS = {
-    f"{owner}.{item.name}": item.default
-    for owner, spec in (("content", ContentSpec), ("sheet", SheetSpec), ("css", CssSpec))
-    for item in fields(spec)
-    if isinstance(item.default, (str, bool, int, float))
-}
 NON_NULLABLE = {
     row.key: _DEFAULTS[row.key]
     for row in FIELDS

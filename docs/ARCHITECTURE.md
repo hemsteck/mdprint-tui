@@ -44,8 +44,10 @@ excluded when PySide6 is absent, and PyInstaller must collect any new hidden mod
 
 | Module | Current ownership |
 | --- | --- |
+| `tokens.py` | Canonical token registry (`Field`/`TokenRegistry`): key, label, kind, choices, range, CSS variable names, unit, spec default, docs and `validate()`. CSS-variable ownership data lives here; `css_keys.py` is a compatibility re-export. |
+| `provenance.py` | Runtime origin map (`default` / `preset` / `explicit`) for settings, excluded from job JSON. `fields.set_value` records explicit writes, `preset_scope.compose` records preset changes and `cssbuild` uses default provenance for rhythm knobs. |
 | `cssbuild.py` (674 lines) | Assembles generated CSS from the job, style CSS, typography rules, overrides and raw CSS; builds variable maps and `override_vars()`. Phase-1 split target: geometry/layout, typography, rhythm/spacing, colour/ink, raw/user/module CSS, diagnostics, behind a public façade. |
-| `css_keys.py` (154) | CSS variable names and token-key mapping used by the builder and field rows. Must converge on the single token registry. |
+| `css_keys.py` | Thin compatibility facade re-exporting `CSS_FIELD_VARS`/`CSS_VARIABLE_FIELDS` from `tokens.py`. |
 | `styles.py` (275) | Style catalogue, style file lookup and style metadata. |
 | `typography.py` (89) | Typographic defaults and heading ladder helpers. |
 | `setting_info.py` (107) | Human labels/explanations for settings shown by CLI and Qt. Derive from the registry rather than duplicating metadata. |

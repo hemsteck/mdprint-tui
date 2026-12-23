@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import provenance
 from .spec import PRESET_KINDS, Job
 
 # Storage paths are deliberately independent of the GUI's tab arrangement.
@@ -112,6 +113,8 @@ def compose(job: Job, source: Job, kind: str, locks=(), *, trace=None) -> tuple[
     """Preview and Apply use exactly the same transaction, including unopened tabs."""
     pinned = {path for k in locks for path in _ALIASES.get(k, (k,))}
     data = job.to_dict()
+    before_provenance = dict(getattr(job, "field_provenance", {}) or {})
+    applied: set[str] = set()
     changes = []
     for key, value in entries(project(source, kind)):
         section, dot, attr = key.partition(".")
@@ -126,4 +129,11 @@ def compose(job: Job, source: Job, kind: str, locks=(), *, trace=None) -> tuple[
             changes.append(assignment)
             if key not in pinned:
                 target[field] = value
-    return Job.from_dict(data), changes
+                applied.add(key)
+    new_job = Job.from_dict(data)
+    new_provenance = {key: origin for key, origin in before_provenance.items()
+                      if key not in applied}
+    for key in applied:
+        new_provenance[key] = provenance.PRESET
+    new_job.field_provenance = new_provenance
+    return new_job, changes
