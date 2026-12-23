@@ -4,6 +4,13 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Architecture boundaries and no TUI surface**: added `docs/ARCHITECTURE.md` with the
+  M04/M11/M10 ownership map, signal edges and dependency direction, plus
+  `tests/test_architecture_layers.py` guards. Non-GUI modules and the style engine must
+  import without PySide6 and never reach into `mdprint.qt_gui`; the Qt package must not
+  import legacy UI modules. Removed the last stale `mdprint/tui` and `mdprint/gui`
+  bytecode directories; mdprint has only the Qt desktop, CLI and HTTP service (no TUI or
+  Textual dependency).
 - **Interactive styling workbench dock**: new bottom dock with **Quick style**, **CSS workbench**,
   **Modules** and **AI styles** tabs (`mdprint/qt_gui/style_dock.py`). Quick style has seven
   colour swatches with picker + hex fields and saved-value tooltips/revert context menu, plus

@@ -1,0 +1,118 @@
+# Architecture and module boundaries
+
+This note records the working boundaries for the M04/M11/M10 restructure. It is a
+reference for where a change belongs, not a target for a big-bang move: each phase
+moves one seam behind a tested interface while the public CLI, Qt workbench and
+preset/job formats stay compatible.
+
+## Product surfaces
+
+- **Qt desktop** — `mdprint gui` / `mdprint/qt_gui/` (the only interactive UI).
+- **CLI** — `mdprint <command>` / `mdprint/cli.py` and `mdprint/cli_*.py`.
+- **HTTP** — `mdprint serve` / `mdprint/serve.py`.
+- **No TUI interface.** There is no terminal UI package or Textual dependency; the
+  CLI is non-interactive command output and automation. `mdprint/tui` must not be
+  recreated.
+
+## Dependency direction
+
+The dependency arrow is:
+
+```
+mdprint.qt_gui  →  build/work services  →  style engine, render/PDF, Markdown  →  core
+```
+
+Rules enforced by `tests/test_architecture_layers.py`:
+
+1. Non-Qt modules (`mdprint/**` outside `mdprint/qt_gui/`) must never import
+   `PySide6` or `mdprint.qt_gui`. CLI, HTTP, builders and the style engine stay
+   importable on a machine with no desktop toolkit. The sole exception is the
+   lazy `mdprint.qt_gui.app` import inside `cli.cmd_gui`; it must never be
+   top-level.
+2. The M04 style/core modules (`cssbuild`, `css_keys`, `styles`, `typography`,
+   `setting_info`, `colour`, `fields`, `fields_access`, `spec`, `presets`) import
+   without loading PySide6 and never import a UI package.
+3. `mdprint/qt_gui/` may use core services, but must not import legacy `mdprint.gui`
+   or a TUI package.
+4. The package surface contains no `mdprint/tui` directory and no Textual runtime
+   dependency.
+
+Qt is an optional extra (`pyproject.toml` `[qt]`); packaging keeps Qt-only modules
+excluded when PySide6 is absent, and PyInstaller must collect any new hidden modules.
+
+## M04 — Style engine, CSS tokens and theme system
+
+| Module | Current ownership |
+| --- | --- |
+| `cssbuild.py` (674 lines) | Assembles generated CSS from the job, style CSS, typography rules, overrides and raw CSS; builds variable maps and `override_vars()`. Phase-1 split target: geometry/layout, typography, rhythm/spacing, colour/ink, raw/user/module CSS, diagnostics, behind a public façade. |
+| `css_keys.py` (154) | CSS variable names and token-key mapping used by the builder and field rows. Must converge on the single token registry. |
+| `styles.py` (275) | Style catalogue, style file lookup and style metadata. |
+| `typography.py` (89) | Typographic defaults and heading ladder helpers. |
+| `setting_info.py` (107) | Human labels/explanations for settings shown by CLI and Qt. Derive from the registry rather than duplicating metadata. |
+| `colour.py` (63) | Colour parsing/formatting; single route for hex/rgb()/hsl()/named colours used by the M11 editors. |
+| `fields.py` / `fields_access.py` | Field metadata, validation and shared value accessors; keep virtual keys working and track explicit-vs-default provenance here or in the registry layer. |
+
+**Known M04 seams:** `cssbuild` currently combines generation with default
+comparison; `setting_info` and `css_keys` carry metadata that should come from one
+registry. The style engine is already Qt-free (guard covers it).
+
+## M11 — Qt style editors, CSS workbench and modules
+
+| Module | Ownership and signals |
+| --- | --- |
+| `style_dock.py` (179) | `StyleWorkbench` tab host; `StyleDockMixin` wires fields/CSS/modules/AI. Signals: `field_changed(str,str)`, `inline_changed(str)`, `module_job(object,object)`, `ai_job(object)`, `preset_saved(str)`, `open_workspace`, `edit_module(str)`, `message(str)`. |
+| `quick_style.py` (399) | `ColorControl`, `SliderControl`, `QuickStylePanel` (seven colour swatches, size/line-height/scale controls). Signals: `changed(str,str)`, `message(str)`, `field_changed(str,str)`. Target: model/view/controller split and shared `EditorSession`. |
+| `css_workbench.py` (368) | `CssWorkbenchPanel`: variable table + override editor + inline CSS shortcut. Signals: `field_changed(str,str)`, `inline_changed(str)`, `open_workspace`, `message(str)`. |
+| `css_workspace.py` (611) | `VariableGrid`, `InlineHighlighter`, `CssWorkspace`: full dock/dialog editor, sizing/modules/assembled CSS. Signal: `compare_requested(object)`. Phase-2 target: extract reusable components. |
+| `css_editor.py` (128) | `Numbers`, `CodeEditor`, `EditorTools` — numeric/CSS editing helpers. |
+| `css_inspection.py` (295) | Effective-variable inspection, matched declarations and source attribution (`matched_declarations`). Single metadata lookup service for all CSS widgets. |
+| `variables_panel.py` (146) | Variable list panel; signal `open_workspace`. |
+| `modules_panel.py` (230) | Ordered enableable module stack; signals `stack_applied(object,object)`, `edit_requested(str)`, `message(str)`. Target: transactional stack. |
+| `style_modules.py` (143) | `StyleModules` stack state/UI; signals `compare_requested`, `selection_changed`. |
+| `cascade.py`, `sizing.py`, `budget.py`, `calibration.py` | Inspection/sizing/sheet-budget helpers used by the editors and shell. |
+| `block_editor.py`, `span_editor.py` | Inline block/span override editors. |
+
+**Known M11 seams:** variable metadata is read through several paths
+(`css_inspection`, `variables_panel`, `css_workbench`, `css_workspace`); quick-style
+and module edits each maintain their own baseline/dirty checks; full previews are
+triggered directly from edit signals without a shared cancellation model.
+
+## M10 — Qt workbench shell and previews
+
+| Module | Ownership and signals |
+| --- | --- |
+| `window.py` (648) | `MainWindow` composition and remaining document/build/preview orchestration. Target: under 500 lines, state moved to `JobDocument`/`AppController`. |
+| `proof_work.py` (548) | `ProofWorkMixin`: proof/density/budget/gap build workflows, worker coordination. Target: split into small controllers behind a `TaskService`. |
+| `settings.py` (729) | `SettingRow`, `SettingsPanel`; field filtering, pins, explanations, preset apply. Signals: `changed(str,object)`, `pin_changed(str,bool)`, `explain_requested(str)`, `inherit_requested(str)`, `reset_requested(str)`, `job_changed`, `title(str)`, `catalog_changed`, `ai_style_requested`, `preset_applied`. |
+| `preview.py` (405) | `PdfPane`, `ProofPair`, `SheetDiagram`, `SheetMap`. Signals: `reader_requested(int)`, `sheet_requested(int)`, `assembly_requested`. Target: one navigation/zoom/PDF lifecycle abstraction. |
+| `work.py` (273) | `Request`, `ProofVersion`, `ProofVersions`, `ProofCache`, `Worker`. Signals: `finished(str,object,object,str)`, `progress(str)`, `build_progress(object,int,int,str,str)`. Candidate base for `TaskService`. |
+| `file_tools.py` (518) | `FileActionsMixin`: open/save/import/export/report flows and dialogs. |
+| `comparison.py` (381), `flow_preview.py` (416), `recipes.py` (530) | Proof comparison/review, flow preview, recipe dialogs. `FlowPreview.element_selected(str)`; recipe signals `compare_requested`, `selection_changed`. |
+| `style_tools.py` (167), `github_import.py` (241), `history.py`, `print_dialog.py`, `preflight_panel.py` | Catalogue/font browser (`preview_requested(object)`), GitHub import, history, print confirmation and preflight panel. |
+
+**Known M10 seams:** `MainWindow` and `ProofWorkMixin` both own build orchestration;
+`work.Worker`, proof/density/gap tasks and AI/import work use separate worker/signal
+patterns; preview state is spread across `PdfPane`, `ProofPair`, `SheetDiagram`,
+`SheetMap` and `FlowPreview`; dialogs are invoked directly through `QFileDialog`/`QInputDialog`/
+`QMessageBox`.
+
+## Phase-0 baseline (2026-12-24, before the restructure)
+
+- `ruff check mdprint tests` — exit 0 (clean).
+- `mdprint audit` — exit 0 (17/17 first style faces installed; no hard failures).
+- Full offscreen `unittest discover` — **1,158 tests OK, 14 skipped** (240.038 s)
+  before this slice; five architecture-guard tests were added in phase 0.
+- Largest M04/M10/M11 modules at baseline: `settings.py` 729, `cssbuild.py` 674,
+  `window.py` 648, `css_workspace.py` 611, `proof_work.py` 548, `recipes.py` 530,
+  `file_tools.py` 518 — all under the 900-line audit ceiling but above the 600-line
+  target for new modules.
+
+## Refactor checkpoints
+
+- Phase 1: M04 registry + split `cssbuild` + cascade/diagnostic tests.
+- Phase 2: M11 `EditorSession`, reusable CSS components, unified metadata, debounced
+  preview cancellation and transactional modules.
+- Phase 3: M10 `JobDocument`/`AppController`, `TaskService`, unified `PreviewPane`,
+  injected dialogs, notifications/actions, persistence/accessibility.
+- Every phase keeps the dependency guard green, runs the full suite/audit/ruff and
+  preserves portable packaging.
