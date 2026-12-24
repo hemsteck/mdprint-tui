@@ -13,6 +13,7 @@ import pymupdf as fitz
 
 from .mdrender import code_cells
 from .measure import Element, elements
+from .proof_inspection import role_for_node
 from .units import PT_PER_MM, css_len, css_relative, length_var_mm
 
 ANNOTATION = re.compile(r"<!--\s*mdprint:\s*((?:[a-z_]+\s*=\s*[^\s>]+\s*)+)-->")
@@ -94,6 +95,7 @@ class Block:
     title: str
     source: dict
     columns: int = 0
+    role: str = ""
 
 
 class Blocks:
@@ -132,9 +134,11 @@ class Blocks:
                 row = next(elements(node, {"tr"}), None)
                 if row:
                     columns = sum(1 for _ in elements(row, {"th", "td"}))
-            block = Block(key, kind, title, pending, columns)
+            block = Block(key, kind, title, pending, columns, role_for_node(node, kind))
             self.items.append(block)
             node.attrs["data-mdp-block"] = key
+            if block.role:
+                node.attrs["data-mdp-role"] = block.role
             yield node, block
             pending = {}
 

@@ -16,4 +16,6 @@ The stylesheet combines base and style rules, generated print and settings rules
 
 The **Diagnostics** tab in the CSS workspace runs the [style doctor](CSS-DOCTOR.md): unknown/unused variables, shadowed declarations, duplicate layers, low contrast, missing units and empty selectors, with proof-checked safe fixes.
 
+**Inspect element** opens the right-hand Inspector dock with Element, Tokens in effect and Rules cards. Renderer blocks carry `data-mdp-role`, so the selector prefers role + block key, then block key, then the positional fallback. Token overrides commit through the saved-setting history (undoable); **Copy selector**, **Edit sizing** and **Explain CSS** are available from the dock.
+
 The [Vivliostyle tests](../tests/test_vivliostyle.py) verify column rules, caption placement, code size, heading keeps, and combined-source layout. Follow remaining preview, sizing, and renderer work in the [roadmap](../ROADMAP.md) and the active [style-system 7-idea plan](STYLE-SYSTEM-8-PLAN.md).

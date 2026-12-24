@@ -170,7 +170,7 @@ class TestMarkdownRender(unittest.TestCase):
     def test_structure(self):
         markup, stats, geom, _ = self.render()
         self.assertIn('class="mdp-title-block"', markup)
-        self.assertIn("<h1>mdprint Beispieldokument</h1>", markup)
+        self.assertIn('<h1 data-mdp-role="heading">mdprint Beispieldokument</h1>', markup)
         self.assertIn("author: Hermes", markup)
         self.assertIn("<table", markup)
         self.assertIn('class="mdp-box', markup)
@@ -335,10 +335,11 @@ class TestMarkdownRender(unittest.TestCase):
         src = ("![Standalone](img.png)\n\n"
                "Run on ![inline](i.png) text.\n")
         markup, _stats, _geom, _job = self.render(source=src)
-        self.assertIn("<figure>", markup)
+        self.assertIn('<figure data-mdp-role="figure">', markup)
         self.assertIn("<figcaption>Standalone</figcaption>", markup)
         # inline image inside running text must NOT become a figure
-        self.assertNotIn("<figure><img", markup.replace("<figure><img", "", 1))
+        self.assertNotIn('<figure data-mdp-role="figure"><img data-mdp-role="image"',
+                         markup.replace('<figure data-mdp-role="figure"><img data-mdp-role="image"', "", 1))
         self.assertIn(">Run on <img", markup)
         # a title in the markdown link wins over the alt text as the caption
         src2 = '![Alt](i.png "Title wins")\n'
@@ -348,7 +349,7 @@ class TestMarkdownRender(unittest.TestCase):
     def test_figure_captions_can_be_turned_off(self):
         src = "![Standalone](img.png)\n"
         markup, _stats, _geom, _job = self.render(source=src, figure_captions=False)
-        self.assertNotIn("<figure>", markup)
+        self.assertNotIn("<figure", markup)
         self.assertNotIn("figcaption", markup)
 
     def test_small_caps_and_letter_spacing_flow_into_css(self):

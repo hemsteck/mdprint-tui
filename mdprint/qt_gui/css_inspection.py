@@ -270,6 +270,9 @@ def proof_selector(document, html, element, *, block_only=False):
             block_key = node.attrs.get("data-mdp-block", key)
             if "data-mdp-block" in node.attrs:
                 selector = f'{node.tag}[data-mdp-block="{block_key}"]'
+                role = node.attrs.get("data-mdp-role", "")
+                if role:
+                    selector = f'{node.tag}[data-mdp-role="{role}"][data-mdp-block="{block_key}"]'
                 if "data-mdp-panel" in node.attrs:
                     selector += f'[data-mdp-panel="{node.attrs["data-mdp-panel"]}"]'
             if marker:

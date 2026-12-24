@@ -235,10 +235,11 @@ class FlowCanvas(QWidget):
 
 class FlowPreview(QDialog):
     def __init__(self, parent, pdf, geometry, page=0, mode="Columns", *, table_hits=(),
-                 sources_current=None, job=None, apply_fix=None):
+                 sources_current=None, job=None, apply_fix=None,
+                 inspect_resolver=None, apply_override=None, remove_override=None):
         super().__init__(parent)
         self.setWindowTitle("Text flow")
-        self.resize(930, 780)
+        self.resize(1240, 780)
         self.pdf, self.geometry = pdf, geometry
         self.table_hits = {}
         for hit in table_hits:
@@ -246,6 +247,9 @@ class FlowPreview(QDialog):
         self.sources_current = sources_current
         self.job = job
         self.apply_fix = apply_fix
+        self.inspect_resolver = inspect_resolver
+        self.apply_override = apply_override
+        self.remove_override = remove_override
         self.fix_bar = QWidget()
         self.fix_layout = QHBoxLayout(self.fix_bar)
         self.fix_layout.setContentsMargins(0, 0, 0, 0)
@@ -260,6 +264,12 @@ class FlowPreview(QDialog):
         self.gap_list.itemClicked.connect(self._gap_clicked)
         self.gap_findings = []
         self._gaps_ready = False
+        from .inspector_dock import InspectorDock
+
+        self.inspector = InspectorDock()
+        self.inspector.override_requested.connect(self._request_override)
+        self.inspector.remove_requested.connect(self._request_remove)
+        self.inspector.hide()
         self.page = QSpinBox(minimum=1, maximum=len(pdf), value=min(max(1, page + 1), len(pdf)))
         self.mode = QComboBox()
         self.mode.addItems(list(MODES))
@@ -291,6 +301,7 @@ class FlowPreview(QDialog):
         body = QHBoxLayout()
         body.addWidget(scroll, 1)
         body.addWidget(self.gap_list)
+        body.addWidget(self.inspector)
         layout.addLayout(body, 1)
         layout.addWidget(self.details)
         layout.addWidget(self.fix_bar)
@@ -314,6 +325,47 @@ class FlowPreview(QDialog):
         self.details.setText(details)
         index = self.canvas.selected
         self.open_row.setEnabled(index is not None and self.canvas.elements[index].table_cell is not None)
+        if self.mode.currentText() != "Inspect element":
+            return
+        if index is None:
+            self.inspector.clear()
+            return
+        element = self.canvas.elements[index]
+        try:
+            if self.inspect_resolver is not None:
+                payload = self.inspect_resolver(element)
+            elif self.job is not None:
+                from ..proof_inspection import element_payload
+
+                payload = element_payload(self.job, element)
+            else:
+                from ..proof_inspection import element_details
+
+                payload = element_details(element)
+        except (OSError, ValueError, KeyError, RuntimeError) as error:
+            self.status.setText(f"Inspector unavailable · {error}")
+            return
+        self.inspector.show_element(payload)
+
+    def _request_override(self, name: str, value: str) -> None:
+        if self.apply_override is None:
+            self.inspector.message.setText("Applying overrides needs the main window.")
+            return
+        try:
+            self.apply_override(name, value)
+        except (KeyError, ValueError, OSError) as error:
+            self.inspector.message.setText(f"Could not apply override · {error}")
+            return
+        self.status.setText(f"Applied {name}: {value}")
+
+    def _request_remove(self, name: str) -> None:
+        if self.apply_override is None:
+            return
+        try:
+            self.apply_override(name, "")
+        except (KeyError, ValueError, OSError):
+            return
+        self.status.setText(f"Removed override {name}")
 
     def _open_source_row(self):
         index = self.canvas.selected
@@ -413,4 +465,9 @@ class FlowPreview(QDialog):
         self.status.setText(text)
         self.details.setVisible(mode == "Inspect element")
         self.open_row.setVisible(mode == "Inspect element" and bool(self.table_hits))
+        self.inspector.setVisible(mode == "Inspect element")
+        if mode == "Inspect element" and self.canvas.selected is not None:
+            self._element_selected(self.canvas.elements[self.canvas.selected].details())
+        else:
+            self.inspector.clear()
         self.canvas.update()

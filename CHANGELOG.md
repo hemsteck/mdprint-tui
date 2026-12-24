@@ -4,6 +4,22 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Idea 2 — Inspector 2.0 (role attributes, role-preferring selector and Inspector dock)**:
+  added Qt-free `mdprint/proof_inspection.py` (`data-mdp-role` mapping/annotation,
+  PDF element role/details, effective token rows). `block_layout.py` now attaches
+  `data-mdp-role` beside `data-mdp-block` on blocks (`Block.role`), and
+  `mdrender.build_html` annotates paragraphs, headings, lists, quotes, callouts,
+  code, tables, cells, figures and images with `data-mdp-role` (existing HTML tests
+  updated for the intentional markup change; attributes never appear in PDF text).
+  `proof_selector` prefers `tag[data-mdp-role][data-mdp-block]`, then block key,
+  then the existing positional fallback (existing table-cell selectors unchanged).
+  Added `qt_gui/inspector_dock.py` (`InspectorDock`) with Element, Tokens in effect
+  and Rules cards, typed override rows, Copy selector, Edit sizing and Explain CSS
+  signals; `FlowPreview` hosts it on the right in Inspect element and `proof_work.py`
+  resolves selector/block key/rules lazily from the draft HTML, applying overrides
+  through the existing style-field history path (undoable). Quartet of new tests in
+  `tests/test_inspector.py` plus updated markup expectations; targeted suites green
+  (107 tests, 1 skipped; 84 inspector/render/dialect/style-workflow tests).
 - **Idea 7 — CSS style doctor (core, CLI and Qt diagnostics)**: added Qt-free
   `mdprint/cssdoctor/` (`report.py`, `rules.py`, `fixes.py`) behind the stable
   `mdprint/css_doctor.py` facade with seven stable finding codes (`var.unknown`,

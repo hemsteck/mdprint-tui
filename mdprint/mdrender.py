@@ -531,6 +531,9 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
     # a column break. Keep top-level page fences outside the column context.
     markup = markup.replace("<!--mdprint-page-->", "</main>" + _BREAK + main_open)
     markup_out = main_open + prelude + markup + "</main>"
+    from .proof_inspection import annotate_roles
+
+    markup_out = annotate_roles(markup_out)
     # the caller needs the outline (PDF bookmarks) and the front matter (PDF metadata)
     stats.outline = [[level, label] for level, _slug, label in outline]
     stats.outline_ids = [slug for _level, slug, _label in outline]

@@ -22,6 +22,9 @@ PKG = ROOT / "mdprint"
 STYLE_CORE = (
     "cssbuild/",
     "style_registry/",
+    "proof_inspection.py",
+    "css_doctor.py",
+    "cssdoctor/",
     "css_keys.py",
     "styles.py",
     "typography.py",

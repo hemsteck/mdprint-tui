@@ -185,8 +185,8 @@ class DialectBuildTest(DialectTestBase):
 
     def test_callouts(self):
         _j, stats, markup, _c = self.build()
-        self.assertIn('<blockquote class="mdp-callout mdp-callout-note">', markup)
-        self.assertIn('<p class="mdp-callout-title">Custom title</p>', markup)
+        self.assertIn('<blockquote data-mdp-role="quote" class="mdp-callout mdp-callout-note">', markup)
+        self.assertIn('<p data-mdp-role="paragraph" class="mdp-callout-title">Custom title</p>', markup)
         self.assertIn("Body of the warned callout.", markup)
         self.assertIn("mdp-callout-caution", markup)          # Obsidian's own `[!bug]`
         self.assertEqual(stats["callouts"], 3)
@@ -194,8 +194,8 @@ class DialectBuildTest(DialectTestBase):
 
     def test_a_titleless_callout_keeps_its_body_out_of_the_title(self):
         _j, _s, markup, _c = self.build()
-        self.assertNotIn('<p class="mdp-callout-title">A GitHub alert.</p>', markup)
-        self.assertIn("<p>A GitHub alert.</p>", markup)
+        self.assertNotIn('<p data-mdp-role="paragraph" class="mdp-callout-title">A GitHub alert.</p>', markup)
+        self.assertIn('<p data-mdp-role="paragraph">A GitHub alert.</p>', markup)
 
     def test_obsidian_inline_syntax(self):
         _j, stats, markup, _c = self.build()
@@ -232,7 +232,7 @@ class DialectBuildTest(DialectTestBase):
 
     def test_a_code_fence_keeps_every_construct(self):
         _j, _s, markup, _c = self.build()
-        fence = re.search(r'<pre class="mdp-code[^"]*"[^>]*><code>(.*?)</code>', markup, re.S)
+        fence = re.search(r'<pre[^>]*class="mdp-code[^"]*"[^>]*><code>(.*?)</code>', markup, re.S)
         self.assertIsNotNone(fence)
         body = fence.group(1)
         for literal in ("==not a highlight==", "%%not a comment%%", "![[not an embed]]",
@@ -346,7 +346,7 @@ class DialectPrintTest(DialectTestBase):
             self.assertNotIn(absent, html)
         self.assertIn("$x+1$", html)
         self.assertEqual(stats["markdown_warnings"], ["Equation printed as source."])
-        self.assertRegex(html, r'<pre class="mdp-code mdp-(narrow|wide)" data-lang="ascii"')
+        self.assertRegex(html, r'<pre[^>]*class="mdp-code mdp-(narrow|wide)" data-lang="ascii"')
         self.assertIn('data-lang="python"', html)
         self.assertIn("--mdp-code-size: 9pt", css)
         self.assertIn("--mdp-code-block-font: Courier, monospace", css)

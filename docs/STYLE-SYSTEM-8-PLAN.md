@@ -232,6 +232,10 @@ ruff/audit clean.
 
 ## Slice 3 — Inspector 2.0 (`2`)
 
+**Status:** implemented (see CHANGELOG); `data-mdp-role` emission, role-preferring
+`proof_selector`, core `proof_inspection.py`, `InspectorDock` hosted in FlowPreview
+with lazy selector/rules resolution and undoable override path.
+
 **Idea.** Clicking printed content opens a right-hand Inspector dock with three
 stacked cards: Element (role, block key, page, measured box, PDF font/size/colour),
 Tokens in effect (roles, effective values, layer), Rules (matched declarations +

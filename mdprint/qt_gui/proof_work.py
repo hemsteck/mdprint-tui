@@ -387,10 +387,53 @@ class ProofWorkMixin:
                 item, _ = self.automatic_proof
             mapped = (item if item and item.result.reader_pdf and Path(item.result.reader_pdf) == pane.path
                       and item.result.table_hits and item.files_current() else None)
+            inspect_cache = {}
+
+            def resolve_inspector(element):
+                from .. import cssbuild, geometry
+                from ..proof_inspection import element_payload
+                from ..styles import get_style
+
+                style = get_style(self.job.effective_style_id(), self.job.css.style_dir or None)
+                geom = geometry.resolve(self.job, style)
+                payload = element_payload(self.job, element, style=style, geom=geom)
+                if not source:
+                    return payload
+                try:
+                    if "html" not in inspect_cache:
+                        from ..typesetting import Document
+                        document = Document(self.job, Path(source), style, geom)
+                        html, _stats = document.typeset()
+                        inspect_cache.update(
+                            document=document, html=html,
+                            css=cssbuild.build_css(self.job, style, geom))
+                    from .css_inspection import matched_declarations, proof_selector
+
+                    document = inspect_cache["document"]
+                    html = inspect_cache["html"]
+                    selector = proof_selector(document, html, element)
+                    block_key = proof_selector(document, html, element, block_only=True)
+                    rules = []
+                    if selector:
+                        for line, pattern, context, declarations in (
+                                matched_declarations(html, selector, inspect_cache["css"]) or []):
+                            context_text = " › ".join(context)
+                            suffix = f" · {context_text}" if context_text else ""
+                            rules.append(f"line {line} · {pattern}{suffix} → {declarations}")
+                    payload.update(selector=selector, block_key=block_key or "", rules=rules)
+                except (OSError, ValueError, KeyError, RuntimeError):
+                    pass
+                return payload
+
             with open_pdf(pane.path) as pdf:
                 options = {"table_hits": mapped.result.table_hits, "sources_current": mapped.files_current} if mapped else {}
-                dialog = FlowPreview(self, pdf, self.reader_geometry, pane.nav.currentPage(), mode,
-                                     job=self.job, apply_fix=self.apply_gap_fix, **options)
+                dialog = FlowPreview(
+                    self, pdf, self.reader_geometry, pane.nav.currentPage(), mode,
+                    job=self.job, apply_fix=self.apply_gap_fix,
+                    inspect_resolver=resolve_inspector,
+                    apply_override=lambda name, value: self._style_field_changed(
+                        f"css.var.{name.lstrip('-')}", value),
+                    **options)
                 if mode == "Inspect element":
                     if source:
                         dialog.add_inspector_action("Open Markdown", lambda: QDesktopServices.openUrl(
@@ -409,6 +452,8 @@ class ProofWorkMixin:
                         self.open_css_workspace(element=element, explain=explain)
                     dialog.add_inspector_action("Explain CSS…", lambda: edit_selection(explain=True))
                     dialog.add_inspector_action("Edit CSS and sizing…", edit_selection)
+                    dialog.inspector.explain_requested.connect(lambda: edit_selection(explain=True))
+                    dialog.inspector.sizing_requested.connect(edit_selection)
                     if self.job.renderer == "vivliostyle":
                         def layout_selection():
                             canvas = dialog.canvas
