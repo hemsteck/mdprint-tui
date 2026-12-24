@@ -363,12 +363,15 @@ class SettingsPanel(QWidget):
                                             "extra": {"applied": dict(state["applied"]),
                                                       "locks": set(state["locks"])}})
 
+    def _document_state(self, state):
+        return {"job": state["job"], "extra": {"applied": dict(state["applied"]),
+                                                "locks": set(state["locks"])}}
+
     def _push_history(self, before):
         if self._state_signature(before) == self._state_signature(self._capture_state()):
             return
-        self._undo_stack.append(before)
-        del self._undo_stack[:-64]
-        self._redo_stack.clear()
+        self.document.adopt(self.job)
+        self.document.push_history(self._document_state(before))
         self.history_changed.emit(self.can_undo(), self.can_redo())
 
     def _restore_state(self, state):
@@ -383,28 +386,37 @@ class SettingsPanel(QWidget):
             self.document.adopt(self.job)
 
     def can_undo(self) -> bool:
-        return bool(self._undo_stack)
+        return self.document.can_undo()
 
     def can_redo(self) -> bool:
-        return bool(self._redo_stack)
+        return self.document.can_redo()
+
+    def _history_extra(self):
+        return {"applied": dict(self.applied), "locks": set(self.locks)}
 
     def undo(self) -> bool:
-        if not self._undo_stack:
+        if not self.document.can_undo():
             return False
-        current = self._capture_state()
-        self._restore_state(self._undo_stack.pop())
-        self._redo_stack.append(current)
+        self.document.adopt(self.job)
+        extra = self.document.undo(self._history_extra())
+        state = {"job": Job.from_dict(self.document.job.to_dict()),
+                 "applied": dict(extra.get("applied", {})),
+                 "locks": set(extra.get("locks", set()))}
+        self._restore_state(state)
         self.history_changed.emit(self.can_undo(), self.can_redo())
         self.title.emit("Undid last setting change")
         self.job_changed.emit()
         return True
 
     def redo(self) -> bool:
-        if not self._redo_stack:
+        if not self.document.can_redo():
             return False
-        current = self._capture_state()
-        self._restore_state(self._redo_stack.pop())
-        self._undo_stack.append(current)
+        self.document.adopt(self.job)
+        extra = self.document.redo(self._history_extra())
+        state = {"job": Job.from_dict(self.document.job.to_dict()),
+                 "applied": dict(extra.get("applied", {})),
+                 "locks": set(extra.get("locks", set()))}
+        self._restore_state(state)
         self.history_changed.emit(self.can_undo(), self.can_redo())
         self.title.emit("Redid setting change")
         self.job_changed.emit()

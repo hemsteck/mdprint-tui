@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Sweep B (settings history onto JobDocument)**: `SettingsPanel` undo/redo now
+  pushes and traverses the single `JobDocument` history (job + applied/locks extra
+  state) instead of private stacks, keeping the existing `can_undo`/`undo`/`redo`
+  facade and lock/apply behaviour; settings/style-dock/group-preset tests 94 OK.
 - **Final verification after Sweep B**: full offscreen suite **1,359 tests OK**
   (14 skipped; 694 + 665 batches; the second batch passed on rerun after the known
   intermittent warmbrowser 180 s timeout); ruff clean, audit exit 0; portable
