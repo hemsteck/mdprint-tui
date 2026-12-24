@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Modularisation Sweep A (pipeline)**: split `mdprint/pipeline.py` (852 lines)
+  into the `mdprint/pipeline/` package — `common.py`, `models.py` (`BuildResult`),
+  `stages.py`, `cache.py`, `report.py` — with `__init__.py` facade preserving the
+  public build API and compatibility re-exports (`settings_delta`, `merged_markdown`,
+  helper functions); added `tests/test_pipeline_split.py`. No behaviour change.
 - **Modularisation Sweep A (impose)**: split `mdprint/impose.py` (770 lines) into
   the `mdprint/impose/` package — `common.py`, `models.py`, `planning.py`,
   `rendering.py`, `verification.py` — with `__init__.py` re-exporting Plan,
