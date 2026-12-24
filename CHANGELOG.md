@@ -13,7 +13,7 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
   settings search controls. Main window now reports zero findings; new
   `tests/test_qt_accessibility.py` covers dialogs, conflicts, filtering and the
   zero-finding invariant. Documented in `docs/ACCESSIBILITY.md`; MISSING 7.6 updated.
-- **Named preflight profiles shared by CLI, Qt and serve**:
+- **Named preflight profiles shared by CLI, Qt and serve**: added `Profile` /
   `ProfileResult` / `PROFILES` (`office` default, `proof`, `print-shop`,
   `large-format`) with stable rule codes (`font.not-embedded`, `font.standard-14`,
   `image.low-dpi`, `image.below-floor`, `pdf.unreadable`) and warn/block policy
