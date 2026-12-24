@@ -350,6 +350,7 @@ class EffectiveVariablesView(QWidget):
     override_requested = Signal(str, str)
     remove_requested = Signal(str)
     trace_requested = Signal(str)
+    group_preset_requested = Signal(str)
     COLUMNS = ("Variable", "Setting", "Value", "Source")
     ROLE_COLUMNS = ("Role", "Value", "Source", "Also sets")
 
@@ -415,6 +416,17 @@ class EffectiveVariablesView(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.search)
         layout.addLayout(filters)
+        self.group_chips = QHBoxLayout()
+        self.group_chips.setContentsMargins(0, 0, 0, 0)
+        for key, label in (("ink", "Ink & paper"), ("type", "Type"), ("rhythm", "Rhythm"),
+                           ("tables", "Tables"), ("code", "Code")):
+            chip = QPushButton(label)
+            chip.setAccessibleName(f"Variable group {label}")
+            chip.setToolTip(f"Group preset for {label}")
+            chip.clicked.connect(lambda _checked=False, scope=key: self._group_chip(scope))
+            self.group_chips.addWidget(chip)
+        self.group_chips.addStretch()
+        layout.addLayout(self.group_chips)
         layout.addWidget(self.stack, 1)
         actions = QHBoxLayout()
         for widget in (self.override_button, self.reset_override, self.trace_button,
@@ -451,6 +463,10 @@ class EffectiveVariablesView(QWidget):
 
     def current_group_by(self) -> str:
         return str(self.group_by.currentData() or "source")
+
+    def _group_chip(self, scope: str) -> None:
+        self.group_by.setCurrentIndex(self.group_by.findData("group"))
+        self.group_preset_requested.emit(str(scope))
 
     def _set_view(self):
         mode = self.current_group_by()

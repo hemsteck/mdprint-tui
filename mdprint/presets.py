@@ -11,8 +11,10 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from .preset_scope import (
     CSS_PRESET_KEYS,
     STYLE_MODULES,
+    VARIABLE_GROUPS,
     compose,
     entries,
+    group_keys,
     module_keys,
     owner,
     project,
@@ -31,6 +33,7 @@ SESSION_FIELDS = ("inputs", "output_dir", "open_after")
 KIND_KEY = "kind"
 KIND_ATTR = "_preset_kind"
 MODULE_ATTR = "_style_module"
+GROUP_ATTR = "_preset_group"
 ID_ATTR = "_preset_id"
 IDENTITIES_KEY = "preset_ids"
 _BUILTIN_MODULES = {
@@ -136,6 +139,8 @@ def capture(job: Job, kind: str | None = None) -> Job:
         setattr(copy, KIND_ATTR, kind)
         if module:
             setattr(copy, MODULE_ATTR, module)
+        if group := style_group(job):
+            setattr(copy, GROUP_ATTR, group)
         if hasattr(job, "_preset_fields"):
             copy.__dict__["_preset_fields"] = frozenset(key for key, _ in entries(data))
         if identity := getattr(job, ID_ATTR, ""):
@@ -151,14 +156,20 @@ def as_blob(job: Job, kind: str | None = None) -> dict:
             raise ValueError("Choose imposition or style for a working job")
         return job.__dict__["_legacy_blob"]
     module = style_module(job)
-    blob = {**project(job, kind, module=module), KIND_KEY: kind}
+    blob = {**project(job, kind, module=module, group=style_group(job)), KIND_KEY: kind}
     if module:
         blob["module"] = module
+    if group := style_group(job):
+        blob["group"] = group
     return blob
 
 
 def style_module(job: Job | None) -> str:
     return getattr(job, MODULE_ATTR, "")
+
+
+def style_group(job: Job | None) -> str:
+    return getattr(job, GROUP_ATTR, "") if job is not None else ""
 
 
 def legacy_identity(name: str) -> str:
@@ -217,6 +228,27 @@ def _decode(data: dict) -> Job:
         setattr(job, MODULE_ATTR, module)
     if kind == "css":
         supplied &= CSS_PRESET_KEYS
+        group = str(data.get("group", "") or "")
+        if group:
+            if group not in VARIABLE_GROUPS:
+                raise ValueError(f"Unknown variable group {group!r}")
+            supplied &= {"css.variables"}
+            allowed = group_keys(group)
+            job.css.variables = {name: value for name, value in job.css.variables.items()
+                                 if name in allowed}
+            if not supplied or not job.css.variables:
+                raise ValueError("The variable group preset contains no settings in its scope.")
+            job.css.extra_css = ""
+            job.css.extra_css_file = ""
+            job.css.module_css = {}
+            job.css.disable_base_css = False
+            job.css.disable_style_css = False
+            job.__dict__["_preset_fields"] = frozenset({"css.variables"})
+            setattr(job, GROUP_ATTR, group)
+            job = capture(job, "css")
+            setattr(job, KIND_ATTR, "css")
+            setattr(job, GROUP_ATTR, group)
+            return job
         if not supplied:
             raise ValueError("The CSS preset contains no settings in its scope.")
         job.__dict__["_preset_fields"] = frozenset(supplied)
@@ -379,7 +411,8 @@ def get_preset(name: str) -> Job:
     return presets[name]
 
 
-def save_preset(name: str, job: Job, kind: str | None = None, *, module: str = "") -> Path:
+def save_preset(name: str, job: Job, kind: str | None = None, *, module: str = "",
+                group: str = "") -> Path:
     """Create or update a user preset (a built-in name gets shadowed)."""
     name = name.strip()
     if not name:
@@ -390,16 +423,24 @@ def save_preset(name: str, job: Job, kind: str | None = None, *, module: str = "
         raise ValueError("Choose imposition or style when saving a preset")
     if module and kind != "format":
         raise ValueError("A style module must be a format preset.")
+    if group and kind != "css":
+        raise ValueError("A variable group preset must be a CSS preset.")
+    if module and group:
+        raise ValueError("Choose either a style module or a variable group.")
     prior = all_presets().get(name)
-    if prior and style_module(prior) != module:
+    if prior and (style_module(prior) != module or style_group(prior) != group):
         raise ValueError("This name belongs to another preset scope.")
     existing = kind_of(job=presets.get(name), name=name)
     if name in presets and existing == "both":
         raise ValueError("Use Save as with a new name to preserve this mixed preset")
     if existing not in (kind, "both"):
         raise ValueError("This name belongs to the other preset group")
-    snapshot = (_decode({**project(job, kind, module=module), KIND_KEY: kind, "module": module})
-                if module else capture(job, kind))
+    if group:
+        snapshot = _decode({**project(job, "css", group=group), KIND_KEY: "css",
+                            "group": group})
+    else:
+        snapshot = (_decode({**project(job, kind, module=module), KIND_KEY: kind, "module": module})
+                    if module else capture(job, kind))
     setattr(snapshot, ID_ATTR, identity(name, presets[name]) if name in presets else uuid4().hex)
     presets[name] = snapshot
     return _write_store(presets)

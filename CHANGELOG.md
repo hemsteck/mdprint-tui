@@ -4,6 +4,17 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Idea 3 — variable-group presets (varsets)**: added `preset_scope.VARIABLE_GROUPS`
+  and `group_keys()` for five groups (Ink & paper, Type, Rhythm, Tables, Code) using
+  the semantic role registry; group presets are CSS presets (`kind="css"`) with a
+  sparse `css.variables` map (`project(job, "css", group=…)`, `save_preset(...,
+  group=…)`, `style_group` metadata in store/export/import). Applying merges per
+  variable, never replaces the whole override map, and preserves explicit job
+  settings and locked keys (`compose` group branch, trace changes with pinned flags).
+  Added **Group presets** controls to the CSS workbench (group scope, saved preset
+  picker, Apply group, Save group…) and group chips in Effective variables (emits
+  `group_preset_requested`). Tests in `tests/test_group_presets.py` plus Qt
+  save/apply/undo in `tests/test_style_dock.py`; one undo restores every changed key.
 - **Idea 2 — Inspector 2.0 (role attributes, role-preferring selector and Inspector dock)**:
   added Qt-free `mdprint/proof_inspection.py` (`data-mdp-role` mapping/annotation,
   PDF element role/details, effective token rows). `block_layout.py` now attaches

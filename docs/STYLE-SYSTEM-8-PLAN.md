@@ -272,6 +272,10 @@ flow_preview/inspect tests updated.
 
 ## Slice 4 — Variable groups with per-group presets (`3`)
 
+**Status:** implemented (see CHANGELOG); core `VARIABLE_GROUPS`/`group_keys` +
+sparse CSS project/save/apply, CSS workbench Group presets row and Effective
+variables group chips.
+
 **Idea.** Saveable partial looks scoped to one variable group ("Tables: airy",
 "Ink: warm paper") that compose with active style/modules/explicit values.
 

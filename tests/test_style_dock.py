@@ -100,6 +100,31 @@ class StyleDockTest(unittest.TestCase):
         self.assertEqual(self.window.job.css.extra_css, "p { color: teal }")
         self.assertEqual(self.window.job.css.variables["--mdp-accent"], "#123456")
 
+    def test_variable_group_preset_saves_applies_and_undoes(self):
+        from PySide6.QtWidgets import QInputDialog
+        panel = self.window.style_dock.css
+        self.window.job.content.cell_pad_mm = 2.5
+        tables_index = panel.group_scope.findData("tables")
+        self.assertGreaterEqual(tables_index, 0)
+        panel.group_scope.setCurrentIndex(tables_index)
+        with patch.object(QInputDialog, "getText", return_value=("Tables: airy", True)):
+            panel._save_group_preset()
+        self.assertIn("Tables: airy", presets.all_presets("css"))
+        self.assertNotIn("Tables: airy", presets.all_presets("format"))
+        self.assertEqual(presets.style_group(presets.get_preset("Tables: airy")), "tables")
+        index = panel.group_combo.findData("Tables: airy")
+        self.assertGreaterEqual(index, 0)
+        panel.group_combo.setCurrentIndex(index)
+        self.window.job.content.cell_pad_mm = 0.6
+        panel.apply_selected_group_preset()
+        self.app.processEvents()
+        self.assertEqual(self.window.job.css.variables.get("--mdp-cell-pad"), "2.5mm")
+        self.assertTrue(any(name in self.window.job.css.variables
+                            for name in ("--mdp-cell-pad", "--mdp-table-size")))
+        self.assertTrue(self.window.settings.undo())
+        self.app.processEvents()
+        self.assertNotIn("--mdp-cell-pad", self.window.job.css.variables)
+
     def test_font_size_slider_updates_job_and_spin(self):
         quick = self.window.style_dock.quick
         control = quick.sliders["content.body_size_pt"]

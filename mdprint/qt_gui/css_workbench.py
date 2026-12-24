@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import cssbuild, geometry, presets, units
+from .. import cssbuild, geometry, preset_scope, presets, units
 from ..styles import get_style
 from .css_inspection import (
     inspect_variables,
@@ -134,6 +134,27 @@ class CssWorkbenchPanel(QWidget):
         preset_row.addWidget(self.apply_preset_button)
         preset_row.addWidget(self.save_preset_button)
         outer.addLayout(preset_row)
+        group_row = QHBoxLayout()
+        group_row.setContentsMargins(6, 0, 6, 0)
+        group_row.addWidget(QLabel("Group presets"))
+        self.group_scope = QComboBox()
+        self.group_scope.setAccessibleName("Variable group scope")
+        for key, (label, _semantic) in preset_scope.VARIABLE_GROUPS.items():
+            self.group_scope.addItem(label, key)
+        group_row.addWidget(self.group_scope)
+        self.group_combo = QComboBox()
+        self.group_combo.setAccessibleName("Variable group preset")
+        self.group_combo.addItem("Select a group preset", "")
+        group_row.addWidget(self.group_combo, 1)
+        self.apply_group_button = QPushButton("Apply group")
+        self.apply_group_button.setAccessibleName("Apply variable group preset")
+        self.apply_group_button.clicked.connect(self.apply_selected_group_preset)
+        self.save_group_button = QPushButton("Save group…")
+        self.save_group_button.setAccessibleName("Save current variable group as preset")
+        self.save_group_button.clicked.connect(self._save_group_preset)
+        group_row.addWidget(self.apply_group_button)
+        group_row.addWidget(self.save_group_button)
+        outer.addLayout(group_row)
         outer.addWidget(self.inner)
         self.refresh_presets()
 
@@ -143,10 +164,70 @@ class CssWorkbenchPanel(QWidget):
         self.preset_combo.clear()
         self.preset_combo.addItem("Select a CSS preset", "")
         for name in sorted(presets.all_presets("css")):
+            if presets.style_group(presets.all_presets("css")[name]):
+                continue
             self.preset_combo.addItem(name, name)
         index = self.preset_combo.findData(current)
         self.preset_combo.setCurrentIndex(index if index >= 0 else 0)
         self.preset_combo.blockSignals(False)
+        self.refresh_group_presets()
+
+    def refresh_group_presets(self):
+        if not hasattr(self, "group_combo"):
+            return
+        current = self.group_combo.currentData()
+        self.group_combo.blockSignals(True)
+        self.group_combo.clear()
+        self.group_combo.addItem("Select a group preset", "")
+        for name in sorted(presets.all_presets("css")):
+            preset = presets.all_presets("css")[name]
+            group = presets.style_group(preset)
+            if group:
+                label = preset_scope.group_label(group)
+                self.group_combo.addItem(f"{name} · {label}", name)
+        index = self.group_combo.findData(current)
+        self.group_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.group_combo.blockSignals(False)
+
+    def apply_selected_group_preset(self):
+        name = self.group_combo.currentData()
+        if not name:
+            self.message.emit("Choose a variable group preset first.")
+            return
+        self.preset_requested.emit(str(name))
+
+    def _save_group_preset(self):
+        if self.job is None:
+            return
+        scope = self.group_scope.currentData()
+        if not scope:
+            self.message.emit("Choose a variable group to save.")
+            return
+        name, ok = QInputDialog.getText(
+            self, "Save group preset", f"{preset_scope.group_label(scope)} preset name")
+        name = str(name or "").strip()
+        if not ok or not name:
+            return
+        try:
+            existing = presets.all_presets().get(name)
+            if existing is not None and not (presets.kind_of(job=existing, name=name) == "css"
+                                             and presets.style_group(existing) == scope):
+                raise ValueError("This name belongs to another preset scope.")
+            if name in presets.user_presets():
+                yes = QMessageBox.StandardButton.Yes
+                if QMessageBox.question(self, "Replace group preset?",
+                                        f"Save over “{name}”?") != yes:
+                    return
+            presets.save_preset(name, self.job, "css", group=scope)
+        except (ValueError, KeyError, OSError) as error:
+            QMessageBox.warning(self, "Could not save group preset", str(error))
+            return
+        self.refresh_presets()
+        index = self.group_combo.findData(name)
+        if index >= 0:
+            self.group_combo.setCurrentIndex(index)
+        self.preset_saved.emit(name)
+        self.message.emit(f"Saved group preset · {name}")
 
     def apply_selected_preset(self):
         name = self.preset_combo.currentData()

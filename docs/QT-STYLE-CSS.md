@@ -18,4 +18,6 @@ The **Diagnostics** tab in the CSS workspace runs the [style doctor](CSS-DOCTOR.
 
 **Inspect element** opens the right-hand Inspector dock with Element, Tokens in effect and Rules cards. Renderer blocks carry `data-mdp-role`, so the selector prefers role + block key, then block key, then the positional fallback. Token overrides commit through the saved-setting history (undoable); **Copy selector**, **Edit sizing** and **Explain CSS** are available from the dock.
 
+**Variable group presets (varsets)** save and apply one group at a time — Ink & paper, Type, Rhythm, Tables or Code — through the CSS preset scope. The CSS workbench shows a **Group presets** row (scope, saved group picker, Apply group, Save group…) and Effective variables has group chips. Apply merges only the group's variables, keeps explicit/pinned values, and one undo restores every changed key.
+
 The [Vivliostyle tests](../tests/test_vivliostyle.py) verify column rules, caption placement, code size, heading keeps, and combined-source layout. Follow remaining preview, sizing, and renderer work in the [roadmap](../ROADMAP.md) and the active [style-system 7-idea plan](STYLE-SYSTEM-8-PLAN.md).
