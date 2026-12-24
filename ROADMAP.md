@@ -8,6 +8,14 @@ Active combined programme (goal + ordered plan): [docs/HERMES-GOAL-STYLE-SYSTEM-
 
 ## Current baseline
 
+Style-system subsystem (2026-12-24): role registry and Role views, style doctor
+(`mdprint css doctor` + Diagnostics tab), Inspector 2.0 dock, sparse variable-group
+presets, data-driven block patterns with schema v3, external-CSS source map/watcher,
+and the cached specimen gallery (CLI `mdprint gallery --specimen --json` + Style Gallery
+Specimens tab) are implemented and covered by tests. Core `pipeline.py`, `mdpasses.py`,
+`impose.py` and `pdfops.py` are split into packages behind stable facades; the Qt
+workbench has `JobDocument`/controller/TaskService rails and `window.py` is 455 lines.
+
 | State | What is available |
 |---|---|
 | Integrated workbench | Qt uses stylesheet renderers. Vivliostyle provides measured wide-table spans, compact and prose-below layouts, adjacent-page table floats, and Markdown span annotations. Auto, Chromium, and WeasyPrint remain available. Qt has grouped Style and CSS controls, an embedded variables inspector, inline editing, a rendered style gallery, font search, a live 1:1 reading pane, GitHub import (repository link or search, README or all Markdown files with local images), AI style presets from a plain-language description, offline Mermaid SVG rendering, and local PDF page embeds with page/range selectors. The code and proof tools use the stylesheet rendering path. |

@@ -23,6 +23,31 @@ python -m mdprint doctor                  # environment check
 `pages`, format preset `a4-4column`, style catalogue default). `--mode`, a preset or the mode picker changes that;
 every default lives in a preset you can edit (see *Presets*).
 
+## Style workbench (current)
+
+The seven style ideas are implemented and documented in
+[`docs/STYLE-SYSTEM-8-PLAN.md`](docs/STYLE-SYSTEM-8-PLAN.md):
+
+- **Roles/groups** over all 138 variable-owning tokens (`mdprint/style_registry/`), grouped
+  `:root` emission and Source/Group/Role views in the CSS workspace.
+- **Style doctor**: Qt-free `mdprint/cssdoctor/` with stable codes, dry-run proof-digest
+  fixes, CLI `mdprint css doctor [--json]` and a Diagnostics tab.
+- **Inspector 2.0**: `data-mdp-role` selectors, Element/Tokens/Rules dock and undoable
+  overrides via `JobDocument`.
+- **Varsets**: five sparse variable-group scopes (Ink & paper, Type, Rhythm, Tables, Code)
+  applied per-key through one undo.
+- **Block patterns**: data-driven `mdprint/styles/patterns/` (tinted callout, ruled pull
+  quote, stat strip), job schema **v3** with migration/backup, and a Patterns panel.
+- **External CSS**: source-mapped diagnostics (`mdprint/css_sourcemap.py`) and a live
+  debounced watcher with stale-result rejection.
+- **Specimen gallery**: `mdprint/styles/specimen.md`, per-group cache keys, CLI
+  `mdprint gallery --specimen --json`, and a Specimens tab in the Style Gallery.
+
+Core pipeline packages `pipeline/`, `mdpasses/`, `impose/` and `pdfops/` are split behind
+stable facades; Qt workbench controllers (`AppController`, `StyleController`,
+`PreviewController`, `InspectorController`), `TaskService` and notification centre live
+under `mdprint/qt_gui/`.
+
 ## Getting started
 
 Use Python 3.10 or later. On Windows, double-click `mdprint.cmd` to install the

@@ -13,7 +13,14 @@ The design target is dense, legible Markdown on as few physical sheets as practi
 | Proof and style | Show the full CSS cascade, including overridden rules. Save scoped CSS variables and rules in modules with a proof preview. Prioritize faster style comparisons. |
 | Content and sharing | Render Mermaid offline first. Package the recipe, style modules, Markdown, and local assets together. |
 
-Use the [combined layout sample](examples/dense-print-sample.md) and [GitHub and Obsidian sample](examples/github-obsidian-markdown.md) for early end-to-end trials. Add targeted synthetic fixtures for cases they cannot isolate. Record the first milestone at fixed stock, margins, and minimum type size so a density improvement is measurable.
+See the [combined layout sample](examples/dense-print-sample.md) and [GitHub and Obsidian sample](examples/github-obsidian-markdown.md) for early end-to-end trials. Add targeted synthetic fixtures for cases they cannot isolate. Record the first milestone at fixed stock, margins, and minimum type size so a density improvement is measurable.
+
+Style-system delivery note (2026-12-24): the catalog's style/proof CSS gaps — full
+variable roles/groups, style diagnostics with one-click fixes, proof inspector cards,
+group-scoped variable presets, toggleable block patterns, live external CSS with source
+mapped errors, and a specimen gallery — are available in the current build; see
+`docs/STYLE-SYSTEM-8-PLAN.md` and `CHANGELOG.md` for surfaces, tests and remaining
+optional Sweep B refactors.
 
 ## 1. Dense layout and tables
 
