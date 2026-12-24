@@ -4,6 +4,17 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **M01 Job API, structured validation and schema migrations**: `Job` now has
+  `clone()`, `diff()`/`apply_patch()` (pure `JobDiff`/`Change` records in
+  `mdprint/job_ops.py`, with two-way sparse merge and three-way merge with
+  `other`/`self`/`raise` conflict policies), `validate_findings()` returning
+  structured `ValidationIssue(code, severity, message, key, hint)` results shared by
+  the existing `validate()` warnings, and persisted `schema_version` with a
+  versioned migration chain (`mdprint/job_migrations.py`, v0→v1→v2 legacy mode
+  aliases), per-job migration report and one-time `.vN.bak` backup on `Job.load`.
+  Job JSON round-trips remain lossless; presets exclude the version stamp. Tests
+  cover clone independence, diff/patch inverse round-trips, conflict policies,
+  validation codes/hints and migration/backup behaviour.
 - **Roadmap + M01 priority backlog**: added `docs/PRIORITY-BACKLOG.md` with the ranked
   roadmap/M01 queue (acceptance checks, owning modules, test plan), recorded the goal-2
   baseline (`ruff` clean, `mdprint audit` clean, **1,208 tests OK / 14 skipped**), and

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .paper import paper as get_paper
+from .job_migrations import JOB_SCHEMA_VERSION, backup_path, migrate_job_data
 
 MODES = ("pages", "nup", "labels", "booklet", "zine", "pocketfold")
 #: modes of older jobs/presets that were merged into another mode on load.  The
@@ -377,10 +377,50 @@ class Job:
     #: Runtime-only origin map ("explicit"/"preset") for settings; excluded from job JSON so
     #: existing files/presets stay byte-compatible.  Absence means the spec/style default.
     field_provenance: dict[str, str] = field(default_factory=dict, repr=False, compare=False)
+    #: Persisted JSON schema version; older documents are upgraded by job_migrations.
+    schema_version: int = JOB_SCHEMA_VERSION
 
     # ---------------------------------------------------------------- helpers
     def effective_style_id(self) -> str:
         return self.css.style_id or self.style_id
+
+    @property
+    def migration_report(self) -> dict:
+        """Report of the schema migration applied when this job was loaded."""
+        report = self.__dict__.get("_migration_report")
+        if report:
+            return dict(report)
+        return {"from": int(self.schema_version), "to": int(self.schema_version), "changes": []}
+
+    @property
+    def migration_backup(self) -> str:
+        """Path of the one-time ``.vN.bak`` copy written by ``Job.load`` after a migration."""
+        return str(self.__dict__.get("_migration_backup", ""))
+
+    def clone(self) -> "Job":
+        """Independent deep copy of this job (including runtime provenance)."""
+        from .job_ops import clone_job
+        return clone_job(self)
+
+    def diff(self, other: "Job"):
+        """Structured recursive difference from this job to *other*."""
+        from .job_ops import diff_jobs
+        return diff_jobs(self, other)
+
+    def merge(self, other: "Job", base: "Job | None" = None, *, prefer: str = "other") -> "Job":
+        """Merge *other* over a clone of this job; see ``job_ops.merge_jobs``."""
+        from .job_ops import merge_jobs
+        return merge_jobs(self, other, base=base, prefer=prefer)
+
+    def apply_patch(self, patch, *, inplace: bool = False, validate: bool = True) -> "Job":
+        """Apply a ``JobDiff``/change list/path→value mapping and return the job."""
+        from .job_ops import apply_job_patch
+        return apply_job_patch(self, patch, inplace=inplace, validate=validate)
+
+    def validate_findings(self):
+        """Structured validation issues (``code``/``severity``/``key``/``hint``/``message``)."""
+        from .validation import validation_issues
+        return validation_issues(self)
 
     def set_mode(self, mode: str) -> "Job":
         mode = mode.strip().lower()
@@ -401,6 +441,7 @@ class Job:
         # a mode that was merged away (e.g. pocketmod → zine) is migrated on load, so
         # jobs and presets written before the change keep working
         requested = str(data.get("mode", "") or "").strip().lower()
+        data, migration_report = migrate_job_data(data)
         if requested in MODE_ALIASES:
             data["mode"] = MODE_ALIASES[requested]
         job = cls._from_dict_unmigrated(data)
@@ -418,6 +459,8 @@ class Job:
                 job.__dict__["_migrated_orientation"] = True
         from .token_migrations import migrate_job
         migrate_job(job)
+        if migration_report.get("changes"):
+            job.__dict__["_migration_report"] = migration_report
         return job
 
     @classmethod
@@ -446,91 +489,24 @@ class Job:
 
     @classmethod
     def load(cls, path: str | Path) -> "Job":
-        return cls.from_json(Path(path).read_text(encoding="utf-8"))
+        p = Path(path)
+        text = p.read_text(encoding="utf-8")
+        job = cls.from_json(text)
+        report = job.migration_report
+        if report.get("from", report.get("to", 0)) != report.get("to"):
+            backup = backup_path(p, report["from"])
+            if not backup.exists():
+                backup.write_text(text, encoding="utf-8")
+            job.__dict__["_migration_backup"] = str(backup)
+        return job
 
     def validate(self) -> list[str]:
         """Return human-readable warnings; raise only on impossible geometry."""
-        warn: list[str] = []
-        if any(not -10 <= float(offset) <= 10
-               for offset in (self.calibration_x_mm, self.calibration_y_mm)):
-            raise ValueError("Printer calibration offsets must be between −10 and 10 mm")
-        if self.mode not in MODES:
-            raise ValueError(f"mode must be one of {MODES}")
-        get_paper(self.sheet.paper)
-        c = self.content
-        if not isinstance(self.block_layouts, dict) or not all(isinstance(key, str) for key in self.block_layouts):
-            raise ValueError("Block layouts must be keyed by block ID.")
-        if self.block_layouts:
-            from .block_layout import check_options
-            for options in self.block_layouts.values():
-                check_options(options)
-            if self.renderer != "vivliostyle":
-                warn.append("Block layouts require Vivliostyle. These choices are inactive with this renderer.")
-        from .typography import module_rules, typography_rules
-        typography_rules(c)
-        if not isinstance(self.css.module_css, dict):
-            raise ValueError("Expected CSS declarations by module scope.")
-        for scope, text in self.css.module_css.items():
-            module_rules(scope, text)
-        if c.code_block_pt is not None and not 1 <= c.code_block_pt <= 72:
-            raise ValueError("Code block type size must be between 1 and 72 pt")
-        if c.wide_table_flow not in ("compact", "prose-below"):
-            raise ValueError("Wide-table flow must be compact or prose-below")
-        if c.columns < 0 or c.columns > 12:
-            raise ValueError("columns must be between 0 (style default) and 12")
-        if self.sheet.orientation not in ORIENTATIONS:
-            raise ValueError(f"orientation must be one of {ORIENTATIONS}")
-        if self.sheet.flip not in ("short", "long"):
-            raise ValueError("flip must be 'short' or 'long'")
-        if self.sheet.page_labels not in PAGE_LABELS:
-            raise ValueError(f"page_labels must be one of {PAGE_LABELS}")
-        if self.sheet.crop_marks not in CROP_MARKS:
-            raise ValueError(f"crop_marks must be one of {CROP_MARKS}")
-        if not 0.0 <= float(self.sheet.bleed_mm or 0.0) <= BLEED_MAX_MM:
-            raise ValueError(f"bleed must be between 0 and {BLEED_MAX_MM:g} mm")
-        if not 0.0 <= float(self.sheet.creep_mm or 0.0) <= CREEP_MAX_MM:
-            raise ValueError(f"creep must be between 0 and {CREEP_MAX_MM:g} mm")
-        if c.body_size_pt is not None and not (2.0 <= c.body_size_pt <= 24.0):
-            raise ValueError("body size must be between 2 and 24 pt")
-        if self.sheet.pages_per_sheet is not None and self.sheet.pages_per_sheet < 1:
-            raise ValueError("pages_per_sheet must be >= 1")
-        if self.mode == "booklet" and self.sheet.pages_per_sheet is not None:
-            # a leaf spans two page cells, so the grid needs an even column count and at
-            # least two leaves.  Caught here with a readable message: the layout solver
-            # cannot produce a grid for one page per side and used to fail with a TypeError.
-            least = 4 if self.sheet.duplex else 2
-            if self.sheet.pages_per_sheet < least:
-                raise ValueError(
-                    f"a booklet needs at least {least} pages per sheet "
-                    f"(pages_per_sheet={self.sheet.pages_per_sheet}); with duplex "
-                    f"{self.sheet.duplex!r} that is {least // 2} leaf/leaves per printed side")
-        if self.sheet.pages_per_sheet and self.sheet.pages_per_sheet > 32:
-            warn.append("pages per sheet > 32: text will be very small")
-        if c.headings_scale <= 0 or c.code_scale <= 0 or c.table_scale <= 0:
-            raise ValueError("content scale factors must be > 0")
-        if c.body_size_pt is None and max(c.headings_scale, c.code_scale) > 2.5:
-            warn.append("large scale factors with default body size")
-        if self.sheet.guides == "fold+cut" and self.mode not in ("zine", "booklet"):
-            warn.append("cut guides make sense for folded sheet modes")
-        if self.mode == "zine" and self.sheet.duplex:
-            warn.append(f"{self.mode} prints single-sided; duplex ignored")
-        if float(self.sheet.creep_mm or 0.0) and self.mode != "booklet":
-            warn.append("creep compensation only applies to booklets — a zine is a single "
-                        "sheet, so there are no nested leaves whose depth could accumulate")
-        migrated = self.__dict__.get("_migrated_mode")
-        if migrated:
-            extra = (" the sheet was turned to landscape (the fold needs 4 columns x 2"
-                     " rows)." if self.__dict__.get("_migrated_orientation") else "")
-            warn.append(f"mode '{migrated}' no longer exists – loaded as '{self.mode}' "
-                        f"(the PocketMod is the zine fold: one sheet, one cut, 8 pages)."
-                        f"{extra}")
-        from . import overlay as _overlay  # local import: spec stays cheap to load
-        selected = _overlay.parts(self.sheet.guides_overlay)
-        if selected:
-            warn.append(f"type-area guides are printed into the PDF "
-                        f"({_overlay.level(self.sheet.guides_overlay)}: "
-                        f"{', '.join(selected)}) – for checking, not for the final print")
-        return warn
+        issues = self.validate_findings()
+        for issue in issues:
+            if issue.severity == "error":
+                raise ValueError(issue.message)
+        return [issue.message for issue in issues if issue.severity == "warning"]
 
 
 # --------------------------------------------------------------------------- presets
