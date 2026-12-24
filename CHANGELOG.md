@@ -4,6 +4,14 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Watch/notes verification**: clean-worktree `ruff` clean, `mdprint audit` exit 0; batch 1
+  **714 tests OK** (1 skipped); batch 2 ran 670 tests with 13 skipped and one flaky
+  `test_warmbrowser` failure under concurrent load (`test_stop_releases_the_browser`: 3 != 2;
+  the same module passed standalone earlier). Focused watch/proof-note/history/printlog/
+  inventory/diagnostics/golden tests passed. Portable one-folder (1,019 MB) and one-file
+  (401 MB) rebuilt from the latest slice; minimal-PATH smoke outside the repo passed: GUI
+  alive (124), auto/chromium/weasyprint/vivliostyle exit 0 with PDFs, packaged `watch --help`
+  shows `--settle`, and `printlog --help` shows `--note N TEXT`.
 - **Proof history notes and job reopening (2.8)**: `printlog` now stores per-entry proof notes
   in a sidecar `printlog-notes.json` (`notes`, `set_note`, `record_note`, `read_with_notes`,
   stable `record_key`), attaches notes in `describe`, and CLI `mdprint printlog --note N TEXT`
