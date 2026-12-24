@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Workspace/package verification**: `ruff` clean, `mdprint audit` exit 0; Qt GUI,
+  accessibility and workspace-layout suites **63 OK (1 skipped)**; clean-worktree batch 1
+  **714 OK (1 skipped)**; portable one-folder (1,019 MB) and one-file (401 MB) rebuilt from
+  `b510fe3`; minimal-PATH smoke (`D:/mdprint-smoke8`) GUI alive (124), auto/chromium/
+  weasyprint/vivliostyle exit 0 with PDFs, version 1.33.0, `printlog --note N TEXT` and
+  `watch --settle` present in the packaged CLI.
 - **Named workspace layouts (7.6)**: Qt **View → Save workspace layout…** captures window
   geometry, panel splitter sizes/state and the active proof tab under a named layout;
   **Manage workspace layouts…** lists, restores, saves and deletes layouts. Core
