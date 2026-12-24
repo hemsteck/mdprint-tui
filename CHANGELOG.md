@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Modularisation Sweep A (impose)**: split `mdprint/impose.py` (770 lines) into
+  the `mdprint/impose/` package — `common.py`, `models.py`, `planning.py`,
+  `rendering.py`, `verification.py` — with `__init__.py` re-exporting Plan,
+  SheetPlan and the planning/rendering/verification API; added
+  `tests/test_impose_split.py` facade/import smoke tests. No behaviour change.
 - **Modularisation Sweep A (mdpasses)**: split `mdprint/mdpasses.py` (811 lines)
   into the `mdprint/mdpasses/` package — `common.py`, `blocks.py`, `tables.py`,
   `quotes.py` — with `__init__.py` re-exporting the pass API and shared vocabulary;
