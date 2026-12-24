@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import cssbuild, fields, geometry, presets
+from .. import cssbuild, fields, geometry, presets, provenance
 from ..preset_scope import compose
 from ..setting_info import explain, renderer_note
 from ..spec import MODES, Job
@@ -60,6 +60,15 @@ MODE_SETTINGS = {
 }
 MODE_LAYOUTS = {"pages": "a4-1sheet", "booklet": "a7-booklet-a4", "nup": "nup-4-handout",
                 "zine": "zine-a4", "pocketfold": "pocketfold-a4"}
+#: Output fields a mode switch keeps when the user set them explicitly.  The mode
+#: preset still owns the structural layout fields (orientation, pages per sheet,
+#: duplex, flip, guides), but must not silently discard the chosen stock and sheet
+#: finishing.
+MODE_PRESERVED = (
+    "sheet.paper", "sheet.gap_mm", "sheet.sheet_margin_mm", "sheet.trim_width_mm",
+    "sheet.trim_height_mm", "sheet.fit", "sheet.paper_thickness_mm", "sheet.bleed_mm",
+    "sheet.crop_marks", "sheet.marks", "sheet.watermark",
+)
 MODE = fields.Field("mode", "Layout mode", "enum", MODES, "How pages are placed on sheets.")
 
 
@@ -372,10 +381,25 @@ class SettingsPanel(QWidget):
     def _edit(self, key, raw):
         row = self.rows[key]
         if key == "mode" and raw in MODE_LAYOUTS and not self.errors:
-            applied = presets.apply_to_job(self.job, presets.get_preset(MODE_LAYOUTS[raw]), "output",
+            previous = self.job
+            preset_name = MODE_LAYOUTS[raw]
+            applied = presets.apply_to_job(previous, presets.get_preset(preset_name), "output",
                                            locks=self.locks - {"mode"})
-            self.applied["output"] = MODE_LAYOUTS[raw]
+            kept = []
+            for kept_key in MODE_PRESERVED:
+                if provenance.source(previous, kept_key) != provenance.EXPLICIT:
+                    continue
+                if fields.get_value(previous, kept_key) == fields.get_value(applied, kept_key):
+                    continue
+                fields.set_value(applied, kept_key, fields.get_value(previous, kept_key))
+                provenance.mark(applied, kept_key, provenance.EXPLICIT)
+                kept.append(kept_key)
+            self.applied["output"] = preset_name
             self.bind_job(applied)
+            note = f"Layout mode {raw}: applied {preset_name}"
+            if kept:
+                note += f" (kept {', '.join(kept)})"
+            self.title.emit(note)
             self.job_changed.emit()
             return
         try:

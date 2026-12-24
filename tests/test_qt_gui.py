@@ -1385,6 +1385,17 @@ class TestQtWorkbench(unittest.TestCase):
             window.delete_preset()
         self.assertNotIn("my-look-2", presets.all_presets())
 
+    def test_mode_change_keeps_explicit_sheet_stock(self):
+        window = self.window
+        messages = []
+        window.settings.title.connect(messages.append)
+        window.settings._edit("sheet.paper", "A5")
+        window.settings._edit("mode", "booklet")
+        self.assertEqual(window.job.mode, "booklet")
+        self.assertEqual(window.job.sheet.paper, "A5")
+        self.assertIn("a7-booklet-a4", messages[-1])
+        self.assertIn("kept sheet.paper", messages[-1])
+
     def test_style_sidebar_tabs_variables_panel_live_type_and_preset_lists(self):
         from mdprint import presets
         from mdprint.qt_gui.css_workspace import CssWorkspace
