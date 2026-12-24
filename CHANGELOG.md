@@ -4,6 +4,14 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Proof history notes and job reopening (2.8)**: `printlog` now stores per-entry proof notes
+  in a sidecar `printlog-notes.json` (`notes`, `set_note`, `record_note`, `read_with_notes`,
+  stable `record_key`), attaches notes in `describe`, and CLI `mdprint printlog --note N TEXT`
+  adds/clears them (repeatable; JSON reports `notes_path` and `note`). Qt **Build & print
+  history** gains a Note column, **Add / edit note…** and **Open job JSON** buttons; linked
+  missing job files are reported. Tests in `tests/test_proof_notes.py` cover sidecar
+  round-trip/clearing, malformed sidecar tolerance, CLI human/JSON/error paths and the Qt
+  note/job workflow.
 - **Dependency-aware `mdprint watch` (5.5)**: new Qt-free `mdprint/watch.py` discovers
   Markdown chapters, referenced local assets/HTML refs/Obsidian embeds, recursively followed
   local CSS `@import` targets, style/font/vault folders and the loaded job file; missing
