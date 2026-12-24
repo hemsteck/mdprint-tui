@@ -54,7 +54,7 @@ excluded when PySide6 is absent, and PyInstaller must collect any new hidden mod
 | `setting_info.py` (107) | Human labels/explanations for settings shown by CLI and Qt. Derive from the registry rather than duplicating metadata. |
 | `colour.py` (182) | Colour parsing/formatting and WCAG luminance/contrast; single route for hex/rgb()/hsl()/named colours used by the M11 editors and inline validation. |
 | `fields.py` / `fields_access.py` | Field metadata, validation and shared value accessors; keep virtual keys working and track explicit-vs-default provenance here or in the registry layer. |
-| `settings_schema.py` / `settings_io.py` / `job_templates.py` | M01 configuration layer: generated job JSON Schema (`mdprint schema --json`), registry hash/metadata, constraint packs, TOML/YAML/INI settings import/export, and inheritable job templates/variants with merge and three-way diff. Documented in `docs/SETTINGS-IO.md`. |
+| `settings_schema.py` / `settings_io.py` / `job_templates.py` / `cli_templates.py` | M01 configuration layer: generated job JSON Schema (`mdprint schema --json`), registry hash/metadata, constraint packs, TOML/YAML/INI settings import/export, inheritable job templates/variants with merge and three-way diff, and the `mdprint templates …` CLI. Documented in `docs/SETTINGS-IO.md`. |
 | `settings_access.py` / `job_ops.py` / `job_migrations.py` | M01 document APIs: typed `Settings` accessor and structured setting validation; `Job` clone/diff/merge/apply_patch (`JobDiff`, `Change`, `MergeConflict`) and versioned JSON schema migrations with report/backup. `validation.py` owns structured `ValidationIssue` codes used by `Job.validate()`. |
 
 **Known M04 seams:** `cssbuild` currently combines generation with default
@@ -68,7 +68,10 @@ registry. The style engine is already Qt-free (guard covers it).
 | `editor_session.py` | Shared M11 `EditorSession`: saved baseline/current snapshots, dirty state, atomic undo/redo transactions and deterministic `format_saved_tooltip`; bound to Quick style, CSS workbench and Modules by `StyleWorkbench`. Undo/redo restore requests route back through `StyleDockMixin` to the job. |
 | `style_dock.py` (179) | `StyleWorkbench` tab host; `StyleDockMixin` wires fields/CSS/modules/AI. Signals: `field_changed(str,str)`, `inline_changed(str)`, `module_job(object,object)`, `ai_job(object)`, `preset_saved(str)`, `open_workspace`, `edit_module(str)`, `message(str)`, `restore_requested(str,object)`. |
 | `quick_style.py` (399) | `ColorControl`, `SliderControl`, `QuickStylePanel` (seven colour swatches, size/line-height/scale controls). Signals: `changed(str,str)`, `message(str)`, `field_changed(str,str)`. Target: model/view/controller split and shared `EditorSession`. |
-| `css_workbench.py` (368) | `CssWorkbenchPanel`: variable table + override editor + inline CSS shortcut. Signals: `field_changed(str,str)`, `inline_changed(str)`, `open_workspace`, `message(str)`. |
+| `preview.py` | `PdfPane` (single PDF viewer with page/zoom/search/sidebar), `PreviewPane` (QTabWidget-compatible facade with one shared toolbar for navigation/zoom/find/actions and active-pane tracking), `ProofPair`, `SheetMap`/`SheetDiagram`. |
+| `settings.py` | Settings sidebar: accordion tabs from `settings_widgets.py`, preset pickers/bars, inline validation, pins, per-field provenance tooltips, and undo/redo history (`undo`/`redo`/`history_changed`). |
+| `css_workbench.py` | Bottom CSS workbench: variables table/editor, inline CSS shortcut, CSS preset picker (apply/save) routed through `StyleDockMixin`. |
+| `job_templates.py` | Named templates with inheritable variants, merge/three-way diff; see `cli_templates.py`. |
 | `css_workspace.py` (452, 611) | `CssWorkspace` dialog composed from reusable components (`css_components.py`): sizing/modules/assembled CSS tabs and comparison. Signal: `compare_requested(object)`. |
 | `css_components.py` (338, new) | Reusable M11 components usable in dock and dialog: `VariableGrid`, `InlineHighlighter`, `InlineCssEditor`, `ModuleCssEditor`, `EffectiveVariablesView`. |
 | `css_editor.py` (128) | `Numbers`, `CodeEditor`, `EditorTools` — numeric/CSS editing helpers. |

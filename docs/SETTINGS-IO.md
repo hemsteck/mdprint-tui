@@ -75,6 +75,19 @@ report = template.three_way_diff("left", "right")               # paths + confli
 `resolve()` follows `based_on` chains and rejects cycles; `remove_variant()` refuses
 to orphan dependants; `save_template` writes atomically.
 
+CLI (`mdprint/cli_templates.py`):
+
+```bash
+mdprint templates save report --job current.job.json
+mdprint templates save report --variant compact --based-on "" --job compact.job.json
+mdprint templates list --json
+mdprint templates show report --variant compact --json
+mdprint templates apply report --variant compact -o next.job.json
+mdprint templates diff report --base "" --left compact --right wide
+mdprint templates merge report --base "" --left compact --right wide --new-name merged
+mdprint templates delete report
+```
+
 ## Provenance timeline
 
 `mdprint.provenance.timeline(job, key)` combines saved `setting_sources` history with
