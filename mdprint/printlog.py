@@ -28,8 +28,9 @@ from pathlib import Path
 
 from .keys import stable_digest
 
-__all__ = ["LOG_ENV", "log_path", "settings_digest", "record_build", "record_print",
-           "record_pdf", "open_record", "describe", "read"]
+__all__ = ["LOG_ENV", "log_path", "notes_path", "record_key", "notes", "set_note",
+           "record_note", "read_with_notes", "settings_digest", "record_build",
+           "record_print", "record_pdf", "open_record", "describe", "read"]
 
 #: environment override for the log file (tests point this at a scratch folder)
 LOG_ENV = "MDPRINT_PRINTLOG"
@@ -149,15 +150,76 @@ def record_print(report: dict, job=None, *, path: str | Path | None = None) -> P
     return _append(record, path)
 
 
+
+def notes_path(path: str | Path | None = None) -> Path:
+    """Sidecar JSON file holding proof notes keyed by history-record identity."""
+    target = Path(path) if path else log_path()
+    return target.with_name(target.stem + "-notes.json")
+
+
+def record_key(record: dict) -> str:
+    """Stable identity for a history entry (timestamp + kind + identifying fields)."""
+    record = record or {}
+    return stable_digest(
+        str(record.get("kind", "")), str(record.get("timestamp", "")),
+        str(record.get("input", "") or record.get("pdf", "")),
+        str(record.get("digest", "")), str(record.get("printer", "")),
+        str(record.get("tool", "")))
+
+
+def notes(path: str | Path | None = None) -> dict[str, str]:
+    """Read saved proof notes; a missing or damaged sidecar reads as empty."""
+    target = notes_path(path)
+    if not target.is_file():
+        return {}
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    return {str(key): str(value) for key, value in data.items() if isinstance(value, str)} \
+        if isinstance(data, dict) else {}
+
+
+def set_note(record: dict, text: str, path: str | Path | None = None) -> Path:
+    """Attach or clear a note for one history record; returns the sidecar path."""
+    target = notes_path(path)
+    stored = notes(path)
+    key = record_key(record)
+    text = str(text or "").strip()
+    if text:
+        stored[key] = text
+    else:
+        stored.pop(key, None)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(stored, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
+                      encoding="utf-8")
+    return target
+
+
+def record_note(record: dict, path: str | Path | None = None) -> str:
+    return notes(path).get(record_key(record), "")
+
+
+def read_with_notes(path: str | Path | None = None, *, tail: int = 0) -> list[dict]:
+    """Read history entries with their saved ``note`` attached when present."""
+    stored = notes(path)
+    result = []
+    for record in read(path, tail=tail):
+        note = stored.get(record_key(record))
+        result.append({**record, "note": note} if note else record)
+    return result
+
+
 def describe(record: dict) -> str:
     """One line for `mdprint printlog`: a build's shape, or a print's destination."""
     kind = str(record.get("kind", "?"))
     stamp = str(record.get("timestamp", ""))
     if kind == "build":
-        return (f"{stamp}  build  {record.get('input', '?')}  "
+        text = (f"{stamp}  build  {record.get('input', '?')}  "
                 f"{record.get('mode', '')}/{record.get('style', '')}  "
                 f"{record.get('logical_pages', 0)}p \u2192 {record.get('sheets', 0)}s  "
                 f"engine {record.get('engine', '?')}  #{record.get('digest', '')}")
+        return text + (f"  — note: {record['note']}" if record.get("note") else "")
     if kind == "print":
         return (f"{stamp}  print  {record.get('pdf', '?')}  \u2192  "
                 f"{record.get('printer', '?')}  "

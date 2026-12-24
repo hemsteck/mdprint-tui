@@ -691,9 +691,21 @@ def cmd_printlog(args) -> int:
     path = printlog.log_path()
     tail = int(getattr(args, "tail", 20) or 0)
     records = printlog.read(tail=tail)
+    for pair in (getattr(args, "note", None) or []):
+        index = int(pair[0])
+        if not 1 <= index <= len(records):
+            print(f"History entry {index} is out of range (1-{len(records)}).", file=sys.stderr)
+            return 2
+        try:
+            printlog.set_note(records[index - 1], str(pair[1] or ""))
+        except OSError as error:
+            print(f"Could not save note: {error}", file=sys.stderr)
+            return 2
+        print(f"Note {'saved' if str(pair[1] or '').strip() else 'cleared'} for history entry {index}.")
+    records = printlog.read_with_notes(tail=tail)
     if args.json:
-        print(json.dumps({"path": str(path), "records": records},
-                         indent=2, ensure_ascii=False))
+        print(json.dumps({"path": str(path), "notes_path": str(printlog.notes_path()),
+                          "records": records}, indent=2, ensure_ascii=False))
         return 0
     print(f"Print log: {path}")
     if not records:

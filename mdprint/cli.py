@@ -344,6 +344,9 @@ def build_parser() -> argparse.ArgumentParser:
                             help="open the proof PDF of displayed history entry N (1-based)")
     p_printlog.add_argument("--latest", action="store_true",
                             help="open the proof PDF of the newest history entry")
+    p_printlog.add_argument("--note", nargs=2, action="append", metavar=("N", "TEXT"),
+                            help="attach a note to history entry N (empty TEXT clears it); "
+                                 "repeatable")
     p_printlog.set_defaults(func=cmd_printlog)
 
     p_watch = sub.add_parser("watch", help="rebuild whenever inputs or dependencies change "
