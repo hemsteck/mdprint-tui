@@ -120,6 +120,24 @@ class JobServer:
                           if result.stats.get(key)},
             }
 
+    def preflight(self, profile_name: str = "office") -> tuple[int, dict]:
+        """Evaluate the last build's finished PDF against a named preflight policy."""
+        from . import preflight as preflight_module
+        try:
+            chosen = preflight_module.profile(profile_name)
+        except KeyError as error:
+            return 400, {"ok": False, "error": str(error)}
+        with self.lock:
+            result = self.current_result()
+            if result is None:
+                return 404, {"ok": False, "error": "nothing built yet — GET /build first"}
+            report = result.proof_report
+            if report is None:
+                return 404, {"ok": False, "error": "the build has no preflight report"}
+            verdict = preflight_module.evaluate(report, chosen)
+            payload = {"ok": verdict.ok, "profile": verdict.as_dict()}
+            return (200 if verdict.ok else 409), payload
+
     def pdf_bytes(self) -> bytes | None:
         with self.lock:
             result = self.current_result()
@@ -180,6 +198,7 @@ def _text_page(server: JobServer) -> str:
     for note in plan["warnings"][:3]:
         lines.append(f"warning    {note}")
     lines += ["", "GET /plan.json   the same as JSON",
+              "GET /preflight?profile=print-shop   check the last build's PDF",
               "GET /build       build now, then report",
               "GET /pdf         the PDF of the last build",
               "GET /print       send that PDF to a printer (add ?dry=1 to preview)",
@@ -237,6 +256,11 @@ class _Handler(BaseHTTPRequestHandler):
         if route == "/build":
             self._json(self.jobs.build())
             return
+        if route == "/preflight":
+            profile_name = str(query.get("profile", ["office"])[-1] or "office")
+            status, payload = self.jobs.preflight(profile_name)
+            self._json(payload, status)
+            return
         if route == "/pdf":
             data = self.jobs.pdf_bytes()
             if data is None:
@@ -252,7 +276,7 @@ class _Handler(BaseHTTPRequestHandler):
         if route in ("/", "/text"):
             self._text(_text_page(self.jobs))
             return
-        self._text("not found — try /, /plan.json, /set, /build, /pdf, /print", 404)
+        self._text("not found — try /, /plan.json, /set, /build, /preflight, /pdf, /print", 404)
 
 
 def make_server(job, *, host: str = "127.0.0.1", port: int = 8765, pages: int = 0,

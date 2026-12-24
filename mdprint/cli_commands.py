@@ -637,16 +637,25 @@ def cmd_preflight(args) -> int:
     """
     from . import preflight
     report = preflight.read(args.pdf)
+    profile_name = getattr(args, "profile", "office") or "office"
+    verdict = preflight.evaluate(report, profile_name)
     if args.json:
-        print(json.dumps(report.as_dict(), indent=2, ensure_ascii=False))
-    elif not report.error:
+        data = report.as_dict()
+        data["profile"] = verdict.as_dict()
+        data["ok"] = verdict.ok
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+    elif report.error:
+        pass
+    elif verdict.profile.name == "office":
         print(preflight.report_text(report), end="")
+    else:
+        print(preflight.profile_text(verdict), end="")
     if report.error:
         print(f"cannot read {args.pdf}: {report.error}", file=sys.stderr)
         return 2
-    if report.defects:
+    if verdict.blocked:
         return 1
-    if getattr(args, "fail_on_warning", False) and report.warnings:
+    if getattr(args, "fail_on_warning", False) and verdict.warnings:
         return 1
     return 0
 

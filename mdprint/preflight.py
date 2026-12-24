@@ -34,6 +34,13 @@ __all__ = [
     "IMAGE_DPI_FAIL",
     "IMAGE_DPI_WARN",
     "BUILD_WARNING_MAX",
+    "PROFILES",
+    "Profile",
+    "ProfileFinding",
+    "ProfileResult",
+    "profile",
+    "evaluate",
+    "profile_text",
     "STANDARD_14",
     "READ_ERRORS",
     "Stack",
@@ -84,6 +91,193 @@ READ_ERRORS = (fitz.FileDataError, fitz.EmptyFileError, RuntimeError, ValueError
 
 _SUBSET = re.compile(r"^[A-Z]{6}\+")          # the tag a subset font program carries
 _ALNUM = re.compile(r"[^0-9a-z]+")
+
+
+# --------------------------------------------------------------------------- profiles
+@dataclass(frozen=True)
+class Profile:
+    """A named print-preflight policy: which findings block and which only warn."""
+
+    name: str
+    label: str
+    description: str
+    font_policy: str = "block"            # non-embedded, non-standard font
+    standard_font_policy: str = "warn"    # PDF base-14 faces (never embedded)
+    image_warn_policy: str = "warn"       # image below warn_dpi
+    image_floor_policy: str = "block"     # image below fail_dpi
+    warn_dpi: float = IMAGE_DPI_WARN
+    fail_dpi: float = IMAGE_DPI_FAIL
+
+
+PROFILES: dict[str, Profile] = {
+    "office": Profile(
+        "office", "Office / in-house",
+        "Default print preflight: non-embedded fonts and images below 100 dpi block; "
+        "PDF base-14 faces and images below 200 dpi warn."),
+    "proof": Profile(
+        "proof", "Proof only",
+        "Review copy: every finding is a warning; nothing blocks except an unreadable PDF.",
+        font_policy="warn", standard_font_policy="allow",
+        image_warn_policy="warn", image_floor_policy="warn"),
+    "print-shop": Profile(
+        "print-shop", "Print shop",
+        "Press handoff: every non-embedded font (including base-14) blocks; images "
+        "below 200 dpi block and below 300 dpi warn.",
+        font_policy="block", standard_font_policy="block",
+        image_warn_policy="warn", image_floor_policy="block",
+        warn_dpi=300.0, fail_dpi=200.0),
+    "large-format": Profile(
+        "large-format", "Large format / banner",
+        "Wide-format output: fonts block when missing; images below 72 dpi block and "
+        "below 150 dpi warn.",
+        standard_font_policy="warn", warn_dpi=150.0, fail_dpi=72.0),
+}
+
+
+def profile(name: str | None = "office") -> Profile:
+    """Resolve a profile name (aliases: default/standard, press/shop, banner)."""
+    key = (name or "office").strip().lower()
+    aliases = {"default": "office", "standard": "office", "press": "print-shop",
+               "shop": "print-shop", "banner": "large-format", "":"office"}
+    key = aliases.get(key, key)
+    if key not in PROFILES:
+        raise KeyError(f"Unknown preflight profile {name!r}: {', '.join(sorted(PROFILES))}")
+    return PROFILES[key]
+
+
+@dataclass(frozen=True)
+class ProfileFinding:
+    """One finding after a profile policy has been applied."""
+
+    code: str
+    severity: str               # "block" or "warn"
+    message: str
+    face: str = ""
+    page: int | None = None
+    key: str = ""
+    hint: str = ""
+
+    def as_dict(self) -> dict:
+        return {"code": self.code, "severity": self.severity,
+                "message": self.message, "face": self.face,
+                "page": self.page, "key": self.key, "hint": self.hint}
+
+
+@dataclass
+class ProfileResult:
+    """The outcome of evaluating a preflight report against a named profile."""
+
+    profile: Profile
+    path: str
+    pages: int = 0
+    findings: list[ProfileFinding] = field(default_factory=list)
+    error: str = ""
+
+    @property
+    def blocked(self) -> list[ProfileFinding]:
+        return [f for f in self.findings if f.severity == "block"]
+
+    @property
+    def warnings(self) -> list[ProfileFinding]:
+        return [f for f in self.findings if f.severity == "warn"]
+
+    @property
+    def ok(self) -> bool:
+        return not self.error and not self.blocked
+
+    def as_dict(self) -> dict:
+        return {
+            "profile": self.profile.name, "label": self.profile.label,
+            "description": self.profile.description,
+            "path": self.path, "pages": self.pages, "error": self.error,
+            "ok": self.ok,
+            "blocked": len(self.blocked), "warnings": len(self.warnings),
+            "findings": [finding.as_dict() for finding in self.findings],
+            "policy": {
+                "font": self.profile.font_policy,
+                "standard_14": self.profile.standard_font_policy,
+                "image_below_warn": self.profile.image_warn_policy,
+                "image_below_floor": self.profile.image_floor_policy,
+                "warn_dpi": self.profile.warn_dpi,
+                "fail_dpi": self.profile.fail_dpi,
+            },
+            "rules": {
+                "font.not-embedded": self.profile.font_policy,
+                "font.standard-14": self.profile.standard_font_policy,
+                "image.low-dpi": self.profile.image_warn_policy,
+                "image.below-floor": self.profile.image_floor_policy,
+            },
+        }
+
+
+def _finding(code: str, policy: str, message: str, **extra) -> ProfileFinding | None:
+    if policy == "allow":
+        return None
+    severity = "block" if policy == "block" else "warn"
+    return ProfileFinding(code=code, severity=severity, message=message, **extra)
+
+
+def evaluate(report: "Report", profile_name: str | None = "office") -> ProfileResult:
+    """Apply a named policy to a finished-PDF report (stable rule codes)."""
+    chosen = profile_name if isinstance(profile_name, Profile) else profile(profile_name)
+    result = ProfileResult(profile=chosen, path=report.path, pages=report.pages,
+                           error=report.error)
+    if report.error:
+        result.findings.append(ProfileFinding(
+            "pdf.unreadable", "block", f"cannot be checked: {report.error}",
+            hint="Check that the file is a readable PDF before printing."))
+        return result
+    for face in report.faces:
+        if face.embedded:
+            continue
+        if face.standard:
+            found = _finding(
+                "font.standard-14", chosen.standard_font_policy, font_line(face),
+                face=face.name, page=(face.pages[0] if face.pages else None),
+                key="content.body_font",
+                hint="PDF base-14 faces are not embedded; some print shops reject them.")
+        else:
+            found = _finding(
+                "font.not-embedded", chosen.font_policy, font_line(face),
+                face=face.name, page=(face.pages[0] if face.pages else None),
+                key="content.body_font",
+                hint="Embed the font or choose an installed family before printing.")
+        if found is not None:
+            result.findings.append(found)
+    for placement in report.placements:
+        if placement.dpi >= chosen.warn_dpi:
+            continue
+        if placement.dpi < chosen.fail_dpi:
+            code, policy = "image.below-floor", chosen.image_floor_policy
+        else:
+            code, policy = "image.low-dpi", chosen.image_warn_policy
+        found = _finding(
+            code, policy,
+            image_line(placement, warn=chosen.warn_dpi, fail=chosen.fail_dpi),
+            page=placement.page, key="content.image_scale",
+            hint=f"Use a larger image or scale it down to at least {chosen.warn_dpi:.0f} dpi.")
+        if found is not None:
+            result.findings.append(found)
+    return result
+
+
+def profile_text(result: ProfileResult) -> str:
+    """Human-readable profile report for the CLI."""
+    name = Path(result.path).name
+    lines = [f"mdprint preflight — {name} · profile: {result.profile.label} ({result.profile.name})"]
+    if result.error:
+        lines.append(f"cannot be checked: {result.error}")
+        return "\n".join(lines) + "\n"
+    lines.append(f"  {_count(result.pages, 'page')} · {len(result.blocked)} blocking · "
+                 f"{len(result.warnings)} warning(s)")
+    if result.findings:
+        lines.append("")
+        for finding in result.findings:
+            lines.append(f"  {finding.severity:<5} {finding.code:<18} {finding.message}")
+    else:
+        lines.append("no findings for this profile")
+    lines.append(f"Result: {'BLOCKED' if result.blocked else 'OK'}")
+    return "\n".join(lines) + "\n"
 
 #: CSS variable → the name a person uses for that stack
 ROLES = (("--mdp-body-font", "body text"),
@@ -467,13 +661,14 @@ def _number(value: float) -> str:
     return f"{value:.1f}".rstrip("0").rstrip(".")
 
 
-def image_line(placement: Placement) -> str:
+def image_line(placement: Placement, *, warn: float = IMAGE_DPI_WARN,
+               fail: float = IMAGE_DPI_FAIL) -> str:
     """One line about an image placed below the resolution line."""
     line = f"page {placement.page} — {placement.width_px}\u00d7{placement.height_px} px drawn " \
            f"at {placement.w_mm:.1f}\u00d7{placement.h_mm:.1f} mm = {_number(placement.dpi)} dpi"
-    if placement.dpi < IMAGE_DPI_FAIL:
-        return line + f" (below {IMAGE_DPI_FAIL:.0f} dpi)"
-    return line + f" (below {IMAGE_DPI_WARN:.0f} dpi)"
+    if placement.dpi < fail:
+        return line + f" (below {fail:.0f} dpi)"
+    return line + f" (below {warn:.0f} dpi)"
 
 
 def report_text(report: Report) -> str:
@@ -507,7 +702,8 @@ def report_text(report: Report) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_warnings(report: Report, *, limit: int = BUILD_WARNING_MAX) -> list[str]:
+def build_warnings(report: Report, *, limit: int = BUILD_WARNING_MAX,
+                   profile_name: str | None = "office") -> list[str]:
     """The findings as build warnings — [] for a clean PDF, so a clean build is unchanged.
 
     Defects come first, so the cap drops notes rather than the reason a print shop would
@@ -516,6 +712,11 @@ def build_warnings(report: Report, *, limit: int = BUILD_WARNING_MAX) -> list[st
     if report.error:
         return [f"preflight: the finished PDF could not be checked ({report.error}) — "
                 f"font embedding and image resolution are unverified"]
+    if profile_name and profile(profile_name).name != "office":
+        result = evaluate(report, profile_name)
+        lines = [f"preflight [{result.profile.name}]: {item.message}"
+                 for item in list(result.blocked) + list(result.warnings)][:limit]
+        return lines
     findings: list[Face | Placement] = list(report.defects) + list(report.warnings)
     if not findings:
         return []

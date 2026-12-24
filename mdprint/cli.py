@@ -387,6 +387,9 @@ def build_parser() -> argparse.ArgumentParser:
                                             "sharp enough (exit 1 on a hard defect)")
     p_pre.add_argument("pdf", help="the finished PDF (the file you would send to the printer)")
     p_pre.add_argument("--json", action="store_true", help="machine-readable output")
+    p_pre.add_argument("--profile", choices=("office", "proof", "print-shop", "large-format"),
+                       default="office",
+                       help="named preflight policy (default: office)")
     p_pre.add_argument("--fail-on-warning", action="store_true",
                        help="exit code 1 on warnings too (a soft image, a PDF standard face)")
     p_pre.set_defaults(func=cmd_preflight)

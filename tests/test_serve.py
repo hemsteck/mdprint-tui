@@ -130,6 +130,16 @@ class ServeTest(unittest.TestCase):
         self.assertGreaterEqual(report["sheets"], 1)
         self.assertTrue(report["engine"], "the report says which engine rendered it")
 
+    def test_preflight_profile_endpoint(self):
+        report = self.json("/build")
+        self.assertTrue(report["ok"], report)
+        payload = self.json("/preflight?profile=proof")
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["profile"]["profile"], "proof")
+        status, body = self.get("/preflight?profile=missing", want_status=400)
+        self.assertEqual(status, 400)
+        self.assertIn("Unknown preflight profile", body.decode("utf-8"))
+
     def test_the_pdf_comes_back(self):
         status, body = self.get("/pdf")
         self.assertEqual(status, 200)

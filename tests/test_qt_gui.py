@@ -694,6 +694,27 @@ class TestQtWorkbench(unittest.TestCase):
         self.assertEqual(window.map.face.count(), 0)
         self.assertIn("Typography draft", window.doc_label.text())
 
+    def test_preflight_profile_selector_rerenders_findings(self):
+        from mdprint.preflight import Face, Report
+
+        window = self.window
+        report = Report(str(self.root / "profile.pdf"), pages=1,
+                        faces=[Face("Helvetica", "Type1", False, (1,))])
+        result = pipeline.BuildResult(str(self.source), "pages", "", "", str(self.root / "profile.pdf"),
+                                      logical_pages=1, proof_report=report)
+        window.preflight.show_findings(window.job, result=result)
+        self.assertEqual(window.preflight.items.count(), 1)
+        proof_index = window.preflight.profile.findData("proof")
+        window.preflight.profile.setCurrentIndex(proof_index)
+        self.app.processEvents()
+        self.assertEqual(window.preflight.items.count(), 0)
+        self.assertIn("Proof only", window.preflight.status.text())
+        shop_index = window.preflight.profile.findData("print-shop")
+        window.preflight.profile.setCurrentIndex(shop_index)
+        self.app.processEvents()
+        self.assertEqual(window.preflight.items.count(), 1)
+        self.assertIn("Print shop", window.preflight.status.text())
+
     def test_preflight_stock_finding_jumps_to_the_affected_face(self):
         from mdprint.preflight import Report
 

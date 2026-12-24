@@ -347,6 +347,70 @@ class ReportTextTest(unittest.TestCase):
         self.assertFalse(data["ok"])
 
 
+class PreflightProfileTest(unittest.TestCase):
+    def sample_report(self):
+        return Report(
+            path="x.pdf", pages=2,
+            faces=[Face("Helvetica", "Type1", False, (1,)),
+                   Face("Verdana", "Type0", False, (2,)),
+                   Face("Arial", "Type0", True, (1,))],
+            placements=[_placement(page=1, value=50.0),
+                        _placement(page=2, value=250.0),
+                        _placement(page=2, value=350.0)])
+
+    def test_office_profile_matches_default_findings(self):
+        verdict = preflight.evaluate(self.sample_report(), "office")
+        codes = [item.code for item in verdict.findings]
+        self.assertEqual(codes, ["font.standard-14", "font.not-embedded",
+                                 "image.below-floor"])
+        severities = {item.code: item.severity for item in verdict.findings}
+        self.assertEqual(severities["font.standard-14"], "warn")
+        self.assertEqual(severities["font.not-embedded"], "block")
+        self.assertEqual(severities["image.below-floor"], "block")
+        self.assertFalse(verdict.ok)
+        data = verdict.as_dict()
+        self.assertEqual(data["profile"], "office")
+        self.assertEqual(data["rules"]["image.below-floor"], "block")
+        self.assertEqual(len(data["findings"]), 3)
+
+    def test_proof_profile_downgrades_everything_to_warnings(self):
+        verdict = preflight.evaluate(self.sample_report(), "proof")
+        self.assertTrue(verdict.ok)
+        self.assertEqual(verdict.blocked, [])
+        self.assertEqual(len(verdict.warnings), 2)
+        self.assertIn("Proof only", preflight.profile_text(verdict))
+
+    def test_print_shop_profile_blocks_base14_and_soft_images(self):
+        verdict = preflight.evaluate(self.sample_report(), "print-shop")
+        codes = {(item.code, item.severity) for item in verdict.findings}
+        self.assertIn(("font.standard-14", "block"), codes)
+        self.assertIn(("font.not-embedded", "block"), codes)
+        by_code = {item.code: item for item in verdict.findings}
+        self.assertEqual(by_code["image.low-dpi"].severity, "warn")
+        self.assertIn("below 300 dpi", by_code["image.low-dpi"].message)
+        self.assertEqual(by_code["image.below-floor"].severity, "block")
+        self.assertFalse(verdict.ok)
+
+    def test_large_format_profile_thresholds_and_aliases(self):
+        report = Report(path="x.pdf", pages=1,
+                        placements=[_placement(value=100.0), _placement(page=2, value=50.0)])
+        verdict = preflight.evaluate(report, preflight.profile("banner"))
+        codes = [(item.code, item.severity) for item in verdict.findings]
+        self.assertIn(("image.low-dpi", "warn"), codes)
+        self.assertIn(("image.below-floor", "block"), codes)
+        self.assertIs(preflight.profile("default"), preflight.PROFILES["office"])
+        self.assertIs(preflight.profile("press"), preflight.PROFILES["print-shop"])
+        with self.assertRaises(KeyError):
+            preflight.profile("missing-profile")
+
+    def test_unreadable_pdf_blocks_every_profile(self):
+        report = Report(path="broken.pdf", error="not a PDF")
+        verdict = preflight.evaluate(report, "proof")
+        self.assertFalse(verdict.ok)
+        self.assertEqual(verdict.findings[0].code, "pdf.unreadable")
+        self.assertEqual(verdict.findings[0].severity, "block")
+
+
 class BuildWarningsTest(unittest.TestCase):
     def test_a_clean_pdf_adds_no_warning(self):
         report = Report(path="x.pdf", pages=1,
@@ -464,6 +528,28 @@ class PreflightCliTest(unittest.TestCase):
         self.assertEqual((finding["width_px"], finding["height_px"]), (50, 50))
         self.assertLess(finding["dpi"], IMAGE_DPI_FAIL)
         self.assertAlmostEqual(finding["drawn_mm"][0], 120.0, delta=1.0)
+
+    def test_preflight_profile_switches_cli_policy(self):
+        from mdprint.cli import main
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+            code = main(["preflight", str(self.pdf), "--profile", "proof"])
+        self.assertEqual(code, 0, buffer.getvalue())
+        self.assertIn("profile:", buffer.getvalue())
+        self.assertIn("Proof only", buffer.getvalue())
+        self.assertIn("Result: OK", buffer.getvalue())
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+            code = main(["preflight", str(self.pdf), "--profile", "print-shop", "--json"])
+        self.assertEqual(code, 1)
+        data = json.loads(buffer.getvalue())
+        self.assertEqual(data["profile"]["profile"], "print-shop")
+        self.assertFalse(data["profile"]["ok"])
+        self.assertEqual(data["profile"]["blocked"], 2)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+            code = main(["preflight", str(self.pdf), "--profile", "office", "--fail-on-warning"])
+        self.assertEqual(code, 1)
 
     def test_an_unreadable_file_exits_two(self):
         from mdprint.cli import main
