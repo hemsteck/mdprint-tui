@@ -346,7 +346,7 @@ def build_parser() -> argparse.ArgumentParser:
                             help="open the proof PDF of the newest history entry")
     p_printlog.set_defaults(func=cmd_printlog)
 
-    p_watch = sub.add_parser("watch", help="rebuild whenever an input file changes "
+    p_watch = sub.add_parser("watch", help="rebuild whenever inputs or dependencies change "
                                            "(edit loop; Ctrl+C to stop)")
     _add_build_options(p_watch)
     p_watch.add_argument("--interval", default="1.0",
@@ -354,6 +354,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_watch.add_argument("--iterations", default="0",
                          help="stop after this many builds (0 = run until Ctrl+C; useful "
                               "for scripts and tests)")
+    p_watch.add_argument("--settle", default="0.2",
+                         help="wait this many seconds after a change to coalesce editor saves "
+                              "(default 0.2; 0 = rebuild immediately)")
     p_watch.set_defaults(func=cmd_watch)
 
     p_plan = sub.add_parser("plan", help="show the imposition plan (without rendering)")

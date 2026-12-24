@@ -27,6 +27,17 @@ def dependencies(job, style_folder=None):
     except (OSError, KeyError, ValueError):
         # A broken catalog stays in the revision so the draft can report the error.
         files.extend(sorted(folder.glob("*.css")))
+    try:
+        from . import watch
+        for entry in watch.local_assets(job):
+            files.append(entry.path)
+        if job.css.extra_css_file:
+            files.extend(entry.path for entry in
+                         watch.css_import_dependencies(Path(job.css.extra_css_file)))
+    except (OSError, ValueError):
+        pass
+    if getattr(job.content, "vault_dir", ""):
+        files.append(job.content.vault_dir)
     return tuple(file_stamp(path) for path in dict.fromkeys(Path(path).expanduser() for path in files))
 
 

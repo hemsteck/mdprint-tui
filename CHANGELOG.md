@@ -4,6 +4,16 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Dependency-aware `mdprint watch` (5.5)**: new Qt-free `mdprint/watch.py` discovers
+  Markdown chapters, referenced local assets/HTML refs/Obsidian embeds, recursively followed
+  local CSS `@import` targets, style/font/vault folders and the loaded job file; missing
+  dependencies stay in the snapshot so newly appearing files trigger a rebuild. Generated
+  output under `--out`, bundles and saved-job outputs are ignored. The loop coalesces editor
+  saves (`--settle`, default 0.2 s) and logs the exact trigger labels (`--- build N — time —
+  doc.md (input) changed ---`). Qt proof freshness (`desktop_state.dependencies`) now includes
+  local Markdown assets, recursive local CSS imports and the vault folder. Tests in
+  `tests/test_watch_dependencies.py` cover assets/embeds/links, missing-file appearance,
+  recursive CSS imports, output ignoring, change explanations and the CLI rebuild loop.
 - **GitHub filter verification**: ruff clean, audit exit 0, full offscreen suite
   **1,372 tests OK** (14 skipped; 705 + 667 batches); portable one-folder/one-file rebuilt
   and smoke-tested under minimal PATH (GUI alive, auto/chromium/weasyprint/vivliostyle

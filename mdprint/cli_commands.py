@@ -19,7 +19,6 @@ from .cli_integrations import cmd_github as cmd_github
 from .cli_support import (
     _explain_value,
     _health_line,
-    _input_state,
     _preset_near_miss,
     _print_diff_report,
     _setting_value_text,
@@ -170,14 +169,19 @@ def cmd_build(args) -> int:
 
 
 def cmd_watch(args) -> int:
-    """Rebuild whenever an input file changes — the edit loop.
+    """Rebuild whenever an input or dependency changes — the edit loop.
 
-    A bounded run (`--iterations N`) returns the status of the **last attempt**: 0 when the
-    final build succeeded, non-zero when it failed (an exception, a `SystemExit`, or a build
-    that returned non-zero).  An unbounded run keeps watching after a failed build and returns
-    0 on Ctrl+C.  The errors of earlier attempts never decide the exit code.
+    Watches Markdown chapters, local referenced assets/embeds, CSS files and recursive
+    local ``@import`` targets, style/font/vault folders and the loaded job file, including
+    missing files that later appear.  Generated output in ``--out`` is ignored.  A settle
+    window coalesces rapid editor saves.  A bounded run (`--iterations N`) returns the
+    status of the **last attempt**: 0 when the final build succeeded, non-zero when it
+    failed (an exception, a `SystemExit`, or a build that returned non-zero).  An unbounded
+    run keeps watching after a failed build and returns 0 on Ctrl+C.
     """
     import time
+
+    from . import watch as watchlib
 
     job = job_from_args(args)
     if not job.inputs:
@@ -188,18 +192,39 @@ def cmd_watch(args) -> int:
             print(f"  ! {path} does not exist yet — waiting for it", file=sys.stderr)
     interval = max(0.2, float(args.interval))
     limit = max(0, int(args.iterations or 0))
-    print(f"Watching {len(paths)} file(s) every {interval:g}s"
+    settle = max(0.0, float(getattr(args, "settle", 0.2) or 0))
+    job_path = getattr(args, "job", "") or ""
+    out_dir = getattr(args, "out", "") or getattr(job, "output_dir", "") or ""
+    ignored = [getattr(args, "bundle", "") or "", getattr(args, "save_job", "") or ""]
+
+    def entries():
+        return watchlib.dependencies(
+            job, job_path=job_path or None, style_folder=job.css.style_dir or None,
+            out_dir=out_dir or None, ignore_paths=ignored)
+
+    deps = entries()
+    print(f"Watching {len(deps)} dependenc{'y' if len(deps) == 1 else 'ies'}"
+          f" ({len(paths)} input(s)) every {interval:g}s"
           + (f", stopping after {limit} build(s)" if limit else " — Ctrl+C to stop"))
-    seen: dict[str, tuple[int, int] | None] = {}
+    seen: dict | None = None
     builds = 0
     last_status = 0
     try:
         while True:
-            state = _input_state(paths)
-            if state != seen:
+            state = watchlib.snapshot(deps)
+            changed = seen is None or state != seen
+            if changed and seen is not None and settle:
+                # Coalesce rapid editor saves before the rebuild.
+                time.sleep(settle)
+                deps = entries()
+                state = watchlib.snapshot(deps)
+                changed = state != seen
+            if changed:
+                reasons = watchlib.changes(seen, state, deps)
                 seen = state
                 builds += 1
-                print(f"\n--- build {builds} — {time.strftime('%H:%M:%S')} ---")
+                trigger = f" — {', '.join(reasons)}" if reasons else ""
+                print(f"\n--- build {builds} — {time.strftime('%H:%M:%S')}{trigger} ---")
                 try:
                     result = cmd_build(args)
                     last_status = int(result or 0)
