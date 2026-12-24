@@ -4,6 +4,20 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Redacted shareable diagnostics**: added `mdprint diagnostics [--json] [--job
+  FILE] [--cache] [--redact-terms ...] [--no-redact] [-o FILE]` backed by
+  `mdprint/diagnostics.py` and `mdprint/cli_diagnostics.py`. The report includes
+  mdprint/Python/platform versions, schema/token/registry metadata, renderer
+  availability, optional job summary + structured validation findings and audit
+  failures; home/temp paths, drive/UNC paths (kept as `<path>/<basename>`) and
+  caller-supplied terms are redacted by default. Documented in
+  `docs/DIAGNOSTICS.md`; CLI/report/redaction tests added.
+- **Portable release verification (current source)**: rebuilt one-folder
+  (`dist/mdprint-portable`, 1,018 MB) and one-file (`dist/mdprint.exe`, 401 MB)
+  packages; copied outside the repo to `D:/mdprint-smoke` and smoke-tested under a
+  minimal Windows PATH: version/doctor, builds with `auto`, `chromium`, `weasyprint`
+  and `vivliostyle` (all exit 0, real PDFs), plus an offscreen GUI launch that stayed
+  alive for 15 s without errors.
 - **Templates/variants CLI**: added `mdprint templates` (`list [--json]`, `show NAME
   [--variant]`, `apply NAME [--variant] [--job] [-o]`, `save NAME [--variant]
   [--based-on] [--job]`, `delete`, `merge` with `--base/--left/--right/--new-name
