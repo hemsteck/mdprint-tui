@@ -122,13 +122,64 @@ def measure_prose_height(block, settings, font):
     return gap + size * settings.leading * count
 
 
+def _plain_paragraph(block):
+    """A paragraph with only text children can be split safely for a companion cell."""
+    return (isinstance(block, Element) and block.tag == "p"
+            and all(isinstance(child, str) for child in block.children))
+
+
+def _split_paragraph(block, available, settings, font):
+    """Split a plain paragraph so the head fits ``available`` measured height.
+
+    Returns ``(head, tail)`` with all words preserved in order, or ``None`` when no
+    complete line fits.  The remainder stays in the normal flow, so prose never
+    overruns the columns beside a wide table.
+    """
+    words = block.text().split()
+    if len(words) < 2 or available <= settings.paragraph_gap:
+        return None
+    size = settings.body
+    line = size * settings.leading
+    max_lines = int((available - settings.paragraph_gap) // max(line, 0.1))
+    if max_lines < 1:
+        return None
+    width = max(1, settings.column_width)
+    used = 0
+    for count in range(1, len(words)):
+        trial = " ".join(words[:count])
+        lines = max(1, ceil(font.text_length(trial, fontsize=size) / width))
+        if lines > max_lines:
+            break
+        used = count
+    if not used:
+        return None
+    head_attrs = {key: value for key, value in block.attrs.items()
+                  if key != "data-mdp-block"}
+    head = Element(block.tag, head_attrs, [" ".join(words[:used])])
+    tail = Element(block.tag, dict(block.attrs), [" ".join(words[used:])])
+    return head, tail
+
+
 def adjacent_flow(children, index, slots, height, settings, font):
-    """Reserve consecutive prose groups up to the estimated free column area."""
+    """Reserve consecutive prose groups up to the measured free column area.
+
+    Headings are kept with their lead paragraph.  A plain paragraph that is too
+    tall for the remaining space is split at a measured line boundary: its head
+    fills the companion columns and its tail remains in ``children`` for the
+    full-width flow.
+    """
     contents, used = [], 0
     available = min(height, settings.height - settings.margins[0] - settings.margins[2]) * slots
     while following := adjacent_blocks(children, index + used):
         occupied = sum(measure_prose_height(block, settings, font) for block in following)
         if occupied > available:
+            if len(following) == 1 and _plain_paragraph(following[0]):
+                split = _split_paragraph(following[0], available, settings, font)
+                if split is not None:
+                    head, tail = split
+                    children[index + used] = tail
+                    contents.append(markup(head))
+                    available -= measure_prose_height(head, settings, font)
             break
         fragment = "".join(map(markup, following))
         if len(following) > 1:

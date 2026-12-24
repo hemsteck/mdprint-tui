@@ -4,6 +4,13 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Wide-table companion prose continuity (Q1A/Q2A)**: wide-table companion planning now
+  measures a plain paragraph at a line boundary: the head fills the free columns beside the
+  table/companion band and the remainder stays in the full-width flow, preserving every word
+  once. Headings and their lead paragraphs still move as one group only when both fit; a
+  too-tall group stays together in normal flow. Tests in `tests/test_flow_continuation.py`
+  cover split/reconstruction, heading+lead grouping and a Vivliostyle last-fragment proof
+  (rows retained, companion beside the final fragment, reading order verified).
 - **GitHub preview snippet/word count**: CLI `mdprint github --preview` now fetches lightweight
   blob summaries (byte size, word count, first snippet) for filtered files; `--json` includes
   `previews`. The GitHub dialog shows a read-only selected-file snippet view with word count
