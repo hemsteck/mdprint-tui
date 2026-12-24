@@ -81,7 +81,7 @@ class SpanMarkupTest(unittest.TestCase):
     def test_narrow_tables_stay_inside_their_column(self):
         markup, stats, _geom, _job = self.render(columns=4)
         first = markup[markup.index("<table"):]
-        self.assertTrue(first.startswith("<table>"),
+        self.assertTrue(first.startswith("<table data-mdp-role=\"table\">"),
                         "the 1-column table stays inside its column")
         self.assertEqual(stats["tables"], 5)
 

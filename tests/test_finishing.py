@@ -91,7 +91,7 @@ class CodeFinishingTest(FinishingTestBase):
 
     def test_a_fence_title_becomes_a_caption(self):
         _j, _g, markup, _css = self.build()
-        self.assertIn('figure class="mdp-code-figure"', markup)
+        self.assertIn('<figure data-mdp-role="figure" class="mdp-code-figure"', markup)
         self.assertIn("<figcaption>mixing</figcaption>", markup)
 
     def test_the_caption_can_be_turned_off(self):
@@ -337,7 +337,7 @@ An unknown name.
 
     def test_an_attribute_line_marks_the_block(self):
         _j, _g, markup, _css = self.build_blocks()
-        self.assertIn('<p class="mdp-lead">', markup)
+        self.assertIn('<p data-mdp-role="paragraph" class="mdp-lead">', markup)
 
     def test_an_unknown_name_stays_literal_text(self):
         _j, _g, markup, _css = self.build_blocks()

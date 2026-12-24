@@ -70,7 +70,7 @@ class FootnoteMarkupTest(unittest.TestCase):
 
     def test_definition_lists(self):
         markup, _body, _stats = build_html(SOURCE)
-        self.assertIn("<dl>", markup)
+        self.assertIn("<dl data-mdp-role=\"list\">", markup)
         self.assertIn("<dt>Kohaesion</dt>", markup)
         self.assertIn("<dd>Zusammenhalt durch sprachliche Mittel.</dd>", markup)
 

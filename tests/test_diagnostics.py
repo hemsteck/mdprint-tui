@@ -40,7 +40,7 @@ class DiagnosticsTest(unittest.TestCase):
         decoded = json.loads(encoded)
         self.assertEqual(decoded["diagnostics_version"], 1)
         self.assertEqual(decoded["schema_version"], 3)
-        self.assertEqual(decoded["token_count"], 284)
+        self.assertEqual(decoded["token_count"], 285)
         self.assertEqual(len(decoded["registry_hash"]), 64)
         self.assertIn("renderers", decoded)
         self.assertIn("job", decoded)

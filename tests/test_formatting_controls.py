@@ -62,9 +62,9 @@ class ChapterDividerTest(unittest.TestCase):
     def test_chapter_dividers_put_each_h1_on_its_own_page(self):
         markup = self._build(True)
         self.assertEqual(markup.count('class="mdp-chapter-divider"'), 2)
-        self.assertIn('<h1 id="one" class="mdp-chapter-divider">One</h1><div class="mdp-break">',
+        self.assertIn('<h1 data-mdp-role="heading" id="one" class="mdp-chapter-divider">One</h1><div class="mdp-break">',
                       markup)
-        self.assertIn('<div class="mdp-break"></div><h1 id="two" class="mdp-chapter-divider">',
+        self.assertIn('<div class="mdp-break"></div><h1 data-mdp-role="heading" id="two" class="mdp-chapter-divider">',
                       markup)
         self.assertGreaterEqual(markup.count('class="mdp-break"'), 3)
         self.assertNotIn('class="mdp-chapter-divider"', self._build(False))

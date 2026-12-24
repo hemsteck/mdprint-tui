@@ -389,6 +389,12 @@ layers; Qt offscreen debounce test with QFileSystemWatcher mocked/temp file.
 
 ## Slice 7 — Specimen gallery (`6`)
 
+**Status:** core, CLI and Qt gallery implemented (see CHANGELOG):
+`specimen.py`, `styles/specimen.md`, `qt_gui/specimen_gallery.py` cached active/mini
+cards with TaskService/PreviewController stale rejection, and
+`mdprint gallery --specimen --json`; tests in `tests/test_specimen.py`. Wiring the
+Specimens tab into the style-gallery dialog continues with Sweep B.
+
 **Idea.** Replace style thumbnails with a specimen sheet exercising every element
 family, using current job variables, plus group mini specimens.
 

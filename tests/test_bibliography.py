@@ -26,7 +26,7 @@ class BibliographyTest(unittest.TestCase):
                   "[Again](https://example.com/a) and [Second <<x>>](https://example.org/b?q=1&x=2)\n")
         markup = self.build(source)
         self.assertIn('class="mdp-bibliography"', markup)
-        self.assertIn('<h2 id="references">References</h2>', markup)
+        self.assertIn('<h2 data-mdp-role="heading" id="references">References</h2>', markup)
         self.assertEqual(markup.count("mdp-bibliography-list"), 1)
         self.assertEqual(markup.count("<li>"), 2)
         first = markup.find("https://example.com/a")
