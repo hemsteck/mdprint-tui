@@ -213,6 +213,12 @@ class VariableGrid(QWidget):
         rows = ((table_name, value) for table_name, value in self._entries)
         return read_variables(rows)
 
+    def set_values(self, values) -> None:
+        """Replace the grid rows from a mapping (used after applying a doctor fix)."""
+        self._entries = [(str(key), str(value)) for key, value in dict(values or {}).items()]
+        self._collapsed.clear()
+        self.rebuild()
+
     def remove_selected(self):
         self._collect()
         data = set()

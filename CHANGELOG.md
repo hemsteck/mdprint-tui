@@ -4,6 +4,20 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Idea 7 — CSS style doctor (core, CLI and Qt diagnostics)**: added Qt-free
+  `mdprint/cssdoctor/` (`report.py`, `rules.py`, `fixes.py`) behind the stable
+  `mdprint/css_doctor.py` facade with seven stable finding codes (`var.unknown`,
+  `var.unused`, `declaration.shadowed`, `duplicate.variable`, `contrast.low`,
+  `unit.missing`, `selector.empty`), layer/line/column/group metadata and
+  serialisable `set`/`remove` fix actions. Fixes are dry-run checked against a
+  proof digest before being offered (no-op fixes dropped; original job never
+  mutated). Added `mdprint/cli_style.py` with `mdprint css doctor [--json] [--job]
+  [--style] [--html]` and `docs/CSS-DOCTOR.md`. Added `qt_gui/css_diagnostics.py`
+  (`CssDiagnosticsPanel`) as a CSS workspace **Diagnostics** tab with severity and
+  group filters, read-only findings table, Re-check and Apply fix (updates dialog
+  draft grids; cancel still discards). `VariableGrid.set_values` supports fix
+  application. Tests in `tests/test_css_doctor.py` (fixture per code, fix safety,
+  CLI JSON/human/error, Qt panel and workspace fix) — 16 tests OK.
 - **Idea 1 — semantic role layer and grouped `:root` emission**: added the Qt-free
   `mdprint/style_registry/` package (`groups.py` with eight semantic groups,
   `roles.py` with all 138 variable-owning roles and 148 variable aliases, no key or

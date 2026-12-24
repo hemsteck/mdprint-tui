@@ -42,6 +42,7 @@ from .cli_schema import (
     cmd_settings_export,
     cmd_settings_import,
 )
+from .cli_style import add_css_commands
 from .cli_support import (
     _explain_layer,
     _explain_value,
@@ -602,6 +603,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_schema_commands(sub)
     add_template_commands(sub)
+    add_css_commands(sub)
     add_diagnostics_command(sub)
     add_inventory_command(sub)
 

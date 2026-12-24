@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import cssbuild, geometry
+from .. import css_doctor, cssbuild, geometry
 from ..styles import get_style
 from .css_components import (
     EffectiveVariablesView,
@@ -31,6 +31,7 @@ from .css_components import (
     ModuleCssEditor,
     VariableGrid,
 )
+from .css_diagnostics import CssDiagnosticsPanel
 from .css_editor import PROPERTIES, CodeEditor, EditorTools
 from .css_inspection import (
     CONTENT,
@@ -121,6 +122,10 @@ class CssWorkspace(QDialog):
         self.pin_modules = self.module_editor.pin_modules
         self.module_values = self.module_editor.module_values
         self.tabs.addTab(self.module_editor, "Module CSS")
+
+        self.diagnostics_panel = CssDiagnosticsPanel()
+        self.diagnostics_panel.fix_requested.connect(self._apply_doctor_fix)
+        self.tabs.addTab(self.diagnostics_panel, "Diagnostics")
 
         self.status = QLabel(wordWrap=True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
@@ -365,6 +370,26 @@ class CssWorkspace(QDialog):
         self.save_css.setEnabled(bool(stylesheet))
         selected = self.selected_variable()
         self.variables.populate(infos, selected=selected)
+        try:
+            self.diagnostics_panel.refresh(job, style, geometry_for_job)
+        except (NameError, UnboundLocalError):
+            pass
+
+    def _apply_doctor_fix(self, fix: dict) -> None:
+        """Apply a safe doctor fix to the dialog draft and keep cancel semantics."""
+        try:
+            current = self.draft()
+            updated = css_doctor.apply_fix(current, fix)
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            self.status.setText(f"Could not apply fix · {error}")
+            return
+        if str(fix.get("layer", "")) == "content.variables":
+            self.content.set_values(updated.content.variables)
+        else:
+            self.overrides.set_values(updated.css.variables)
+        self.refresh()
+        label = fix.get("label") or f"{fix.get('action')} {fix.get('key')}"
+        self.status.setText(f"Applied fix · {label}")
 
     def filter_rows(self, text=None):
         self.variables.filter_rows(text)

@@ -199,6 +199,9 @@ variable links unchanged.
 
 ## Slice 2 — Variable doctor (`7`)
 
+**Status:** implemented (see CHANGELOG and `docs/CSS-DOCTOR.md`); core in
+`cssdoctor/` + `css_doctor.py`, CLI `mdprint css doctor`, Qt Diagnostics tab.
+
 **Idea.** A Diagnostics tab answering "what is silently wrong with this style?" with
 stable codes, layer/line locations and safe one-click fixes.
 
