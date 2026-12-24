@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import Shiboken
 
 
 def _name(widget) -> str:
@@ -32,13 +33,23 @@ def accessibility_findings(root) -> list[dict]:
     stack = [root]
     while stack:
         widget = stack.pop()
-        if widget is None or id(widget) in seen or not isinstance(widget, QWidget):
+        if widget is None or not isinstance(widget, QWidget):
             continue
-        seen.add(id(widget))
+        try:
+            pointer = Shiboken.getCppPointer(widget)[0]
+        except Exception:
+            pointer = id(widget)
+        if pointer in seen:
+            continue
+        seen.add(pointer)
         if widget.children():
             stack.extend(widget.children())
         if getattr(widget, "isHidden", lambda: False)() or widget.objectName() in {
                 "qt_spinbox_lineedit", "qt_tableview_cornerbutton"}:
+            continue
+        parent = widget.parent()
+        if ((isinstance(widget, QLineEdit) and isinstance(parent, QComboBox))
+                or (isinstance(widget, QAbstractButton) and isinstance(parent, QLineEdit))):
             continue
         name = _name(widget)
         reason = ""
