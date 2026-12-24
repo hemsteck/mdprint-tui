@@ -128,6 +128,13 @@ class PdfPane(QWidget):
         button.clicked.connect(callback)
         self.bar.addWidget(button)
 
+    def set_bar_visible(self, visible: bool):
+        """Hide the per-pane toolbar when a shared PreviewPane toolbar drives it."""
+        for index in range(self.bar.count()):
+            widget = self.bar.itemAt(index).widget()
+            if widget is not None:
+                widget.setVisible(visible)
+
     def _set_continuous(self, enabled):
         mode = QPdfView.PageMode.MultiPage if enabled else QPdfView.PageMode.SinglePage
         self.view.setPageMode(mode)
@@ -247,6 +254,179 @@ class PdfPane(QWidget):
         count = self.search.rowCount(QModelIndex())
         if count:
             self.open_match((self.view.currentSearchResultIndex() + 1) % count)
+
+
+class PreviewPane(QWidget):
+    """One preview surface: tabs plus a shared navigation/zoom toolbar.
+
+    Existing code adds tabs and selects widgets through the QTabWidget subset
+    (``addTab``/``indexOf``/``tabText``/``currentWidget``/``setCurrentWidget``),
+    so the facade stays source-compatible while the PDF panes share one toolbar
+    instead of each carrying a duplicate set of controls.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.tabs = QTabWidget()
+        self._panes: list[PdfPane] = []
+        self._actions = QHBoxLayout()
+        self._syncing = False
+        bar = QHBoxLayout()
+        bar.setContentsMargins(4, 2, 4, 2)
+        self.previous = QToolButton()
+        self.previous.setText("◀")
+        self.previous.setToolTip("Previous page")
+        self.previous.setAccessibleName("Previous page")
+        self.previous.clicked.connect(lambda: self._step(-1))
+        self.following = QToolButton()
+        self.following.setText("▶")
+        self.following.setToolTip("Next page")
+        self.following.setAccessibleName("Next page")
+        self.following.clicked.connect(lambda: self._step(1))
+        self.page = QSpinBox(minimum=1, maximum=1)
+        self.page.setAccessibleName("Preview page number")
+        self.page.valueChanged.connect(self._page_edited)
+        self.total = QLabel("/ 0")
+        self.zoom = QComboBox()
+        self.zoom.addItems(["Fit page", "Fit width", "100%", "150%", "200%"])
+        self.zoom.setAccessibleName("Preview zoom")
+        self.zoom.currentIndexChanged.connect(self._zoom_changed)
+        self.actual = QToolButton()
+        self.actual.setText("Actual size")
+        self.actual.clicked.connect(lambda: self._active() and self._active().set_actual_size())
+        self.find = QToolButton()
+        self.find.setText("Find")
+        self.find.setAccessibleName("Find in preview")
+        self.find.clicked.connect(self.focus_search)
+        for widget in (self.previous, self.page, self.total,
+                       self.following, self.zoom, self.actual, self.find):
+            bar.addWidget(widget)
+        bar.addLayout(self._actions)
+        bar.addStretch(1)
+        self.title = QLabel("")
+        bar.addWidget(self.title)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        layout.addLayout(bar)
+        layout.addWidget(self.tabs, 1)
+        self.tabs.currentChanged.connect(self._sync_from_active)
+        self._sync_from_active()
+
+    def addTab(self, widget, label):
+        index = self.tabs.addTab(widget, label)
+        if isinstance(widget, PdfPane):
+            widget.set_bar_visible(False)
+            self._register(widget)
+        elif isinstance(widget, ProofPair):
+            self._register(widget.reader)
+            self._register(widget.sheet)
+        return index
+
+    def add_action(self, label, callback):
+        button = QToolButton()
+        button.setText(label)
+        button.clicked.connect(callback)
+        self._actions.addWidget(button)
+
+    def indexOf(self, widget):
+        return self.tabs.indexOf(widget)
+
+    def setCurrentWidget(self, widget):
+        self.tabs.setCurrentWidget(widget)
+
+    def currentWidget(self):
+        return self.tabs.currentWidget()
+
+    def tabText(self, index):
+        return self.tabs.tabText(index)
+
+    def setTabText(self, index, text):
+        self.tabs.setTabText(index, text)
+
+    def isTabVisible(self, index):
+        return self.tabs.isTabVisible(index)
+
+    def setTabVisible(self, index, visible):
+        self.tabs.setTabVisible(index, visible)
+
+    def setTabEnabled(self, index, enabled):
+        self.tabs.setTabEnabled(index, enabled)
+
+    def count(self):
+        return self.tabs.count()
+
+    def widget(self, index):
+        return self.tabs.widget(index)
+
+    def setCurrentIndex(self, index):
+        self.tabs.setCurrentIndex(index)
+
+    def currentIndex(self):
+        return self.tabs.currentIndex()
+
+    def focus_search(self):
+        pane = self._active()
+        if pane is not None:
+            pane.search_entry.setFocus()
+            pane.search_entry.selectAll()
+
+    def _register(self, pane: PdfPane):
+        if pane in self._panes:
+            return
+        self._panes.append(pane)
+        pane.page.valueChanged.connect(lambda _value, p=pane: self._pane_changed(p))
+        pane.nav.currentPageChanged.connect(lambda _page, p=pane: self._pane_changed(p))
+        pane.doc.pageCountChanged.connect(lambda _count, p=pane: self._pane_changed(p))
+        pane.zoom.currentIndexChanged.connect(lambda _index, p=pane: self._pane_changed(p))
+
+    def _active(self) -> PdfPane | None:
+        widget = self.tabs.currentWidget()
+        if isinstance(widget, PdfPane):
+            return widget
+        if isinstance(widget, ProofPair):
+            return widget.reader
+        return None
+
+    def _pane_changed(self, pane: PdfPane):
+        if pane is self._active():
+            self._sync_from_active()
+
+    def _step(self, delta: int):
+        pane = self._active()
+        if pane is not None and pane.doc.pageCount():
+            pane.jump(pane.nav.currentPage() + delta)
+
+    def _page_edited(self, value: int):
+        if self._syncing:
+            return
+        pane = self._active()
+        if pane is not None and pane.doc.pageCount():
+            pane.jump(value - 1)
+
+    def _zoom_changed(self, index: int):
+        if self._syncing:
+            return
+        pane = self._active()
+        if pane is not None and index >= 0:
+            pane.zoom.setCurrentIndex(index)
+
+    def _sync_from_active(self, *_args):
+        pane = self._active()
+        self._syncing = True
+        try:
+            count = pane.doc.pageCount() if pane is not None else 0
+            self.page.setMaximum(max(1, count))
+            self.page.setEnabled(bool(count))
+            self.page.setValue((pane.nav.currentPage() + 1) if count else 1)
+            self.total.setText(f"/ {count}")
+            if pane is not None:
+                self.zoom.setCurrentIndex(pane.zoom.currentIndex())
+            for widget in (self.previous, self.following, self.zoom, self.actual, self.find):
+                widget.setEnabled(bool(count))
+            self.title.setText(self.tabs.tabText(self.tabs.currentIndex()))
+        finally:
+            self._syncing = False
 
 
 class ProofPair(QSplitter):

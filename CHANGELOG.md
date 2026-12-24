@@ -4,7 +4,14 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
-- **Typed colour validation in settings and colour picker**: colour fields now
+- **Unified preview toolbar and PDF lifecycle surface**: added `PreviewPane`
+  (`mdprint/qt_gui/preview.py`), a QTabWidget-compatible facade with a single shared
+  toolbar (previous/next page, page number/total, zoom, Actual size, Find, extra
+  actions, active-tab title). Registered `PdfPane`s drop their duplicate per-pane
+  toolbars; the toolbar follows the active reading/sheet/proof pane and drives page
+  navigation and zoom through the existing `PdfPane` API. Window tabs and tests keep
+  working; new test covers toolbar tracking/navigation/zoom.
+- **Typed colour validation in settings and colour picker**:
   validate via the shared `mdprint.colour` parser in `validation.parse_entry`
   (accepts hex, `rgb()`, `hsl()` and named colours, shows an inline field error with
   an example for invalid text), and the sidebar colour dialog resolves named/hsl/rgb

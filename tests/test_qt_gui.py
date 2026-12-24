@@ -1385,6 +1385,28 @@ class TestQtWorkbench(unittest.TestCase):
             window.delete_preset()
         self.assertNotIn("my-look-2", presets.all_presets())
 
+    def test_shared_preview_toolbar_tracks_active_pane(self):
+        window = self.window
+        self.fake_build()
+        preview = window.preview
+        preview.setCurrentWidget(window.reader)
+        self.app.processEvents()
+        self.assertEqual(preview.total.text(), "/ 4")
+        self.assertEqual(preview.page.value(), 1)
+        preview.page.setValue(3)
+        self.app.processEvents()
+        self.assertEqual(window.reader.nav.currentPage(), 2)
+        preview.following.click()
+        self.app.processEvents()
+        self.assertEqual(window.reader.nav.currentPage(), 3)
+        preview.zoom.setCurrentIndex(3)
+        self.app.processEvents()
+        self.assertEqual(window.reader.zoom.currentIndex(), 3)
+        preview.setCurrentWidget(window.sheet)
+        self.app.processEvents()
+        self.assertEqual(preview.total.text(), "/ 2")
+        self.assertEqual(preview.title.text(), "Sheet PDF")
+
     def test_mode_change_keeps_explicit_sheet_stock(self):
         window = self.window
         messages = []

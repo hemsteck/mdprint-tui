@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QSplitter,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -31,7 +30,7 @@ from ..desktop_state import revision, stamps_current
 from . import calibration
 from .file_tools import FileActionsMixin
 from .preflight_panel import PreflightPanel
-from .preview import PdfPane, ProofPair, SheetMap
+from .preview import PdfPane, PreviewPane, ProofPair, SheetMap
 from .print_dialog import PrintConfirmation
 from .proof_work import EXCLUSIVE_WORK, ProofWorkMixin
 from .settings import SettingsPanel
@@ -113,12 +112,12 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         self.reader = PdfPane()
         self.live = PdfPane()
         self.live.set_actual_size()
-        self.reader.add_action("Find on sheet", self._find_on_sheet)
         self.map = SheetMap()
         self.map.reader_requested.connect(self._open_reader)
         self.map.sheet_requested.connect(self._open_sheet)
         self.map.assembly_requested.connect(self._show_assembly)
-        self.preview = QTabWidget()
+        self.preview = PreviewPane()
+        self.preview.add_action("Find on sheet", self._find_on_sheet)
         self.preflight = PreflightPanel(self._open_finding, self.settings.focus_field, self._open_table_finding)
         for widget, title in ((self.sheet, "Sheet PDF"), (self.reader, "Reading PDF"),
                               (self.map, "Sheet map"), (self.preflight, "Preflight")):
