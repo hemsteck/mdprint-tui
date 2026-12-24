@@ -2,6 +2,14 @@
 
 Status: active plan (updated 2026-12-24; Idea 8 "parametric style axes" removed by user). Goal: `docs/HERMES-GOAL-STYLE-SYSTEM-8.md`.
 Implementation order: **1 → 7 → 2 → 3 → 4 → 5 → 6**.
+Progress: all seven style ideas implemented, foundation rails (`JobDocument`, controllers,
+`TaskService`, notifications) landed, Sweep A complete (`pdfops`, `mdpasses`, `impose`,
+`pipeline` split into facades) and Sweep B started (`InspectorController`,
+`window.py` 455 lines via `window_chrome.py`). Latest verification: `ruff` clean,
+`mdprint audit` exit 0, full offscreen suite **1,358 tests OK (14 skipped)**, portable
+one-folder/one-file rebuilt and smoke-tested under minimal PATH (GUI alive;
+auto/chromium/weasyprint/vivliostyle all exit 0). Remaining Sweep B: full proof/preview
+controller delegation, presets package split and remaining editor splits.
 Combined tracks: system rewrite from `docs/HERMES-GOAL-RESTRUCTURE-M04-M10-M11.md`
 (JobDocument/AppController, controllers, TaskService, notifications, registry) and
 modularisation from `docs/HERMES-GOAL-ROADMAP-M01.md` (split monoliths behind facades,
