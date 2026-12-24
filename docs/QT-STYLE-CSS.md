@@ -14,4 +14,4 @@ Style presets own type, page margins, content columns, colours, running heads, n
 
 The stylesheet combines base and style rules, generated print and settings rules, and user CSS. The workspace lists top-level `:root` declarations with their `!important` priority and can list rules matched against a selected draft HTML element. Conditional rules and the final renderer cascade may affect the PDF. Compare the draft or use the printed font and geometry in **View → Inspect element** to check the result.
 
-The [Vivliostyle tests](../tests/test_vivliostyle.py) verify column rules, caption placement, code size, heading keeps, and combined-source layout. Follow remaining preview, sizing, and renderer work in the [roadmap](../ROADMAP.md).
+The [Vivliostyle tests](../tests/test_vivliostyle.py) verify column rules, caption placement, code size, heading keeps, and combined-source layout. Follow remaining preview, sizing, and renderer work in the [roadmap](../ROADMAP.md) and the active [style-system 8-idea plan](STYLE-SYSTEM-8-PLAN.md).

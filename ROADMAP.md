@@ -4,6 +4,8 @@ Print Markdown packets in as few physical sheets as practical while preserving l
 
 See the [missing features catalog](MISSING-FEATURES.md) for user priorities, researched alternatives, and acceptance checks.
 
+Active style-system programme (goal + ordered plan): [docs/HERMES-GOAL-STYLE-SYSTEM-8.md](docs/HERMES-GOAL-STYLE-SYSTEM-8.md) and [docs/STYLE-SYSTEM-8-PLAN.md](docs/STYLE-SYSTEM-8-PLAN.md) — role layer, variable doctor, Inspector 2.0, varsets, block patterns, live external CSS, specimen gallery, parametric style axes.
+
 ## Current baseline
 
 | State | What is available |

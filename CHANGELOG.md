@@ -4,6 +4,15 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Goal and plan updated — style-system 8-idea programme**: active goal is now
+  `docs/HERMES-GOAL-STYLE-SYSTEM-8.md` with the ordered plan
+  `docs/STYLE-SYSTEM-8-PLAN.md` (role layer → variable doctor → Inspector 2.0 →
+  varsets → block-pattern library → live external CSS/source-mapped diagnostics →
+  specimen gallery → parametric style axes). The plan carries per-slice changes,
+  file ownership, acceptance checks, tests, guardrails and delivery checklist; the
+  Hermes standing goal was replaced with 10 matching subgoals (baseline, eight
+  slices, verification/packaging). Links added from ROADMAP, ARCHITECTURE,
+  QT-STYLE-CSS and PRIORITY-BACKLOG.
 - **Licensing/component inventory**: added `mdprint inventory [--json] [-o FILE]
   [--quiet]` (`mdprint/inventory.py`, `mdprint/cli_inventory.py`). Reports mdprint
   version/schema/token metadata, Python runtime, tracked Python components with

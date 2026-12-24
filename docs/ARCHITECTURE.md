@@ -42,6 +42,12 @@ excluded when PySide6 is absent, and PyInstaller must collect any new hidden mod
 
 ## M04 — Style engine, CSS tokens and theme system
 
+Active style-system programme: `docs/HERMES-GOAL-STYLE-SYSTEM-8.md` and
+`docs/STYLE-SYSTEM-8-PLAN.md` (role layer, variable doctor, Inspector 2.0,
+variable-group presets, block-pattern library, live external CSS, specimen gallery,
+parametric style axes). New core modules from that plan stay Qt-free and join this
+table as they land.
+
 | Module | Current ownership |
 | --- | --- |
 | `tokens.py` | Canonical token registry (`Field`/`TokenRegistry`): key, label, kind, choices, range, CSS variable names, unit, spec default, docs and `validate()`. CSS-variable ownership data lives here; `css_keys.py` is a compatibility re-export. |
