@@ -560,5 +560,33 @@ class PreflightCliTest(unittest.TestCase):
         self.assertIn("cannot read", buffer.getvalue())
 
 
+class PreflightStockMarksBleedContentTest(unittest.TestCase):
+    def test_new_profile_rules_report_stock_marks_bleed_and_content(self):
+        report = Report(path="x.pdf", pages=2,
+                        faces=[Face("Arial", "Type0", True, (1, 2))],
+                        media_mm=[(210.0, 297.0), (148.0, 210.0)],
+                        bleed_mm=0.0, marks=False,
+                        content_issues=["text outside printable area"])
+        verdict = preflight.evaluate(report, "print-shop")
+        codes = {item.code: item for item in verdict.findings}
+        self.assertEqual(codes["stock.page-size"].severity, "warn")
+        self.assertIn("inconsistent page sizes", codes["stock.page-size"].message)
+        self.assertEqual(codes["bleed.minimum"].severity, "warn")
+        self.assertIn("3.0 mm", codes["bleed.minimum"].message)
+        self.assertEqual(codes["marks.missing"].severity, "warn")
+        self.assertEqual(codes["content.issue"].severity, "warn")
+        data = verdict.as_dict()
+        self.assertEqual(data["rules"]["stock.page-size"], "warn")
+        self.assertEqual(data["rules"]["bleed.minimum"], "warn")
+        self.assertEqual(data["rules"]["marks.missing"], "warn")
+        self.assertEqual(data["rules"]["content.issue"], "warn")
+
+    def test_consistent_stock_without_bleed_issue_is_clean_for_office(self):
+        report = Report(path="x.pdf", pages=1, media_mm=[(210.0, 297.0)], bleed_mm=3.0)
+        verdict = preflight.evaluate(report, "office")
+        self.assertEqual(verdict.findings, [])
+        self.assertTrue(verdict.ok)
+
+
 if __name__ == "__main__":
     unittest.main()

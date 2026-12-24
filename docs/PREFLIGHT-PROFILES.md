@@ -63,3 +63,12 @@ report, `400` for an unknown profile.
 `mdprint.preflight.build_warnings(report, profile_name="office")` uses the same
 profiles. Builds keep the existing `preflight: …` lines for the default office
 profile; passing another profile emits `preflight [profile]: …` lines.
+
+## Stock, marks, bleed and content rules
+
+Profiles also carry `stock_policy`, `marks_policy`, `bleed_policy`, `content_policy`
+(allow/warn/block) and `required_bleed_mm`. Stable codes are `stock.page-size` (empty or
+inconsistent page sizes), `marks.missing`, `bleed.minimum` (measured from PDF media/trim
+boxes against the profile minimum; print-shop requires 3 mm) and `content.issue` for
+caller-supplied content findings. They appear in `ProfileResult.as_dict()["rules"]` and are
+shared by `mdprint preflight --profile`, Qt Preflight and HTTP `GET /preflight`.

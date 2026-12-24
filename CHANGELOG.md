@@ -4,6 +4,13 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Preflight profiles: stock, marks, bleed and content rules (Q11A)**: named profiles now
+  carry policies for `stock.page-size` (empty/inconsistent page sizes), `marks.missing`,
+  `bleed.minimum` (with `required_bleed_mm`; print-shop requires 3 mm) and `content.issue`
+  (caller-supplied content findings), exposed in `ProfileResult.as_dict()` and shared by
+  CLI `mdprint preflight --profile`, Qt Preflight and HTTP `/preflight`. The PDF reader
+  measures bleed from media/trim boxes; content issues/marks can be supplied by callers.
+  Tests cover stock/marks/bleed/content findings and a clean consistent-stock case.
 - **Qt diagnostics report preview (Q17A)**: **View → Diagnostics report…** opens a dialog with
   toggles for path/term redaction, job summary/validation findings, cache summary and JSON
   output, editable extra redaction terms (default printer/calibration names), and a live

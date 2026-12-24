@@ -107,30 +107,42 @@ class Profile:
     image_floor_policy: str = "block"     # image below fail_dpi
     warn_dpi: float = IMAGE_DPI_WARN
     fail_dpi: float = IMAGE_DPI_FAIL
+    stock_policy: str = "allow"            # inconsistent or missing page sizes
+    marks_policy: str = "allow"            # known missing printer marks
+    bleed_policy: str = "allow"            # measured bleed below required_bleed_mm
+    content_policy: str = "allow"          # caller-supplied content issues
+    required_bleed_mm: float = 0.0
 
 
 PROFILES: dict[str, Profile] = {
     "office": Profile(
         "office", "Office / in-house",
         "Default print preflight: non-embedded fonts and images below 100 dpi block; "
-        "PDF base-14 faces and images below 200 dpi warn."),
+        "PDF base-14 faces and images below 200 dpi warn; page-size and content issues warn.",
+        stock_policy="warn", content_policy="warn"),
     "proof": Profile(
         "proof", "Proof only",
         "Review copy: every finding is a warning; nothing blocks except an unreadable PDF.",
         font_policy="warn", standard_font_policy="allow",
-        image_warn_policy="warn", image_floor_policy="warn"),
+        image_warn_policy="warn", image_floor_policy="warn",
+        stock_policy="warn", marks_policy="warn", bleed_policy="warn",
+        content_policy="warn"),
     "print-shop": Profile(
         "print-shop", "Print shop",
         "Press handoff: every non-embedded font (including base-14) blocks; images "
-        "below 200 dpi block and below 300 dpi warn.",
+        "below 200 dpi block and below 300 dpi warn; stock, marks, bleed and content "
+        "issues warn.",
         font_policy="block", standard_font_policy="block",
         image_warn_policy="warn", image_floor_policy="block",
-        warn_dpi=300.0, fail_dpi=200.0),
+        warn_dpi=300.0, fail_dpi=200.0,
+        stock_policy="warn", marks_policy="warn", bleed_policy="warn",
+        content_policy="warn", required_bleed_mm=3.0),
     "large-format": Profile(
         "large-format", "Large format / banner",
         "Wide-format output: fonts block when missing; images below 72 dpi block and "
-        "below 150 dpi warn.",
-        standard_font_policy="warn", warn_dpi=150.0, fail_dpi=72.0),
+        "below 150 dpi warn; page-size and content issues warn.",
+        standard_font_policy="warn", warn_dpi=150.0, fail_dpi=72.0,
+        stock_policy="warn", content_policy="warn"),
 }
 
 
@@ -200,12 +212,21 @@ class ProfileResult:
                 "image_below_floor": self.profile.image_floor_policy,
                 "warn_dpi": self.profile.warn_dpi,
                 "fail_dpi": self.profile.fail_dpi,
+                "stock": self.profile.stock_policy,
+                "marks": self.profile.marks_policy,
+                "bleed": self.profile.bleed_policy,
+                "content": self.profile.content_policy,
+                "required_bleed_mm": self.profile.required_bleed_mm,
             },
             "rules": {
                 "font.not-embedded": self.profile.font_policy,
                 "font.standard-14": self.profile.standard_font_policy,
                 "image.low-dpi": self.profile.image_warn_policy,
                 "image.below-floor": self.profile.image_floor_policy,
+                "stock.page-size": self.profile.stock_policy,
+                "marks.missing": self.profile.marks_policy,
+                "bleed.minimum": self.profile.bleed_policy,
+                "content.issue": self.profile.content_policy,
             },
         }
 
@@ -256,6 +277,45 @@ def evaluate(report: "Report", profile_name: str | None = "office") -> ProfileRe
             image_line(placement, warn=chosen.warn_dpi, fail=chosen.fail_dpi),
             page=placement.page, key="content.image_scale",
             hint=f"Use a larger image or scale it down to at least {chosen.warn_dpi:.0f} dpi.")
+        if found is not None:
+            result.findings.append(found)
+    if report.media_mm:
+        rounded = {(round(w, 1), round(h, 1)) for w, h in report.media_mm}
+        if not any(w > 0 and h > 0 for w, h in rounded):
+            found = _finding("stock.page-size", chosen.stock_policy,
+                             "PDF page size is empty or invalid.",
+                             key="sheet.paper",
+                             hint="Render with a valid paper size/stock before printing.")
+        elif len(rounded) > 1:
+            sizes = ", ".join(f"{w:.1f}x{h:.1f} mm" for w, h in sorted(rounded))
+            found = _finding("stock.page-size", chosen.stock_policy,
+                             f"PDF pages use inconsistent page sizes: {sizes}.",
+                             key="sheet.paper",
+                             hint="Use one stock size or split the job before printing.")
+        else:
+            found = None
+        if found is not None:
+            result.findings.append(found)
+    if chosen.bleed_policy != "allow" and report.bleed_mm is not None:
+        if report.bleed_mm < chosen.required_bleed_mm:
+            found = _finding(
+                "bleed.minimum", chosen.bleed_policy,
+                f"bleed is {report.bleed_mm:.1f} mm; profile requires at least "
+                f"{chosen.required_bleed_mm:.1f} mm.",
+                key="sheet.bleed_mm",
+                hint="Add bleed or choose a profile/stock that does not require it.")
+            if found is not None:
+                result.findings.append(found)
+    if chosen.marks_policy != "allow" and report.marks is False:
+        found = _finding("marks.missing", chosen.marks_policy,
+                         "printer marks are missing from the finished PDF.",
+                         key="sheet.marks",
+                         hint="Enable crop/fold marks if the printer requires them.")
+        if found is not None:
+            result.findings.append(found)
+    for issue in report.content_issues:
+        found = _finding("content.issue", chosen.content_policy, str(issue),
+                         key="content", hint="Review the content finding before printing.")
         if found is not None:
             result.findings.append(found)
     return result
@@ -467,6 +527,9 @@ class Report:
     placements: list[Placement] = field(default_factory=list)
     error: str = ""                 # PyMuPDF could not read the file: nothing is known
     media_mm: list[tuple[float, float]] = field(default_factory=list)
+    bleed_mm: float | None = None
+    marks: bool | None = None
+    content_issues: list[str] = field(default_factory=list)
 
     # ---- findings ---------------------------------------------------------
     @property
@@ -582,6 +645,15 @@ def _collect(doc: fitz.Document, report: Report, stacks: Sequence[Stack]) -> Non
         page = doc[index]
         media = page.mediabox_size
         report.media_mm.append((media.x / PT_PER_MM, media.y / PT_PER_MM))
+        try:
+            trim = page.trimbox
+            raw = page.mediabox
+            bleed = max(0.0, (
+                min(raw.x1 - raw.x0 - (trim.x1 - trim.x0),
+                    raw.y1 - raw.y0 - (trim.y1 - trim.y0)) / 2 / PT_PER_MM))
+            report.bleed_mm = bleed if report.bleed_mm is None else min(report.bleed_mm, bleed)
+        except Exception:
+            pass
         for entry in page.get_fonts(full=True):
             _font_row(doc, rows, entry, index + 1)
         for info in page.get_image_info(xrefs=True):
@@ -618,6 +690,7 @@ def read(path: str | Path, *, stacks: Sequence[Stack] | None = None) -> Report:
         # A page MuPDF cannot interpret says nothing about the rest of the file, so the
         # partial findings are dropped rather than reported as if they were the whole answer.
         report.faces, report.placements, report.media_mm = [], [], []
+        report.bleed_mm = None
         report.error = f"PyMuPDF cannot read it ({exc})"
     finally:
         doc.close()
