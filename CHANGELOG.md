@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Templates/variants CLI**: added `mdprint templates` (`list [--json]`, `show NAME
+  [--variant]`, `apply NAME [--variant] [--job] [-o]`, `save NAME [--variant]
+  [--based-on] [--job]`, `delete`, `merge` with `--base/--left/--right/--new-name
+  [--prefer]`, `diff`) backed by `mdprint/cli_templates.py` and the existing
+  `job_templates` merge/three-way-diff engine. Round-trip/error paths tested end to
+  end through `cli.main`.
 - **Undo/redo for sidebar, CSS workspace, presets and inline CSS**: `SettingsPanel`
   now snapshots the job, applied preset names and locks before edits (typing, pins,
   preset apply, CSS workspace accept, mode switch), with a 64-entry undo stack,

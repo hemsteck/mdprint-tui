@@ -1,14 +1,16 @@
 """M01 templates/variants inheritance, merge, three-way diff and provenance timeline."""
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
 
-from mdprint import job_templates, presets, provenance
+from mdprint import cli, job_templates, presets, provenance
 from mdprint.job_ops import MergeConflict
 from mdprint.job_templates import JobTemplate
+from mdprint.spec import Job
 
 
 class TemplateVariantTest(unittest.TestCase):
@@ -138,6 +140,82 @@ class ProvenanceTimelineTest(unittest.TestCase):
         self.assertEqual(len(history), provenance.MAX_TIMELINE_ENTRIES)
         self.assertEqual(history[0], "edit 8")
         self.assertEqual(history[-1], "edit 39")
+
+
+class TemplateCliTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.store = self.root / "templates.json"
+        self._old_store = os.environ.get("MDPRINT_TEMPLATES")
+        os.environ["MDPRINT_TEMPLATES"] = str(self.store)
+
+    def tearDown(self):
+        if self._old_store is None:
+            os.environ.pop("MDPRINT_TEMPLATES", None)
+        else:
+            os.environ["MDPRINT_TEMPLATES"] = self._old_store
+        self.temp.cleanup()
+
+    def run_cli(self, args):
+        import contextlib
+        import io
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(args)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_templates_cli_save_apply_merge_diff_delete(self):
+        base = presets.default_job()
+        base.content.columns = 2
+        base_path = self.root / "base.json"
+        base.save(base_path)
+        code, out, _ = self.run_cli(["templates", "save", "report", "--job", str(base_path)])
+        self.assertEqual(code, 0)
+        self.assertIn("Saved template", out)
+        left = base.clone()
+        left.content.columns = 3
+        left_path = self.root / "left.json"
+        left.save(left_path)
+        right = base.clone()
+        right.content.columns = 4
+        right.content.toc = True
+        right_path = self.root / "right.json"
+        right.save(right_path)
+        self.assertEqual(self.run_cli(["templates", "save", "report", "--variant", "left",
+                                       "--job", str(left_path)])[0], 0)
+        self.assertEqual(self.run_cli(["templates", "save", "report", "--variant", "right",
+                                       "--job", str(right_path)])[0], 0)
+        code, out, _ = self.run_cli(["templates", "list", "--json"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out), {"report": ["left", "right"]})
+        code, out, _ = self.run_cli(["templates", "show", "report", "--variant", "left", "--json"])
+        self.assertEqual(code, 0)
+        self.assertEqual(Job.from_dict(json.loads(out)).content.columns, 3)
+        code, out, _ = self.run_cli(["templates", "diff", "report", "--left", "left",
+                                     "--right", "right"])
+        self.assertEqual(code, 0)
+        report = json.loads(out)
+        self.assertIn("content.columns", report["conflicts"])
+        code, out, _ = self.run_cli(["templates", "merge", "report", "--left", "left",
+                                     "--right", "right", "--new-name", "merged"])
+        self.assertEqual(code, 0)
+        self.assertIn("Merged", out)
+        code, out, _ = self.run_cli(["templates", "apply", "report", "--variant", "merged"])
+        self.assertEqual(code, 0)
+        merged = Job.from_dict(json.loads(out))
+        self.assertTrue(merged.content.toc)
+        self.assertEqual(merged.content.columns, 4)
+        code, out, _ = self.run_cli(["templates", "apply", "report", "--variant", "merged",
+                                     "-o", str(self.root / "applied.json")])
+        self.assertEqual(code, 0)
+        self.assertTrue((self.root / "applied.json").is_file())
+        self.assertEqual(self.run_cli(["templates", "delete", "report"])[0], 0)
+        self.assertEqual(self.run_cli(["templates", "list", "--json"])[1].strip(), "{}")
+        code, _, err = self.run_cli(["templates", "show", "missing"])
+        self.assertEqual(code, 2)
+        self.assertIn("Unknown template", err)
 
 
 if __name__ == "__main__":

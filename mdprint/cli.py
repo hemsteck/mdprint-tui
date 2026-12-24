@@ -56,6 +56,7 @@ from .cli_support import (
     job_from_args,
     set_value,
 )
+from .cli_templates import add_template_commands
 from .overlay import OVERLAY_CHOICES
 from .paper import PAPERS
 from .preset_scope import STYLE_MODULES
@@ -595,6 +596,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gui.set_defaults(func=cmd_gui)
 
     add_schema_commands(sub)
+    add_template_commands(sub)
 
     return parser
 
