@@ -4,6 +4,15 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Idea 5 — live external CSS + source-mapped diagnostics**: added Qt-free
+  `mdprint/css_sourcemap.py` (assembled-CSS `SourceMap` with layer/file line mapping,
+  optional `/* source: file:line */` comments, external status/read with plain
+  missing-file messages, line/column parse errors); `css_inspection` exposes
+  `stylesheet_source_map()` and `external_line_badge()`. New
+  `qt_gui/external_css.py`: `ExternalCssWatcher` (QFileSystemWatcher + 250 ms debounce,
+  TaskService reads with stale-generation rejection, NotificationCentre errors) and
+  `ExternalCssBar` status strip (basename/mtime/bytes/watching, Auto-reload, Rebuild
+  draft preview, Reload, Open file). Tests in `tests/test_css_sourcemap.py`.
 - **Idea 4 — block-pattern library (schema v3)**: added `mdprint/styles/patterns/`
   (`patterns.json` plus `tinted-callout.css`, `ruled-pull-quote.css`,
   `stat-strip.css`) with one typed option each. New Qt-free

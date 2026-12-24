@@ -52,6 +52,20 @@ def read_variables(rows):
     return result
 
 
+def stylesheet_source_map(job, style, geom):
+    """Shared source map for assembled CSS (variables inspector, diagnostics, export)."""
+    from ..css_sourcemap import source_map
+    return source_map(job, style, geom)
+
+
+def external_line_badge(smap, label: str) -> str:
+    """Human badge for the layer owning an external file, e.g. 'External file · line 12'."""
+    for layer, start, _end in smap.layers():
+        if layer == label:
+            return f"External file · line {start}"
+    return ""
+
+
 def root_values(parts, job):
     raw_sources = {cssbuild.custom_property_name(key): layer
                    for layer, values in ((CONTENT, job.content.variables), (OVERRIDES, job.css.variables))

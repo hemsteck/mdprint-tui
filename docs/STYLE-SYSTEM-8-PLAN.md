@@ -353,6 +353,12 @@ bad selectors/geometry; docs/CONTRACT updated.
 
 ## Slice 6 — Live external CSS + source-mapped diagnostics (`5`)
 
+**Status:** core and Qt watching implemented (see CHANGELOG):
+`css_sourcemap.py`, `css_inspection` source map/badge helpers,
+`qt_gui/external_css.py` (`ExternalCssWatcher` + `ExternalCssBar`), verified by
+`tests/test_css_sourcemap.py`. Wiring the status bar into the CSS workspace dialog and
+external-file line badges into the Effective variables rows continues with Sweep B.
+
 **Idea.** Point `css.extra_css_file` at a file edited in an IDE; mdprint watches it,
 reloads on save, runs diagnostics and maps assembled lines to the source file.
 
