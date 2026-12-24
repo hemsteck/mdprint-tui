@@ -42,11 +42,13 @@ excluded when PySide6 is absent, and PyInstaller must collect any new hidden mod
 
 ## M04 — Style engine, CSS tokens and theme system
 
-Active style-system programme: `docs/HERMES-GOAL-STYLE-SYSTEM-8.md` and
-`docs/STYLE-SYSTEM-8-PLAN.md` (role layer, variable doctor, Inspector 2.0,
-variable-group presets, block-pattern library, live external CSS, specimen gallery,
-parametric style axes). New core modules from that plan stay Qt-free and join this
-table as they land.
+Active combined style-system, system-rewrite and modularisation programme:
+`docs/HERMES-GOAL-STYLE-SYSTEM-8.md` and `docs/STYLE-SYSTEM-8-PLAN.md` (eight style
+ideas paired with `JobDocument`/controllers/`TaskService` rails, a
+`style_registry/`/`presets/` package extraction and core-pipeline/Qt/CLI
+modularisation sweeps behind facades). New core modules from that plan stay Qt-free
+and join this table as they land; moved modules keep re-export facades and ownership
+rows are updated with each sweep.
 
 | Module | Current ownership |
 | --- | --- |

@@ -4,7 +4,7 @@ Print Markdown packets in as few physical sheets as practical while preserving l
 
 See the [missing features catalog](MISSING-FEATURES.md) for user priorities, researched alternatives, and acceptance checks.
 
-Active style-system programme (goal + ordered plan): [docs/HERMES-GOAL-STYLE-SYSTEM-8.md](docs/HERMES-GOAL-STYLE-SYSTEM-8.md) and [docs/STYLE-SYSTEM-8-PLAN.md](docs/STYLE-SYSTEM-8-PLAN.md) — role layer, variable doctor, Inspector 2.0, varsets, block patterns, live external CSS, specimen gallery, parametric style axes.
+Active combined programme (goal + ordered plan): [docs/HERMES-GOAL-STYLE-SYSTEM-8.md](docs/HERMES-GOAL-STYLE-SYSTEM-8.md) and [docs/STYLE-SYSTEM-8-PLAN.md](docs/STYLE-SYSTEM-8-PLAN.md) — eight style ideas (role layer, variable doctor, Inspector 2.0, varsets, block patterns, live external CSS, specimen gallery, parametric style axes) paired with the compatible system rewrite (`JobDocument`, controllers, `TaskService`, registry extraction) and modularisation sweeps (`pipeline.py`, `mdpasses.py`, `impose.py`, `pdfops.py`, `cli*.py`, `window.py`, `settings.py`, `proof_work.py`, `fields.py`, `presets.py`) behind stable facades.
 
 ## Current baseline
 
