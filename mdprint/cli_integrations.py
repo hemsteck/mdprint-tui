@@ -82,17 +82,34 @@ def cmd_github(args) -> int:
             markdown_only=spec.markdown_only, exclude=spec.exclude,
             max_size_kb=spec.max_size_kb, min_size_kb=spec.min_size_kb,
             sort=spec.sort, sizes=sizes)
+        previews = []
+        for path in outcome.paths:
+            try:
+                previews.append(github_import.preview_blob(
+                    ref["owner"], ref["repo"], branch, path))
+            except (github_import.GitHubError, OSError, ValueError) as error:
+                previews.append({"path": path, "error": str(error), "bytes": 0,
+                                 "words": 0, "snippet": ""})
         if args.json:
             print(json.dumps({"paths": outcome.paths, "total": outcome.total,
-                              "matched": outcome.matched,
+                              "matched": outcome.matched, "previews": previews,
                               "sizes": {p: sizes.get(p) for p in outcome.paths}},
                              indent=2, ensure_ascii=False))
             return 0
         print(f"Filter matched {outcome.matched} of {outcome.total} paths "
               f"({outcome.markdown} Markdown, {outcome.excluded} skipped)")
+        by_path = {item.get("path"): item for item in previews}
         for path in outcome.paths:
+            summary = by_path.get(path) or {}
             size = sizes.get(path)
-            print(f"  {path}" + (f"  [{size // 1024} KB]" if size else ""))
+            details = f"  [{size // 1024} KB]" if size else ""
+            if summary.get("error"):
+                details += f"  (preview failed: {summary['error']})"
+            elif summary:
+                details += f"  {summary.get('words', 0)} words"
+            print(f"  {path}{details}")
+            if summary.get("snippet"):
+                print(f"      {str(summary['snippet'])[:160]}")
         return 0
     try:
         refresh = bool(getattr(args, "refresh", False))

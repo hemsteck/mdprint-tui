@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **GitHub preview snippet/word count**: CLI `mdprint github --preview` now fetches lightweight
+  blob summaries (byte size, word count, first snippet) for filtered files; `--json` includes
+  `previews`. The GitHub dialog shows a read-only selected-file snippet view with word count
+  and caches previews per file before download; `--select` / checked rows still download only
+  chosen files. Tests cover CLI preview human/JSON and Qt lazy preview/caching.
 - **GitHub import preview + selective download + recent filters (Slice 1)**: `mdprint github --preview`
   lists the filtered repository files with KB size (and JSON `paths`/`sizes`) without downloading;
   `--select PATH[,PATH...]` downloads only those filtered files. `preview_blob()` summarises a

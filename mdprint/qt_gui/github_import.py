@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
 )
@@ -41,6 +42,8 @@ class GitHubDialog(QDialog):
         self.preview_paths: list[str] = []
         self.preview_counts: dict = {}
         self._preview_source = None
+        self._preview_context = None
+        self._snippet_cache: dict = {}
         self._loading_filter = False
         self._presets: dict = {}
         self._recent: list[str] = []
@@ -106,6 +109,12 @@ class GitHubDialog(QDialog):
         self.file_list = QListWidget()
         self.file_list.setAccessibleName("Filtered repository files")
         self.file_list.setMaximumHeight(110)
+        self.snippet_view = QPlainTextEdit()
+        self.snippet_view.setReadOnly(True)
+        self.snippet_view.setAccessibleName("Selected file preview")
+        self.snippet_view.setPlaceholderText(
+            "Select a filtered file to preview its snippet and word count before downloading.")
+        self.snippet_view.setMaximumHeight(96)
         self.preset_row = QHBoxLayout()
         self.preset_row.addWidget(self.preset_combo, 1)
         self.preset_row.addWidget(self.save_preset_button)
@@ -151,6 +160,7 @@ class GitHubDialog(QDialog):
         layout.addLayout(form)
         layout.addLayout(preview_row)
         layout.addWidget(self.file_list)
+        layout.addWidget(self.snippet_view)
         layout.addWidget(self.assets)
         layout.addWidget(self.refresh)
         layout.addWidget(self.auth_note)
@@ -163,6 +173,7 @@ class GitHubDialog(QDialog):
         self.markdown_only.toggled.connect(self._filter_changed)
         self.sort_combo.currentIndexChanged.connect(self._filter_changed)
         self.file_list.itemChanged.connect(self._selection_changed)
+        self.file_list.currentItemChanged.connect(self._show_preview_snippet)
 
     def _size_row(self):
         row = QHBoxLayout()
@@ -401,6 +412,7 @@ class GitHubDialog(QDialog):
             finally:
                 QApplication.restoreOverrideCursor()
             self._preview_source = (paths, sizes)
+            self._preview_context = (repo["owner"], repo["repo"], branch)
         try:
             spec = self.current_filter()
         except ValueError as error:
@@ -418,7 +430,42 @@ class GitHubDialog(QDialog):
         self.status.setText(
             f"Filter matched {outcome.matched} of {outcome.total} paths · "
             f"{outcome.markdown} Markdown · {outcome.excluded} skipped")
+        if self.preview_paths and self.file_list.count():
+            self.file_list.setCurrentRow(0)
+            self._show_preview_snippet(self.file_list.currentItem(), None)
+        else:
+            self.snippet_view.clear()
         return list(self.preview_paths)
+
+    def _show_preview_snippet(self, current, _previous=None) -> str:
+        """Fetch and show a selected file's snippet/word count before downloading."""
+        self.snippet_view.clear()
+        if current is None or self._preview_context is None:
+            return ""
+        path = str(current.data(Qt.ItemDataRole.UserRole) or "")
+        if not path:
+            return ""
+        owner, repo_name, branch = self._preview_context
+        key = (owner, repo_name, branch, path)
+        summary = self._snippet_cache.get(key)
+        if summary is None:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                summary = gh.preview_blob(owner, repo_name, branch, path)
+            except (gh.GitHubError, OSError, ValueError) as error:
+                summary = {"path": path, "error": str(error), "bytes": 0, "words": 0,
+                           "snippet": ""}
+            finally:
+                QApplication.restoreOverrideCursor()
+            self._snippet_cache[key] = summary
+        if summary.get("error"):
+            text = f"{path} — preview unavailable: {summary['error']}"
+        else:
+            size_kb = max(0, int(summary.get("bytes", 0) or 0) // 1024)
+            text = (f"{path} — {summary.get('words', 0)} words · {size_kb} KB\n\n"
+                    f"{summary.get('snippet', '')}")
+        self.snippet_view.setPlainText(text)
+        return text
 
     def select_all_filtered(self) -> list[str]:
         self.file_list.blockSignals(True)

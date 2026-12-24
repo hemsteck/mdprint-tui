@@ -369,5 +369,57 @@ class GitHubFilterQtTest(unittest.TestCase):
                 reopened.deleteLater()
 
 
+
+class GitHubPreviewUsageTest(unittest.TestCase):
+    def test_cli_preview_reports_words_and_snippet(self):
+        tree = ["README.md", "docs/a.md", "docs/b.md"]
+        sizes = {"README.md": 50, "docs/a.md": 2048, "docs/b.md": 1024}
+        summaries = {
+            "docs/a.md": {"path": "docs/a.md", "bytes": 2048, "words": 42,
+                          "snippet": "A short guide for testing previews."},
+            "docs/b.md": {"path": "docs/b.md", "bytes": 1024, "words": 21,
+                          "snippet": "Another document."},
+        }
+        with patch.object(gh, "repository_info",
+                          return_value={"default_branch": "main", "full_name": "o/r"}), \
+                patch.object(gh, "list_tree_details", return_value=("abc12345", tree, sizes)), \
+                patch.object(gh, "preview_blob", side_effect=lambda _o, _r, _b, path: summaries[path]):
+            code, out = run_cli("github", "o/r", "--all", "--preview", "--filter", "docs")
+            self.assertEqual(code, 0)
+            self.assertIn("42 words", out)
+            self.assertIn("A short guide for testing previews.", out)
+            code, out = run_cli("github", "o/r", "--all", "--preview", "--filter", "docs", "--json")
+            self.assertEqual(code, 0)
+            payload = json.loads(out)
+            self.assertEqual(payload["paths"], ["docs/a.md", "docs/b.md"])
+            self.assertEqual(payload["previews"][0]["words"], 42)
+
+    def test_dialog_snippet_preview_fetches_once_per_file(self):
+        from PySide6.QtCore import QSettings
+
+        from mdprint.qt_gui.github_import import GitHubDialog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = QSettings(str(Path(tmp) / "prefs.ini"), QSettings.Format.IniFormat)
+            dialog = GitHubDialog(None, preferences=settings)
+            try:
+                dialog.set_filter({"include": "docs"})
+                dialog._preview_context = ("octo", "docs", "main")
+                summary = {"path": "docs/a.md", "bytes": 2048, "words": 9,
+                           "snippet": "Preview snippet text."}
+                with patch.object(gh, "preview_blob", return_value=summary) as preview:
+                    paths = dialog.preview_files(paths=["docs/a.md", "docs/b.md"],
+                                                 sizes={"docs/a.md": 2048, "docs/b.md": 10})
+                    self.assertEqual(paths, ["docs/a.md", "docs/b.md"])
+                self.assertEqual(preview.call_count, 1)
+                text = dialog.snippet_view.toPlainText()
+                self.assertIn("9 words", text)
+                self.assertIn("Preview snippet text.", text)
+                with patch.object(gh, "preview_blob", return_value=summary) as preview2:
+                    dialog._show_preview_snippet(dialog.file_list.currentItem(), None)
+                    self.assertEqual(preview2.call_count, 0)
+            finally:
+                dialog.deleteLater()
+
 if __name__ == "__main__":
     unittest.main()
