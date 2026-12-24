@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Modularisation Sweep B (window composition)**: extracted `_layout`, `_menu`,
+  shortcut/accessibility dialogs, sheet/reading navigation, table-source opening and
+  find-in-PDF into `qt_gui/window_chrome.py` and bound them onto `MainWindow`;
+  `window.py` shrank from 650 to 455 lines (under the 500-line composition target).
+  Accessibility/offscreen tests remain green.
 - **Modularisation Sweep B (InspectorController)**: added
   `qt_gui/controllers/inspector.py` (`InspectorController`: element selection,
   selector copy, Explain CSS/Edit sizing requests, override set and one-undo remove via
