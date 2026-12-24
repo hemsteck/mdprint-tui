@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **GitHub filter verification**: ruff clean, audit exit 0, full offscreen suite
+  **1,372 tests OK** (14 skipped; 705 + 667 batches); portable one-folder/one-file rebuilt
+  and smoke-tested under minimal PATH (GUI alive, auto/chromium/weasyprint/vivliostyle
+  exit 0 with PDFs), including packaged `mdprint github --help` filter flags.
 - **GitHub import Markdown search filters**: added core `GitHubFilter`/`filter_paths`
   with path/filename substring and glob include terms, subdirectory + non-recursive scope,
   Markdown-only/extra-text toggle, safe default excludes plus editable comma patterns,
