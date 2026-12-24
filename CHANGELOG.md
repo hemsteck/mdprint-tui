@@ -4,7 +4,14 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
-- **Keyboard shortcut discovery + accessibility check**: added
+- **Licensing/component inventory**: added `mdprint inventory [--json] [-o FILE]
+  [--quiet]` (`mdprint/inventory.py`, `mdprint/cli_inventory.py`). Reports mdprint
+  version/schema/token metadata, Python runtime, tracked Python components with
+  installed versions and metadata licences, and Chromium/WeasyPrint/Vivliostyle
+  availability (including bundled Vivliostyle version where present); no network
+  access, credentials or absolute home paths. Documented in `docs/INVENTORY.md`;
+  CLI/report tests added.
+- **Keyboard shortcut discovery + accessibility check**:
   `mdprint/qt_gui/shortcuts.py` (`action_entries`, `shortcut_conflicts`,
   `ShortcutDialog`) and **View → Keyboard shortcuts…** (`Ctrl+Shift+/`) with search,
   conflict reporting and Run selected; added `mdprint/qt_gui/accessibility.py`
