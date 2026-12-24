@@ -112,6 +112,30 @@ patterns; preview state is spread across `PdfPane`, `ProofPair`, `SheetDiagram`,
   `file_tools.py` 518 — all under the 900-line audit ceiling but above the 600-line
   target for new modules.
 
+## Goal-2 baseline (2026-12-24, HEAD `78a4f45`, roadmap/M01 goal start)
+
+- `ruff check mdprint tests` — exit 0 (All checks passed).
+- `mdprint audit` — exit 0 (clean; 0 modules over 900 lines; 17/17 first style faces).
+- Full offscreen `unittest discover` — **1,208 tests OK, 14 skipped** (249.987 s).
+- The old 900/600-line ceilings are lifted for this goal; modules may be split/rewritten
+  across the whole repository while keeping public facades and behaviour. Still prefer
+  focused modules over monoliths.
+- Ranked roadmap + M01 queue with acceptance checks and owners: `docs/PRIORITY-BACKLOG.md`.
+- Largest modules at this baseline: `pipeline.py` 852, `mdpasses.py` 801, `impose.py` 770,
+  `cli_commands.py` 765, `fields.py` 759, `pdfops.py` 738, `qt_gui/settings.py` 729,
+  `qt_gui/window.py` 648, `ai_styles.py` 637, `spec.py` 625, `cli.py` 624, `dialects.py`
+  607, `presets.py` 579, `mdrender.py` 551, `qt_gui/proof_work.py` 548, `warmbrowser.py` 547.
+
+### Goal-2 workstreams
+
+| Workstream | Primary modules | Backlog rank |
+| --- | --- | --- |
+| M01 typed settings, Job API, schema/migrations, config features | `tokens.py`, `fields_access.py`, `spec.py`, `validation.py`, new `job_ops.py`/`schema*.py`, `cli_commands.py` | P0-1, P0-2 |
+| Aggressive modularisation wave 1 | `pipeline.py`, `fields.py`, `mdpasses.py`, `impose.py`, `pdfops.py`, `cli*.py` → packages with facades | P0-4 |
+| Qt M10/M11 completion | `qt_gui/window.py`, `proof_work.py`, `settings.py`, `preview.py`, `work.py`, new controllers/services | P0-3 |
+| Dense layout, source maps, CSS, Markdown | `flow.py`, `block_layout.py`, `source_map.py`, `qt_gui/css_inspection.py`, `dialects.py`, `mdpasses.py` | P1-1…P1-5 |
+| Build/portability and print production | `cache.py`, `pipeline.py`, `bundle.py`, `preflight.py`, `printout.py`, `impose.py` | P2-1, P2-2 |
+
 ## Refactor checkpoints
 
 - Phase 1: M04 registry + split `cssbuild` + cascade/diagnostic tests.
@@ -119,5 +143,7 @@ patterns; preview state is spread across `PdfPane`, `ProofPair`, `SheetDiagram`,
   preview cancellation and transactional modules.
 - Phase 3: M10 `JobDocument`/`AppController`, `TaskService`, unified `PreviewPane`,
   injected dialogs, notifications/actions, persistence/accessibility.
+- Phase 4 (roadmap/M01 goal): M01 Job API + schema/registry features, monolith splits,
+  roadmap layout/proof/CSS/Markdown/print/release slices, fresh portable verification.
 - Every phase keeps the dependency guard green, runs the full suite/audit/ruff and
   preserves portable packaging.

@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Roadmap + M01 priority backlog**: added `docs/PRIORITY-BACKLOG.md` with the ranked
+  roadmap/M01 queue (acceptance checks, owning modules, test plan), recorded the goal-2
+  baseline (`ruff` clean, `mdprint audit` clean, **1,208 tests OK / 14 skipped**), and
+  refreshed `docs/ARCHITECTURE.md` with the new workstreams. No runtime behaviour change.
 - **M11 reusable CSS editor components and shared colour/unit validation**: extracted
   `VariableGrid`, `InlineHighlighter`, `InlineCssEditor`, `ModuleCssEditor` and
   `EffectiveVariablesView` into `mdprint/qt_gui/css_components.py`, so the CSS
