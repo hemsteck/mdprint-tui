@@ -94,6 +94,29 @@ class SpanMarkupTest(unittest.TestCase):
         _m, stats, _geom, _job = self.render(columns=4, span_wide_tables=False)
         self.assertEqual(stats["wide_tables"], 0)
 
+    def test_explicit_table_width_modes(self):
+        """column keeps tables in one column; half = two of four; full = all four."""
+        _m, stats, _geom, _job = self.render(columns=4, table_span="column")
+        self.assertEqual(stats["wide_tables"], 0)
+        _m, stats, _geom, _job = self.render(columns=4, table_span="half")
+        self.assertEqual(stats["span_widths"], [2, 2, 2, 2, 2])
+        self.assertEqual(stats["wide_tables"], 5)
+        markup, stats, _geom, _job = self.render(columns=4, table_span="full")
+        self.assertEqual(stats["span_widths"], [4, 4, 4, 4, 4])
+        self.assertEqual(markup.count('class="mdp-span mdp-table-wide"'), 5)
+
+    def test_table_width_is_a_job_setting_with_validation(self):
+        from mdprint import fields
+        from mdprint.spec import Job
+        self.assertEqual(Job().content.table_span, "auto")
+        self.assertEqual(fields.FIELDS_BY_KEY["content.table_span"].choices,
+                         ("auto", "column", "half", "full"))
+        fields.set_value(Job(), "content.table_span", "half")
+        bad = Job()
+        bad.content.table_span = "diagonal"
+        self.assertIn("content.table_span.invalid",
+                      {issue.code for issue in bad.validate_findings()})
+
     def test_the_floor_can_hold_tables_inside_their_column(self):
         """`span_min_table_cols` is a floor: 4 means only 4+ column tables widen."""
         _m, stats, _geom, _job = self.render(columns=4, span_min_table_cols=4)

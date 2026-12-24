@@ -2,31 +2,22 @@
 from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
-    QColorDialog,
     QComboBox,
     QCompleter,
     QDialog,
     QDialogButtonBox,
-    QFileDialog,
-    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QLabel,
     QLineEdit,
-    QMenu,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QScrollArea,
-    QSlider,
     QTableWidget,
     QTableWidgetItem,
-    QTabWidget,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -38,6 +29,7 @@ from ..spec import MODES, Job
 from ..styles import get_style, load_styles
 from ..validation import parse_entry
 from .css_workspace import CssWorkspace
+from .settings_widgets import CollapsibleSection, SettingRow, SettingsAccordion
 from .variables_panel import VariablesPanel
 
 GROUPS = {"output": "Imposition", "format": "Style", "job": "Output"}
@@ -73,180 +65,6 @@ MODE_LAYOUTS = {"pages": "a4-1sheet", "booklet": "a7-booklet-a4", "nup": "nup-4-
 MODE = fields.Field("mode", "Layout mode", "enum", MODES, "How pages are placed on sheets.")
 
 
-class SettingRow(QWidget):
-    changed = Signal(str, object)
-    pin_changed = Signal(str, bool)
-    explain_requested = Signal(str)
-    inherit_requested = Signal(str)
-    reset_requested = Signal(str)
-
-    def __init__(self, field):
-        super().__init__()
-        self.field = field
-        self.setToolTip(field.help)
-        field_name = QLabel(field.label)
-        field_name.setWordWrap(True)
-        self.pin = QToolButton()
-        self.pin.setText("Pin")
-        self.pin.setCheckable(True)
-        self.pin.setAccessibleName(f"Pin {field.label}")
-        self.pin.setToolTip("Keep this value when applying a preset")
-        self.pin.toggled.connect(lambda checked: self.pin_changed.emit(field.key, checked))
-        self.pin.setVisible(field.group != "job")
-        path = None
-        self.control: QCheckBox | QLineEdit | QComboBox | QPlainTextEdit
-        self.slider = None
-        if field.kind == "bool":
-            self.control = QCheckBox()
-            self.control.toggled.connect(self._edited)
-        elif field.kind == "enum":
-            self.control = QComboBox()
-            self.control.addItems([str(choice) for choice in field.choices])
-            self.control.currentTextChanged.connect(self._edited)
-        elif field.kind == "multiline":
-            text = self.control = QPlainTextEdit()
-            text.setMaximumHeight(95)
-            text.textChanged.connect(lambda: self._edited(text.toPlainText()))
-        else:
-            self.control = QLineEdit()
-            self.control.textChanged.connect(self._edited)
-            if field.kind == "path":
-                path = QToolButton()
-                path.setText("…")
-                path.setAccessibleName(f"Browse for {field.label}")
-                path.clicked.connect(self._browse)
-            elif field.kind == "slider":
-                self.slider = QSlider(Qt.Orientation.Horizontal)
-                self.slider.setRange(0, round((field.hi - field.lo) / field.step))
-                self.slider.setAccessibleName(f"Adjust {field.label}")
-                self.slider.valueChanged.connect(self._slider_moved)
-                self.control.textChanged.connect(self._sync_slider)
-            elif field.kind == "color":
-                path = QToolButton()
-                path.setText("Colour…")
-                path.setAccessibleName(f"Choose {field.label}")
-                path.clicked.connect(self._choose_color)
-        self.control.setAccessibleName(field.label)
-        self._base_tooltip = field.help
-        self._inherited = ""
-        self.control.setToolTip(field.help)
-        self.control.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.control.customContextMenuRequested.connect(self._menu)
-        holder = QWidget()
-        row = QHBoxLayout(holder)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(self.control, 1)
-        if self.slider:
-            row.addWidget(self.slider, 1)
-        if path:
-            row.addWidget(path)
-        row.addWidget(self.pin)
-        self.error = QLabel()
-        self.error.setObjectName("fieldError")
-        self.error.setWordWrap(True)
-        self.error.hide()
-        layout = QFormLayout(self)
-        layout.setContentsMargins(0, 2, 0, 2)
-        layout.addRow(field_name, holder)
-        layout.addRow(self.error)
-        field_name.setBuddy(self.control)
-
-    def _menu(self, pos):
-        menu = (self.control.createStandardContextMenu()
-                if isinstance(self.control, (QLineEdit, QPlainTextEdit)) else QMenu(self))
-        action = menu.addAction("Explain setting")
-        action.triggered.connect(lambda: self.explain_requested.emit(self.field.key))
-        if self.field.group == "format":
-            inherited = menu.addAction("Restore inherited setting")
-            inherited.triggered.connect(lambda: self.inherit_requested.emit(self.field.key))
-            reset = menu.addAction("Restore field default")
-            reset.triggered.connect(lambda: self.reset_requested.emit(self.field.key))
-        menu.exec(self.control.mapToGlobal(pos))
-        menu.deleteLater()
-
-    def _browse(self):
-        if not isinstance(self.control, QLineEdit):
-            return
-        if self.field.key in {"css.extra_css_file"}:
-            value, _ = QFileDialog.getOpenFileName(self, self.field.label, self.control.text())
-        else:
-            value = QFileDialog.getExistingDirectory(self, self.field.label, self.control.text())
-        if value:
-            self.control.setText(value)
-
-    def _edited(self, value):
-        self.changed.emit(self.field.key, value)
-
-    def _slider_moved(self, step):
-        value = self.field.lo + step * self.field.step
-        self.control.setText(f"{value:.8g}")
-
-    def _sync_slider(self, value):
-        if self.slider is None:
-            return
-        try:
-            parsed = parse_entry(self.field, value)
-        except (ValueError, TypeError):
-            return
-        number = self.field.default if parsed in ("", None) else float(parsed)
-        with QSignalBlocker(self.slider):
-            self.slider.setValue(round((number - self.field.lo) / self.field.step))
-
-    def _choose_color(self):
-        value = self.control.text().strip()
-        color = QColor(value)
-        if not color.isValid():
-            color = QColor(f"#{value}")
-        chosen = QColorDialog.getColor(color if color.isValid() else QColor("black"), self, self.field.label)
-        if chosen.isValid():
-            self.control.setText(chosen.name())
-
-    def set_value(self, value, pinned):
-        text = "" if value is None else str(value)
-        with QSignalBlocker(self.control), QSignalBlocker(self.pin):
-            if isinstance(self.control, QCheckBox):
-                self.control.setChecked(bool(value))
-            elif isinstance(self.control, QComboBox):
-                if self.control.findText(text) == -1:
-                    self.control.addItem(text)
-                self.control.setCurrentText(text)
-            elif isinstance(self.control, QPlainTextEdit):
-                self.control.setPlainText(text)
-            else:
-                self.control.setText(text)
-            self.pin.setChecked(pinned)
-        self._sync_slider(text)
-        self.set_error("")
-
-    def set_inherited(self, value):
-        """Show the inherited stylesheet value when the input itself is empty."""
-        text = str(value or "").strip()
-        self._inherited = text
-        note = f"Inherited: {text}" if text else ""
-        if isinstance(self.control, QLineEdit):
-            self.control.setPlaceholderText(note)
-        elif isinstance(self.control, QPlainTextEdit):
-            self.control.setPlaceholderText(note)
-        self._refresh_tooltip(text)
-
-    def _refresh_tooltip(self, extra=""):
-        parts = [self._base_tooltip]
-        if self._inherited:
-            parts.append(f"Inherited: {self._inherited}")
-        if extra:
-            parts.append(extra)
-        tooltip = "\n\n".join(parts)
-        self.setToolTip(tooltip)
-        self.control.setToolTip(tooltip)
-
-    def set_error(self, error):
-        self.error.setText(error)
-        self.error.setVisible(bool(error))
-        self.control.setProperty("invalid", bool(error))
-        self.control.style().unpolish(self.control)
-        self.control.style().polish(self.control)
-
-
 class SettingsPanel(QWidget):
     job_changed = Signal()
     title = Signal(str)
@@ -268,11 +86,15 @@ class SettingsPanel(QWidget):
         self.pickers = {}
         self.summaries = {}
         self._row_tab = {}
-        search = QLineEdit(placeholderText="Find a setting across all tabs")
+        self._row_section = {}
+        self._section_rows = []
+        self.sections = {}
+        search = QLineEdit(placeholderText="Find a setting across all sections")
         search.setClearButtonEnabled(True)
         search.textChanged.connect(self._filter)
         self.search = search
         self.advanced = QCheckBox("Show all settings")
+        self.advanced.setChecked(True)
         self.advanced.toggled.connect(self._filter)
         release = QPushButton("Release all pins")
         release.setToolTip("Unpin every setting so presets can update it again")
@@ -281,7 +103,7 @@ class SettingsPanel(QWidget):
         header.addWidget(self.advanced)
         header.addStretch(1)
         header.addWidget(release)
-        self.tabs = QTabWidget()
+        self.tabs = SettingsAccordion()
         self.preset_bars = {}
         preset_host = QWidget()
         preset_layout = QVBoxLayout(preset_host)
@@ -301,35 +123,43 @@ class SettingsPanel(QWidget):
         layout.addWidget(self.tabs, 1)
         self.variables_panel = None
         for index, (title, groups, sections) in enumerate(SIDEBAR_TABS):
-            tab = QWidget()
-            body = QVBoxLayout(tab)
-            body.setContentsMargins(0, 0, 0, 0)
             if title == "Variables":
                 self.variables_panel = VariablesPanel()
-                body.addWidget(self.variables_panel)
-            else:
-                frame = QWidget()
-                form = QVBoxLayout(frame)
-                form.setContentsMargins(8, 2, 8, 6)
-                for field in (MODE, *fields.FIELDS):
-                    if field.group not in groups or field.key == "sheet.pages_per_sheet_preview":
-                        continue
-                    if sections and field.tab not in sections:
-                        continue
+                self.tabs.addItem(self.variables_panel, title)
+                continue
+            frame = QWidget()
+            form = QVBoxLayout(frame)
+            form.setContentsMargins(6, 2, 6, 6)
+            form.setSpacing(2)
+            grouped: dict[str, list] = {}
+            for field in (MODE, *fields.FIELDS):
+                if field.group not in groups or field.key == "sheet.pages_per_sheet_preview":
+                    continue
+                if sections and field.tab not in sections:
+                    continue
+                grouped.setdefault(field.tab, []).append(field)
+            for section_name, section_fields in grouped.items():
+                section = CollapsibleSection(section_name or title, expanded=True)
+                rows_in_section = []
+                for field in section_fields:
                     row = SettingRow(field)
                     self.rows[field.key] = row
                     self._row_tab[field.key] = index
+                    self._row_section[field.key] = section
                     row.changed.connect(self._edit)
                     row.pin_changed.connect(self._pin)
                     row.explain_requested.connect(self._explain)
                     row.inherit_requested.connect(self._inherit)
                     row.reset_requested.connect(self._reset)
-                    form.addWidget(row)
-                form.addStretch(1)
-                scroll = QScrollArea(widgetResizable=True)
-                scroll.setWidget(frame)
-                body.addWidget(scroll, 1)
-            self.tabs.addTab(tab, title)
+                    section.add_widget(row)
+                    rows_in_section.append(row)
+                form.addWidget(section)
+                self.sections[(index, section_name or title)] = section
+                self._section_rows.append((section, rows_in_section))
+            form.addStretch(1)
+            scroll = QScrollArea(widgetResizable=True)
+            scroll.setWidget(frame)
+            self.tabs.addItem(scroll, title)
         self.tabs.currentChanged.connect(self._sync_preset_bar)
         self._sync_preset_bar()
         self.refresh_catalog()
@@ -446,13 +276,21 @@ class SettingsPanel(QWidget):
         words = self.search.text().lower().split()
         counts = [0] * len(SIDEBAR_TABS)
         common = COMMON | MODE_SETTINGS.get(self.job.mode, set())
+        shown_keys = set()
         for key, row in self.rows.items():
             f = row.field
             matched = all(word in f"{key} {f.label} {f.help}".lower() for word in words)
             shown = matched and bool(words or self.advanced.isChecked() or key in common
                                      or key in self.errors or key == self.layout_error)
             row.setVisible(shown)
+            if shown:
+                shown_keys.add(key)
             counts[self._row_tab[key]] += shown
+        for section, rows in self._section_rows:
+            has_matches = any(row.field.key in shown_keys for row in rows)
+            section.setVisible(has_matches)
+            if words and has_matches:
+                section.set_expanded(True)
         for index, (title, _groups, _sections) in enumerate(SIDEBAR_TABS):
             self.tabs.setTabText(index, f"{title} ({counts[index]})" if words else title)
         current = self.tabs.currentIndex()
@@ -466,9 +304,15 @@ class SettingsPanel(QWidget):
         self.search.clear()
         if key not in COMMON and key not in MODE_SETTINGS.get(self.job.mode, ()):
             self.advanced.setChecked(True)
+        section = self._row_section.get(key)
+        if section is not None:
+            section.set_expanded(True)
         index = self._row_tab.get(key, 0)
         self.tabs.setCurrentIndex(index)
-        self.tabs.widget(index).findChild(QScrollArea).ensureWidgetVisible(row)
+        page = self.tabs.widget(index)
+        scroll = page if isinstance(page, QScrollArea) else page.findChild(QScrollArea)
+        if scroll is not None:
+            scroll.ensureWidgetVisible(row)
         row.control.setFocus()
 
     def show_layout_error(self, key="", message=""):

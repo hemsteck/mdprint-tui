@@ -90,7 +90,7 @@ and a transactional module stack.
 | --- | --- |
 | `window.py` (648) | `MainWindow` composition and remaining document/build/preview orchestration. Target: under 500 lines, state moved to `JobDocument`/`AppController`. |
 | `proof_work.py` (548) | `ProofWorkMixin`: proof/density/budget/gap build workflows, worker coordination. Target: split into small controllers behind a `TaskService`. |
-| `settings.py` (729) | `SettingRow`, `SettingsPanel`; field filtering, pins, explanations, preset apply. Signals: `changed(str,object)`, `pin_changed(str,bool)`, `explain_requested(str)`, `inherit_requested(str)`, `reset_requested(str)`, `job_changed`, `title(str)`, `catalog_changed`, `ai_style_requested`, `preset_applied`. |
+| `settings.py` / `settings_widgets.py` | `SettingRow` (aligned label/control/pin grid, compact pin), `CollapsibleSection` and `SettingsAccordion` live in `settings_widgets.py`; `SettingsPanel` composes them into the accordion sidebar, field filtering, pins, explanations, preset apply. Signals: `changed(str,object)`, `pin_changed(str,bool)`, `explain_requested(str)`, `inherit_requested(str)`, `reset_requested(str)`, `job_changed`, `title(str)`, `catalog_changed`, `ai_style_requested`, `preset_applied`. |
 | `preview.py` (405) | `PdfPane`, `ProofPair`, `SheetDiagram`, `SheetMap`. Signals: `reader_requested(int)`, `sheet_requested(int)`, `assembly_requested`. Target: one navigation/zoom/PDF lifecycle abstraction. |
 | `work.py` (273) | `Request`, `ProofVersion`, `ProofVersions`, `ProofCache`, `Worker`. Signals: `finished(str,object,object,str)`, `progress(str)`, `build_progress(object,int,int,str,str)`. Candidate base for `TaskService`. |
 | `file_tools.py` (518) | `FileActionsMixin`: open/save/import/export/report flows and dialogs. |

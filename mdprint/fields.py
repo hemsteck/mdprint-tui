@@ -499,6 +499,10 @@ FIELDS: tuple[Field, ...] = (
          "off = the table fills the column · left/right = the table floats there and the "
          "following paragraphs flow around it (narrower tables work best — set a Table "
          "spacing to give it a gutter)"),
+    _fmt("content.table_span", "Table width", "Tables", "enum",
+         ("auto", "column", "half", "full"),
+         "explicit table width: auto grades by table columns, column keeps the table "
+         "inside one text column, half spans half the page width, full spans all columns"),
     _fmt("content.span_wide_tables", "Wide tables span the columns", "Tables", "bool", (),
          "a table is widened to as many text columns as it is wide — in a 4-column layout "
          "a 2-column table spans 2, a 3-column one 3, a 4-column one all 4 (it breaks out "

@@ -127,7 +127,8 @@ class ContentSpec:
     scale_exponent: float = 0.25        # f = (page area / reference area) ** exponent
     scale_override: float | None = None # 1.0 disables scaling
     scale_spacing: bool = True          # also scale mm-based rhythm variables
-    span_wide_tables: bool = True       # wide tables break out of the text columns
+    span_wide_tables: bool = True       # wide tables break out of the text columns (auto mode)
+    table_span: str = "auto"            # auto|column|half|full — explicit table width
     span_min_table_cols: int = 2        # floor: narrower tables stay inside their column;
                                         # the span itself follows the table's width
     frontmatter_mode: str = "title-block"   # title-block|verbatim|both|hide

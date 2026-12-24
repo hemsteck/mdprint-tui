@@ -96,6 +96,9 @@ def validation_issues(job) -> list[ValidationIssue]:
     if c.wide_table_flow not in ("compact", "prose-below"):
         error("content.wide_table_flow.invalid", "Wide-table flow must be compact or prose-below",
               "content.wide_table_flow")
+    if c.table_span not in ("auto", "column", "half", "full"):
+        error("content.table_span.invalid", "Table width must be auto, column, half or full",
+              "content.table_span")
     if c.columns < 0 or c.columns > 12:
         error("content.columns.range", "columns must be between 0 (style default) and 12",
               "content.columns")

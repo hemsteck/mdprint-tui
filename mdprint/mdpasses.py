@@ -475,16 +475,26 @@ def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
             data = f' data-label="{label}"' if label else ""
             caption = f'<caption class="{klass}"{data}>{_html.escape(text)}</caption>'
         classes = ""
-        # Grade the widening by the table's own width: in a 4-column layout a 2-column
-        # table spans 2 columns, a 3-column table spans 3, and anything as wide or wider
-        # than the text spans all of them.  `span_min_table_cols` is the floor (narrower
-        # tables stay inside their column), the text width is the ceiling.
+        # Explicit table width: auto grades by table columns (below); column/half/full
+        # force a span independent of the table's column count.  A floated table still
+        # keeps its text-wrap mode (column-span and float conflict in Chromium).
+        width_mode = str(getattr(c, "table_span", "auto") or "auto")
         span = min(ncols, geom.content_columns) if ncols else 0
-        # A floated table cannot also span columns (column-span and float fight in
-        # Chromium) — text-wrap mode wins over widening: the table keeps its own
-        # part of the column and the paragraphs flow around it.
         if c.table_wrap in ("left", "right"):
             classes = f' class="mdp-table-wrap-{c.table_wrap}"'
+        elif width_mode in ("full", "half", "column"):
+            columns = geom.content_columns
+            if width_mode == "full":
+                span = max(1, columns)
+            elif width_mode == "half":
+                span = max(1, (columns + 1) // 2)
+            else:
+                span = 1
+            if span > 1 and columns > 1:
+                grade = f" mdp-span-{span}" if span < columns else ""
+                classes = f' class="mdp-span{grade} mdp-table-wide"'
+                stats.wide_tables += 1
+                stats.span_widths.append(span)
         elif (job.renderer != "vivliostyle" and c.span_wide_tables and geom.content_columns > 1
                 and ncols >= max(2, c.span_min_table_cols)):
             # the full width needs no width rule: `table{width:100%}` already spans it

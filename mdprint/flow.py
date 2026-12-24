@@ -185,6 +185,15 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                 prepared.append(node)
                 continue
             options = {**block.source, **job.block_layouts.get(block.key, {})}
+            forced_span = None
+            if block.kind == "table" and not options:
+                width_mode = str(getattr(job.content, "table_span", "auto") or "auto")
+                if width_mode == "full":
+                    forced_span = settings.columns
+                elif width_mode == "half":
+                    forced_span = max(1, ceil(settings.columns / 2))
+                elif width_mode == "column":
+                    forced_span = 1
             try:
                 check_options(options)
                 minimum, maximum = span_bounds(options, settings.columns)
@@ -215,7 +224,9 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                 if options.get("overflow") == "wrap":
                     style(node, "overflow-wrap:anywhere")
                 if block.kind == "table":
-                    if not options and (not job.content.span_wide_tables or job.content.table_wrap != "off"):
+                    if forced_span is not None:
+                        span = maximum = forced_span
+                    elif not options and (not job.content.span_wide_tables or job.content.table_wrap != "off"):
                         maximum = 1
                     local = replace(settings, table=size)
                     panels, size = table_panels(node, options, local, font, track_width(settings, maximum),
@@ -234,7 +245,9 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                         if rows:
                             natural, widths = table.choose_widths(local, font)
                             count = max(map(len, rows))
-                            if count >= job.content.span_min_table_cols:
+                            if forced_span is not None:
+                                span = forced_span
+                            elif count >= job.content.span_min_table_cols:
                                 span = max(minimum, min(natural, maximum))
                             while span < maximum and track_width(settings, span) < need:
                                 span += 1

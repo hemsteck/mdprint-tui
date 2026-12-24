@@ -20,7 +20,7 @@ class RegistrySchemaTest(unittest.TestCase):
         self.assertEqual(first, settings_schema.registry_hash())
         meta = settings_schema.registry_metadata()
         self.assertEqual(meta["registry_hash"], first)
-        self.assertEqual(meta["token_count"], 283)
+        self.assertEqual(meta["token_count"], 284)
         self.assertEqual(meta["schema_version"], 2)
         token = settings_schema.fields.FIELDS[0]
         with mock.patch.object(token, "label", token.label + " changed"):

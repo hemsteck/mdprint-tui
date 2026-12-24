@@ -4,6 +4,16 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Settings sidebar rebuilt as accordion + aligned grid; explicit table width**:
+  `SettingRow`, `CollapsibleSection` and `SettingsAccordion` moved into
+  `mdprint/qt_gui/settings_widgets.py`. The sidebar is now a vertical accordion with
+  collapsible per-element sections, fixed label/control/pin columns (sliders share a
+  fixed input width), compact 22 px pin buttons, and all settings visible by default
+  (`Show all settings` no longer hides most fields). Added
+  `content.table_span` (`auto` / `column` / `half` / `full`): explicit half-page and
+  full-page table widths are honoured by both the browser markup pass and the
+  Vivliostyle measured flow; `auto` preserves the graded auto-span behaviour.
+  Tests cover the new width modes and validation; `docs/SETTINGS.md` regenerated.
 - **M01 generated schema, settings exchange, constraint packs and templates**:
   `mdprint/settings_schema.py` generates a draft 2020-12 JSON Schema from the token
   registry (`mdprint schema --json`, flat `--settings`, `--registry-hash`), plus

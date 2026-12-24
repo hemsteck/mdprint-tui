@@ -1,0 +1,271 @@
+"""Accordion sections and compact setting rows for the Qt settings sidebar."""
+from __future__ import annotations
+
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QFileDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPlainTextEdit,
+    QSlider,
+    QToolBox,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..validation import parse_entry
+
+LABEL_WIDTH = 150
+PIN_SIZE = 22
+SLIDER_FIELD_WIDTH = 82
+
+
+class SettingRow(QWidget):
+    """One setting: aligned label, typed control, optional slider and compact pin."""
+
+    changed = Signal(str, object)
+    pin_changed = Signal(str, bool)
+    explain_requested = Signal(str)
+    inherit_requested = Signal(str)
+    reset_requested = Signal(str)
+
+    def __init__(self, field):
+        super().__init__()
+        self.field = field
+        self.setToolTip(field.help)
+        field_name = QLabel(field.label)
+        field_name.setWordWrap(True)
+        field_name.setFixedWidth(LABEL_WIDTH)
+        field_name.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.pin = QToolButton()
+        self.pin.setText("📌")
+        self.pin.setCheckable(True)
+        self.pin.setAutoRaise(True)
+        self.pin.setFixedSize(PIN_SIZE, PIN_SIZE)
+        self.pin.setToolTip("Pin this value — presets will not overwrite it")
+        self.pin.setAccessibleName(f"Pin {field.label}")
+        self.pin.toggled.connect(lambda checked: self.pin_changed.emit(field.key, checked))
+        self.pin.setVisible(field.group != "job")
+        path = None
+        self.control: QCheckBox | QLineEdit | QComboBox | QPlainTextEdit
+        self.slider = None
+        if field.kind == "bool":
+            self.control = QCheckBox()
+            self.control.toggled.connect(self._edited)
+        elif field.kind == "enum":
+            self.control = QComboBox()
+            self.control.addItems([str(choice) for choice in field.choices])
+            self.control.currentTextChanged.connect(self._edited)
+        elif field.kind == "multiline":
+            text = self.control = QPlainTextEdit()
+            text.setMaximumHeight(95)
+            text.textChanged.connect(lambda: self._edited(text.toPlainText()))
+        else:
+            self.control = QLineEdit()
+            self.control.textChanged.connect(self._edited)
+            if field.kind == "path":
+                path = QToolButton()
+                path.setText("…")
+                path.setAutoRaise(True)
+                path.setFixedWidth(26)
+                path.setAccessibleName(f"Browse for {field.label}")
+                path.clicked.connect(self._browse)
+            elif field.kind == "slider":
+                self.control.setFixedWidth(SLIDER_FIELD_WIDTH)
+                self.slider = QSlider(Qt.Orientation.Horizontal)
+                self.slider.setRange(0, round((field.hi - field.lo) / field.step))
+                self.slider.setAccessibleName(f"Adjust {field.label}")
+                self.slider.valueChanged.connect(self._slider_moved)
+                self.control.textChanged.connect(self._sync_slider)
+            elif field.kind == "color":
+                path = QToolButton()
+                path.setText("Colour…")
+                path.setAutoRaise(True)
+                path.setAccessibleName(f"Choose {field.label}")
+                path.clicked.connect(self._choose_color)
+        self.control.setAccessibleName(field.label)
+        self._base_tooltip = field.help
+        self._inherited = ""
+        self.control.setToolTip(field.help)
+        self.control.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.control.customContextMenuRequested.connect(self._menu)
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        row.addWidget(self.control, 1)
+        if self.slider:
+            row.addWidget(self.slider, 1)
+        if path:
+            row.addWidget(path)
+        self.error = QLabel()
+        self.error.setObjectName("fieldError")
+        self.error.setWordWrap(True)
+        self.error.hide()
+        layout = QGridLayout(self)
+        layout.setContentsMargins(0, 2, 0, 2)
+        layout.setHorizontalSpacing(8)
+        layout.setVerticalSpacing(2)
+        layout.addWidget(field_name, 0, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addWidget(holder, 0, 1)
+        layout.addWidget(self.pin, 0, 2, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(self.error, 1, 1, 1, 2)
+        layout.setColumnStretch(1, 1)
+        field_name.setBuddy(self.control)
+
+    def _menu(self, pos):
+        menu = (self.control.createStandardContextMenu()
+                if isinstance(self.control, (QLineEdit, QPlainTextEdit)) else QMenu(self))
+        action = menu.addAction("Explain setting")
+        action.triggered.connect(lambda: self.explain_requested.emit(self.field.key))
+        if self.field.group == "format":
+            inherited = menu.addAction("Restore inherited setting")
+            inherited.triggered.connect(lambda: self.inherit_requested.emit(self.field.key))
+            reset = menu.addAction("Restore field default")
+            reset.triggered.connect(lambda: self.reset_requested.emit(self.field.key))
+        menu.exec(self.control.mapToGlobal(pos))
+        menu.deleteLater()
+
+    def _browse(self):
+        if not isinstance(self.control, QLineEdit):
+            return
+        if self.field.key in {"css.extra_css_file"}:
+            value, _ = QFileDialog.getOpenFileName(self, self.field.label, self.control.text())
+        else:
+            value = QFileDialog.getExistingDirectory(self, self.field.label, self.control.text())
+        if value:
+            self.control.setText(value)
+
+    def _edited(self, value):
+        self.changed.emit(self.field.key, value)
+
+    def _slider_moved(self, step):
+        value = self.field.lo + step * self.field.step
+        self.control.setText(f"{value:.8g}")
+
+    def _sync_slider(self, value):
+        if self.slider is None:
+            return
+        try:
+            parsed = parse_entry(self.field, value)
+        except (ValueError, TypeError):
+            return
+        number = self.field.default if parsed in ("", None) else float(parsed)
+        with QSignalBlocker(self.slider):
+            self.slider.setValue(round((number - self.field.lo) / self.field.step))
+
+    def _choose_color(self):
+        value = self.control.text().strip()
+        color = QColor(value)
+        if not color.isValid():
+            color = QColor(f"#{value}")
+        chosen = QColorDialog.getColor(color if color.isValid() else QColor("black"), self, self.field.label)
+        if chosen.isValid():
+            self.control.setText(chosen.name())
+
+    def set_value(self, value, pinned):
+        text = "" if value is None else str(value)
+        with QSignalBlocker(self.control), QSignalBlocker(self.pin):
+            if isinstance(self.control, QCheckBox):
+                self.control.setChecked(bool(value))
+            elif isinstance(self.control, QComboBox):
+                if self.control.findText(text) == -1:
+                    self.control.addItem(text)
+                self.control.setCurrentText(text)
+            elif isinstance(self.control, QPlainTextEdit):
+                self.control.setPlainText(text)
+            else:
+                self.control.setText(text)
+            self.pin.setChecked(pinned)
+        self._sync_slider(text)
+        self.set_error("")
+
+    def set_inherited(self, value):
+        """Show the inherited stylesheet value when the input itself is empty."""
+        text = str(value or "").strip()
+        self._inherited = text
+        note = f"Inherited: {text}" if text else ""
+        if isinstance(self.control, QLineEdit):
+            self.control.setPlaceholderText(note)
+        elif isinstance(self.control, QPlainTextEdit):
+            self.control.setPlaceholderText(note)
+        self._refresh_tooltip(text)
+
+    def _refresh_tooltip(self, extra=""):
+        parts = [self._base_tooltip]
+        if self._inherited:
+            parts.append(f"Inherited: {self._inherited}")
+        if extra:
+            parts.append(extra)
+        tooltip = "\n\n".join(parts)
+        self.setToolTip(tooltip)
+        self.control.setToolTip(tooltip)
+
+    def set_error(self, error):
+        self.error.setText(error)
+        self.error.setVisible(bool(error))
+        self.control.setProperty("invalid", bool(error))
+        self.control.style().unpolish(self.control)
+        self.control.style().polish(self.control)
+
+
+class CollapsibleSection(QWidget):
+    """A titled group whose body can be expanded/collapsed from its header."""
+
+    def __init__(self, title: str, *, expanded: bool = True, parent=None):
+        super().__init__(parent)
+        self.toggle = QToolButton()
+        self.toggle.setText(title)
+        self.toggle.setCheckable(True)
+        self.toggle.setChecked(expanded)
+        self.toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.toggle.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
+        self.toggle.setAccessibleName(f"Toggle {title} settings")
+        self.toggle.toggled.connect(self._toggled)
+        self.body = QWidget()
+        self.layout_body = QVBoxLayout(self.body)
+        self.layout_body.setContentsMargins(0, 0, 0, 4)
+        self.layout_body.setSpacing(0)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        header = QHBoxLayout()
+        header.setContentsMargins(4, 2, 4, 2)
+        header.addWidget(self.toggle)
+        header.addStretch(1)
+        layout.addLayout(header)
+        layout.addWidget(self.body)
+        self.body.setVisible(expanded)
+
+    def _toggled(self, checked: bool):
+        self.body.setVisible(checked)
+        self.toggle.setArrowType(Qt.ArrowType.DownArrow if checked else Qt.ArrowType.RightArrow)
+
+    def add_widget(self, widget: QWidget):
+        self.layout_body.addWidget(widget)
+
+    def set_expanded(self, expanded: bool):
+        if self.toggle.isChecked() != expanded:
+            self.toggle.setChecked(expanded)
+
+    @property
+    def expanded(self) -> bool:
+        return self.toggle.isChecked()
+
+
+class SettingsAccordion(QToolBox):
+    """Vertical accordion with QTabWidget-like text aliases for existing callers."""
+
+    def tabText(self, index: int) -> str:
+        return self.itemText(index)
+
+    def setTabText(self, index: int, text: str) -> None:
+        self.setItemText(index, text)
