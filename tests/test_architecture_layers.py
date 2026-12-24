@@ -20,7 +20,7 @@ PKG = ROOT / "mdprint"
 
 # Style-engine modules from the M04 workstream: they must stay importable without Qt.
 STYLE_CORE = (
-    "cssbuild.py",
+    "cssbuild/",
     "css_keys.py",
     "styles.py",
     "typography.py",
@@ -72,6 +72,13 @@ def _top_level_imports(path: Path) -> set[str]:
     return _resolve_imports(tree.body, package_parts)
 
 
+def _style_core_files(name: str) -> list[Path]:
+    path = PKG / name.rstrip("/")
+    if path.is_dir():
+        return sorted(path.rglob("*.py"))
+    return [path]
+
+
 def _is_forbidden(target: str) -> bool:
     return (
         target == QT_NAMESPACE
@@ -105,17 +112,19 @@ class StylingEngineLayeringTest(unittest.TestCase):
     def test_style_core_has_no_ui_dependencies(self):
         offenders: list[str] = []
         for name in STYLE_CORE:
-            path = PKG / name
-            for target in sorted(_imports(path)):
-                if (_is_forbidden(target) or target.startswith("mdprint.tui")
-                        or target.startswith("mdprint.gui")):
-                    offenders.append(f"{name}: imports {target}")
+            for path in _style_core_files(name):
+                for target in sorted(_imports(path)):
+                    if (_is_forbidden(target) or target.startswith("mdprint.tui")
+                            or target.startswith("mdprint.gui")):
+                        offenders.append(f"{path.relative_to(PKG)}: imports {target}")
         self.assertEqual(offenders, [])
 
     def test_style_core_imports_without_loading_qt(self):
         command = (
             "import sys; "
-            + "; ".join(f"import mdprint.{Path(name).stem}" for name in STYLE_CORE)
+            + "; ".join(
+                f"import mdprint.{name[:-3] if name.endswith('.py') else name.rstrip('/')}"
+                for name in STYLE_CORE)
             + "; assert 'PySide6' not in sys.modules, sorted(m for m in sys.modules if m.startswith('PySide6'))"
         )
         proc = subprocess.run(

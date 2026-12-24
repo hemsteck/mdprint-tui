@@ -46,7 +46,8 @@ excluded when PySide6 is absent, and PyInstaller must collect any new hidden mod
 | --- | --- |
 | `tokens.py` | Canonical token registry (`Field`/`TokenRegistry`): key, label, kind, choices, range, CSS variable names, unit, spec default, docs and `validate()`. CSS-variable ownership data lives here; `css_keys.py` is a compatibility re-export. |
 | `provenance.py` | Runtime origin map (`default` / `preset` / `explicit`) for settings, excluded from job JSON. `fields.set_value` records explicit writes, `preset_scope.compose` records preset changes and `cssbuild` uses default provenance for rhythm knobs. |
-| `cssbuild.py` (674 lines) | Assembles generated CSS from the job, style CSS, typography rules, overrides and raw CSS; builds variable maps and `override_vars()`. Phase-1 split target: geometry/layout, typography, rhythm/spacing, colour/ink, raw/user/module CSS, diagnostics, behind a public façade. |
+| `cssbuild/` package | Public façade `__init__.py` re-exports the old API. Split by concern: `values.py` (formatting/units/box values), `fonts.py` (`@font-face`), `rules.py` (@page/behaviour/engine block), `overrides.py` (`:root` map from the job), `assembly.py` (ordered stylesheet fragments/effective vars), `diagnostics.py` (structured findings for user/module CSS, shared by CLI/Qt). |
+| `token_migrations.py` | Versioned token-vocabulary migrations (`TOKEN_VERSION` in `tokens.py`): legacy variable renames and split variables migrate on job load and CSS-build raw-variable reads; canonical values are never overwritten. |
 | `css_keys.py` | Thin compatibility facade re-exporting `CSS_FIELD_VARS`/`CSS_VARIABLE_FIELDS` from `tokens.py`. |
 | `styles.py` (275) | Style catalogue, style file lookup and style metadata. |
 | `typography.py` (89) | Typographic defaults and heading ladder helpers. |

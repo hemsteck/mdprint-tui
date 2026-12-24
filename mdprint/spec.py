@@ -416,6 +416,8 @@ class Job:
             if job.sheet.orientation == "portrait":
                 job.sheet.orientation = "landscape"
                 job.__dict__["_migrated_orientation"] = True
+        from .token_migrations import migrate_job
+        migrate_job(job)
         return job
 
     @classmethod

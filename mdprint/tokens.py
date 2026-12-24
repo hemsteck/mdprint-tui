@@ -348,4 +348,7 @@ class TokenRegistry:
         ]
 
 
+#: Vocabulary version for token/CSS-variable migrations (see ``token_migrations``).
+TOKEN_VERSION = 1
+
 REGISTRY = TokenRegistry()

@@ -4,6 +4,14 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **M04 CSS builder split, diagnostics and token migrations**: `mdprint/cssbuild.py` is now
+  the public façade of the `mdprint/cssbuild/` package (`values`, `fonts`, `rules`,
+  `overrides`, `assembly`, `diagnostics`) with the existing import surface preserved.
+  Added structured `diagnose_css`/`diagnose_job` findings for malformed declarations,
+  unbalanced braces and unknown CSS variables, plus versioned token migrations
+  (`mdprint/token_migrations.py`, `TOKEN_VERSION`) for legacy renamed/split variables
+  applied on job load and raw-variable builds. New tests cover façade compatibility,
+  cascade order, token-category emission, diagnostics and migration idempotence.
 - **Canonical M04 token registry and provenance**: `mdprint/tokens.py` now owns the
   setting tokens (`Field`/`TokenRegistry`: key, label, kind, choices, range, CSS
   variable ownership, unit, spec default, docs and validation); `fields.py` registers
