@@ -4,6 +4,15 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **New active goal: Vivliostyle production hardening.** Goal
+  `docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md` + ordered plan
+  `docs/VIVLIOSTYLE-PRODUCTION-PLAN.md` record the 13 identified gaps (native PDF
+  bookmarks/outline + tagging; real last-fragment measurement with a bounded proof
+  retry; gap-fix before/after measurement; plus the partial-gap closures — companion
+  prose across pages, nested block sizing, merged cells, imposed-face jumps, code/table
+  loss checks, margin sidenotes, ranking/baseline metrics, layout-trace candidates).
+  Goal is linked from ROADMAP, PRIORITY-BACKLOG, MISSING-FEATURES and the phase-4
+  analysis doc. Docs only.
 - **Roadmap round verification**: clean-worktree `ruff` clean and `mdprint audit` exit 0;
   batch 1 **727 tests OK** (2 skipped); batch 2 ran **682 tests** with 13 skipped and one
   flaky `test_warmbrowser` failure under load (`starts 3 != 2`), passing standalone

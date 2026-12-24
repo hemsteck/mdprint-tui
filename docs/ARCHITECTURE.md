@@ -50,6 +50,14 @@ modularisation sweeps behind facades). New core modules from that plan stay Qt-f
 and join this table as they land; moved modules keep re-export facades and ownership
 rows are updated with each sweep.
 
+Vivliostyle production hardening is a second active goal: `docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md`
+and `docs/VIVLIOSTYLE-PRODUCTION-PLAN.md` — native CSS bookmarks/outline, real
+last-fragment measurement with a bounded proof retry, gap-fix before/after measurement,
+and the partial-gap closures (companion prose across pages, nested block sizing, merged
+cells, imposed-face jumps, loss/glyph checks, margin sidenotes, ranking/baseline
+metrics, layout-trace candidates), all behind the existing `flow`/`measure`/`vivliostyle`
+renderer seam.
+
 | Module | Current ownership |
 | --- | --- |
 | `tokens.py` | Canonical token registry (`Field`/`TokenRegistry`): key, label, kind, choices, range, CSS variable names, unit, spec default, docs and `validate()`. CSS-variable ownership data lives here; `css_keys.py` is a compatibility re-export. Semantic `style_group`/`style_role`/`role_aliases` properties come from `style_registry/` without changing keys or variable ownership. |

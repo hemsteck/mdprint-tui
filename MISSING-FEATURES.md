@@ -2,6 +2,8 @@
 
 This catalog expands the [delivery roadmap](ROADMAP.md). It covers gaps identified in the Qt workbench, CLI, stylesheet renderers, imposition, and print workflow, plus ideas from relevant projects and standards. **Partial** means the code already provides part of the workflow. **Proposed** means the capability is a candidate for implementation. **Verify** means the product claim needs a fixture, a supported-platform check, or a physical print test. The scope is finite and can grow as new use cases surface.
 
+> Active goal: [docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md](docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md) + [ordered plan](docs/VIVLIOSTYLE-PRODUCTION-PLAN.md) — Vivliostyle production hardening (bookmarks/outline, last-fragment measurement + retry, gap-fix before/after, partial-gap closures).
+
 The design target is dense, legible Markdown on as few physical sheets as practical, with source order and content preserved. Style and its modules own logical layout, type, and CSS. Imposition owns stock, folding, duplex, and marks. Recipes reference both. Changes should keep Qt, saved jobs, and CLI automation aligned.
 
 ## Priorities from the interactive review

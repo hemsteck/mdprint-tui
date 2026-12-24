@@ -6,6 +6,8 @@ See the [missing features catalog](MISSING-FEATURES.md) for user priorities, res
 
 Active combined programme (goal + ordered plan): [docs/HERMES-GOAL-STYLE-SYSTEM-8.md](docs/HERMES-GOAL-STYLE-SYSTEM-8.md) and [docs/STYLE-SYSTEM-8-PLAN.md](docs/STYLE-SYSTEM-8-PLAN.md) — seven style ideas (role layer, variable doctor, Inspector 2.0, varsets, block patterns, live external CSS, specimen gallery) paired with the compatible system rewrite (`JobDocument`, controllers, `TaskService`, registry extraction) and modularisation sweeps (`pipeline.py`, `mdpasses.py`, `impose.py`, `pdfops.py`, `cli*.py`, `window.py`, `settings.py`, `proof_work.py`, `fields.py`, `presets.py`) behind stable facades.
 
+Also active: [docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md](docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md) and its [ordered plan](docs/VIVLIOSTYLE-PRODUCTION-PLAN.md) — Vivliostyle production hardening: native PDF bookmarks/outline + tagging, real last-fragment measurement with a bounded proof retry, gap-fix before/after measurement, plus the partial-gap closures (companion prose across pages, merged cells, imposed-face jumps, margin sidenotes, ranking metrics, layout-trace candidates).
+
 ## Current baseline
 
 GitHub import (2026-12-24): composable Markdown filters (path/text/glob include, subfolder/recursive scope, Markdown/text toggle, default+editable excludes, min/max size, sort, live counts, select-all-filtered, remembered filter + named presets, filter-aware cache, CLI/JSON parity) are available in the dialog and `mdprint github`.

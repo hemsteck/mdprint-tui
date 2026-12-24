@@ -2,6 +2,8 @@
 
 Historical notes for the fetched snapshot. See the [current roadmap](../ROADMAP.md) for active milestones.
 
+> Active goal for the renderer outcomes below: [docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md](../docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md) + [ordered plan](../docs/VIVLIOSTYLE-PRODUCTION-PLAN.md).
+
 Local state when fetched: `master` at `05fb7b5` (our desktop fixes), `origin/main` at
 `d1ba97d`, **3 commits ahead**. `git fetch --all --tags --prune` brought in:
 
