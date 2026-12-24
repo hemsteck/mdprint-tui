@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Verification / packaging**: ruff, audit and full offscreen suite green
+  (1,346 tests in two batches); rebuilt one-folder `dist/mdprint-portable/` and
+  one-file `dist/mdprint.exe` with the vivliostyle bundle; smoke-tested a copy at
+  `D:/mdprint-smoke` under minimal PATH: GUI alive (timeout 124), auto/chromium/
+  weasyprint/vivliostyle builds exit 0 with PDF output, one-file auto build exit 0.
 - **Modularisation Sweep B (window composition)**: extracted `_layout`, `_menu`,
   shortcut/accessibility dialogs, sheet/reading navigation, table-source opening and
   find-in-PDF into `qt_gui/window_chrome.py` and bound them onto `MainWindow`;
