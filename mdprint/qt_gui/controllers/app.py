@@ -4,6 +4,7 @@ from __future__ import annotations
 from ...document import JobDocument
 from ..notifications import NotificationCentre
 from ..tasks import TaskService
+from .inspector import InspectorController
 from .preview import PreviewController
 from .style import StyleController
 
@@ -15,6 +16,9 @@ class AppController:
         self.tasks = tasks or TaskService()
         self.style = StyleController(self.document, self.notifications, self.tasks)
         self.preview = PreviewController(self.document, self.tasks, self.notifications)
+        self.inspector = InspectorController(
+            self.document, style_controller=self.style, preview=self.preview,
+            tasks=self.tasks, notifications=self.notifications, parent=parent)
 
     def apply_override(self, variable: str, value: str) -> bool:
         applied = self.style.apply_override(variable, value)

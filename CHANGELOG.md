@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Modularisation Sweep B (InspectorController)**: added
+  `qt_gui/controllers/inspector.py` (`InspectorController`: element selection,
+  selector copy, Explain CSS/Edit sizing requests, override set and one-undo remove via
+  StyleController + JobDocument transactions, PreviewController scheduling and
+  NotificationCentre feedback); wired into `AppController`; tests in
+  `tests/test_inspector_controller.py`.
 - **Modularisation Sweep A (pipeline)**: split `mdprint/pipeline.py` (852 lines)
   into the `mdprint/pipeline/` package — `common.py`, `models.py` (`BuildResult`),
   `stages.py`, `cache.py`, `report.py` — with `__init__.py` facade preserving the
