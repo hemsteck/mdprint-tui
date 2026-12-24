@@ -34,6 +34,12 @@ from .cli_commands import (
     cmd_swatch,
     cmd_watch,
 )
+from .cli_schema import (
+    add_schema_commands,
+    cmd_schema,
+    cmd_settings_export,
+    cmd_settings_import,
+)
 from .cli_support import (
     _explain_layer,
     _explain_value,
@@ -87,6 +93,9 @@ __all__ = [
     "cmd_printlog",
     "cmd_serve",
     "cmd_settings",
+    "cmd_schema",
+    "cmd_settings_export",
+    "cmd_settings_import",
     "cmd_styles",
     "cmd_swatch",
     "cmd_watch",
@@ -584,6 +593,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="window theme (remembered; overrides the saved choice "
                             "for this start)")
     p_gui.set_defaults(func=cmd_gui)
+
+    add_schema_commands(sub)
 
     return parser
 

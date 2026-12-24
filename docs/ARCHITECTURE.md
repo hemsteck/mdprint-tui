@@ -54,6 +54,7 @@ excluded when PySide6 is absent, and PyInstaller must collect any new hidden mod
 | `setting_info.py` (107) | Human labels/explanations for settings shown by CLI and Qt. Derive from the registry rather than duplicating metadata. |
 | `colour.py` (182) | Colour parsing/formatting and WCAG luminance/contrast; single route for hex/rgb()/hsl()/named colours used by the M11 editors and inline validation. |
 | `fields.py` / `fields_access.py` | Field metadata, validation and shared value accessors; keep virtual keys working and track explicit-vs-default provenance here or in the registry layer. |
+| `settings_schema.py` / `settings_io.py` / `job_templates.py` | M01 configuration layer: generated job JSON Schema (`mdprint schema --json`), registry hash/metadata, constraint packs, TOML/YAML/INI settings import/export, and inheritable job templates/variants with merge and three-way diff. Documented in `docs/SETTINGS-IO.md`. |
 | `settings_access.py` / `job_ops.py` / `job_migrations.py` | M01 document APIs: typed `Settings` accessor and structured setting validation; `Job` clone/diff/merge/apply_patch (`JobDiff`, `Change`, `MergeConflict`) and versioned JSON schema migrations with report/backup. `validation.py` owns structured `ValidationIssue` codes used by `Job.validate()`. |
 
 **Known M04 seams:** `cssbuild` currently combines generation with default

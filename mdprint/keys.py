@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 
-__all__ = ["stable_digest", "stable_key"]
+__all__ = ["stable_digest", "stable_key", "cache_identity"]
 
 
 def _raw(parts) -> bytes:
@@ -29,3 +29,14 @@ def stable_digest(*parts: object, digits: int = 10) -> str:
 def stable_key(*parts: object) -> str:
     """A short hex key, stable across processes (cache lookups, dictionaries)."""
     return hashlib.blake2b(_raw(parts), digest_size=8).hexdigest()
+
+
+def cache_identity(*parts: object) -> str:
+    """Cache-key digest including the current token-registry hash.
+
+    Registry metadata changes (kinds, defaults, CSS-variable ownership) can alter
+    anything derived from settings, so derived caches should key through this.
+    """
+    from .settings_schema import registry_hash
+
+    return stable_key("registry", registry_hash(), *parts)

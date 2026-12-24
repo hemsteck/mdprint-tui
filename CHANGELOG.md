@@ -4,6 +4,19 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **M01 generated schema, settings exchange, constraint packs and templates**:
+  `mdprint/settings_schema.py` generates a draft 2020-12 JSON Schema from the token
+  registry (`mdprint schema --json`, flat `--settings`, `--registry-hash`), plus
+  `registry_hash()`/`registry_metadata()`, `print-safe`/`a4-dense`/`a7-card`
+  constraint packs returning structured warnings, and registry-hash-aware cache
+  identity/provenance digests. `mdprint/settings_io.py` and
+  `mdprint settings-export`/`settings-import` exchange sparse job settings as TOML,
+  YAML (built-in subset, no PyYAML) or INI with lossless round trips.
+  `mdprint/job_templates.py` adds named templates with inheritable variants stored
+  as `JobDiff`s, cycle-safe resolution, three-way variant merge/diff and atomic
+  storage; `provenance.timeline()`/`record_event()` add bounded per-setting history.
+  Documentation: `docs/SETTINGS-IO.md`; tests: `test_settings_schema.py`,
+  `test_job_templates.py`.
 - **M01 typed settings accessor**: `Job.settings()` returns a `Settings` wrapper
   (`mdprint/settings_access.py`) with typed getters/setters (`get_bool`/`get_int`/
   `get_float`/`get_str`, typed values via the token registry), `validate_setting()`

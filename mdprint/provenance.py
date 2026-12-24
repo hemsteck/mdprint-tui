@@ -86,5 +86,41 @@ def source(job, key: str) -> str:
     return DEFAULT
 
 
+MAX_TIMELINE_ENTRIES = 32
+
+
+def record_event(job, key: str, label: str, *, limit: int = MAX_TIMELINE_ENTRIES) -> list[str]:
+    """Append a source line for *key* to ``setting_sources`` (bounded history)."""
+    history = job.setting_sources.setdefault(key, [])
+    if not isinstance(history, list):
+        history = []
+        job.setting_sources[key] = history
+    history.append(str(label))
+    if len(history) > limit:
+        del history[:-limit]
+    return history
+
+
+def timeline(job, key: str | None = None) -> dict[str, list[dict]]:
+    """Per-setting provenance entries combining saved history and the live origin.
+
+    Returns ``{setting_key: [{"kind": "history"|"current", "source": ..., ...}]}``.
+    """
+    keys = [key] if key else sorted(set(job.setting_sources or {}) | set(job.field_provenance or {}))
+    out: dict[str, list[dict]] = {}
+    for setting in keys:
+        entries = [{"kind": "history", "source": line} for line in (job.setting_sources or {}).get(setting, [])]
+        current = source(job, setting)
+        entries.append({"kind": "current", "source": current})
+        out[setting] = entries
+    return out
+
+
+def registry_digest() -> str:
+    """Hash of the current token registry (for cache/build provenance records)."""
+    from .settings_schema import registry_hash
+    return registry_hash()
+
+
 def is_default(job, key: str) -> bool:
     return source(job, key) == DEFAULT
