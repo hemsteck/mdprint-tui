@@ -8,7 +8,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from .preset_scope import STYLE_MODULES, compose, entries, module_keys, owner, project
+from .preset_scope import (
+    CSS_PRESET_KEYS,
+    STYLE_MODULES,
+    compose,
+    entries,
+    module_keys,
+    owner,
+    project,
+)
 from .spec import (
     MODE_PRESETS,
     PRESET_ALIASES,
@@ -207,6 +215,14 @@ def _decode(data: dict) -> Job:
         if not supplied:
             raise ValueError("The style module contains no settings in its scope.")
         setattr(job, MODULE_ATTR, module)
+    if kind == "css":
+        supplied &= CSS_PRESET_KEYS
+        if not supplied:
+            raise ValueError("The CSS preset contains no settings in its scope.")
+        job.__dict__["_preset_fields"] = frozenset(supplied)
+        job = capture(job, "css")
+        setattr(job, KIND_ATTR, "css")
+        return job
     if kind in PRESET_KINDS:
         # Some version 2 output recipes had headers and other formatting in their
         # sheet fields. Retain the authored values in the style picker as well.

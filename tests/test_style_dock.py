@@ -82,6 +82,24 @@ class StyleDockTest(unittest.TestCase):
         self.assertFalse(control._differs())
         self.assertNotIn("Saved:", control.swatch.toolTip())
 
+    def test_css_presets_save_and_apply_from_workbench(self):
+        from PySide6.QtWidgets import QInputDialog
+        panel = self.window.style_dock.css
+        self.window.job.css.extra_css = "p { color: teal }"
+        self.window.job.css.variables["--mdp-accent"] = "#123456"
+        with patch.object(QInputDialog, "getText", return_value=("My CSS", True)):
+            panel._save_preset()
+        self.assertIn("My CSS", presets.all_presets("css"))
+        self.assertNotIn("My CSS", presets.all_presets("format"))
+        index = panel.preset_combo.findData("My CSS")
+        self.assertGreaterEqual(index, 0)
+        panel.preset_combo.setCurrentIndex(index)
+        self.window.job.css.extra_css = ""
+        panel.apply_selected_preset()
+        self.app.processEvents()
+        self.assertEqual(self.window.job.css.extra_css, "p { color: teal }")
+        self.assertEqual(self.window.job.css.variables["--mdp-accent"], "#123456")
+
     def test_font_size_slider_updates_job_and_spin(self):
         quick = self.window.style_dock.quick
         control = quick.sliders["content.body_size_pt"]

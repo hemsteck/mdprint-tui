@@ -32,6 +32,11 @@ STYLE_MODULES = {
 }
 _BLOCK_KEEPS = frozenset({"content.keep_figures_together", "content.keep_quotes_together",
                           "content.keep_lists_together"})
+#: CSS recipe fields: the CSS preset kind owns overrides, variable maps and inline rules.
+CSS_PRESET_KEYS = frozenset({
+    "css.extra_css", "css.extra_css_file", "css.variables",
+    "css.disable_base_css", "css.disable_style_css",
+})
 
 
 def module_keys(module: str) -> frozenset[str]:
@@ -81,12 +86,21 @@ def project(job: Job, kind: str, *, module: str = "") -> dict:
         raise ValueError("Choose imposition or style")
     supplied = getattr(job, "_preset_fields", None)
     module = module or getattr(job, "_style_module", "")
+    data: dict = {}
+    if kind == "css":
+        for key, value in entries(job.to_dict()):
+            if key in CSS_PRESET_KEYS and (supplied is None or key in supplied):
+                section, dot, attr = key.partition(".")
+                if dot:
+                    data.setdefault(section, {})[attr] = value
+                else:
+                    data[key] = value
+        return data
     if module:
         if kind != "format":
             raise ValueError("A style module must be a format preset.")
         allowed = module_keys(module)
         supplied = allowed if supplied is None else supplied & allowed
-    data: dict = {}
     for key, value in entries(job.to_dict()):
         if owner(key) == kind and (supplied is None or key in supplied):
             if module and key == "css.module_css":

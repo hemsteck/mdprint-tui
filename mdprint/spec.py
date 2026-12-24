@@ -526,9 +526,11 @@ MODE_PRESETS: dict[str, Job] = {}
 
 # A preset carries one *kind* of settings:
 #   output  — mode, paper, imposition, marks (the "print set-up")
-#   format  — content/typography/columns and CSS (the "look")
-# They are applied independently, so any output set-up can be combined with any look.
-PRESET_KINDS = ("output", "format")
+#   format  — content/typography/columns and the style choice (the "look")
+#   css     — CSS overrides, CSS variables and inline stylesheet rules
+# They are applied independently, so any output set-up can be combined with any look
+# and CSS recipe.
+PRESET_KINDS = ("output", "format", "css")
 #: kind of every built-in preset (user presets carry theirs in the store)
 PRESET_KIND: dict[str, str] = {}
 #: a fresh session starts from these two

@@ -20,6 +20,7 @@ class StyleWorkbench(QDockWidget):
     module_job = Signal(object, object)
     ai_job = Signal(object)
     preset_saved = Signal(str)
+    css_preset_requested = Signal(str)
     open_workspace = Signal()
     edit_module = Signal(str)
     message = Signal(str)
@@ -53,6 +54,8 @@ class StyleWorkbench(QDockWidget):
         self.css.field_changed.connect(self.field_changed.emit)
         self.css.inline_changed.connect(self.inline_changed.emit)
         self.css.open_workspace.connect(self.open_workspace.emit)
+        self.css.preset_requested.connect(self.css_preset_requested.emit)
+        self.css.preset_saved.connect(self.preset_saved.emit)
         self.css.message.connect(self.message.emit)
         self.modules.stack_applied.connect(self.module_job.emit)
         self.modules.edit_requested.connect(self.edit_module.emit)
@@ -107,6 +110,7 @@ class StyleDockMixin:
         self.style_dock.module_job.connect(self._style_module_applied)
         self.style_dock.ai_job.connect(self._style_ai_applied)
         self.style_dock.preset_saved.connect(self._style_preset_saved)
+        self.style_dock.css_preset_requested.connect(self._style_css_preset_requested)
         self.style_dock.open_workspace.connect(self.open_css_workspace)
         self.style_dock.edit_module.connect(self._style_edit_module)
         self.style_dock.restore_requested.connect(self._style_restore_value)
@@ -180,6 +184,22 @@ class StyleDockMixin:
     def _style_preset_saved(self, name: str):
         self.settings.refresh_catalog()
         self._refresh_preset_lists()
+        self.style_dock.css.refresh_presets()
+
+    def _style_css_preset_requested(self, name: str):
+        if self.settings.errors:
+            self._report("Correct highlighted settings before applying a CSS preset.")
+            return
+        try:
+            job = presets.apply_to_job(self.job, presets.get_preset(name), "css",
+                                       locks=self.settings.locks)
+        except (ValueError, KeyError, OSError) as error:
+            self._report(f"Could not apply CSS preset: {error}")
+            return
+        self.settings.bind_job(job)
+        self.style_dock.sync_job(job, locks=self.settings.locks)
+        self.refresh()
+        self._report(f"Applied CSS preset · {name}")
 
     def _style_preset_applied(self):
         self.style_dock.capture_saved(self.job)

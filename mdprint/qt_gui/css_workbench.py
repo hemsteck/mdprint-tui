@@ -9,8 +9,10 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSlider,
@@ -22,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import cssbuild, geometry, units
+from .. import cssbuild, geometry, presets, units
 from ..styles import get_style
 from .css_inspection import (
     inspect_variables,
@@ -49,6 +51,8 @@ class CssWorkbenchPanel(QWidget):
     field_changed = Signal(str, str)
     inline_changed = Signal(str)
     open_workspace = Signal()
+    preset_requested = Signal(str)
+    preset_saved = Signal(str)
     message = Signal(str)
 
     COLUMNS = ("Variable", "Setting", "Value", "Source")
@@ -113,7 +117,67 @@ class CssWorkbenchPanel(QWidget):
         self.inner.addTab(inline, "Inline CSS")
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
+        preset_row = QHBoxLayout()
+        preset_row.setContentsMargins(6, 4, 6, 0)
+        preset_row.addWidget(QLabel("CSS preset"))
+        self.preset_combo = QComboBox()
+        self.preset_combo.setAccessibleName("CSS preset")
+        self.preset_combo.addItem("Select a CSS preset", "")
+        preset_row.addWidget(self.preset_combo, 1)
+        self.apply_preset_button = QPushButton("Apply")
+        self.apply_preset_button.clicked.connect(self.apply_selected_preset)
+        self.save_preset_button = QPushButton("Save preset…")
+        self.save_preset_button.clicked.connect(self._save_preset)
+        preset_row.addWidget(self.apply_preset_button)
+        preset_row.addWidget(self.save_preset_button)
+        outer.addLayout(preset_row)
         outer.addWidget(self.inner)
+        self.refresh_presets()
+
+    def refresh_presets(self):
+        current = self.preset_combo.currentData()
+        self.preset_combo.blockSignals(True)
+        self.preset_combo.clear()
+        self.preset_combo.addItem("Select a CSS preset", "")
+        for name in sorted(presets.all_presets("css")):
+            self.preset_combo.addItem(name, name)
+        index = self.preset_combo.findData(current)
+        self.preset_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.preset_combo.blockSignals(False)
+
+    def apply_selected_preset(self):
+        name = self.preset_combo.currentData()
+        if not name:
+            self.message.emit("Choose a CSS preset first.")
+            return
+        self.preset_requested.emit(str(name))
+
+    def _save_preset(self):
+        if self.job is None:
+            return
+        name, ok = QInputDialog.getText(self, "Save CSS preset", "CSS preset name")
+        name = str(name or "").strip()
+        if not ok or not name:
+            return
+        try:
+            existing = presets.all_presets().get(name)
+            if existing is not None and presets.kind_of(job=existing, name=name) != "css":
+                raise ValueError("This name belongs to another preset group.")
+            if name in presets.user_presets():
+                yes = QMessageBox.StandardButton.Yes
+                if QMessageBox.question(self, "Replace CSS preset?",
+                                        f"Save over “{name}”?") != yes:
+                    return
+            presets.save_preset(name, self.job, "css")
+        except (ValueError, KeyError, OSError) as error:
+            QMessageBox.warning(self, "Could not save CSS preset", str(error))
+            return
+        self.refresh_presets()
+        index = self.preset_combo.findData(name)
+        if index >= 0:
+            self.preset_combo.setCurrentIndex(index)
+        self.preset_saved.emit(name)
+        self.message.emit(f"Saved CSS preset · {name}")
 
     def _editor(self) -> QWidget:
         box = QWidget()
@@ -239,6 +303,7 @@ class CssWorkbenchPanel(QWidget):
         self.inline.setPlainText(job.css.extra_css or "")
         self.inline.blockSignals(False)
         self.inline_status.setText("Matches the saved job CSS")
+        self.refresh_presets()
 
     def filter_rows(self):
         text = self.search.text().casefold()

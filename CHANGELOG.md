@@ -4,6 +4,14 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **CSS presets integrated into the CSS workbench**: added a first-class `css` preset
+  kind (`PRESET_KINDS = output/format/css`, `CSS_PRESET_KEYS` = CSS overrides, CSS
+  files, variable maps and inline stylesheet toggles). `presets.save_preset(...,
+  "css")` / `all_presets("css")` / `apply_to_job(..., "css")` work alongside the
+  existing output/format kinds without leaking CSS into style presets. The CSS
+  workbench now has a `CSS preset` picker with Apply and Save preset actions
+  (`preset_requested`/`preset_saved` signals routed through `StyleWorkbench` and the
+  style-dock mixin, respecting pins). Tests cover save/apply through the Qt panel.
 - **Settings sidebar rebuilt as accordion + aligned grid; explicit table width**:
   `SettingRow`, `CollapsibleSection` and `SettingsAccordion` moved into
   `mdprint/qt_gui/settings_widgets.py`. The sidebar is now a vertical accordion with
