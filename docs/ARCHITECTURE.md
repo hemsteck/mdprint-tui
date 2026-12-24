@@ -63,7 +63,8 @@ registry. The style engine is already Qt-free (guard covers it).
 
 | Module | Ownership and signals |
 | --- | --- |
-| `style_dock.py` (179) | `StyleWorkbench` tab host; `StyleDockMixin` wires fields/CSS/modules/AI. Signals: `field_changed(str,str)`, `inline_changed(str)`, `module_job(object,object)`, `ai_job(object)`, `preset_saved(str)`, `open_workspace`, `edit_module(str)`, `message(str)`. |
+| `editor_session.py` | Shared M11 `EditorSession`: saved baseline/current snapshots, dirty state, atomic undo/redo transactions and deterministic `format_saved_tooltip`; bound to Quick style, CSS workbench and Modules by `StyleWorkbench`. Undo/redo restore requests route back through `StyleDockMixin` to the job. |
+| `style_dock.py` (179) | `StyleWorkbench` tab host; `StyleDockMixin` wires fields/CSS/modules/AI. Signals: `field_changed(str,str)`, `inline_changed(str)`, `module_job(object,object)`, `ai_job(object)`, `preset_saved(str)`, `open_workspace`, `edit_module(str)`, `message(str)`, `restore_requested(str,object)`. |
 | `quick_style.py` (399) | `ColorControl`, `SliderControl`, `QuickStylePanel` (seven colour swatches, size/line-height/scale controls). Signals: `changed(str,str)`, `message(str)`, `field_changed(str,str)`. Target: model/view/controller split and shared `EditorSession`. |
 | `css_workbench.py` (368) | `CssWorkbenchPanel`: variable table + override editor + inline CSS shortcut. Signals: `field_changed(str,str)`, `inline_changed(str)`, `open_workspace`, `message(str)`. |
 | `css_workspace.py` (611) | `VariableGrid`, `InlineHighlighter`, `CssWorkspace`: full dock/dialog editor, sizing/modules/assembled CSS. Signal: `compare_requested(object)`. Phase-2 target: extract reusable components. |

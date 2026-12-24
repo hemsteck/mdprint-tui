@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from .. import cssbuild, fields, geometry
 from ..styles import get_style
 from .css_inspection import root_values
+from .editor_session import EditorSession, format_saved_tooltip
 
 COLOR_KEYS = (
     "content.ink_color",
@@ -92,9 +93,7 @@ def _slider_number(job, key: str, effective: dict) -> float:
 
 
 def _saved_tooltip(base: str, saved: str, differs: bool) -> str:
-    if differs and saved:
-        return f"{base}\nSaved: {saved}"
-    return base
+    return format_saved_tooltip(base, saved, differs)
 
 
 class ColorControl(QWidget):
@@ -327,10 +326,12 @@ class QuickStylePanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.session = EditorSession()
         self.colors: dict[str, ColorControl] = {}
         self.sliders: dict[str, SliderControl] = {}
         self._saved: dict[str, object] = {}
         self._saved_effective: dict[str, str] = {}
+        self._baseline_ready = False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 6, 8, 6)
         intro = QLabel("Quick style · colours with swatches, type sizes with sliders. "
@@ -346,7 +347,7 @@ class QuickStylePanel(QWidget):
         grid.setVerticalSpacing(2)
         for index, key in enumerate(COLOR_KEYS):
             control = ColorControl(key)
-            control.changed.connect(self.field_changed.emit)
+            control.changed.connect(self._control_changed)
             control.message.connect(self.message.emit)
             self.colors[key] = control
             grid.addWidget(control, index // 2, index % 2)
@@ -356,7 +357,7 @@ class QuickStylePanel(QWidget):
         type_box.addWidget(QLabel("Type"))
         for key in SLIDER_KEYS:
             control = SliderControl(key)
-            control.changed.connect(self.field_changed.emit)
+            control.changed.connect(self._control_changed)
             control.message.connect(self.message.emit)
             self.sliders[key] = control
             type_box.addWidget(control)
@@ -365,35 +366,65 @@ class QuickStylePanel(QWidget):
         columns.addLayout(type_box, 2)
         layout.addLayout(columns, 1)
 
+    def bind_session(self, session: EditorSession):
+        """Share the workbench session (baseline, dirty state, undo/redo)."""
+        self.session = session
+        self._baseline_ready = False
+
+    def _control_changed(self, key: str, value: str):
+        if key in self.colors:
+            self.session.set("quick.override." + key, str(value))
+        elif key in self.sliders:
+            try:
+                self.session.set("quick.slider." + key, round(float(value), 6))
+            except ValueError:
+                pass
+        self.field_changed.emit(key, value)
+
     def sync(self, job, *, capture_saved: bool = False):
         effective = effective_root(job)
-        if capture_saved or not self._saved:
+        if capture_saved or not self._baseline_ready:
             self.capture_saved(job)
         for key, control in self.colors.items():
             override = str(fields.get_value(job, key) or "")
             current_effective = color_hex(effective.get(_field_var(key), ""))
             if not current_effective:
                 current_effective = color_hex(override)
-            saved_override = str(self._saved.get(key, ""))
-            saved_effective = self._saved_effective.get(key, "")
+            saved_override = str(self.session.saved("quick.override." + key, ""))
+            saved_effective = str(self.session.saved("quick.effective." + key, ""))
+            self.session.observe("quick.override." + key, override)
+            self.session.observe("quick.effective." + key, current_effective)
             control.set_state(override, current_effective, saved_override=saved_override,
                               saved_effective=saved_effective)
         for key, control in self.sliders.items():
             number = _slider_number(job, key, effective)
-            saved = self._saved.get(key)
+            saved = self.session.saved("quick.slider." + key)
+            saved_effective = str(self.session.saved("quick.effective." + key, ""))
+            self.session.observe("quick.slider." + key, number)
+            self.session.observe("quick.effective." + key,
+                                 effective.get(_field_var(key), "") or f"{number:g}")
             control.set_state(number, saved_value=saved,
-                              saved_effective=self._saved_effective.get(key, ""))
+                              saved_effective=saved_effective)
 
     def capture_saved(self, job):
         """Remember the current values as the baseline shown in comparison tooltips."""
         effective = effective_root(job)
         self._saved = {}
         self._saved_effective = {}
+        baseline: dict[str, object] = {}
         for key in self.colors:
-            self._saved[key] = str(fields.get_value(job, key) or "")
-            self._saved_effective[key] = (color_hex(effective.get(_field_var(key), ""))
-                                          or self._saved[key])
+            override = str(fields.get_value(job, key) or "")
+            effective_value = (color_hex(effective.get(_field_var(key), "")) or override)
+            self._saved[key] = override
+            self._saved_effective[key] = effective_value
+            baseline["quick.override." + key] = override
+            baseline["quick.effective." + key] = effective_value
         for key in self.sliders:
             number = _slider_number(job, key, effective)
+            effective_value = effective.get(_field_var(key), "") or f"{number:g}"
             self._saved[key] = number
-            self._saved_effective[key] = effective.get(_field_var(key), "") or f"{number:g}"
+            self._saved_effective[key] = effective_value
+            baseline["quick.slider." + key] = number
+            baseline["quick.effective." + key] = effective_value
+        self.session.capture_baseline(baseline, prefix="quick.")
+        self._baseline_ready = True

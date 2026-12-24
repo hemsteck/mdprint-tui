@@ -4,6 +4,13 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Shared M11 `EditorSession`**: Quick style, the CSS workbench and the Modules stack
+  now share one `EditorSession` (`mdprint/qt_gui/editor_session.py`) holding the saved
+  baseline/current snapshot, dirty state, atomic undo/redo transactions and deterministic
+  saved-value tooltip formatting. Quick colour/slider edits, CSS overrides/inline CSS and
+  module-stack applies feed the session; `StyleWorkbench.undo()` / `redo()` route restore
+  requests back through `StyleDockMixin` to the job. Tests cover baseline capture,
+  transactions/rollback, undo/redo and cross-tab dirty state.
 - **M04 CSS builder split, diagnostics and token migrations**: `mdprint/cssbuild.py` is now
   the public façade of the `mdprint/cssbuild/` package (`values`, `fonts`, `rules`,
   `overrides`, `assembly`, `diagnostics`) with the existing import surface preserved.

@@ -145,6 +145,78 @@ class StyleDockTest(unittest.TestCase):
         self.assertEqual(modules.enabled_modules(), [])
         self.assertNotEqual(self.window.job.content.table_rules, "all")
 
+    def test_workbench_shares_one_editor_session_and_tracks_dirty_state(self):
+        dock = self.window.style_dock
+        self.assertIs(dock.quick.session, dock.session)
+        self.assertIs(dock.css.session, dock.session)
+        self.assertIs(dock.modules.session, dock.session)
+        self.assertFalse(dock.is_dirty())
+        dock.quick.colors["content.accent_color"]._commit("#123456")
+        self.app.processEvents()
+        self.assertTrue(dock.session.dirty("quick.override.content.accent_color"))
+        self.assertTrue(dock.is_dirty())
+        dock.quick.capture_saved(self.window.job)
+        self.app.processEvents()
+        self.assertFalse(dock.session.dirty("quick.override.content.accent_color"))
+        dock.css.select_variable("--mdp-ink")
+        dock.css.override_edit.setText("#112233")
+        dock.css.apply_override()
+        self.app.processEvents()
+        self.assertTrue(dock.session.dirty("css.override:--mdp-ink"))
+        self.assertTrue(dock.is_dirty())
+        dock.css.inline.setPlainText("p { color: blue; }")
+        dock.css._apply_inline()
+        self.app.processEvents()
+        self.assertTrue(dock.session.dirty("css.inline"))
+
+    def test_session_undo_redo_restores_quick_css_and_modules(self):
+        dock = self.window.style_dock
+        dock.quick.colors["content.accent_color"]._commit("#123456")
+        self.app.processEvents()
+        self.assertEqual(self.window.job.content.accent_color, "#123456")
+        self.assertTrue(dock.undo())
+        self.app.processEvents()
+        self.assertFalse(self.window.job.content.accent_color)
+        self.assertTrue(dock.redo())
+        self.app.processEvents()
+        self.assertEqual(self.window.job.content.accent_color, "#123456")
+
+        dock.css.select_variable("--mdp-ink")
+        dock.css.override_edit.setText("#112233")
+        dock.css.apply_override()
+        self.app.processEvents()
+        self.assertEqual(self.window.job.css.variables.get("--mdp-ink"), "#112233")
+        self.assertTrue(dock.undo())
+        self.app.processEvents()
+        self.assertNotIn("--mdp-ink", self.window.job.css.variables)
+        self.assertTrue(dock.redo())
+        self.app.processEvents()
+        self.assertEqual(self.window.job.css.variables.get("--mdp-ink"), "#112233")
+
+        modules = dock.modules
+        modules.add_module("Ruled tables")
+        self.app.processEvents()
+        self.assertEqual(self.window.job.content.table_rules, "all")
+        self.assertTrue(dock.undo())
+        self.app.processEvents()
+        self.assertEqual(modules.enabled_modules(), [])
+        self.assertNotEqual(self.window.job.content.table_rules, "all")
+        self.assertTrue(dock.redo())
+        self.app.processEvents()
+        self.assertEqual(modules.enabled_modules(), ["Ruled tables"])
+        self.assertEqual(self.window.job.content.table_rules, "all")
+
+    def test_css_workbench_saved_tooltip_reads_the_session_baseline(self):
+        css = self.window.style_dock.css
+        css.select_variable("--mdp-ink")
+        css.override_edit.setText("#112233")
+        css._sync_editor_tooltip()
+        self.assertIn("Saved override", css.override_edit.toolTip())
+        self.assertIn("(inherited)", css.override_edit.toolTip())
+        css.override_edit.setText("")
+        css._sync_editor_tooltip()
+        self.assertEqual(css.override_edit.toolTip(), "Empty = inherit the stylesheet value")
+
     def _candidates(self):
         jobs = []
         for name, size, accent in (("Warm Academic", 7.0, "#8b3a2f"),

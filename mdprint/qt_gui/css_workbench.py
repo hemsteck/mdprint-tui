@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from .. import cssbuild, fields, geometry
 from ..styles import get_style
 from .css_inspection import root_values
+from .editor_session import EditorSession, format_saved_tooltip
 from .quick_style import parse_color
 
 VAR_FIELDS = {}
@@ -58,6 +59,8 @@ class CssWorkbenchPanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.session = EditorSession()
+        self._baseline_ready = False
         self.job = None
         self.rows: dict[str, tuple[str, str, bool]] = {}
         self.saved_overrides: dict[str, str] = {}
@@ -173,14 +176,24 @@ class CssWorkbenchPanel(QWidget):
         layout.addStretch(1)
         return box
 
+    def bind_session(self, session: EditorSession):
+        self.session = session
+        self._baseline_ready = False
+
     def capture_saved(self, job):
-        self.saved_overrides = dict(job.css.variables or {})
-        self.saved_inline = job.css.extra_css or ""
+        saved = {name: str(value) for name, value in (job.css.variables or {}).items()}
+        inline = job.css.extra_css or ""
+        self.saved_overrides = saved
+        self.saved_inline = inline
+        baseline = {"css.override:" + name: value for name, value in saved.items()}
+        baseline["css.inline"] = inline
+        self.session.capture_baseline(baseline, prefix="css.")
+        self._baseline_ready = True
         self._sync_editor_tooltip()
 
     def sync(self, job, *, capture_saved: bool = False):
         self.job = job
-        if capture_saved or not self.saved_overrides:
+        if capture_saved or not self._baseline_ready:
             self.capture_saved(job)
         try:
             style = get_style(job.effective_style_id(), job.css.style_dir or None)
@@ -193,6 +206,10 @@ class CssWorkbenchPanel(QWidget):
         self.rows = {name: (str(value), str(layer), bool(important))
                      for name, (value, layer, important) in rows.items()}
         overrides = job.css.variables or {}
+        for name in self.rows:
+            if name in overrides or name in self.saved_overrides:
+                self.session.observe("css.override:" + name, str(overrides.get(name, "")))
+        self.session.observe("css.inline", job.css.extra_css or "")
         header = self.table.horizontalHeader()
         sort_section, sort_order = header.sortIndicatorSection(), header.sortIndicatorOrder()
         self.table.setSortingEnabled(False)
@@ -335,10 +352,10 @@ class CssWorkbenchPanel(QWidget):
     def _sync_editor_tooltip(self):
         if not self.current_var:
             return
-        saved = self.saved_overrides.get(self.current_var, "")
+        saved = str(self.session.saved("css.override:" + self.current_var, ""))
         current = self.override_edit.text().strip()
         if saved != current:
-            text = f"Saved override: {saved or '(inherited)'}"
+            text = format_saved_tooltip("Saved override:", saved or "(inherited)", True)
             self.override_edit.setToolTip(text)
             self.apply_button.setToolTip(text)
         else:
@@ -352,6 +369,7 @@ class CssWorkbenchPanel(QWidget):
         if not self.current_var:
             return
         value = self.override_edit.text().strip()
+        self.session.set("css.override:" + self.current_var, value)
         self.status.setText(f"Applied {self.current_var}: {value or 'inherit'}")
         self.field_changed.emit(self._key(self.current_var), value)
 
@@ -363,6 +381,7 @@ class CssWorkbenchPanel(QWidget):
 
     def _apply_inline(self):
         text = self.inline.toPlainText()
+        self.session.set("css.inline", text)
         self.status.setText("Applied inline CSS")
         self.inline_changed.emit(text)
 

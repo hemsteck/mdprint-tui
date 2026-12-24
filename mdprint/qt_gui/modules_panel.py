@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from .. import presets
 from ..preset_scope import STYLE_MODULES
 from ..spec import Job
+from .editor_session import EditorSession
 
 
 class ModulesPanel(QWidget):
@@ -28,6 +29,8 @@ class ModulesPanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.session = EditorSession()
+        self._baseline_ready = False
         self._job = None
         self._base_job = None
         self._applying = False
@@ -94,17 +97,26 @@ class ModulesPanel(QWidget):
             self.choice.setCurrentIndex(index)
         self.choice.blockSignals(False)
 
+    def bind_session(self, session: EditorSession):
+        self.session = session
+        self._baseline_ready = False
+
     def sync_job(self, job, locks=(), *, capture_base: bool = False):
         self._job = job
         self.locks = locks
-        if capture_base or self._base_job is None or self.stack.count() == 0:
-            self._base_job = Job.from_dict(job.to_dict())
+        if capture_base or not self._baseline_ready or self.stack.count() == 0:
+            self.capture_base(job)
         self.refresh_presets()
         self._update_status()
 
     def capture_base(self, job):
         self._job = job
         self._base_job = Job.from_dict(job.to_dict())
+        self.session.capture_baseline({
+            "modules.enabled": tuple(self.enabled_modules()),
+            "modules.base": job.to_dict(),
+        }, prefix="modules.", reset_history=False)
+        self._baseline_ready = True
         self._update_status()
 
     def _scope_label(self, name: str) -> str:
@@ -210,6 +222,17 @@ class ModulesPanel(QWidget):
             trace.extend((name, change) for change in changes)
         return target, trace
 
+    def restore_enabled(self, names):
+        """Restore the check states from an EditorSession undo/redo snapshot."""
+        wanted = set(str(name) for name in (names or ()))
+        with QSignalBlocker(self.stack):
+            for row in range(self.stack.count()):
+                item = self.stack.item(row)
+                name = str(item.data(Qt.ItemDataRole.UserRole) or "")
+                item.setCheckState(Qt.CheckState.Checked if name in wanted
+                                   else Qt.CheckState.Unchecked)
+        self._update_status()
+
     def apply_stack(self):
         if self._job is None:
             return
@@ -222,6 +245,8 @@ class ModulesPanel(QWidget):
             target, trace = self.compose(base, names, self.locks)
         self._applying = True
         try:
+            with self.session.transaction("modules.apply"):
+                self.session.set("modules.enabled", tuple(names))
             self.stack_applied.emit(target, trace)
         finally:
             self._applying = False

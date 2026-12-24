@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QDockWidget, QTabWidget
 from .. import fields, presets
 from .ai_panel import AIProposalsPanel
 from .css_workbench import CssWorkbenchPanel
+from .editor_session import EditorSession
 from .modules_panel import ModulesPanel
 from .quick_style import QuickStylePanel
 
@@ -22,6 +23,7 @@ class StyleWorkbench(QDockWidget):
     open_workspace = Signal()
     edit_module = Signal(str)
     message = Signal(str)
+    restore_requested = Signal(str, object)
 
     def __init__(self, parent=None):
         super().__init__("Styling workbench", parent)
@@ -32,10 +34,14 @@ class StyleWorkbench(QDockWidget):
                          QDockWidget.DockWidgetFeature.DockWidgetMovable |
                          QDockWidget.DockWidgetFeature.DockWidgetFloatable)
         self.setMinimumHeight(230)
+        self.session = EditorSession()
         self.quick = QuickStylePanel()
         self.css = CssWorkbenchPanel()
         self.modules = ModulesPanel()
         self.ai = AIProposalsPanel()
+        self.quick.bind_session(self.session)
+        self.css.bind_session(self.session)
+        self.modules.bind_session(self.session)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.quick, "Quick style")
         self.tabs.addTab(self.css, "CSS workbench")
@@ -62,9 +68,32 @@ class StyleWorkbench(QDockWidget):
         self.ai.sync_job(job)
 
     def capture_saved(self, job):
+        self.session.clear_history()
         self.quick.capture_saved(job)
         self.css.capture_saved(job)
         self.modules.capture_base(job)
+
+    def is_dirty(self) -> bool:
+        return self.session.dirty()
+
+    def changed_keys(self) -> set[str]:
+        return self.session.changed_keys()
+
+    def undo(self) -> bool:
+        transaction = self.session.undo()
+        if transaction is None:
+            return False
+        for change in reversed(transaction.changes):
+            self.restore_requested.emit(change.key, change.before)
+        return True
+
+    def redo(self) -> bool:
+        transaction = self.session.redo()
+        if transaction is None:
+            return False
+        for change in transaction.changes:
+            self.restore_requested.emit(change.key, change.after)
+        return True
 
 
 class StyleDockMixin:
@@ -80,6 +109,7 @@ class StyleDockMixin:
         self.style_dock.preset_saved.connect(self._style_preset_saved)
         self.style_dock.open_workspace.connect(self.open_css_workspace)
         self.style_dock.edit_module.connect(self._style_edit_module)
+        self.style_dock.restore_requested.connect(self._style_restore_value)
         self.style_dock.message.connect(self._report)
         self.settings.job_changed.connect(self._style_job_changed)
         if hasattr(self.settings, "preset_applied"):
@@ -153,6 +183,25 @@ class StyleDockMixin:
 
     def _style_preset_applied(self):
         self.style_dock.capture_saved(self.job)
+
+    def _style_restore_value(self, key: str, value):
+        if key.startswith("quick.override."):
+            field_key = key[len("quick.override."):]
+            self._style_field_changed(field_key, "" if value is None else str(value))
+        elif key.startswith("quick.slider."):
+            field_key = key[len("quick.slider."):]
+            rendered = "" if value is None else f"{float(value):g}"
+            self._style_field_changed(field_key, rendered)
+        elif key.startswith("css.override:"):
+            name = key.split(":", 1)[1]
+            self._style_field_changed("css.var." + name.lstrip("-"),
+                                      "" if value is None else str(value))
+        elif key == "css.inline":
+            self._style_inline_changed("" if value is None else str(value))
+        elif key == "modules.enabled":
+            panel = self.style_dock.modules
+            panel.restore_enabled(value)
+            panel.apply_stack()
 
     def _style_edit_module(self, name: str):
         if self.settings.errors:
