@@ -73,6 +73,7 @@ registry. The style engine is already Qt-free (guard covers it).
 | `css_workbench.py` | Bottom CSS workbench: variables table/editor, inline CSS shortcut, CSS preset picker (apply/save) routed through `StyleDockMixin`. |
 | `job_templates.py` | Named templates with inheritable variants, merge/three-way diff; see `cli_templates.py`. |
 | `diagnostics.py` / `cli_diagnostics.py` | Redacted shareable report builder/formatter and `mdprint diagnostics` command (versions, renderer availability, optional job findings, audit failures; paths/terms redacted). Documented in `docs/DIAGNOSTICS.md`. |
+| `shortcuts.py` / `accessibility.py` | Keyboard shortcut discovery (`action_entries`, `shortcut_conflicts`, `ShortcutDialog`) and accessibility audit (`accessibility_findings`, `AccessibilityDialog`); wired to **View → Keyboard shortcuts…** and **View → Accessibility check…**. Documented in `docs/ACCESSIBILITY.md`. |
 | `css_workspace.py` (452, 611) | `CssWorkspace` dialog composed from reusable components (`css_components.py`): sizing/modules/assembled CSS tabs and comparison. Signal: `compare_requested(object)`. |
 | `css_components.py` (338, new) | Reusable M11 components usable in dock and dialog: `VariableGrid`, `InlineHighlighter`, `InlineCssEditor`, `ModuleCssEditor`, `EffectiveVariablesView`. |
 | `css_editor.py` (128) | `Numbers`, `CodeEditor`, `EditorTools` — numeric/CSS editing helpers. |

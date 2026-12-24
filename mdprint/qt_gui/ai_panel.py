@@ -177,6 +177,7 @@ class AIProposalsPanel(QWidget):
         self.cards: list[StylePreviewCard] = []
         self._thread = None
         self.description = QPlainTextEdit()
+        self.description.setAccessibleName("Style brief")
         self.description.setPlaceholderText(
             "Describe three styles to propose, e.g. 'warm academic handout: elegant serif body, "
             "restrained navy accents, compact tables'")
@@ -191,11 +192,14 @@ class AIProposalsPanel(QWidget):
         self.provider.setAccessibleName("AI provider")
         self.provider.currentIndexChanged.connect(self._provider_chosen)
         self.base_url = QLineEdit()
+        self.base_url.setAccessibleName("AI endpoint")
         self.base_url.setClearButtonEnabled(True)
         self.base_url.setPlaceholderText("Endpoint, e.g. https://api.openai.com/v1")
         self.model = QComboBox()
+        self.model.setAccessibleName("AI model")
         self.model.setEditable(True)
         self.api_key = QLineEdit()
+        self.api_key.setAccessibleName("AI API key")
         self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key.setPlaceholderText("API key (not saved unless you save a provider)")
         self.generate_button = QPushButton("Generate 3 styles")

@@ -100,6 +100,7 @@ class SettingsPanel(QWidget):
         self._undo_stack = []
         self._redo_stack = []
         search = QLineEdit(placeholderText="Find a setting across all sections")
+        search.setAccessibleName("Find a setting")
         search.setClearButtonEnabled(True)
         search.textChanged.connect(self._filter)
         self.search = search

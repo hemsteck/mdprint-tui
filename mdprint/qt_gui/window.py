@@ -34,6 +34,7 @@ from .preview import PdfPane, PreviewPane, ProofPair, SheetMap
 from .print_dialog import PrintConfirmation
 from .proof_work import EXCLUSIVE_WORK, ProofWorkMixin
 from .settings import SettingsPanel
+from .shortcuts import ShortcutDialog, action_entries
 from .style_dock import StyleDockMixin
 from .work import (
     Finished,
@@ -303,6 +304,23 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         view_menu.addAction("Markdown feature report…", self.show_markdown_report)
         view_menu.addAction("Inspect element…", lambda: self.show_text_flow("Inspect element"))
         view_menu.addAction("Live type (1:1)", lambda: self.preview.setCurrentWidget(self.live))
+        view_menu.addSeparator()
+        shorts = view_menu.addAction("Keyboard shortcuts…", self.show_shortcuts)
+        shorts.setShortcut(QKeySequence("Ctrl+Shift+/"))
+        view_menu.addAction("Accessibility check…", self.show_accessibility)
+
+    def show_shortcuts(self):
+        dialog = ShortcutDialog(action_entries(self), self)
+        dialog.exec()
+        dialog.setParent(None)
+        dialog.deleteLater()
+
+    def show_accessibility(self):
+        from .accessibility import AccessibilityDialog
+        dialog = AccessibilityDialog(self, self)
+        dialog.exec()
+        dialog.setParent(None)
+        dialog.deleteLater()
 
     def _find_on_sheet(self):
         if not self._current():

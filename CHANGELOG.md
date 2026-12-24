@@ -4,7 +4,16 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
-- **Named preflight profiles shared by CLI, Qt and serve**: added `Profile` /
+- **Keyboard shortcut discovery + accessibility check**: added
+  `mdprint/qt_gui/shortcuts.py` (`action_entries`, `shortcut_conflicts`,
+  `ShortcutDialog`) and **View → Keyboard shortcuts…** (`Ctrl+Shift+/`) with search,
+  conflict reporting and Run selected; added `mdprint/qt_gui/accessibility.py`
+  (`accessibility_findings`, `AccessibilityDialog`) and **View → Accessibility
+  check…**, with names added to previously unlabelled CSS workbench, AI panel and
+  settings search controls. Main window now reports zero findings; new
+  `tests/test_qt_accessibility.py` covers dialogs, conflicts, filtering and the
+  zero-finding invariant. Documented in `docs/ACCESSIBILITY.md`; MISSING 7.6 updated.
+- **Named preflight profiles shared by CLI, Qt and serve**:
   `ProfileResult` / `PROFILES` (`office` default, `proof`, `print-shop`,
   `large-format`) with stable rule codes (`font.not-embedded`, `font.standard-14`,
   `image.low-dpi`, `image.below-floor`, `pdf.unreadable`) and warn/block policy
