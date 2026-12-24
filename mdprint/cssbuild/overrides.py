@@ -6,6 +6,7 @@ import math
 from .. import provenance
 from ..geometry import Geometry
 from ..spec import Job
+from ..style_registry import CUSTOM_GROUP, GROUP_ORDER, group_for_variable, group_label
 from ..styles import Style, base_vars
 from ..token_migrations import migrate_variables
 from ..units import PT_PER_MM, parse_mm
@@ -339,7 +340,23 @@ def custom_property_name(key: str) -> str:
 
 
 def _vars_block(variables: dict[str, str]) -> str:
+    """Emit the job's :root map in semantic group order with one comment per group.
+
+    Declaration order inside a group stays the order the job derived it; the comment
+    makes the assembled stylesheet readable and diffable without changing values.
+    """
     if not variables:
         return ""
-    body = "".join(f"\n  {k}: {v};" for k, v in variables.items())
-    return f":root {{{body}\n}}"
+    buckets: dict[str, list[tuple[str, str]]] = {}
+    for name, value in variables.items():
+        group = group_for_variable(name) or CUSTOM_GROUP.key
+        buckets.setdefault(group, []).append((name, str(value)))
+    ordered = [group for group in GROUP_ORDER if group in buckets]
+    if CUSTOM_GROUP.key in buckets:
+        ordered.append(CUSTOM_GROUP.key)
+    lines: list[str] = []
+    for group in ordered:
+        lines.append(f"  /* {group_label(group)} */")
+        for name, value in buckets[group]:
+            lines.append(f"  {name}: {value};")
+    return ":root {\n" + "\n".join(lines) + "\n}"

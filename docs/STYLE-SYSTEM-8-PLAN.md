@@ -1,7 +1,7 @@
-# Style-system programme: 8-idea plan with system rewrite and modularisation
+# Style-system programme: 7-idea plan with system rewrite and modularisation
 
-Status: active plan (updated 2026-12-24). Goal: `docs/HERMES-GOAL-STYLE-SYSTEM-8.md`.
-Implementation order: **1 → 7 → 2 → 3 → 4 → 5 → 6 → 8**.
+Status: active plan (updated 2026-12-24; Idea 8 "parametric style axes" removed by user). Goal: `docs/HERMES-GOAL-STYLE-SYSTEM-8.md`.
+Implementation order: **1 → 7 → 2 → 3 → 4 → 5 → 6**.
 Combined tracks: system rewrite from `docs/HERMES-GOAL-RESTRUCTURE-M04-M10-M11.md`
 (JobDocument/AppController, controllers, TaskService, notifications, registry) and
 modularisation from `docs/HERMES-GOAL-ROADMAP-M01.md` (split monoliths behind facades,
@@ -9,7 +9,7 @@ import-layering guards, docs ownership).
 
 ## System rewrite + modularisation scope
 
-The eight style ideas are the product track; these system changes are folded into the
+The seven style ideas are the product track; these system changes are folded into the
 same slices wherever they touch the same code, rather than deferred to a later
 rewrite:
 
@@ -22,7 +22,7 @@ rewrite:
   `StyleController`, `PreviewController` and `InspectorController`; shared
   `TaskService` (cancellation tokens, progress, stale-result rejection) and
   notification centre for asynchronous work and errors. New surfaces (inspector,
-  patterns, varsets, external-CSS watcher, specimen gallery, axes) are controllers/
+  patterns, varsets, external-CSS watcher, specimen gallery) are controllers/
   docks subscribed to `JobDocument`, not new methods in `window.py`; existing
   `StyleDockMixin`/`ProofWorkMixin` become facades delegating to them. `window.py`
   shrinks toward the < 500-line target and stays below the 900-line audit ceiling.
@@ -35,10 +35,10 @@ rewrite:
   declaratively through the existing `shortcuts.py` action walker; the zero-finding
   accessibility invariant (`tests/test_qt_accessibility.py`) stays green for every
   new panel, with names/roles/focus checks.
-- **Schema/provenance:** pattern ids/options and varset/axis metadata follow the
-  existing job schema/migration/import-export/provenance system; any job-JSON change
-  bumps `JOB_SCHEMA_VERSION` with forward migration, backup/change report, JSON
-  Schema (`mdprint schema --json`) and round-trip/migration tests.
+- **Schema/provenance:** pattern ids/options and varset metadata follow the existing
+  job schema/migration/import-export/provenance system; any job-JSON change bumps
+  `JOB_SCHEMA_VERSION` with forward migration, backup/change report, JSON Schema
+  (`mdprint schema --json`) and round-trip/migration tests.
 - **Architecture guards:** extend `tests/test_architecture_layers.py` (plus targeted
   tests) so core never imports PySide6/qt_gui, new controller modules may import core
   only, facades re-export moved names, and new modules respect the size targets.
@@ -58,7 +58,7 @@ practical) without distorting design.
 | `modules_panel.py` | 230 | Idea 4 patterns | extract generic `qt_gui/stack_editor.py`; new `patterns_panel.py` |
 | `cli_commands.py` + `cli.py` | 774 + 644 | Idea 7 doctor, Idea 6 gallery | new `cli_style.py`/`cli_gallery.py`; split command dispatch by domain behind `cli.py` facade if it keeps growing |
 | `settings.py` + `window.py` + `proof_work.py` + `preview.py` | 651 + 650 + 548 + 588 | Foundation rails; Ideas 2, 5, 6 | `JobDocument` + controllers/services; settings history delegates; window composition only (< 500 target) |
-| `quick_style.py` | 421 | Ideas 6, 8 | `style_axes.py`, optional `style_gallery.py` extraction |
+| `quick_style.py` | 421 | Idea 6 specimen gallery | optional `style_gallery.py` extraction |
 | `pipeline.py` | 852 | Modularisation sweep A | `mdprint/pipeline/` package (`stages`, `cache`, `report`) + re-export facade |
 | `mdpasses.py` | 811 | Modularisation sweep A | `mdprint/mdpasses/` package by pass family + facade |
 | `impose.py` | 770 | Modularisation sweep A | `mdprint/impose/` package (grid, signatures, transforms, verify) + facade |
@@ -97,14 +97,13 @@ env -u PYTHONPATH QT_QPA_PLATFORM=offscreen ./.venv/Scripts/python.exe -m unitte
 | 5 | Block-pattern library | New Patterns tab | `styles/patterns/`, `cssbuild/patterns.py`, `cssbuild/assembly.py`, `qt_gui/modules_panel.py` or `patterns_panel.py` | 3 patterns with one option each + preview cards + PDF tests | Enabling changes only target roles; disabling restores style; printed PDF proves decoration |
 | 6 | Live external CSS + source map | CSS workspace / external editor | `qt_gui/css_components.py`, `css_inspection.py`, `cssbuild/diagnostics.py` | Watch file, debounce reload, open file, line diagnostics | Two saves fire two reloads; syntax error lands on correct line; missing file gives plain message |
 | 7 | Specimen gallery | Style gallery | preview worker, `comparison.py`, `catalog.json`, `styles/specimen.md` | Active style card + Tables/Code mini cards | First paint uses cache; table-padding change dirties only Tables card |
-| 8 | Parametric style axes | Style tab | `cssbuild/axes.py` (new), `catalog.json`, `qt_gui/quick_style.py` | Density + accent preview | Variant matches hand-tuned equivalent; explicit body size beats density; audit clean |
 
 ## Cross-cutting guardrails
 
 - **Module size**: new panels live in their own files; wiring goes through
   `StyleDockMixin` / `ProofWorkMixin`; keep `window.py` under the 900-line audit
   ceiling; `mdprint audit` stays clean.
-- **Qt-free core**: roles, groups, pattern resolution, axes and the doctor are core
+- **Qt-free core**: roles, groups, pattern resolution and the doctor are core
   modules; `tests/test_architecture_layers.py` must keep passing with no PySide6
   import in core. New Qt work uses controllers/services under
   `mdprint/qt_gui/controllers/` and `TaskService`; facades keep legacy imports alive.
@@ -156,6 +155,9 @@ CSS edits; `TaskService` has cancellation/stale tests; `window.py` does not grow
 starts shrinking; `ruff`, `mdprint audit` and targeted Qt tests green.
 
 ## Slice 1 — Role layer (`1`)
+
+**Status:** implemented (see CHANGELOG); core metadata in `style_registry/`, grouped
+`:root` emission, Source/Group/Role views and `docs/SETTINGS.md` Group column.
 
 **Idea.** Second semantic index over tokens: every token gets a group (`ink`, `type`,
 `rhythm`, `headings`, `tables`, `code`, `lists & quotes`, `page & columns`) and a
@@ -383,37 +385,6 @@ new `cli_gallery.py`. Cache key includes style id, job digest, group and axis va
 changing table padding dirties only the Tables card; fixture parses through real
 pipeline; no new files in old styles list test expectations.
 
-## Slice 8 — Parametric style axes (`8`)
-
-**Idea.** Curated 16 styles become families with coarse axes: register
-(serif/sans/mono/condensed), density (tight → airy, 5 steps), accent
-(none/one/duo). Axes derive overrides from the style's own variables, never replace
-curated entries.
-
-**Changes.**
-- New `cssbuild/axes.py`: `axis_overrides(job, style)` returns sparse variable map
-  from style base variables at lower priority than explicit job fields (use
-  `provenance.is_default`); register changes font stacks/heading transform only;
-  density reuses spacing multiplier (`values.py`); accent maps
-  `--mdp-accent`/`--mdp-accent-2` onto palette or neutralises them.
-- `catalog.json` gains optional axis defaults.
-- UI under style picker in Style tab: 4-way register segment, density slider, accent
-  swatches via `quick_style.ColorControl`; derived name label ("09-swiss-minimal ·
-  airy · duo accent"); "Save as style preset" creates normal format preset or CSS
-  preset for variables; secondary "Recent variants" row, not curated list.
-
-**System rewrite / modularisation pairing.** New Qt `qt_gui/style_axes.py` (view
-widget/controller) wired through `StyleController`; saving a variant uses
-`JobDocument`/preset store + existing undo transaction; recent-variant persistence
-lives in controller/settings state (never API keys); build/preview cache identity
-includes axis values through the shared cache-key module; `quick_style.py` shrinks
-as axis controls move out. `cssbuild/axes.py` stays Qt-free and is covered by
-architecture guards.
-
-**Tests.** Density + accent preview first; derived variant equals hand-tuned
-equivalent for tested style; explicit body size beats density axis; register changes
-only intended variables; cache keys include axis values; `mdprint audit` clean.
-
 ## Modularisation sweeps (paired with the style slices)
 
 **Sweep A — core pipeline monoliths (after Slice 2 or in parallel when facades are
@@ -436,7 +407,7 @@ tested).** Split, behind re-export facades and with import-layering/smoke tests:
   recorded in `docs/ARCHITECTURE.md`, no new cycles or Qt imports in core.
 
 **Sweep B — Qt shell and editors (after foundation rails + Slice 2, continuing to
-Slice 8).** Move orchestration out of mixins into controllers/services; keep
+Slice 6).** Move orchestration out of mixins into controllers/services; keep
 `window.py` composition-only and shrinking toward < 500 lines:
 
 - `qt_gui/settings.py` (651) → settings history/bindings/dialog helpers (history
@@ -467,5 +438,5 @@ Slice 8).** Move orchestration out of mixins into controllers/services; keep
    `ROADMAP.md`/`MISSING-FEATURES.md` status and this plan's checkboxes.
 6. Run targeted tests, then `ruff`, `mdprint audit`, full offscreen suite; commit and
    push coherent slice to `origin/main`.
-7. After all eight slices + sweeps: rebuild one-folder + one-file packages and run the
+7. After all seven slices + sweeps: rebuild one-folder + one-file packages and run the
    external-copy GUI + four-renderer smoke tests under minimal PATH.

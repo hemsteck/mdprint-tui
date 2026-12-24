@@ -21,6 +21,7 @@ PKG = ROOT / "mdprint"
 # Style-engine modules from the M04 workstream: they must stay importable without Qt.
 STYLE_CORE = (
     "cssbuild/",
+    "style_registry/",
     "css_keys.py",
     "styles.py",
     "typography.py",

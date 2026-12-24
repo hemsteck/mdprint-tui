@@ -89,6 +89,9 @@ class VariableInfo:
     label: str = ""
     field_key: str = ""
     unit: str = ""
+    group: str = ""
+    role: str = ""
+    aliases: tuple[str, ...] = ()
 
     @property
     def display_source(self) -> str:
@@ -123,6 +126,9 @@ def inspect_variables(parts, job) -> list[VariableInfo]:
             label=field.label if field is not None else "",
             field_key=field.key if field is not None else "",
             unit=getattr(field, "unit", "") if field is not None else "",
+            group=getattr(field, "style_group", "") if field is not None else "",
+            role=getattr(field, "style_role", "") if field is not None else "",
+            aliases=tuple(getattr(field, "variables", ())) if field is not None else (),
         ))
     return result
 

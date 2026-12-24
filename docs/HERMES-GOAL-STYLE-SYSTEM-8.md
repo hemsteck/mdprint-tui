@@ -1,13 +1,13 @@
-# Goal: mdprint style-system programme (8 ideas) with system rewrite and modularisation
+# Goal: mdprint style-system programme (7 ideas) with system rewrite and modularisation
 
-This goal merges the eight style-system ideas with the still-relevant parts of the
+This goal merges the seven style-system ideas with the still-relevant parts of the
 system rewrite (`docs/HERMES-GOAL-RESTRUCTURE-M04-M10-M11.md`) and the M01/roadmap
 modularisation work (`docs/HERMES-GOAL-ROADMAP-M01.md`), wherever they serve the same
 code paths. It supersedes the style-only goal for the active work queue.
 
 ## Mission
 
-Turn mdprint's styling surface into a daily-use system by delivering the eight
+Turn mdprint's styling surface into a daily-use system by delivering the seven
 style-system ideas in the suggested order, while landing the compatible system
 rewrite and modularisation at the same time:
 
@@ -36,9 +36,6 @@ rewrite and modularisation at the same time:
 7. **Specimen gallery** — canonical specimen fixture plus group mini cards rendered
    live and cached; core specimen definitions; gallery rendering via PreviewController
    / TaskService with stale-render cancellation; new `specimen_gallery.py`.
-8. **Parametric style axes** — register, density and accent axes derived from each
-   style's own variables at lower priority than explicit job settings; `cssbuild/axes.py`
-   and a dedicated Qt `style_axes.py`; cache keys include axes.
 
 System rewrite and modularisation are not a separate big-bang after the features:
 they are paired with every slice and completed in two focused sweeps (core pipeline
@@ -47,17 +44,17 @@ monoliths and Qt shell/CLI monoliths) behind facades with import-layering guards
 ## Suggested order
 
 1 Role layer → 7 Variable doctor → 2 Inspector 2.0 → 3 Varsets → 4 Block patterns
-→ 5 Live external CSS → 6 Specimen gallery → 8 Parametric style axes. Foundation
-rails (`JobDocument`, controllers, `TaskService`, notification centre, action
-registry) and modularisation happen alongside these slices; the core-pipeline and
-Qt/CLI split sweeps follow or run in parallel once their facades are covered by tests.
+→ 5 Live external CSS → 6 Specimen gallery. Foundation rails (`JobDocument`,
+controllers, `TaskService`, notification centre, action registry) and modularisation
+happen alongside these slices; the core-pipeline and Qt/CLI split sweeps follow or
+run in parallel once their facades are covered by tests.
 
 ## Outcome
 
-All eight ideas are working, documented and tested; the style workbench speaks one
+All seven ideas are working, documented and tested; the style workbench speaks one
 vocabulary (roles/groups), offers grouped varsets and patterns, a diagnostics doctor
-with safe fixes, a live external stylesheet loop, an honest specimen gallery and
-low-risk style axes. In the same slices: `JobDocument`/`AppController` plus style,
+with safe fixes, a live external stylesheet loop and an honest specimen gallery. In
+the same slices: `JobDocument`/`AppController` plus style,
 preview and task controllers own the new state, new modules stay small and Qt-free
 where they belong, `window.py` shrinks toward < 500 lines, legacy monoliths
 (`pipeline.py`, `mdpasses.py`, `impose.py`, `pdfops.py`, `fields.py`, `presets.py`,
@@ -91,8 +88,8 @@ Architecture verification includes import-layering tests, no PySide6 in core mod
   history through `JobDocument` before `job_changed`, restore via
   `EditorSession.restore_requested`; new panels/controllers use the shared
   TaskService with cancellation and notification centre, not ad hoc workers/strings.
-- Pattern and axis CSS obey `docs/QT-STYLE-CSS.md` / `CONTRACT.md` (no `@page`, no
-  `@import`, no remote fonts, tunables as `--mdp-*`); update contract docs per slice.
+- Pattern CSS obeys `docs/QT-STYLE-CSS.md` / `CONTRACT.md` (no `@page`, no `@import`,
+  no remote fonts, tunables as `--mdp-*`); update contract docs per slice.
 - Proof is truth: tests inspect printed PDFs (pages, edges, text), not CSS strings.
 - Preserve job/preset/recipe formats, CLI/Qt/HTTP behaviour and renderer output unless
   an idea explicitly changes it with tests/docs; keep compatibility facades for moved

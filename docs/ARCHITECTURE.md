@@ -43,7 +43,7 @@ excluded when PySide6 is absent, and PyInstaller must collect any new hidden mod
 ## M04 — Style engine, CSS tokens and theme system
 
 Active combined style-system, system-rewrite and modularisation programme:
-`docs/HERMES-GOAL-STYLE-SYSTEM-8.md` and `docs/STYLE-SYSTEM-8-PLAN.md` (eight style
+`docs/HERMES-GOAL-STYLE-SYSTEM-8.md` and `docs/STYLE-SYSTEM-8-PLAN.md` (seven style
 ideas paired with `JobDocument`/controllers/`TaskService` rails, a
 `style_registry/`/`presets/` package extraction and core-pipeline/Qt/CLI
 modularisation sweeps behind facades). New core modules from that plan stay Qt-free
@@ -52,7 +52,9 @@ rows are updated with each sweep.
 
 | Module | Current ownership |
 | --- | --- |
-| `tokens.py` | Canonical token registry (`Field`/`TokenRegistry`): key, label, kind, choices, range, CSS variable names, unit, spec default, docs and `validate()`. CSS-variable ownership data lives here; `css_keys.py` is a compatibility re-export. |
+| `tokens.py` | Canonical token registry (`Field`/`TokenRegistry`): key, label, kind, choices, range, CSS variable names, unit, spec default, docs and `validate()`. CSS-variable ownership data lives here; `css_keys.py` is a compatibility re-export. Semantic `style_group`/`style_role`/`role_aliases` properties come from `style_registry/` without changing keys or variable ownership. |
+| `style_registry/` package | Qt-free semantic role layer: `groups.py` defines the eight style groups (`page`, `ink`, `type`, `rhythm`, `headings`, `lists`, `tables`, `code`); `roles.py` owns the 138 variable-owning roles and their variable aliases. Consumed by tokens, docs, JSON Schema, grouped `:root` emission and the Qt Role view. |
+| `qt_gui/css_variables_view.py` | `VariableGrid` and `EffectiveVariablesView` extracted from `css_components.py` (re-exported there): Source/Group/Role modes, collapsible group headers and typed role controls. |
 | `provenance.py` | Runtime origin map (`default` / `preset` / `explicit`) for settings, excluded from job JSON. `fields.set_value` records explicit writes, `preset_scope.compose` records preset changes and `cssbuild` uses default provenance for rhythm knobs. |
 | `cssbuild/` package | Public façade `__init__.py` re-exports the old API. Split by concern: `values.py` (formatting/units/box values), `fonts.py` (`@font-face`), `rules.py` (@page/behaviour/engine block), `overrides.py` (`:root` map from the job), `assembly.py` (ordered stylesheet fragments/effective vars), `diagnostics.py` (structured findings for user/module CSS, shared by CLI/Qt). |
 | `token_migrations.py` | Versioned token-vocabulary migrations (`TOKEN_VERSION` in `tokens.py`): legacy variable renames and split variables migrate on job load and CSS-build raw-variable reads; canonical values are never overwritten. |

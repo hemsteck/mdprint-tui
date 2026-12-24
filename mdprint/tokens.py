@@ -216,6 +216,28 @@ class Field:
         return owner(self.key)
 
     @property
+    def style_group(self) -> str:
+        """Semantic style group key (ink, type, tables, …); empty if not a style token."""
+        from .style_registry import group_for_key
+        return group_for_key(self.key)
+
+    @property
+    def style_group_label(self) -> str:
+        from .style_registry import group_label
+        return group_label(self.style_group)
+
+    @property
+    def style_role(self) -> str:
+        """Human role name for a variable-owning token; empty for non-style tokens."""
+        from .style_registry import role_for_key
+        return role_for_key(self.key)
+
+    @property
+    def role_aliases(self) -> tuple[str, ...]:
+        """Every CSS variable the role moves (alias for ``variables``)."""
+        return self.variables
+
+    @property
     def variables(self) -> tuple[str, ...]:
         """All CSS variables this token feeds, in declaration order."""
         values = ([self.var] if self.var else []) + list(self.css_vars)
@@ -322,6 +344,27 @@ class TokenRegistry:
         token = self._by_var.get(name)
         return token.label if token is not None else ""
 
+    def by_style_group(self, group: str) -> list[Field]:
+        """Variable-owning tokens in semantic group *group* (registry order)."""
+        return [token for token in self._tokens
+                if token.style_group == group and token.variables]
+
+    def style_groups(self) -> dict[str, list[Field]]:
+        """Ordered semantic groups -> variable-owning tokens."""
+        from .style_registry import GROUP_ORDER
+        buckets = {key: [] for key in GROUP_ORDER}
+        for token in self._tokens:
+            group = token.style_group
+            if group and group in buckets and token.variables:
+                buckets[group].append(token)
+        return {key: items for key, items in buckets.items() if items}
+
+    def role_rows(self) -> list[Field]:
+        """One row per variable-owning role, ordered by semantic group then registry."""
+        from .style_registry import group_rank
+        owners = [token for token in self._tokens if token.variables and token.style_role]
+        return sorted(owners, key=lambda token: group_rank(token.style_group))
+
     def default(self, key: str) -> str:
         token = self._by_key.get(key)
         return token.spec_default if token is not None else ""
@@ -343,6 +386,9 @@ class TokenRegistry:
                 "unit": token.unit,
                 "variables": ", ".join(token.variables),
                 "section": token.tab,
+                "group": token.style_group,
+                "group_label": token.style_group_label,
+                "role": token.style_role,
             }
             for token in self._tokens
         ]

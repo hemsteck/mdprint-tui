@@ -4,13 +4,13 @@ Working backlog for `docs/HERMES-GOAL-ROADMAP-M01.md`. It turns `ROADMAP.md`,
 `MISSING-FEATURES.md` and `docs/MODULARISATION-REPORT-2026-12-23.md` into a ranked,
 testable queue. Update this file when an item lands or moves.
 
-> **Goal update (2026-12-24):** the active work queue is now the combined eight-idea
+> **Goal update (2026-12-24):** the active work queue is now the combined seven-idea
 > style system + compatible system rewrite/modularisation programme in
 > `docs/HERMES-GOAL-STYLE-SYSTEM-8.md` and `docs/STYLE-SYSTEM-8-PLAN.md` (role layer →
 > variable doctor → Inspector 2.0 → varsets → block patterns → live external CSS →
-> specimen gallery → style axes, paired with `JobDocument`/controllers/`TaskService`
-> rails and core/Qt/CLI modularisation sweeps). This backlog remains as the
-> M01/roadmap baseline reference.
+> specimen gallery, paired with `JobDocument`/controllers/`TaskService` rails and
+> core/Qt/CLI modularisation sweeps). Parametric style axes were dropped by user
+> request. This backlog remains as the M01/roadmap baseline reference.
 
 ## Baseline recorded 2026-12-24 (HEAD `78a4f45`, before this goal's slices)
 

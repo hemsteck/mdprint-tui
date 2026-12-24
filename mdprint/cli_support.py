@@ -261,11 +261,14 @@ def _write_settings_docs() -> Path:
         if not fields:
             continue
         lines += [f"## {section}", "",
-                  "| Key | Label | Kind | Default | Help |",
-                  "| --- | --- | --- | --- | --- |"]
+                  "Generated groups come from the semantic style registry; `—` means the "
+                  "token is not a CSS-variable style token.", "",
+                  "| Key | Label | Group | Kind | Default | Help |",
+                  "| --- | --- | --- | --- | --- | --- |"]
         for field in fields:
             lines.append(
-                f"| `{cell(field.key)}` | {cell(field.label)} | {cell(field.kind)} | "
+                f"| `{cell(field.key)}` | {cell(field.label)} | "
+                f"{cell(field.style_group_label or '—')} | {cell(field.kind)} | "
                 f"{cell(registry.default(field.key))} | {cell(field.help)} |")
         lines.append("")
     path = root / "docs" / "SETTINGS.md"

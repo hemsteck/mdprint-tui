@@ -38,6 +38,8 @@ def registry_hash() -> str:
             "variables": list(token.variables),
             "tab": token.tab,
             "group": token.group,
+            "style_group": token.style_group,
+            "role": token.style_role,
             "help": token.help,
         })
     payload = {"token_version": TOKEN_VERSION, "schema_version": JOB_SCHEMA_VERSION, "tokens": rows}
@@ -91,6 +93,10 @@ def _token_schema(token) -> dict:
         "x-mdprint-section": token.tab,
         "x-mdprint-group": token.group,
     }
+    if getattr(token, "style_group", ""):
+        schema["x-mdprint-style-group"] = token.style_group
+    if getattr(token, "style_role", ""):
+        schema["x-mdprint-role"] = token.style_role
     if token.help:
         schema["description"] = token.help
     if token.unit:
