@@ -82,6 +82,12 @@ class StyleWorkbench(QDockWidget):
     def changed_keys(self) -> set[str]:
         return self.session.changed_keys()
 
+    def can_undo(self) -> bool:
+        return self.session.can_undo()
+
+    def can_redo(self) -> bool:
+        return self.session.can_redo()
+
     def undo(self) -> bool:
         transaction = self.session.undo()
         if transaction is None:
@@ -123,6 +129,30 @@ class StyleDockMixin:
         self.style_dock.sync_job(self.job, locks=getattr(self.settings, "locks", ()),
                                  capture_saved=True)
         self._style_add_view_action()
+        self.settings.history_changed.connect(self._sync_history_actions)
+        self._sync_history_actions(False, False)
+
+    def _sync_history_actions(self, *_args):
+        self.undo_action.setEnabled(self.settings.can_undo())
+        self.redo_action.setEnabled(self.settings.can_redo())
+
+    def undo(self):
+        if self.settings.undo():
+            self._report("Undid last setting change")
+            return
+        if hasattr(self, "style_dock") and self.style_dock.undo():
+            self._report("Undid last style change")
+            return
+        self._report("Nothing to undo")
+
+    def redo(self):
+        if self.settings.redo():
+            self._report("Redid setting change")
+            return
+        if hasattr(self, "style_dock") and self.style_dock.redo():
+            self._report("Redid style change")
+            return
+        self._report("Nothing to redo")
 
     def _style_add_view_action(self):
         action = self.style_dock.toggleViewAction()
@@ -144,11 +174,13 @@ class StyleDockMixin:
         if key in self.settings.rows:
             self.settings._edit(key, str(value))
             return
+        before = self.settings._capture_state()
         try:
             fields.set_value(self.job, key, value)
         except (KeyError, ValueError, TypeError) as error:
             self._report(f"Could not apply {key}: {error}")
             return
+        self.settings._push_history(before)
         self.settings.job_changed.emit()
 
     def _style_job_changed(self):
@@ -156,30 +188,36 @@ class StyleDockMixin:
             self.style_dock.sync_job(self.job, locks=getattr(self.settings, "locks", ()))
 
     def _style_inline_changed(self, text: str):
+        before = self.settings._capture_state()
         self.job.css.extra_css = text
         row = self.settings.rows.get("css.extra_css")
         if row is not None:
             row.set_value(text, "css.extra_css" in self.settings.locks)
         self.settings.record_override("css.extra_css", text)
+        self.settings._push_history(before)
         self.settings.job_changed.emit()
 
     def _style_module_applied(self, job, trace):
         if self.settings.errors:
             self._report("Correct highlighted settings before applying style modules.")
             return
+        before = self.settings._capture_state()
         self.settings.bind_job(job)
         if trace:
             self.settings.record_sources(trace)
+        self.settings._push_history(before)
         self.style_dock.sync_job(job, locks=self.settings.locks)
         self.refresh()
         count = sum(1 for _name, change in (trace or []) if not change.pinned)
         self._report(f"Applied module stack · {count} setting change(s)")
 
     def _style_ai_applied(self, job):
+        before = self.settings._capture_state()
         self.settings.bind_job(job)
+        self.settings._push_history(before)
         self.style_dock.sync_job(job, locks=self.settings.locks, capture_saved=True)
         self.refresh()
-        self._report("Applied AI style proposal")
+        self._report("Applied AI style preset")
 
     def _style_preset_saved(self, name: str):
         self.settings.refresh_catalog()
@@ -189,6 +227,7 @@ class StyleDockMixin:
         if self.settings.errors:
             self._report("Correct highlighted settings before applying a CSS preset.")
             return
+        before = self.settings._capture_state()
         try:
             job = presets.apply_to_job(self.job, presets.get_preset(name), "css",
                                        locks=self.settings.locks)
@@ -196,6 +235,7 @@ class StyleDockMixin:
             self._report(f"Could not apply CSS preset: {error}")
             return
         self.settings.bind_job(job)
+        self.settings._push_history(before)
         self.style_dock.sync_job(job, locks=self.settings.locks)
         self.refresh()
         self._report(f"Applied CSS preset · {name}")

@@ -4,6 +4,15 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Undo/redo for sidebar, CSS workspace, presets and inline CSS**: `SettingsPanel`
+  now snapshots the job, applied preset names and locks before edits (typing, pins,
+  preset apply, CSS workspace accept, mode switch), with a 64-entry undo stack,
+  redo clearing, `can_undo()`/`can_redo()`, `history_changed`, and `undo()`/`redo()`
+  that restore the job and re-bind the sidebar. Style-dock inline CSS, non-field
+  quick-style edits, module applications, AI style applications and CSS preset
+  applications push into the same history. MainWindow gained an **Edit → Undo
+  (Ctrl+Z) / Redo (Ctrl+Y)** menu whose enabled state tracks the history; tests cover
+  sidebar colour/paper undo/redo and inline CSS undo/redo.
 - **Unified preview toolbar and PDF lifecycle surface**: added `PreviewPane`
   (`mdprint/qt_gui/preview.py`), a QTabWidget-compatible facade with a single shared
   toolbar (previous/next page, page number/total, zoom, Actual size, Find, extra

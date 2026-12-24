@@ -1385,6 +1385,26 @@ class TestQtWorkbench(unittest.TestCase):
             window.delete_preset()
         self.assertNotIn("my-look-2", presets.all_presets())
 
+    def test_settings_undo_redo_tracks_sidebar_and_inline_css_edits(self):
+        window = self.window
+        self.assertFalse(window.undo_action.isEnabled())
+        window.settings._edit("sheet.paper", "A5")
+        window.settings._edit("content.accent_color", "#112233")
+        self.assertTrue(window.undo_action.isEnabled())
+        self.assertEqual(window.job.content.accent_color, "#112233")
+        window.undo()
+        self.assertEqual(window.job.content.accent_color, "")
+        self.assertEqual(window.job.sheet.paper, "A5")
+        self.assertTrue(window.redo_action.isEnabled())
+        window.redo()
+        self.assertEqual(window.job.content.accent_color, "#112233")
+        window._style_inline_changed("p { color: red }")
+        self.assertEqual(window.job.css.extra_css, "p { color: red }")
+        window.undo()
+        self.assertEqual(window.job.css.extra_css, "")
+        window.redo()
+        self.assertEqual(window.job.css.extra_css, "p { color: red }")
+
     def test_shared_preview_toolbar_tracks_active_pane(self):
         window = self.window
         self.fake_build()

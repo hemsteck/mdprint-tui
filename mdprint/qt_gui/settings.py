@@ -78,6 +78,7 @@ class SettingsPanel(QWidget):
     catalog_changed = Signal()
     ai_style_requested = Signal()
     preset_applied = Signal()
+    history_changed = Signal(bool, bool)
 
     def __init__(self, job):
         super().__init__()
@@ -96,6 +97,8 @@ class SettingsPanel(QWidget):
         self._row_section = {}
         self._section_rows = []
         self.sections = {}
+        self._undo_stack = []
+        self._redo_stack = []
         search = QLineEdit(placeholderText="Find a setting across all sections")
         search.setClearButtonEnabled(True)
         search.textChanged.connect(self._filter)
@@ -340,6 +343,60 @@ class SettingsPanel(QWidget):
         self._update_comparisons()
         self._filter()
 
+    def _capture_state(self):
+        return {"job": Job.from_dict(self.job.to_dict()), "applied": dict(self.applied),
+                "locks": set(self.locks)}
+
+    @staticmethod
+    def _state_signature(state):
+        return (state["job"].to_dict(), tuple(sorted(state["applied"].items())),
+                tuple(sorted(state["locks"])))
+
+    def _push_history(self, before):
+        if self._state_signature(before) == self._state_signature(self._capture_state()):
+            return
+        self._undo_stack.append(before)
+        del self._undo_stack[:-64]
+        self._redo_stack.clear()
+        self.history_changed.emit(self.can_undo(), self.can_redo())
+
+    def _restore_state(self, state):
+        self.applied = dict(state["applied"])
+        self.locks = set(state["locks"])
+        try:
+            presets.save_locks(self.locks)
+        except OSError:
+            pass
+        self.bind_job(Job.from_dict(state["job"].to_dict()))
+
+    def can_undo(self) -> bool:
+        return bool(self._undo_stack)
+
+    def can_redo(self) -> bool:
+        return bool(self._redo_stack)
+
+    def undo(self) -> bool:
+        if not self._undo_stack:
+            return False
+        current = self._capture_state()
+        self._restore_state(self._undo_stack.pop())
+        self._redo_stack.append(current)
+        self.history_changed.emit(self.can_undo(), self.can_redo())
+        self.title.emit("Undid last setting change")
+        self.job_changed.emit()
+        return True
+
+    def redo(self) -> bool:
+        if not self._redo_stack:
+            return False
+        current = self._capture_state()
+        self._restore_state(self._redo_stack.pop())
+        self._undo_stack.append(current)
+        self.history_changed.emit(self.can_undo(), self.can_redo())
+        self.title.emit("Redid setting change")
+        self.job_changed.emit()
+        return True
+
     def _show_inherited(self, job):
         """Put the effective stylesheet value beside every empty variable input."""
         try:
@@ -380,6 +437,7 @@ class SettingsPanel(QWidget):
 
     def _edit(self, key, raw):
         row = self.rows[key]
+        before = self._capture_state()
         if key == "mode" and raw in MODE_LAYOUTS and not self.errors:
             previous = self.job
             preset_name = MODE_LAYOUTS[raw]
@@ -400,6 +458,7 @@ class SettingsPanel(QWidget):
             if kept:
                 note += f" (kept {', '.join(kept)})"
             self.title.emit(note)
+            self._push_history(before)
             self.job_changed.emit()
             return
         try:
@@ -421,6 +480,7 @@ class SettingsPanel(QWidget):
         self._update_comparisons()
         if key == "mode":
             self._filter()
+        self._push_history(before)
         self.job_changed.emit()
 
     def _sync_related(self, key):
@@ -433,6 +493,7 @@ class SettingsPanel(QWidget):
             self.rows[peer].set_value(fields.get_value(self.job, peer), peer in self.locks)
 
     def _pin(self, key, pinned):
+        before = self._capture_state()
         if pinned:
             self.locks.add(key)
         else:
@@ -442,6 +503,7 @@ class SettingsPanel(QWidget):
         except OSError as error:
             self.title.emit(str(error))
         self._update_comparisons()
+        self._push_history(before)
 
     def _compare(self, group):
         recipe = self.pickers[group].currentData()
@@ -484,11 +546,13 @@ class SettingsPanel(QWidget):
     def _apply(self, group):
         if self.errors or self.pickers[group].currentData() is None:
             return
+        before = self._capture_state()
         trace = []
         job, _ = compose(self.job, self.pickers[group].currentData(), group, self.locks, trace=trace)
         self.applied[group] = self.pickers[group].currentText()
         self.bind_job(job)
         self.record_sources((self.applied[group], change) for change in trace)
+        self._push_history(before)
         self.preset_applied.emit()
         self.job_changed.emit()
 
@@ -562,6 +626,7 @@ class SettingsPanel(QWidget):
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 return
             edited = dialog.edited_job
+            history_before = self._capture_state()
             if dialog.pin_modules.isChecked() != ("css.module_css" in self.locks):
                 self._pin("css.module_css", dialog.pin_modules.isChecked())
             if (edited.content, edited.css) == (self.job.content, self.job.css):
@@ -579,6 +644,7 @@ class SettingsPanel(QWidget):
             key = "css.extra_css"
             self.rows[key].set_value(edited.css.extra_css, key in self.locks)
             self._update_comparisons()
+            self._push_history(history_before)
             self.job_changed.emit()
         finally:
             dialog.deleteLater()
