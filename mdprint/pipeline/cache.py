@@ -1,6 +1,8 @@
 """Build caches, page-count helpers and preview rendering."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from .common import (
     COUNT_MAX_CHARS,
     CancelledError,
@@ -47,6 +49,83 @@ def _typeset_html(job: Job, md: Path, style: Style,
     return html, geom
 
 
+@dataclass(frozen=True)
+class SettledRender:
+    """One settled full-document raw render shared by count, preview and 1:1 views."""
+
+    path: Path
+    key: str
+    pages: int
+    fresh: bool
+
+
+def _settled_path(cache: Path, key: str) -> Path:
+    return cache / f"settled_{key}.pdf"
+
+
+def _settled_existing(job: Job, md: Path, style: Style, cache_dir: Path | None):
+    """Return ``(path, key)`` if a matching settled full render already exists."""
+    html, _geom = _typeset_html(job, md, style, None)
+    key = render_key(html, md, job.renderer)
+    cache = Path(cache_dir) if cache_dir else _default_cache_dir()
+    path = _settled_path(cache, key)
+    return (path, key) if path.is_file() else (None, key)
+
+
+def settled_render(job: Job, md: str | Path, *, style: Style | None = None,
+                   cache_dir: Path | None = None, max_chars: int | None = None,
+                   cancelled=None, progress=None) -> SettledRender | None:
+    """Return a cached full raw PDF for the exact job/document/CSS/resource inputs."""
+    md = Path(md).expanduser()
+    if not md.is_file():
+        raise FileNotFoundError(f"Markdown file not found: {md}")
+    if max_chars and sum(path.stat().st_size for path in source_paths(job, md)) > max_chars:
+        return None
+    style = style or get_style(job.css.style_id or job.style_id,
+                               job.css.style_dir or None)
+    if cancelled and cancelled():
+        raise CancelledError()
+    html, _geom = _typeset_html(job, md, style, None)
+    cache = Path(cache_dir) if cache_dir else _default_cache_dir()
+    cache.mkdir(parents=True, exist_ok=True)
+    key = render_key(html, md, job.renderer)
+    path = _settled_path(cache, key)
+    fresh = not path.is_file()
+    if fresh:
+        if progress:
+            progress("preview", "rendering settled document")
+        with tempfile.TemporaryDirectory(dir=cache, ignore_cleanup_errors=True) as tmp:
+            raw = Path(tmp) / "raw.pdf"
+            options = {"cancelled": cancelled} if cancelled else {}
+            render_raw(html, key, job.renderer, raw.with_suffix(".html"), raw, **options)
+            raw.replace(path)
+    pages = pdfops.count_pages(path)
+    return SettledRender(path, key, pages, fresh)
+
+
+def register_settled(job: Job, md: str | Path, style: Style, html: str,
+                     pdf_path: str | Path, *, cache_dir: Path | None = None) -> Path | None:
+    """Offer a just-built raw PDF to the shared settled cache (best effort)."""
+    try:
+        md = Path(md).expanduser()
+        key = render_key(html, md, job.renderer)
+        cache = Path(cache_dir) if cache_dir else _default_cache_dir()
+        cache.mkdir(parents=True, exist_ok=True)
+        target = _settled_path(cache, key)
+        if target.is_file():
+            return target
+        source = Path(pdf_path)
+        if not source.is_file():
+            return None
+        payload = source.read_bytes()
+        temp = target.with_suffix(".tmp")
+        temp.write_bytes(payload)
+        temp.replace(target)
+        return target
+    except Exception:
+        return None
+
+
 def render_first_page(job: Job, md: str | Path, *, style: Style | None = None,
                       char_limit: int = 4200, progress=None,
                       cache_dir: Path | None = None, pages: int = 1,
@@ -67,11 +146,23 @@ def render_first_page(job: Job, md: str | Path, *, style: Style | None = None,
         raise FileNotFoundError(f"Markdown file not found: {md}")
     style = style or get_style(job.css.style_id or job.style_id,
                                job.css.style_dir or None)
+    cache = Path(cache_dir) if cache_dir else _default_cache_dir()
+    cache.mkdir(parents=True, exist_ok=True)
+    # If a settled full render already matches this job/document/CSS/resources,
+    # derive the first pages from it instead of rendering a second PDF for the 1:1 view.
+    settled_path, settled_key = _settled_existing(job, md, style, cache)
+    if settled_path is not None:
+        pdf_path = cache / f"preview_{settled_key}_{pages}.pdf"
+        if not pdf_path.is_file():
+            with tempfile.TemporaryDirectory(dir=cache, ignore_cleanup_errors=True) as tmp:
+                raw = Path(tmp) / "raw.pdf"
+                raw.write_bytes(settled_path.read_bytes())
+                _trim_pdf(raw, pages)
+                raw.replace(pdf_path)
+        return pdf_path
     html, _ = _typeset_html(job, md, style, char_limit, dependencies)
     if cancelled and cancelled():
         raise CancelledError()
-    cache = Path(cache_dir) if cache_dir else _default_cache_dir()
-    cache.mkdir(parents=True, exist_ok=True)
     key = render_key(html, md, job.renderer)
     pdf_path = cache / f"preview_{key}_{pages}.pdf"
     if not pdf_path.is_file():
@@ -93,36 +184,18 @@ def count_logical_pages(job: Job, md: str | Path, *, style: Style | None = None,
                         max_chars: int = COUNT_MAX_CHARS) -> tuple[int, str]:
     """How many logical pages the document typesets to: ``(pages, how)``.
 
-    Renders the **whole** document once (no truncation) and caches the result, because
-    the plan cannot otherwise know how many sheets and blanks a job really has — the
-    preview deliberately stops at one page, and the assumption "8 pages" is a guess.
-    ``how`` is ``"gezaehlt"`` (freshly rendered), ``"cache"`` (re-used) or ``"zu_gross"``
-    (the source is above ``max_chars``, so the caller keeps its estimate).
+    Renders the **whole** document once and shares that settled raw PDF with the
+    preview/1:1 path; a repeated count or matching preview reuses it.  ``how`` is
+    ``"gezaehlt"`` (freshly rendered), ``"cache"`` (re-used) or ``"zu_gross"``.
     """
     md = Path(md).expanduser()
     if not md.is_file():
         raise FileNotFoundError(f"Markdown file not found: {md}")
-    if max_chars and sum(path.stat().st_size for path in source_paths(job, md)) > max_chars:
+    settled = settled_render(job, md, style=style, cache_dir=cache_dir,
+                             max_chars=max_chars)
+    if settled is None:
         return 0, "zu_gross"
-    style = style or get_style(job.css.style_id or job.style_id,
-                               job.css.style_dir or None)
-    html, geom = _typeset_html(job, md, style, None)
-    cache = Path(cache_dir) if cache_dir else _default_cache_dir()
-    cache.mkdir(parents=True, exist_ok=True)
-    key = render_key(html, md, job.renderer)
-    pdf_path = cache / f"count_{key}.pdf"
-    fresh = not pdf_path.is_file()
-    if fresh:
-        with tempfile.TemporaryDirectory(dir=cache, ignore_cleanup_errors=True) as tmp:
-            raw = Path(tmp) / "raw.pdf"
-            render_raw(html, key, job.renderer, raw.with_suffix(".html"), raw)
-            raw.replace(pdf_path)
-    import pymupdf as fitz
-    doc = fitz.open(str(pdf_path))
-    try:
-        return doc.page_count, ("gezaehlt" if fresh else "cache")
-    finally:
-        doc.close()
+    return settled.pages, ("gezaehlt" if settled.fresh else "cache")
 
 
 def render_first_sheet(job: Job, md: str | Path, *, style: Style | None = None,

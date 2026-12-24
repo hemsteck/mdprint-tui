@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Shared settled render (Q5B)**: new `pipeline.settled_render()`/`register_settled()` cache
+  a full raw PDF keyed by the exact HTML/CSS/fonts/dimensions/resources. `count_logical_pages`
+  now uses it, `render_first_page`/1:1 preview derives pages from a matching settled render
+  without a second render, and `build_file` registers its first raw render for later reuse.
+  Tests in `tests/test_settled_render.py` prove count + preview share one render and that
+  column, CSS-variable and font changes invalidate the key.
 - **Preflight profiles: stock, marks, bleed and content rules (Q11A)**: named profiles now
   carry policies for `stock.page-size` (empty/inconsistent page sizes), `marks.missing`,
   `bleed.minimum` (with `required_bleed_mm`; print-shop requires 3 mm) and `content.issue`

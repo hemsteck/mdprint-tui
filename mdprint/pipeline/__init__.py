@@ -1,11 +1,14 @@
 """End-to-end build pipeline behind a stable package facade."""
 from .cache import (
+    SettledRender,
     _default_cache_dir,
     _trim_pdf,
     _typeset_html,
     count_logical_pages,
+    register_settled,
     render_first_page,
     render_first_sheet,
+    settled_render,
     sheet_first_pages,
 )
 from .common import (
@@ -64,4 +67,5 @@ from .stages import (
     sidenote_warnings,
 )
 
-__all__ = ['BuildResult', 'COUNT_MAX_CHARS', 'RESULT_DIRNAME', 'CancelledError', 'Document', 'Geometry', 'Job', 'PAGEBREAK_FENCE', 'Path', 'Style', '_IMG_SRC', '__all__', '_default_pages_per_sheet', '_unique', 'annotations', 'cssbuild', 'dataclass', 'default_pages_per_sheet', 'defaultdict', 'deque', 'field', 'geometry', 'get_style', 'impose', 'job_delta', 'keep_previous_job', 'local_resource_stamps', 'merged_markdown', 'overlay', 'pdfops', 'preflight', 'printlog', 're', 'render', 'render_key', 'render_raw', 'settings_delta', 'source_map', 'source_paths', 'stable_key', 'sys', 'table_preflight', 'tablecaptions', 'tempfile', 'time', 'build_file', 'combined_base', 'sidenote_warnings', 'check_preflight', 'font_warnings', 'build_job', '_default_cache_dir', '_typeset_html', 'render_first_page', 'count_logical_pages', 'render_first_sheet', 'sheet_first_pages', '_trim_pdf', 'resolve_assets', '_outdir', '_toc_page_numbers', '_find_toc_headings', 'doctor']
+__all__ = [
+    'SettledRender', 'register_settled', 'settled_render','BuildResult', 'COUNT_MAX_CHARS', 'RESULT_DIRNAME', 'CancelledError', 'Document', 'Geometry', 'Job', 'PAGEBREAK_FENCE', 'Path', 'Style', '_IMG_SRC', '__all__', '_default_pages_per_sheet', '_unique', 'annotations', 'cssbuild', 'dataclass', 'default_pages_per_sheet', 'defaultdict', 'deque', 'field', 'geometry', 'get_style', 'impose', 'job_delta', 'keep_previous_job', 'local_resource_stamps', 'merged_markdown', 'overlay', 'pdfops', 'preflight', 'printlog', 're', 'render', 'render_key', 'render_raw', 'settings_delta', 'source_map', 'source_paths', 'stable_key', 'sys', 'table_preflight', 'tablecaptions', 'tempfile', 'time', 'build_file', 'combined_base', 'sidenote_warnings', 'check_preflight', 'font_warnings', 'build_job', '_default_cache_dir', '_typeset_html', 'render_first_page', 'count_logical_pages', 'render_first_sheet', 'sheet_first_pages', '_trim_pdf', 'resolve_assets', '_outdir', '_toc_page_numbers', '_find_toc_headings', 'doctor']

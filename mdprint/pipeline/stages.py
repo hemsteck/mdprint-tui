@@ -1,6 +1,7 @@
 """End-to-end build stages: file and job builds."""
 from __future__ import annotations
 
+from .cache import register_settled
 from .common import (
     CancelledError,
     Document,
@@ -110,6 +111,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         have_toc = bool(job.content.toc and stats["outline"])
         column_bands = job.renderer == "vivliostyle"
         engine = render_pdf(html_text)
+        register_settled(job, md, style, html_text, raw_pdf)
         toc_entries = []
         if have_toc and job.content.toc_page_numbers:
             toc_entries = _find_toc_headings(typeset, render_pdf, raw_pdf, stats, column_bands=column_bands)
