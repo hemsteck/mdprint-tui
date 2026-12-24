@@ -33,7 +33,7 @@ STYLE_CORE = (
     "fields.py",
     "fields_access.py",
     "spec.py",
-    "presets.py",
+    "presets/",
 )
 
 QT_NAMESPACE = "PySide6"
