@@ -4,6 +4,15 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Idea 6 — specimen gallery**: added canonical `mdprint/styles/specimen.md`
+  (h1–h4, paragraph, lists/tasks, quotation/callout, 3-col table, code, figure, footnote)
+  and Qt-free `mdprint/specimen.py` (eight fixture slices, filenames/groups, per-group
+  cache keys keyed by style text + only that group's settings, override badges, serde).
+  New `qt_gui/specimen_gallery.py`: active large card + eight mini cards, cache-first
+  painting, table-padding change dirties only the Tables card, TaskService render
+  requests and PreviewController stale-render rejection. CLI `mdprint gallery
+  --specimen --json` via `cli_gallery.py`; tests in `tests/test_specimen.py` include
+  first-paint cache, table-only invalidation, stale rejection and a real pipeline PDF.
 - **Idea 5 — live external CSS + source-mapped diagnostics**: added Qt-free
   `mdprint/css_sourcemap.py` (assembled-CSS `SourceMap` with layer/file line mapping,
   optional `/* source: file:line */` comments, external status/read with plain

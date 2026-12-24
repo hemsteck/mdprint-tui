@@ -35,6 +35,7 @@ from .cli_commands import (
     cmd_watch,
 )
 from .cli_diagnostics import add_diagnostics_command
+from .cli_gallery import add_gallery_command
 from .cli_inventory import add_inventory_command
 from .cli_schema import (
     add_schema_commands,
@@ -604,6 +605,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_schema_commands(sub)
     add_template_commands(sub)
     add_css_commands(sub)
+    add_gallery_command(sub)
     add_diagnostics_command(sub)
     add_inventory_command(sub)
 
