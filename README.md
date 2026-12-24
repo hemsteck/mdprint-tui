@@ -792,11 +792,17 @@ preset/job replay.
 python -m mdprint watch note.md --imposition a7-booklet-a4 --out out --interval 1
 ```
 
-Builds once, then rebuilds whenever an input file changes (mtime or size), so the PDF
-follows your editor. `--interval` sets the poll interval (floor 0.2 s), `--iterations N`
-stops after N builds (used by the tests), Ctrl+C stops it. A failing build — a syntax
-error, a job that cannot be imposed — is reported and *does not* end the watch; a file that
-does not exist yet is waited for rather than treated as an error.
+Builds once, then rebuilds whenever an input **or any dependency** changes: Markdown
+chapters, referenced local assets/embeds/links, recursive local CSS `@import` files,
+style/font/vault folders and the loaded `--job` file. Missing dependencies stay in the
+snapshot, so a file that appears later triggers a rebuild. `--settle SECONDS` (default
+0.2) coalesces rapid editor saves; each trigger is logged, e.g.
+`--- build 2 — 12:04:11 — pic.png (asset) appeared ---`. Generated output under `--out`,
+bundles and saved-job files are ignored so a build cannot trigger itself.
+`--interval` sets the poll interval (floor 0.2 s), `--iterations N` stops after N builds
+(used by the tests), Ctrl+C stops it. A failing build — a syntax error, a job that cannot
+be imposed — is reported and *does not* end the watch; a file that does not exist yet is
+waited for rather than treated as an error.
 
 ## Layout
 
