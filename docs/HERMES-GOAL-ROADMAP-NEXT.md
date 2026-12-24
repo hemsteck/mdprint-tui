@@ -15,7 +15,21 @@ sent on Telegram.
 
 ## Telegram answers recorded (2026-12-24)
 
-20-question reply:
+Second roadmap round — reply on Telegram (recorded in the next session round):
+
+> `1A 2B 3C 4d 5c 6c 7d 8d 9d 10a`
+
+Selected (new round):
+- **1A** Wide-table/proof layout quality — big slice winner.
+- **2B** Fill the avoidable space above wide tables and respect neighboring block
+  breakpoints (measuring the real last fragment and bounded proof retry remain open).
+- **3C** Cache hit/miss/age observability + clear action.
+- **5C** Actual-size/duplex overlay + ruler calibration tools.
+- **6C** More workspace-layout presets / panel toggles.
+- **9D** Full syntax matrix + malformed-boundary fixtures.
+- **10A** Delivery rhythm: one big slice, then review.
+
+First round — 20-question reply:
 
 > `1A 2A 3D 4D 5B 6D 7 skip 8D 9D 10C 11A 12A,C,D 13D 14D 15D 16D 17A 18B 19D 20B`
 
@@ -42,23 +56,39 @@ Earlier Telegram check-in reply (also recorded):
 
 ## Ordered subgoals
 
+First round (mostly delivered as of the second round's start):
+
 1. **GitHub import continuation** — preview/snippet before download, download only selected
-   previewed files, recent GitHub filters/jobs quick-switch.
+   previewed files, recent GitHub filters/jobs quick-switch. ✅ Committed (`e8e9ed0`/`9b5675b`).
 2. **Combined-file page-break option** — combined files can flow without a new page
-   (`combine_page_break`); tests/CLI/docs.
+   (`combine_page_break`); tests/CLI/docs. ✅ Committed (`9b5675b`).
 3. **Print layout quality (1A/2A)** — measured wide-table continuation: use free columns
    and companion prose beside the last table fragment; verify with fixed fixtures.
+   ✅ Companion-prose splitting committed (`8dfa5e0`); see the open second-round item below.
 4. **Shared settled render (5B)** — reuse one settled render across reader proof, imposed
-   preview, page count and 1:1 pane when inputs match; invalidation tests.
+   preview, page count and 1:1 pane when inputs match; invalidation tests. ✅ Committed (`072e9a0`).
 5. **Preflight profiles (11A)** — stock, marks, bleed and content rules in named profiles;
-   shared CLI/Qt/HTTP policy.
+   shared CLI/Qt/HTTP policy. ✅ Committed (`c6ce836`).
 6. **Qt accessibility/layout (12A,C,D)** — narrow-window layout, keyboard focus-order walk
-   and fixes, extra workspace layout controls.
+   and fixes, extra workspace layout controls. ✅ Committed (`9a14d63` + workspace layouts).
 7. **Redacted diagnostics report (17A)** — copyable report with preview and path/printer
-   redaction.
-8. **Delivery rhythm (20B)** — two medium slices with review between them.
+   redaction. ✅ Committed (`1e513b7`).
+8. **Delivery rhythm (20B)** — two medium slices with review between them; recorded.
 9. **Final verification** — ruff, audit, clean full offscreen suite, portable one-folder and
    one-file rebuild, minimal-PATH GUI/renderer smoke tests, docs updated.
+
+Second round — active:
+
+10. **Big slice (1A/2B): wide-table space + neighbor breakpoints** — measure the real last
+    fragment from mapped rendered rows, fill the avoidable gap above the first wide table,
+    respect neighboring blocks' legal breakpoints (keep headings with their opening
+    paragraphs, stop at chapter/explicit breaks), bounded proof retry. Verify with fixed
+    fixtures (reading page count, rows retained, companion placement, reading order).
+11. **Cache observability (3C)** — hit/miss/age panel/CLI with a clear action.
+12. **Actual-size/duplex overlay + ruler calibration (5C)** — proof tools.
+13. **Workspace-layout presets/panel toggles (6C)** — Qt.
+14. **Syntax matrix + malformed fixtures (9D)** — Markdown/renderer matrix.
+15. **Delivery rhythm (10A)** — one big slice, then review.
 
 ## Candidate roadmap themes (questions map to these)
 
@@ -98,3 +128,9 @@ ARCHITECTURE/docs and show concrete command output.
   mapped to ordered subgoals above. Local commit `9b5675b` implements the first two
   subgoals (GitHub preview/select/recent filters, combine page-break option) and is pending
   review/push.
+- 2026-12-24: First-round subgoals 3–8 delivered in commits `8dfa5e0`→`a0f5ed5`
+  (wide-table companion prose, settled render, preflight profiles, Qt accessibility/layout,
+  diagnostics dialog). Second roadmap round recorded above; big-slice work (10) started:
+  hard-break interrupt in `adjacent_flow` (`_hard_break`: pagebreak fence, chapter divider,
+  `<hr>`) with unit + Vivliostyle tests; docs updated. Cache observability (11), overlay (12),
+  workspace presets (13) and syntax matrix (14) remain as the next slices.

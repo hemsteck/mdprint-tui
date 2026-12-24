@@ -60,6 +60,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
   combined files start on a fresh logical page; disable it to let the files flow as one continuous
   scroll. CLI flag `--combine-no-page-break`; merge honours it in `merge_sources(page_break=...)`.
   Token count 285→286. Tests: `tests/test_combine.py`.
+- **Wide-table companion breakpoints (1A/2B slice)**: `adjacent_flow` now stops companion
+  prose at a hard break — a ```pagebreak fence (`div.mdp-break`), an `h1.mdp-chapter-divider`
+  chapter begin, or an `<hr>` — so text that belongs to a later page is never pulled into the
+  free columns beside a continued wide table. Prose on the same page before such a break still
+  fills the free columns. Tests in `tests/test_flow_continuation.py` (incl. a Vivliostyle
+  fixture). Token count unchanged.
 - **Workspace/package verification**: `ruff` clean, `mdprint audit` exit 0; Qt GUI,
   accessibility and workspace-layout suites **63 OK (1 skipped)**;
   **714 OK (1 skipped)**; portable one-folder (1,019 MB) and one-file (401 MB) rebuilt from

@@ -92,10 +92,33 @@ def mark_float(anchor, table, number):
         }, ["\u00a0"]))
 
 
+def _hard_break(node):
+    """An explicit page/chapter break or rule: companion prose must stop here.
+
+    ``adjacent_flow`` fills the free columns beside a wide table with following
+    prose while the table still runs on the same reading page.  A forced page
+    break (```pagebreak fence → ``div.mdp-break``), a chapter divider (the h1
+    that starts a new chapter with ``mdp-chapter-divider``) or a thematic break
+    (``<hr>``) ends that page: pulling text that follows it into the free columns
+    would place a later page's prose beside a table it must never share a page
+    with.
+    """
+    if not isinstance(node, Element):
+        return False
+    if node.tag == "hr":
+        return True
+    classes = node.attrs.get("class", "").split()
+    if "mdp-break" in classes:
+        return True
+    return node.tag == "h1" and "mdp-chapter-divider" in classes
+
+
 def adjacent_blocks(children, index):
     """Keep a following section heading with its lead when using free tracks."""
     following = children[index:index + 2]
     if not following or not isinstance(following[0], Element):
+        return []
+    if _hard_break(following[0]):
         return []
     count = 2 if HEADING.fullmatch(following[0].tag) else 1
     lead = following[count - 1:count]

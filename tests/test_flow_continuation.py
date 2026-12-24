@@ -68,6 +68,39 @@ class AdjacentFlowSplitTest(unittest.TestCase):
         self.assertIn("Short lead.", companion)
         self.assertEqual(children[2].text(), "Later prose stays.")
 
+    def test_forced_page_break_stops_companion_prose(self):
+        # A ```pagebreak fence renders as a div.mdp-break: text after it belongs
+        # to the NEXT page and must never be pulled into the table's free columns.
+        children = _children(
+            '<div class="mdp-break"></div><p>Next page prose must stay in the full flow.</p>')
+        companion, used = flow.adjacent_flow(children, 0, 2, 200.0, self.settings, self.font)
+        self.assertEqual((companion, used), ("", 0))
+        self.assertEqual(len(children), 2)
+
+    def test_chapter_divider_stops_companion_prose(self):
+        # An h1.mdp-chapter-divider starts a fresh chapter on a new page.
+        children = _children(
+            '<h1 class="mdp-chapter-divider">Chapter</h1><p>Lead of the next chapter.</p>')
+        companion, used = flow.adjacent_flow(children, 0, 2, 200.0, self.settings, self.font)
+        self.assertEqual((companion, used), ("", 0))
+        self.assertEqual(len(children), 2)
+
+    def test_horizontal_rule_stops_companion_prose(self):
+        children = _children('<hr><p>Prose below the rule stays in the flow.</p>')
+        companion, used = flow.adjacent_flow(children, 0, 2, 200.0, self.settings, self.font)
+        self.assertEqual((companion, used), ("", 0))
+
+    def test_plain_prose_before_a_break_can_still_be_moved(self):
+        # A paragraph BEFORE the break is on the same page as the table, so it
+        # may fill the free columns; only what follows the break must stay put.
+        children = _children(
+            "<p>Same-page prose may fill the free columns.</p>"
+            '<div class="mdp-break"></div><p>Next page prose.</p>')
+        height = flow.measure_prose_height(children[0], self.settings, self.font) + 0.5
+        companion, used = flow.adjacent_flow(children, 0, 1, height, self.settings, self.font)
+        self.assertEqual(used, 1)
+        self.assertIn("Same-page prose", companion)
+
     @unittest.skipUnless(os.environ.get("MDPRINT_RUN_VIVLIOSTYLE_TESTS"),
                          "requires a local Vivliostyle runtime")
     def test_long_table_last_fragment_keeps_companion_text_in_order(self):
