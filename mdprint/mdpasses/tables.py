@@ -1,244 +1,20 @@
-"""The markup passes: pre-process the source and post-process the rendered HTML.
-
-`mdrender.build_html` runs these in order; the code-fence renderer itself stays
-in `mdrender` because it is a markdown-it render rule, not a string pass.  Every
-pass takes markup (or a source line) and returns it changed.  They share
-`RenderStats` (from `renderstats.py`) and the caption/reference/quote vocabulary
-defined here; `mdrender` re-imports the ones `build_html` calls.
-"""
+"""Table/caption/figure/heading passes and footnote label cleanup."""
 from __future__ import annotations
 
-import html as _html
-import re
-import unicodedata
-
-from . import dialects
-from .geometry import Geometry
-from .renderstats import RenderStats
-from .spec import Job
-
-#: The only sanctioned page break: it must span the columns, because `main` is a multicol
-#: container and Chromium demotes a plain `break-before: page` inside it to a column break.
-#: Used by the ```pagebreak fence, by file combining and by `content.chapter_breaks`.
-_BREAK = '<div class="mdp-break"></div>'
-
-
-_NUMERIC = re.compile(r"^[-+\u2212]?\s?\d[\d\s.,]*(?:\s?(?:%|mm|cm|pt|\u20ac|\$|kg|g|h|min|s|ms|dB|kHz))?$")
-_SLUG = re.compile(r"[^a-z0-9]+")
-
-
-def slugify(text: str) -> str:
-    t = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    return _SLUG.sub("-", t.lower()).strip("-") or "section"
-
-
-# --------------------------------------------------------------------------- post-processing
-def _tasks(markup: str, stats: RenderStats, *, style: str = "box",
-           visibility: str = "all") -> str:
-    """`- [x]` becomes a drawn box (or a glyph/plain mark) with optional state filtering."""
-    states = {
-        "x": ("mdp-done-item", "mdp-done"),
-        "-": ("mdp-cancelled-item", "mdp-cancelled"),
-        "/": ("mdp-progress-item", "mdp-progress"),
-        "?": ("mdp-question-item", "mdp-question"),
-    }
-
-    def repl(m):
-        raw = m.group(1)
-        state = raw.lower()
-        stats.tasks += 1
-        extra, box_extra = states.get(state, ("", ""))
-        hidden = ((visibility == "hide-checked" and state == "x")
-                  or (visibility == "hide-unchecked" and state == " "))
-        cls = " ".join(part for part in (
-            "mdp-task", extra, "mdp-task-hidden" if hidden else "") if part)
-        if style == "glyph":
-            glyph = "☑" if state == "x" else "☐"
-            return f'<li class="{cls}"><span class="mdp-task-glyph">{glyph}</span> '
-        if style == "plain":
-            return f'<li class="{cls}"><span class="mdp-task-mark">[{raw}]</span> '
-        box = " ".join(part for part in ("mdp-box", box_extra) if part)
-        return f'<li class="{cls}"><span class="{box}"></span>'
-
-    return re.sub(r"<li>\[([ xX\-/?])\]\s*", repl, markup)
-
-
-_LINK_TAG = re.compile(r'<a\b[^>]*\bhref="([^"]+)"[^>]*>(.*?)</a>', re.S | re.I)
-
-
-def _bibliography(markup: str, job: Job) -> str:
-    """Append a References section collecting external links in first-appearance order."""
-    if not getattr(job.content, "bibliography", False):
-        return markup
-    seen: set[str] = set()
-    entries: list[tuple[str, str]] = []
-    for match in _LINK_TAG.finditer(markup):
-        url = _html.unescape(match.group(1)).strip()
-        if not url.lower().startswith(("http://", "https://")):
-            continue
-        if url in seen:
-            continue
-        seen.add(url)
-        label = _html.unescape(re.sub(r"<[^>]+>", "", match.group(2))).strip()
-        entries.append((url, label if label and label != url else ""))
-    if not entries:
-        return markup
-    items = []
-    for url, label in entries:
-        escaped_url = _html.escape(url)
-        if label:
-            items.append(f'<li><a href="{escaped_url}">{_html.escape(label)}</a> '
-                         f'<span class="mdp-ref-url">{escaped_url}</span></li>')
-        else:
-            items.append(f'<li><a href="{escaped_url}">{escaped_url}</a></li>')
-    return (markup + '\n<section class="mdp-bibliography"><h2>References</h2>'
-            '<ol class="mdp-bibliography-list">' + "".join(items) + "</ol></section>\n")
-
-
-_CAPTION_LINE = re.compile(r"^\s*(Table|Figure)\s*:\s*(\S.*)$")
-
-#: The block styles a document may name.  A fixed vocabulary, not free-form classes: a
-#: rendered class is printed CSS, so letting the source invent one would let it invent
-#: styling, and an unknown name stays literal text where the author can see it.
-NAMED_BLOCKS = ("lead", "aside", "note", "warning", "tip", "smallprint", "media")
-
-
-def _named_block_renderer(_self, tokens, idx, _options, _env):
-    """`:::name … :::` → `<div class="mdp-block mdp-name">…</div>`."""
-    token = tokens[idx]
-    name = f"mdp-{token.info.strip()}"
-    if token.nesting == 1:
-        return f'<div class="mdp-block {name}">\n'
-    if token.nesting == -1:
-        return "</div>\n"
-    return ""
-
-
-def _named_classes(markup: str) -> str:
-    """`{.lead}` lands as `class="lead"` — give it the house prefix, and only for names we define."""
-    pattern = r'class="(' + "|".join(NAMED_BLOCKS) + r')"'
-    return re.sub(pattern, r'class="mdp-\1"', markup)
-
-
-_REFERENCE = re.compile(r"@(fig|figure|tbl|table|sec|section):([A-Za-z0-9_-]+)")
-
-
-def canonical_label(label: str) -> str:
-    """`fig:flow` and `figure:flow` are the same target; so are `tbl:` and `table:`.
-
-    Both spellings are natural to type, and a reference that fails because the author wrote
-    `figure:` where the caption said `fig:` would be a papercut, not a feature.
-    """
-    head, _, tail = str(label or "").partition(":")
-    words = {"fig": "figure", "figure": "figure", "tbl": "table", "table": "table",
-             "sec": "section", "section": "section"}
-    return f"{words.get(head.lower(), head)}:{tail}"
-
-
-def _reference_plugin(parser) -> None:
-    """`@fig:flow` / `@tbl:bench` → a placeholder the caption pass fills with the number.
-
-    A real inline rule rather than a text substitution, so a reference inside a code span stays
-    code, and an `@` that belongs to an address (`a@fig.example`) is left alone.
-    """
-    def rule(state, silent):
-        match = _REFERENCE.match(state.src, state.pos)
-        if not match or (state.pos and state.src[state.pos - 1].isalnum()):
-            return False
-        if not silent:
-            kind = {"fig": "figure", "figure": "figure", "tbl": "table", "table": "table",
-                    "sec": "section", "section": "section"}[match.group(1).lower()]
-            token = state.push("mdp_ref", "", 0)
-            token.content = f"{kind}:{match.group(2)}"
-        state.pos = match.end()
-        return True
-
-    def render(_self, tokens, idx, _options, _env):
-        return (f'<span class="mdp-ref" data-target="{_html.escape(tokens[idx].content)}"'
-                f">?</span>")
-
-    parser.inline.ruler.before("link", "mdp_ref", rule)
-    parser.add_render_rule("mdp_ref", render)
-
-
-_SIDENOTE_OPEN = "^^["
-
-
-def _sidenote_plugin(parser, job, stats) -> None:
-    """`^^[text]` → a note in the margin beside its line.
-
-    Deliberately **not** `^[text]`: markdown-it's footnote plugin already implements that as
-    pandoc's *inline footnote*, so a sidenote needs its own marker and `^[…]` keeps working as it
-    did.  The two cannot collide — one caret and two carets — so no rule ordering is involved.
-
-    The body is scanned with bracket depth so `^^[a [b] c]` closes in the right place, and it is
-    parsed as inline markdown, so emphasis and code inside a note behave.
-    """
-    side = str(getattr(job.content, "sidenote_side", "right") or "right")
-    extra = " mdp-side-left" if side == "left" else ""
-    try:
-        width = float(getattr(job.content, "sidenote_width_mm", 34.0) or 34.0)
-    except (TypeError, ValueError):
-        width = 34.0
-    # the width goes inline (it is the user's number); the placement does NOT use a negative
-    # margin: Chromium clips a float to its multi-column container, so a note that tried to hang
-    # into the page margin was silently dropped from the print.  Measured: the span was in the
-    # markup and absent from the PDF.  A note that stays inside the column prints.
-    inline = f"width:{width:.2f}mm"
-    counter = {"n": 0}
-
-    def rule(parse_state, silent):
-        src = parse_state.src
-        if not src.startswith(_SIDENOTE_OPEN, parse_state.pos):
-            return False
-        index = parse_state.pos + len(_SIDENOTE_OPEN)
-        depth = 0
-        while index < len(src):
-            char = src[index]
-            if char == "\\":
-                index += 2
-                continue
-            if char == "[":
-                depth += 1
-            elif char == "]":
-                if depth == 0:
-                    break
-                depth -= 1
-            index += 1
-        if index >= len(src):
-            return False                     # unclosed: leave it as written, visibly
-        inner = src[parse_state.pos + len(_SIDENOTE_OPEN):index]
-        if not silent:
-            counter["n"] += 1
-            token = parse_state.push("mdp_sidenote", "", 0)
-            token.meta = {"side": extra}
-            children: list = []              # token.children starts as None; the parser fills a list
-            parse_state.md.inline.parse(inner, parse_state.md, parse_state.env, children)
-            token.children = children
-        parse_state.pos = index + 1
-        stats.sidenotes += 1
-        return True
-
-    def render(renderer, tokens, idx, options, env):
-        token = tokens[idx]
-        body = renderer.renderInline(token.children, options, env)
-        return (f'<span class="mdp-sidenote{(token.meta or {}).get("side", "")}"'
-                f' style="{inline}">{body}</span>')
-
-    parser.inline.ruler.before("link", "mdp_sidenote", rule)
-    parser.add_render_rule("mdp_sidenote", render)
-
-
-def _use_named_blocks(parser) -> None:
-    """Register the container syntax and the `{.class}` block attributes."""
-    from mdit_py_plugins.attrs import attrs_block_plugin
-    from mdit_py_plugins.container import container_plugin
-
-    for name in NAMED_BLOCKS:
-        # no `validate`: the plugin then matches the *registered* name exactly, so an
-        # unknown `:::asides` stays literal text instead of rendering an invented class
-        container_plugin(parser, name, render=_named_block_renderer)
-    attrs_block_plugin(parser)
+from .blocks import canonical_label, slugify
+from .common import (
+    _BREAK,
+    _CAPTION_LABEL,
+    _CAPTION_LINE,
+    _FIGURE_LINE,
+    _NUMERIC,
+    TAGS,
+    Geometry,
+    Job,
+    RenderStats,
+    _html,
+    re,
+)
 
 
 def _split_row(line: str) -> list[str]:
@@ -276,9 +52,6 @@ def _table_widths(source: str) -> list[list[int]]:
     return widths
 
 
-_CAPTION_LABEL = re.compile(r"\s*\{#(?P<label>[A-Za-z0-9_:-]+)\}\s*$")
-
-
 def split_caption_label(text: str) -> tuple[str, str]:
     """`The flow {#fig:flow}` → ("The flow", "fig:flow").
 
@@ -289,10 +62,6 @@ def split_caption_label(text: str) -> tuple[str, str]:
     if not match:
         return (text or "").strip(), ""
     return text[:match.start()].strip(), match.group("label")
-
-
-#: caption kind → the element it lives in
-TAGS = {"figure": "figcaption", "table": "caption"}
 
 
 def _captions_of(markup: str, job: Job, stats: RenderStats) -> str:
@@ -384,9 +153,6 @@ def _captions_of(markup: str, job: Job, stats: RenderStats) -> str:
 
     stats.references_found = len(numbers) + len(section_refs)
     return re.sub(r'<span class="mdp-ref" data-target="([^"]*)">\?</span>', reference, numbered)
-
-
-_FIGURE_LINE = re.compile(r"^\s*Figure\s*:\s*(\S.*)$")
 
 
 def _is_image_only(line: str) -> bool:
@@ -711,101 +477,3 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
                      + _html.escape(str(job.content.toc_title).strip()) + "</h2>")
         toc = '<nav class="mdp-toc">' + title + "".join(items) + "</nav>"
     return markup, entries, toc
-
-
-# --------------------------------------------------------------------------- smart quotes
-#: The typographic quote pairs a document language uses, keyed by the *primary* subtag so
-#: `de-AT` and `de` share the German row.  A language with no row is a deliberate silence, not
-#: a gap: the wrong pair is worse than an untouched straight quote, so nothing is guessed.
-QUOTE_PAIRS = {
-    "de": {"double": ("\u201e", "\u201c"), "single": ("\u201a", "\u2018")},   # „…“  ‚…‘
-    "en": {"double": ("\u201c", "\u201d"), "single": ("\u2018", "\u2019")},   # “…”  ‘…’
-}
-
-#: The one straight-quote glyph that becomes an apostrophe (`geht’s`, `don’t`) — right single
-#: quote in every language that uses one, so it is not part of the per-language table.
-_APOSTROPHE = "\u2019"
-
-#: A line that is only dashes, pipes, colons, plus signs and spaces is *syntax*, not prose: a
-#: thematic break (`---`), a setext underline, or a table's delimiter row (`|:--:|----|`).  A
-#: dash pass that rewrote one of these would stop the element being an element, so they are
-#: skipped whole.
-_STRUCTURAL_LINE = re.compile(r"^[\s|:+\-]*$")
-
-#: The spans a quote/dash pass must leave exactly as written: an inline code span (a run of
-#: backticks), a link/image destination and title (`](…)`), and a scheme or e-mail autolink.
-#: A source pass never sees a *generated* attribute, and this keeps the hand-written ones out
-#: of reach too.
-_PROTECTED = re.compile(
-    r"(`+)[^`]*?\1"                          # inline code span (same run length opens and closes)
-    r"|\]\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)"    # link/image destination and title
-    r"|<[A-Za-z][A-Za-z0-9+.\-]*:[^<>\s]+>"  # `<scheme:…>` autolink
-    r"|<[^\s<>@]+@[^\s<>@]+>"                # `<name@host>` autolink
-)
-
-
-def _primary_subtag(lang: str) -> str:
-    """`de-AT` / `de_AT` / `DE` → `de` — the part a language table is keyed on."""
-    return str(lang or "").strip().lower().replace("_", "-").split("-")[0]
-
-
-def _quote_opens(text: str, index: int) -> bool:
-    """Is the quote at `index` an *opening* one?  By context, the way a typesetter reads it."""
-    previous = text[index - 1] if index else ""
-    return previous == "" or previous.isspace() or previous in "([{<\u201e\u201c\u201a\u2018\u00ab\u00bb"
-
-
-def _convert_prose(text: str, pairs: dict) -> str:
-    """Straight quotes and `--` in one run of ordinary text (never code or a link target)."""
-    open_d, close_d = pairs["double"]
-    open_s, close_s = pairs["single"]
-    # an em dash from `---` first, or the `--` rule would eat its prefix
-    text = text.replace("---", "\u2014").replace("--", "\u2013")
-    out: list[str] = []
-    for index, char in enumerate(text):
-        if char == '"':
-            out.append(open_d if _quote_opens(text, index) else close_d)
-        elif char == "'":
-            previous = text[index - 1] if index else ""
-            following = text[index + 1] if index + 1 < len(text) else ""
-            if previous.isalnum() and following.isalnum():
-                out.append(_APOSTROPHE)              # geht’s, don’t — not a quotation
-            else:
-                out.append(open_s if _quote_opens(text, index) else close_s)
-        else:
-            out.append(char)
-    return "".join(out)
-
-
-def _convert_line(line: str, pairs: dict) -> str:
-    """Convert a single source line, stepping over the spans `_PROTECTED` reaches."""
-    if _STRUCTURAL_LINE.match(line) and "-" in line:
-        return line                                  # a break/underline/delimiter row: syntax
-    out: list[str] = []
-    cursor = 0
-    for match in _PROTECTED.finditer(line):
-        out.append(_convert_prose(line[cursor:match.start()], pairs))
-        out.append(match.group(0))                   # code span / link target: verbatim
-        cursor = match.end()
-    out.append(_convert_prose(line[cursor:], pairs))
-    return "".join(out)
-
-
-def smart_quote_body(body: str, lang: str, stats: RenderStats) -> str:
-    """Replace straight quotes with the document language's typographic pair.
-
-    The pass is the same shape as the dialect source passes — `dialects._transform_outside_fences`
-    turns the body into the runs *between* code fences and hands each one to `transform`, so a
-    fenced block is never reached; `_PROTECTED` does the same job inside a run, for code spans
-    and link targets.  A language with no table is left as written and reported on
-    `reference_warnings` (the list the unresolved-reference and bare-`Figure:` notes already use),
-    because a silent no-op would look like a working setting that did nothing.
-    """
-    pairs = QUOTE_PAIRS.get(_primary_subtag(lang))
-    if pairs is None:
-        stats.reference_warnings.append(
-            f"smart quotes: no typographic quote pairs for language '{lang or 'en'}' — "
-            "quotes left as written")
-        return body
-    return dialects._transform_outside_fences(
-        body, lambda chunk: "\n".join(_convert_line(line, pairs) for line in chunk.split("\n")))

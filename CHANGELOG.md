@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Modularisation Sweep A (mdpasses)**: split `mdprint/mdpasses.py` (811 lines)
+  into the `mdprint/mdpasses/` package — `common.py`, `blocks.py`, `tables.py`,
+  `quotes.py` — with `__init__.py` re-exporting the pass API and shared vocabulary;
+  added `tests/test_mdpasses_split.py` facade/import smoke tests. No behaviour change.
 - **Modularisation Sweep A (pdfops)**: split `mdprint/pdfops.py` (738 lines) into
   the `mdprint/pdfops/` package — `common.py`, `inspect.py`, `labels.py`, `heads.py`,
   `guides.py` — with `__init__.py` re-exporting the full 32-name public API; added
