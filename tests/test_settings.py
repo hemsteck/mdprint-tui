@@ -477,7 +477,7 @@ class TocTitleTest(unittest.TestCase):
 
     def test_the_label_goes_above_the_list(self):
         markup = self._markup("Contents")
-        self.assertIn('<h2 class="mdp-toc-title">Contents</h2>', markup)
+        self.assertIn('<h2 data-mdp-role="heading" class="mdp-toc-title">Contents</h2>', markup)
         self.assertLess(markup.index("mdp-toc-title"), markup.index("<li"))
 
     def test_no_label_by_default(self):

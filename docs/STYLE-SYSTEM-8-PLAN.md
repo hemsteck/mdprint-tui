@@ -127,6 +127,12 @@ env -u PYTHONPATH QT_QPA_PLATFORM=offscreen ./.venv/Scripts/python.exe -m unitte
 
 ## Foundation rails — system rewrite (S0, alongside Slice 1)
 
+**Status:** core rails implemented (see CHANGELOG): `document.py` `JobDocument`,
+`qt_gui/controllers/` starters, `TaskService` and `NotificationCentre`; SettingsPanel
+captures state through `JobDocument` behind its compatible history API. Remaining
+migration (EditorSession/StyleDock history delegation and full controller extraction)
+continues with Sweep B.
+
 Deliver in small test-green commits before or alongside Slice 1, without blocking the
 role layer:
 

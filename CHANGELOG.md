@@ -4,6 +4,18 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Foundation rails — JobDocument, controllers, TaskService and notifications**:
+  added Qt-free `mdprint/document.py` (`JobDocument`: working job + saved baseline,
+  dirty state, 64-entry undo/redo snapshots, transactions, listener hooks,
+  `set_value`/`apply_patch`/`replace`/`adopt`, clone/diff/merge wrappers).
+  `SettingsPanel` now owns a `JobDocument` for state capture/signatures behind its
+  compatible history API. Added `qt_gui/tasks.py` (`TaskService`: cancellation tokens,
+  progress, bounded workers, stale-result rejection on superseded keys),
+  `qt_gui/notifications.py` (`NotificationCentre` with severity/source/actions and
+  history), and `qt_gui/controllers/` (`AppController`, `StyleController`,
+  `PreviewController`) with style edits, doctor fixes, group presets and
+  generation-based preview scheduling. Tests in `tests/test_document_foundation.py`;
+  architecture/settings/accessibility focused tests 95 OK.
 - **Idea 3 — variable-group presets (varsets)**: added `preset_scope.VARIABLE_GROUPS`
   and `group_keys()` for five groups (Ink & paper, Type, Rhythm, Tables, Code) using
   the semantic role registry; group presets are CSS presets (`kind="css"`) with a

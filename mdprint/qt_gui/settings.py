@@ -82,6 +82,9 @@ class SettingsPanel(QWidget):
 
     def __init__(self, job):
         super().__init__()
+        from ..document import JobDocument
+
+        self.document = JobDocument(job)
         self.job = job
         self.locks = presets.load_locks()
         self.style_dir = None
@@ -333,6 +336,8 @@ class SettingsPanel(QWidget):
 
     def bind_job(self, job: Job):
         self.job = job
+        if hasattr(self, "document"):
+            self.document.adopt(job)
         self.origin_trace = job.setting_sources
         self.inherited = Job.from_dict(job.to_dict())
         self.errors.clear()
@@ -345,13 +350,18 @@ class SettingsPanel(QWidget):
         self._filter()
 
     def _capture_state(self):
-        return {"job": Job.from_dict(self.job.to_dict()), "applied": dict(self.applied),
-                "locks": set(self.locks)}
+        state = self.document.capture_state({"applied": dict(self.applied),
+                                              "locks": set(self.locks)})
+        return {"job": state["job"], "applied": dict(state["extra"]["applied"]),
+                "locks": set(state["extra"]["locks"])}
 
     @staticmethod
     def _state_signature(state):
-        return (state["job"].to_dict(), tuple(sorted(state["applied"].items())),
-                tuple(sorted(state["locks"])))
+        from ..document import JobDocument
+
+        return JobDocument.state_signature({"job": state["job"],
+                                            "extra": {"applied": dict(state["applied"]),
+                                                      "locks": set(state["locks"])}})
 
     def _push_history(self, before):
         if self._state_signature(before) == self._state_signature(self._capture_state()):
@@ -369,6 +379,8 @@ class SettingsPanel(QWidget):
         except OSError:
             pass
         self.bind_job(Job.from_dict(state["job"].to_dict()))
+        if hasattr(self, "document"):
+            self.document.adopt(self.job)
 
     def can_undo(self) -> bool:
         return bool(self._undo_stack)
