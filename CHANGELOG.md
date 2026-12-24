@@ -4,6 +4,13 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Roadmap round verification**: clean-worktree `ruff` clean and `mdprint audit` exit 0;
+  batch 1 **727 tests OK** (2 skipped); batch 2 ran **682 tests** with 13 skipped and one
+  flaky `test_warmbrowser` failure under load (`starts 3 != 2`), passing standalone
+  (**9 tests OK**). Portable one-folder (1,019 MB) and one-file (401 MB) rebuilt from
+  `9a14d63`; minimal-PATH smoke (`D:/mdprint-smoke9`) GUI alive (124),
+  auto/chromium/weasyprint/vivliostyle exit 0 with PDFs, version 1.33.0, diagnostics JSON
+  works, and packaged CLI exposes `github --preview/--select` and preflight profiles.
 - **Qt responsive layout, focus-order audit and workspace visibility (Q12A,C,D)**: the
   workbench minimum shrinks to 760x560 and `responsive_layout.apply_responsive` collapses the
   documents panel on narrow windows, returning the space to proof/settings, and restores it on
