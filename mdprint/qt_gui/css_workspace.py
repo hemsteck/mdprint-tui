@@ -1,109 +1,48 @@
-"""Edit CSS overrides and inspect the stylesheet produced for the current job."""
+"""CSS workspace dialog composed from reusable editor components."""
+from __future__ import annotations
+
 from dataclasses import replace
 from pathlib import Path
 
 from cssselect2 import SelectorError
-from pygments.lexers import CssLexer
-from pygments.token import Comment, Keyword, Name, Number, String
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFontDatabase, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
-    QApplication,
-    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
-    QTableWidget,
-    QTableWidgetItem,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from .. import cssbuild, fields, geometry
+from .. import cssbuild, geometry
 from ..styles import get_style
+from .css_components import (
+    EffectiveVariablesView,
+    InlineCssEditor,
+    ModuleCssEditor,
+    VariableGrid,
+)
+from .css_editor import PROPERTIES, CodeEditor, EditorTools
 from .css_inspection import (
     CONTENT,
     OVERRIDES,
     inline_diagnostics,
+    inspect_variables,
     matched_declarations,
     proof_selector,
-    read_variables,
-    root_values,
     rules,
     stylesheet_findings,
 )
 from .sizing import SizingEditor
-
-
-class VariableGrid(QWidget):
-    def __init__(self, values):
-        super().__init__()
-        self.table = QTableWidget(0, 2)
-        self.table.setHorizontalHeaderLabels(["Variable", "Value"])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        for key, value in values.items():
-            self.add(key, str(value))
-        add = QPushButton("Add variable")
-        add.clicked.connect(lambda: self.add(edit=True))
-        remove = QPushButton("Remove selected")
-        remove.clicked.connect(self.remove_selected)
-        actions = QHBoxLayout()
-        actions.addWidget(add)
-        actions.addWidget(remove)
-        actions.addStretch()
-        layout = QVBoxLayout(self)
-        layout.addWidget(self.table)
-        layout.addLayout(actions)
-
-    def add(self, name="", value="", *, edit=False):
-        row = self.table.rowCount()
-        self.table.insertRow(row)
-        self.table.setItem(row, 0, QTableWidgetItem(name))
-        self.table.setItem(row, 1, QTableWidgetItem(value))
-        if edit:
-            self.table.setCurrentCell(row, 0)
-            self.table.editItem(self.table.item(row, 0))
-
-    def values(self):
-        rows = ((self.table.item(row, 0).text(), self.table.item(row, 1).text())
-                for row in range(self.table.rowCount()))
-        return read_variables(rows)
-
-    def remove_selected(self):
-        for row in sorted({item.row() for item in self.table.selectedItems()}, reverse=True):
-            self.table.removeRow(row)
-
-
-class InlineHighlighter(QSyntaxHighlighter):
-    def __init__(self, document):
-        super().__init__(document)
-        self.lexer = CssLexer()
-        self.formats = {}
-        for token, color in ((Comment, "#6b7280"), (Keyword, "#6d55ad"), (Name, "#227a9c"),
-                             (Number, "#986417"), (String, "#31805d")):
-            style = QTextCharFormat()
-            style.setForeground(QColor(color))
-            self.formats[token] = style
-
-    def highlightBlock(self, text):
-        ascii_only = text.isascii()
-        for offset, token, value in self.lexer.get_tokens_unprocessed(text, stack=("root", "content")):
-            style = next((fmt for kind, fmt in self.formats.items() if token in kind), None)
-            if style:
-                # Qt uses UTF-16 offsets while the lexer indexes Python characters.
-                start = offset if ascii_only else len(text[:offset].encode("utf-16-le")) // 2
-                size = len(value) if ascii_only else len(value.encode("utf-16-le")) // 2
-                self.setFormat(start, size, style)
 
 
 class CssWorkspace(QDialog):
@@ -113,85 +52,48 @@ class CssWorkspace(QDialog):
         super().__init__(parent)
         self.setWindowTitle("CSS workspace")
         self.resize(880, 630)
-        from ..typography import SCOPES
-        from .css_editor import CodeEditor, EditorTools
         self.job = job
         self.external = self._external_text()
-        self.module_values = dict(job.css.module_css)
         self.source = None
         self.edited_job = None
         self.tabs = QTabWidget()
-        self.effective = QTableWidget(0, 4)
-        self.effective.setHorizontalHeaderLabels(["Variable", "Setting", "Value", "Source"])
-        self.effective.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.effective.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.effective.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.effective.setSortingEnabled(True)
-        self.effective.cellDoubleClicked.connect(lambda *_: self.override_selected())
-        self.search = QLineEdit(placeholderText="Find a CSS variable, value, setting, or source")
-        self.search.setClearButtonEnabled(True)
-        self.search.textChanged.connect(lambda _: self.filter_rows())
-        self.source_filter = QComboBox()
-        self.source_filter.setAccessibleName("Variable source filter")
-        self.source_filter.addItem("All sources")
-        self.source_filter.currentIndexChanged.connect(lambda _: self.filter_rows())
-        self.count = QLabel()
-        filters = QHBoxLayout()
-        filters.addWidget(QLabel("Source"))
-        filters.addWidget(self.source_filter, 1)
-        filters.addWidget(self.count)
-        self.copy_variable = QPushButton("Copy variable")
-        self.copy_variable.clicked.connect(self.copy_selected)
-        self.copy_block = QPushButton("Copy visible as CSS")
-        self.copy_block.clicked.connect(self.copy_visible_css)
-        self.reset_override = QPushButton("Remove override")
-        self.reset_override.clicked.connect(self.remove_override)
-        variables = QWidget()
-        layout = QVBoxLayout(variables)
-        layout.addWidget(self.search)
-        layout.addLayout(filters)
-        layout.addWidget(self.effective, 1)
-        actions = QHBoxLayout()
-        override = QPushButton("Edit selected as CSS override")
-        override.clicked.connect(self.override_selected)
-        actions.addWidget(override)
-        actions.addWidget(self.reset_override)
-        trace = QPushButton("Trace variable")
-        trace.clicked.connect(self.trace_variable)
-        actions.addWidget(trace)
-        actions.addWidget(self.copy_variable)
-        actions.addWidget(self.copy_block)
-        actions.addStretch()
-        layout.addLayout(actions)
-        layout.addWidget(QLabel("Top-level :root declarations. Other selectors and conditional rules can change the proof."))
-        self.tabs.addTab(variables, "Effective variables")
+
+        self.variables = EffectiveVariablesView()
+        self.variables.override_requested.connect(self.override_selected)
+        self.variables.remove_requested.connect(self.remove_override)
+        self.variables.trace_requested.connect(self.trace_variable)
+        # Compatibility attributes used by existing callers/tests.
+        self.effective = self.variables.effective
+        self.search = self.variables.search
+        self.source_filter = self.variables.source_filter
+        self.count = self.variables.count
+        self.copy_variable = self.variables.copy_variable
+        self.copy_block = self.variables.copy_block
+        self.reset_override = self.variables.reset_override
+        self.tabs.addTab(self.variables, "Effective variables")
+
         self.content = VariableGrid(job.content.variables)
         self.overrides = VariableGrid(job.css.variables)
         self.tabs.addTab(self.content, CONTENT)
         self.tabs.addTab(self.overrides, OVERRIDES)
-        self.inline = CodeEditor(job.css.extra_css)
-        self.inline.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self.inline.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
-        self.highlighter = InlineHighlighter(self.inline.document())
-        self.diagnostics = QPlainTextEdit(readOnly=True)
-        self.diagnostics.setMaximumHeight(110)
-        inline_tab = QWidget()
-        layout = QVBoxLayout(inline_tab)
-        self.tools = EditorTools(self.inline)
-        layout.addLayout(self.tools)
-        reload_file = QPushButton("Reload external CSS")
-        reload_file.setVisible(bool(job.css.extra_css_file))
-        reload_file.clicked.connect(self.reload_external)
-        layout.addWidget(reload_file)
-        layout.addWidget(self.inline, 1)
-        layout.addWidget(self.diagnostics)
-        self.tabs.addTab(inline_tab, "Inline CSS")
+
+        self.inline_editor = InlineCssEditor(
+            job.css.extra_css, extra_css_file=job.css.extra_css_file)
+        self.inline_editor.reload_requested.connect(self.reload_external)
+        self.inline_editor.changed.connect(lambda: self.timer.start())
+        self.inline = self.inline_editor.editor
+        self.highlighter = self.inline_editor.highlighter
+        self.tools = self.inline_editor.tools
+        self.diagnostics = self.inline_editor.diagnostics
+        self.tabs.addTab(self.inline_editor, "Inline CSS")
+
         sizing = self.sizing = SizingEditor()
         sizing.rule_added.connect(self._append_rule)
         sizing.rules_requested.connect(self._find_matches)
         sizing_scroll = QScrollArea(widgetResizable=True)
         sizing_scroll.setWidget(sizing)
         self.tabs.addTab(sizing_scroll, "Sizing")
+
         self.assembled = CodeEditor("")
         self.assembled.setReadOnly(True)
         self.assembled.setFont(self.inline.font())
@@ -206,26 +108,20 @@ class CssWorkspace(QDialog):
         layout.addWidget(self.save_css)
         self.tabs.addTab(assembled_tab, "Assembled stylesheet")
 
-        module_tab = QWidget()
-        module_layout = QVBoxLayout(module_tab)
-        module_layout.addWidget(QLabel("Enter declarations for the entire scope or rules for its listed elements, e.g. td { padding: 1mm }"))
-        self.module_scope = QComboBox()
-        for scope, targets in SCOPES.items():
-            self.module_scope.addItem(f"{scope.title()} · {targets}", scope)
-        self.module_text = CodeEditor(self.module_values.get("tables", ""))
-        self.module_text.setFont(self.inline.font())
-        self.module_text.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self.module_highlighter = InlineHighlighter(self.module_text.document())
-        self.pin_modules = QCheckBox("Pin module CSS when applying presets")
-        self.pin_modules.setChecked("css.module_css" in getattr(parent, "locks", ()))
-        module_layout.addWidget(self.pin_modules)
-        module_layout.addWidget(self.module_scope)
-        self.module_tools = EditorTools(self.module_text)
-        module_layout.addLayout(self.module_tools)
-        module_layout.addWidget(self.module_text)
-        self.tabs.addTab(module_tab, "Module CSS")
-        self.module_scope.currentIndexChanged.connect(self._switch_module)
-        self.module_text.textChanged.connect(self._update_module)
+        self.module_editor = ModuleCssEditor(
+            job.css.module_css,
+            pinned="css.module_css" in getattr(parent, "locks", ()),
+            font=self.inline.font(),
+        )
+        self.module_editor.changed.connect(lambda: self.timer.start())
+        self.module_scope = self.module_editor.module_scope
+        self.module_text = self.module_editor.module_text
+        self.module_highlighter = self.module_editor.module_highlighter
+        self.module_tools = self.module_editor.module_tools
+        self.pin_modules = self.module_editor.pin_modules
+        self.module_values = self.module_editor.module_values
+        self.tabs.addTab(self.module_editor, "Module CSS")
+
         self.status = QLabel(wordWrap=True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
@@ -245,20 +141,13 @@ class CssWorkspace(QDialog):
         for table in (self.content.table, self.overrides.table):
             table.itemChanged.connect(lambda _: self.timer.start())
             table.model().rowsRemoved.connect(lambda *_: self.timer.start())
-        self.inline.textChanged.connect(lambda: self.timer.start())
         self.refresh()
 
     def _switch_module(self):
-        self.module_text.setPlainText(self.module_values.get(self.module_scope.currentData(), ""))
+        self.module_editor._switch_module()
 
     def _update_module(self):
-        scope = self.module_scope.currentData()
-        text = self.module_text.toPlainText()
-        if text.strip():
-            self.module_values[scope] = text
-        else:
-            self.module_values.pop(scope, None)
-        self.timer.start()
+        self.module_editor._update_module()
 
     def _external_text(self):
         if self.job.css.extra_css_file:
@@ -270,6 +159,8 @@ class CssWorkspace(QDialog):
 
     def reload_external(self):
         self.external = self._external_text()
+        if hasattr(self, "inline_editor"):
+            self.inline_editor.reload_button.setVisible(bool(self.job.css.extra_css_file))
         self.refresh()
 
     def select_proof(self, element):
@@ -290,7 +181,7 @@ class CssWorkspace(QDialog):
         self.status.setText(element.details() if selector else "Ambiguous PDF selection. Enter a selector to continue.")
 
     def _append_rule(self, rule):
-        self.inline.appendPlainText(rule)
+        self.inline_editor.append_rule(rule)
         self.tabs.setCurrentIndex(3)
 
     def explain_selection(self):
@@ -364,9 +255,10 @@ class CssWorkspace(QDialog):
         search.textChanged.connect(filter_report)
         layout.addWidget(search)
         locations = QComboBox()
-        inline_lines = self.inline.toPlainText().splitlines()
-        offset = document.css.count("\n") - len(self.inline.toPlainText().strip().splitlines())
-        leading = len(inline_lines) - len(self.inline.toPlainText().lstrip().splitlines())
+        inline_text = self.inline.toPlainText()
+        inline_lines = inline_text.splitlines()
+        offset = document.css.count("\n") - len(inline_text.strip().splitlines())
+        leading = len(inline_lines) - len(inline_text.lstrip().splitlines())
         matched_lines = {number - offset + leading for number, *_ in matches}
         for number, line in enumerate(inline_lines, 1):
             if line.strip():
@@ -413,7 +305,7 @@ class CssWorkspace(QDialog):
             raise ValueError("The external stylesheet changed. Reload external CSS before continuing.")
         if self.external is None:
             raise ValueError("The external stylesheet is unavailable.")
-        for scope, text in self.module_values.items():
+        for scope, text in self.module_editor.values().items():
             scoped = module_rules(scope, text)
             error = next(stylesheet_findings(scoped, Path.cwd(), self.job.renderer, errors_only=True), None)
             if error:
@@ -428,11 +320,12 @@ class CssWorkspace(QDialog):
             except ValueError as error:
                 raise ValueError(f"{title} · {error}") from error
         return replace(self.job, content=replace(self.job.content, variables=values[0]),
-                       css=replace(self.job.css, variables=values[1], extra_css=self.inline.toPlainText(),
-                                   module_css=dict(self.module_values)))
+                       css=replace(self.job.css, variables=values[1],
+                                   extra_css=self.inline_editor.text(),
+                                   module_css=self.module_editor.values()))
 
     def _findings(self, *, errors_only=False):
-        text = self.inline.toPlainText()
+        text = self.inline_editor.text()
         base = Path(self.source).parent if self.source else Path.cwd()
         return [*inline_diagnostics(rules(text), errors_only=errors_only),
                 *stylesheet_findings(text, base, self.job.renderer, errors_only=errors_only)]
@@ -458,64 +351,27 @@ class CssWorkspace(QDialog):
             style = get_style(job.effective_style_id(), job.css.style_dir or None)
             geometry_for_job = geometry.resolve(job, style)
             foundation, engine = cssbuild.stylesheet_parts(job, style, geometry_for_job)
-            rows = root_values(foundation + engine, job)
+            infos = inspect_variables(foundation + engine, job)
             stylesheet = cssbuild.assemble_stylesheet(foundation, engine)
         except (OSError, ValueError, KeyError) as error:
-            rows, stylesheet = {}, ""
+            infos, stylesheet = [], ""
             self.status.setText(f"Stylesheet unavailable · {error}")
-        from .css_editor import PROPERTIES
         for tools in (self.tools, self.module_tools):
-            tools.model.setStringList(sorted([*rows, *PROPERTIES]))
+            tools.model.setStringList(sorted([*[info.name for info in infos], *PROPERTIES]))
         if stylesheet and any("@page" in message for message in warnings):
             warnings.append(f"Planned · {job.renderer} · {cssbuild.at_page_rule(geometry_for_job)}")
             self.diagnostics.setPlainText("\n".join(warnings))
         self.assembled.setPlainText(stylesheet)
         self.save_css.setEnabled(bool(stylesheet))
-        header = self.effective.horizontalHeader()
-        sort_section, sort_order = header.sortIndicatorSection(), header.sortIndicatorOrder()
         selected = self.selected_variable()
-        self.effective.setSortingEnabled(False)
-        self.effective.setUpdatesEnabled(False)
-        self.effective.setRowCount(len(rows))
-        for row, (name, (value, layer, _)) in enumerate(sorted(rows.items())):
-            for column, cell in enumerate((name, fields.label_for_var(name), value, layer)):
-                self.effective.setItem(row, column, QTableWidgetItem(str(cell)))
-        layers = sorted({layer for _value, layer, _important in rows.values()})
-        current_source = self.source_filter.currentText()
-        self.source_filter.blockSignals(True)
-        self.source_filter.clear()
-        self.source_filter.addItems(["All sources", *layers])
-        index = self.source_filter.findText(current_source)
-        self.source_filter.setCurrentIndex(index if index >= 0 else 0)
-        self.source_filter.blockSignals(False)
-        self.effective.setSortingEnabled(True)
-        if sort_section >= 0:
-            self.effective.sortItems(sort_section, sort_order)
-        if selected:
-            for row in range(self.effective.rowCount()):
-                item = self.effective.item(row, 0)
-                if item and item.text() == selected:
-                    self.effective.selectRow(row)
-                    break
-        self.effective.setUpdatesEnabled(True)
-        self.filter_rows(self.search.text())
+        self.variables.populate(infos, selected=selected)
 
     def filter_rows(self, text=None):
-        text = self.search.text() if text is None else text
-        source = self.source_filter.currentText()
-        visible = 0
-        for row in range(self.effective.rowCount()):
-            values = " ".join(self.effective.item(row, col).text() for col in range(4))
-            hidden = text.casefold() not in values.casefold()
-            if not hidden and source != "All sources":
-                hidden = self.effective.item(row, 3).text() != source
-            self.effective.setRowHidden(row, hidden)
-            visible += not hidden
-        self.count.setText(f"{self.effective.rowCount()} variables · {visible} shown")
+        self.variables.filter_rows(text)
 
-    def trace_variable(self):
+    def trace_variable(self, name=None):
         from .css_inspection import variable_trace
-        name = self.selected_variable()
+        name = name or self.selected_variable()
         if not name:
             self.status.setText("Select a CSS variable first.")
             return
@@ -530,17 +386,16 @@ class CssWorkspace(QDialog):
         QMessageBox.information(self, name, "\n".join(lines))
 
     def selected_variable(self):
-        row = self.effective.currentRow()
-        if row < 0 or self.effective.isRowHidden(row):
-            return ""
-        item = self.effective.item(row, 0)
-        return item.text() if item is not None else ""
+        return self.variables.selected_variable()
 
-    def override_selected(self):
-        row = self.effective.currentRow()
-        if row < 0 or self.effective.isRowHidden(row):
+    def override_selected(self, name=None, value=None):
+        if name is None:
+            name = self.selected_variable()
+        if not name:
             return
-        name, value = (self.effective.item(row, column).text() for column in (0, 2))
+        if value is None:
+            row = self.variables._row_for(name)
+            value = self.variables.effective.item(row, 2).text() if row >= 0 else ""
         self.tabs.setCurrentWidget(self.overrides)
         table = self.overrides.table
         for row in range(table.rowCount()):
@@ -553,8 +408,8 @@ class CssWorkspace(QDialog):
         table.setCurrentCell(row, 1)
         table.editItem(table.item(row, 1))
 
-    def remove_override(self):
-        name = self.selected_variable()
+    def remove_override(self, name=None):
+        name = name or self.selected_variable()
         if not name:
             self.status.setText("Select a variable with an override first.")
             return
@@ -572,24 +427,10 @@ class CssWorkspace(QDialog):
             self.refresh()
 
     def copy_selected(self):
-        row = self.effective.currentRow()
-        if row < 0 or self.effective.isRowHidden(row):
-            return
-        name, value = (self.effective.item(row, column).text() for column in (0, 2))
-        QApplication.clipboard().setText(f"{name}: {value};")
-        self.status.setText(f"Copied {name}")
+        self.variables.copy_selected()
 
     def copy_visible_css(self):
-        lines = [":root {"]
-        for row in range(self.effective.rowCount()):
-            if self.effective.isRowHidden(row):
-                continue
-            name, value = (self.effective.item(row, column).text() for column in (0, 2))
-            lines.append(f"  {name}: {value};")
-        lines.append("}")
-        QApplication.clipboard().setText("\n".join(lines))
-        shown = sum(not self.effective.isRowHidden(row) for row in range(self.effective.rowCount()))
-        self.status.setText(f"Copied {shown} declarations as CSS")
+        self.variables.copy_visible_css()
 
     def export_stylesheet(self):
         self.refresh()

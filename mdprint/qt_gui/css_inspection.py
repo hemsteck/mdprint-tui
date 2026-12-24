@@ -1,4 +1,7 @@
 """CSS variable and stylesheet diagnostics for the desktop workspace."""
+from __future__ import annotations
+
+from dataclasses import dataclass
 from functools import lru_cache
 from unicodedata import normalize
 from xml.etree import ElementTree as ET
@@ -6,7 +9,7 @@ from xml.etree import ElementTree as ET
 import cssselect2
 import tinycss2 as css
 
-from .. import cssbuild
+from .. import colour, cssbuild, fields, units
 
 CONTENT = "Content overrides"
 OVERRIDES = "CSS overrides"
@@ -73,6 +76,101 @@ def root_values(parts, job):
                     value += " !important"
                 winners[decl.name] = value, source, decl.important
     return winners
+
+
+@dataclass(frozen=True)
+class VariableInfo:
+    """One effective CSS variable with registry-backed metadata for inspectors."""
+
+    name: str
+    value: str
+    source: str
+    important: bool = False
+    label: str = ""
+    field_key: str = ""
+    unit: str = ""
+
+    @property
+    def display_source(self) -> str:
+        return self.source
+
+
+def variable_field(name: str):
+    """The token that owns *name* (single metadata path through the registry)."""
+    return fields.field_for_var(name)
+
+
+def variable_label(name: str) -> str:
+    return fields.label_for_var(name)
+
+
+def field_variable(field_key: str) -> str:
+    """The primary CSS variable a field/token feeds, or an empty string."""
+    token = fields.FIELDS_BY_KEY.get(field_key)
+    if token is None:
+        return ""
+    variables = getattr(token, "variables", ()) or ((token.var,) if token.var else ())
+    return variables[0] if variables else ""
+
+
+def inspect_variables(parts, job) -> list[VariableInfo]:
+    """Effective variables as structured rows shared by the CSS inspectors."""
+    result: list[VariableInfo] = []
+    for name, (value, layer, important) in sorted(root_values(parts, job).items()):
+        field = variable_field(name)
+        result.append(VariableInfo(
+            name=name, value=str(value), source=str(layer), important=bool(important),
+            label=field.label if field is not None else "",
+            field_key=field.key if field is not None else "",
+            unit=getattr(field, "unit", "") if field is not None else "",
+        ))
+    return result
+
+
+def validate_variable_value(name: str, text: str) -> str | None:
+    """Inline validation for a CSS override value using token kind/unit metadata."""
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    field = variable_field(name)
+    label = field.label if field is not None else name
+    if field is not None and field.kind == "color":
+        return colour.validate_colour(raw, label=label)
+    if field is None:
+        return None
+    kind = str(field.kind)
+    if kind in ("int", "float", "slider"):
+        unit = getattr(field, "unit", "")
+        if unit in ("ratio", "count", "") or kind == "float":
+            try:
+                number = float(raw.replace(",", "."))
+            except ValueError:
+                return f"{label}: expected a number"
+            if kind == "int" or getattr(field, "integral", False):
+                if not number.is_integer():
+                    return f"{label}: expected a whole number"
+            return None
+        if unit == "dpi":
+            try:
+                float(raw)
+            except ValueError:
+                return f"{label}: expected a resolution number"
+            return None
+        parsed = units.css_len(raw) or units.css_relative(raw)
+        if parsed is None:
+            return f"{label}: expected a number with a CSS length unit"
+        if (kind == "int" or getattr(field, "integral", False)) and not float(parsed[0]).is_integer():
+            return f"{label}: expected a whole number"
+    return None
+
+
+def normalise_variable_value(name: str, text: str) -> str:
+    """Normalise a colour/rgb/hsl/name to hex; other values stay as typed."""
+    raw = str(text or "").strip()
+    field = variable_field(name)
+    if raw and field is not None and field.kind == "color":
+        return colour.normalise_colour(raw) or raw
+    return raw
 
 
 def inline_diagnostics(nodes, *, errors_only=False):

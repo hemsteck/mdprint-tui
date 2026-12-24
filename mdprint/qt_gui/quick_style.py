@@ -19,9 +19,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import cssbuild, fields, geometry
+from .. import colour, cssbuild, fields, geometry
 from ..styles import get_style
-from .css_inspection import root_values
+from .css_inspection import field_variable, root_values
 from .editor_session import EditorSession, format_saved_tooltip
 
 COLOR_KEYS = (
@@ -49,18 +49,12 @@ def effective_root(job) -> dict:
 
 
 def parse_color(text: str) -> QColor | None:
-    raw = str(text or "").strip()
-    if not raw:
-        return None
-    if re.fullmatch(r"[0-9a-fA-F]{3,8}", raw):
-        raw = "#" + raw
-    color = QColor(raw)
-    return color if color.isValid() else None
+    normalized = colour.normalise_colour(text)
+    return QColor(normalized) if normalized else None
 
 
 def color_hex(text: str) -> str:
-    color = parse_color(text)
-    return color.name(QColor.NameFormat.HexRgb) if color else ""
+    return colour.normalise_colour(text)
 
 
 def _number(text: str, fallback: float = 0.0) -> float:
@@ -76,10 +70,7 @@ def _field(key: str):
 
 
 def _field_var(key: str) -> str:
-    field = _field(key)
-    if field.var:
-        return field.var
-    return next(iter(fields.FIELD_VARS.get(key, ())), "")
+    return field_variable(key)
 
 
 def _slider_number(job, key: str, effective: dict) -> float:

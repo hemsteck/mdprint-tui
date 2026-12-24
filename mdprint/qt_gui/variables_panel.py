@@ -14,9 +14,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import cssbuild, fields, geometry
+from .. import cssbuild, geometry
 from ..styles import get_style
-from .css_inspection import root_values
+from .css_inspection import inspect_variables, variable_label
 
 
 class VariablesPanel(QWidget):
@@ -82,20 +82,21 @@ class VariablesPanel(QWidget):
             style = get_style(job.effective_style_id(), job.css.style_dir or None)
             geom = geometry.resolve(job, style)
             foundation, engine = cssbuild.stylesheet_parts(job, style, geom)
-            rows = root_values(foundation + engine, job)
+            infos = inspect_variables(foundation + engine, job)
         except (OSError, ValueError, KeyError) as error:
-            rows = {}
+            infos = []
             self.count.setText(f"Variables unavailable · {error}")
-        self.rows = rows
+        self.rows = {info.name: (info.value, info.source, info.important) for info in infos}
         header = self.table.horizontalHeader()
         sort_section, sort_order = header.sortIndicatorSection(), header.sortIndicatorOrder()
         self.table.setSortingEnabled(False)
         self.table.setUpdatesEnabled(False)
-        self.table.setRowCount(len(rows))
-        for row, (name, (value, layer, _important)) in enumerate(sorted(rows.items())):
-            for column, cell in enumerate((name, fields.label_for_var(name), value, layer)):
+        self.table.setRowCount(len(infos))
+        for row, info in enumerate(infos):
+            cells = (info.name, info.label or variable_label(info.name), info.value, info.source)
+            for column, cell in enumerate(cells):
                 self.table.setItem(row, column, QTableWidgetItem(str(cell)))
-        layers = sorted({layer for _value, layer, _important in rows.values()})
+        layers = sorted({info.source for info in infos})
         current = self.source.currentText()
         self.source.blockSignals(True)
         self.source.clear()

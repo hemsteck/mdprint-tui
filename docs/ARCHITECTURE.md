@@ -52,7 +52,7 @@ excluded when PySide6 is absent, and PyInstaller must collect any new hidden mod
 | `styles.py` (275) | Style catalogue, style file lookup and style metadata. |
 | `typography.py` (89) | Typographic defaults and heading ladder helpers. |
 | `setting_info.py` (107) | Human labels/explanations for settings shown by CLI and Qt. Derive from the registry rather than duplicating metadata. |
-| `colour.py` (63) | Colour parsing/formatting; single route for hex/rgb()/hsl()/named colours used by the M11 editors. |
+| `colour.py` (182) | Colour parsing/formatting and WCAG luminance/contrast; single route for hex/rgb()/hsl()/named colours used by the M11 editors and inline validation. |
 | `fields.py` / `fields_access.py` | Field metadata, validation and shared value accessors; keep virtual keys working and track explicit-vs-default provenance here or in the registry layer. |
 
 **Known M04 seams:** `cssbuild` currently combines generation with default
@@ -67,19 +67,20 @@ registry. The style engine is already Qt-free (guard covers it).
 | `style_dock.py` (179) | `StyleWorkbench` tab host; `StyleDockMixin` wires fields/CSS/modules/AI. Signals: `field_changed(str,str)`, `inline_changed(str)`, `module_job(object,object)`, `ai_job(object)`, `preset_saved(str)`, `open_workspace`, `edit_module(str)`, `message(str)`, `restore_requested(str,object)`. |
 | `quick_style.py` (399) | `ColorControl`, `SliderControl`, `QuickStylePanel` (seven colour swatches, size/line-height/scale controls). Signals: `changed(str,str)`, `message(str)`, `field_changed(str,str)`. Target: model/view/controller split and shared `EditorSession`. |
 | `css_workbench.py` (368) | `CssWorkbenchPanel`: variable table + override editor + inline CSS shortcut. Signals: `field_changed(str,str)`, `inline_changed(str)`, `open_workspace`, `message(str)`. |
-| `css_workspace.py` (611) | `VariableGrid`, `InlineHighlighter`, `CssWorkspace`: full dock/dialog editor, sizing/modules/assembled CSS. Signal: `compare_requested(object)`. Phase-2 target: extract reusable components. |
+| `css_workspace.py` (452, 611) | `CssWorkspace` dialog composed from reusable components (`css_components.py`): sizing/modules/assembled CSS tabs and comparison. Signal: `compare_requested(object)`. |
+| `css_components.py` (338, new) | Reusable M11 components usable in dock and dialog: `VariableGrid`, `InlineHighlighter`, `InlineCssEditor`, `ModuleCssEditor`, `EffectiveVariablesView`. |
 | `css_editor.py` (128) | `Numbers`, `CodeEditor`, `EditorTools` — numeric/CSS editing helpers. |
-| `css_inspection.py` (295) | Effective-variable inspection, matched declarations and source attribution (`matched_declarations`). Single metadata lookup service for all CSS widgets. |
+| `css_inspection.py` (393) | Effective-variable inspection (`inspect_variables`/`VariableInfo`), matched declarations, source attribution and shared registry-backed value validation (`validate_variable_value`, `normalise_variable_value`). Single metadata lookup service for all CSS widgets. |
 | `variables_panel.py` (146) | Variable list panel; signal `open_workspace`. |
 | `modules_panel.py` (230) | Ordered enableable module stack; signals `stack_applied(object,object)`, `edit_requested(str)`, `message(str)`. Target: transactional stack. |
 | `style_modules.py` (143) | `StyleModules` stack state/UI; signals `compare_requested`, `selection_changed`. |
 | `cascade.py`, `sizing.py`, `budget.py`, `calibration.py` | Inspection/sizing/sheet-budget helpers used by the editors and shell. |
 | `block_editor.py`, `span_editor.py` | Inline block/span override editors. |
 
-**Known M11 seams:** variable metadata is read through several paths
-(`css_inspection`, `variables_panel`, `css_workbench`, `css_workspace`); quick-style
-and module edits each maintain their own baseline/dirty checks; full previews are
-triggered directly from edit signals without a shared cancellation model.
+**Known M11 seams:** variable metadata now flows through `css_inspection` →
+`tokens` registry, and the CSS workspace is composed from reusable components;
+remaining seams are model/view/delegate tables, dependency-hash preview cancellation
+and a transactional module stack.
 
 ## M10 — Qt workbench shell and previews
 

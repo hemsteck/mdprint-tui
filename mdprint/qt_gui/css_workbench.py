@@ -1,8 +1,6 @@
 """Embedded CSS workbench: live variable table, override editor and inline CSS."""
 from __future__ import annotations
 
-import re
-
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -24,29 +22,27 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import cssbuild, fields, geometry
+from .. import cssbuild, geometry, units
 from ..styles import get_style
-from .css_inspection import root_values
+from .css_inspection import (
+    inspect_variables,
+    normalise_variable_value,
+    validate_variable_value,
+    variable_field,
+    variable_label,
+)
 from .editor_session import EditorSession, format_saved_tooltip
 from .quick_style import parse_color
 
-VAR_FIELDS = {}
-for _field in fields.FIELDS:
-    if _field.var:
-        VAR_FIELDS.setdefault(_field.var, _field)
-
 
 def _number(text: str) -> float | None:
-    match = re.search(r"-?\d+(?:\.\d+)?", str(text or ""))
-    try:
-        return float(match.group(0)) if match else None
-    except ValueError:
-        return None
+    parsed = units.css_len(str(text or "")) or units.css_relative(str(text or ""))
+    return float(parsed[0]) if parsed is not None else None
 
 
 def _unit(text: str) -> str:
-    match = re.search(r"-?\d+(?:\.\d+)?\s*([a-zA-Z%]+)", str(text or ""))
-    return match.group(1) if match else ""
+    parsed = units.css_len(str(text or "")) or units.css_relative(str(text or ""))
+    return parsed[1] if parsed is not None else ""
 
 
 class CssWorkbenchPanel(QWidget):
@@ -131,6 +127,7 @@ class CssWorkbenchPanel(QWidget):
         self.override_edit = QLineEdit(placeholderText="Empty = inherit the stylesheet value")
         self.override_edit.setClearButtonEnabled(True)
         self.override_edit.editingFinished.connect(self._sync_editor_tooltip)
+        self.override_edit.textChanged.connect(lambda _text: self._validate_editor())
         self.swatch = QPushButton()
         self.swatch.setFixedSize(34, 24)
         self.swatch.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -140,6 +137,9 @@ class CssWorkbenchPanel(QWidget):
         value_row = QHBoxLayout()
         value_row.addWidget(self.override_edit, 1)
         value_row.addWidget(self.swatch)
+        self.validation = QLabel()
+        self.validation.setWordWrap(True)
+        self.validation.setStyleSheet("color: #b42318;")
         self.slider_box = QWidget()
         slider_layout = QHBoxLayout(self.slider_box)
         slider_layout.setContentsMargins(0, 0, 0, 0)
@@ -169,6 +169,7 @@ class CssWorkbenchPanel(QWidget):
         layout.addWidget(self.selected_label)
         layout.addWidget(self.effective_label)
         layout.addLayout(value_row)
+        layout.addWidget(self.validation)
         layout.addWidget(self.slider_box)
         layout.addLayout(buttons)
         layout.addLayout(buttons_row)
@@ -199,12 +200,12 @@ class CssWorkbenchPanel(QWidget):
             style = get_style(job.effective_style_id(), job.css.style_dir or None)
             geom = geometry.resolve(job, style)
             foundation, engine = cssbuild.stylesheet_parts(job, style, geom)
-            rows = root_values(foundation + engine, job)
+            infos = inspect_variables(foundation + engine, job)
         except (OSError, ValueError, KeyError, RuntimeError) as error:
-            rows = {}
+            infos = []
             self.status.setText(f"Variables unavailable · {error}")
-        self.rows = {name: (str(value), str(layer), bool(important))
-                     for name, (value, layer, important) in rows.items()}
+        self.rows = {info.name: (info.value, info.source, info.important) for info in infos}
+        labels = {info.name: info.label for info in infos}
         overrides = job.css.variables or {}
         for name in self.rows:
             if name in overrides or name in self.saved_overrides:
@@ -218,7 +219,7 @@ class CssWorkbenchPanel(QWidget):
         for row, (name, (value, layer, _important)) in enumerate(sorted(self.rows.items())):
             shown = overrides.get(name, value)
             source = "Job override" if name in overrides else layer
-            for column, cell in enumerate((name, fields.label_for_var(name), shown, source)):
+            for column, cell in enumerate((name, labels.get(name) or variable_label(name), shown, source)):
                 self.table.setItem(row, column, QTableWidgetItem(cell))
         layers = sorted({layer for _value, layer, _important in self.rows.values()})
         current = self.source_filter.currentText()
@@ -281,13 +282,20 @@ class CssWorkbenchPanel(QWidget):
             self.current_var = name
             self._populate_editor()
 
+    def _row_for(self, name: str) -> int:
+        for row in range(self.table.rowCount()):
+            item = self.table.item(row, 0)
+            if item is not None and item.text() == name:
+                return row
+        return -1
+
     def _populate_editor(self):
         if not self.current_var or self.job is None:
             return
         name = self.current_var
         override = str((self.job.css.variables or {}).get(name, ""))
         effective = self.rows.get(name, ("", "styles", False))[0]
-        self.selected_label.setText(f"{name} · {fields.label_for_var(name)}")
+        self.selected_label.setText(f"{name} · {variable_label(name)}")
         self.effective_label.setText(f"Effective value: {effective or '(unset)'}")
         self.override_edit.blockSignals(True)
         self.override_edit.setText(override)
@@ -299,7 +307,7 @@ class CssWorkbenchPanel(QWidget):
         if color:
             self.swatch.setStyleSheet(
                 f"background:{color.name()}; border:2px solid #8a8a8a; border-radius:3px;")
-        field = VAR_FIELDS.get(name)
+        field = variable_field(name)
         numeric = _number(current)
         if field is not None and field.kind == "slider" and numeric is not None:
             step = float(field.step or 0.01)
@@ -316,13 +324,14 @@ class CssWorkbenchPanel(QWidget):
         else:
             self.slider_box.hide()
         self._sync_editor_tooltip()
+        self._validate_editor()
 
     def _block_slider(self, blocked: bool):
         self.value_slider.blockSignals(blocked)
         self.value_spin.blockSignals(blocked)
 
     def _slider_to_edit(self, index: int):
-        field = VAR_FIELDS.get(self.current_var)
+        field = variable_field(self.current_var)
         if field is None:
             return
         step = float(field.step or 0.01)
@@ -333,7 +342,7 @@ class CssWorkbenchPanel(QWidget):
         self.override_edit.setText(f"{value:g}{self.value_spin.suffix()}")
 
     def _spin_to_edit(self, value: float):
-        field = VAR_FIELDS.get(self.current_var)
+        field = variable_field(self.current_var)
         if field is None:
             return
         step = float(field.step or 0.01)
@@ -362,13 +371,39 @@ class CssWorkbenchPanel(QWidget):
             self.override_edit.setToolTip("Empty = inherit the stylesheet value")
             self.apply_button.setToolTip("")
 
+    def _validate_editor(self):
+        if not hasattr(self, "validation"):
+            return
+        if not self.current_var:
+            self.validation.clear()
+            self.apply_button.setEnabled(True)
+            return
+        error = validate_variable_value(self.current_var, self.override_edit.text())
+        self.validation.setText(error or "")
+        self.apply_button.setEnabled(error is None)
+        if error:
+            self.override_edit.setProperty("invalid", True)
+        else:
+            self.override_edit.setProperty("invalid", False)
+
     def _key(self, name: str) -> str:
         return "css.var." + name.lstrip("-")
 
     def apply_override(self):
         if not self.current_var:
             return
-        value = self.override_edit.text().strip()
+        raw = self.override_edit.text().strip()
+        error = validate_variable_value(self.current_var, raw)
+        if error:
+            self._validate_editor()
+            self.status.setText(error)
+            self.message.emit(error)
+            return
+        value = normalise_variable_value(self.current_var, raw)
+        if value != raw:
+            self.override_edit.blockSignals(True)
+            self.override_edit.setText(value)
+            self.override_edit.blockSignals(False)
         self.session.set("css.override:" + self.current_var, value)
         self.status.setText(f"Applied {self.current_var}: {value or 'inherit'}")
         self.field_changed.emit(self._key(self.current_var), value)

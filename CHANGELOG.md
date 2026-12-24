@@ -4,6 +4,18 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **M11 reusable CSS editor components and shared colour/unit validation**: extracted
+  `VariableGrid`, `InlineHighlighter`, `InlineCssEditor`, `ModuleCssEditor` and
+  `EffectiveVariablesView` into `mdprint/qt_gui/css_components.py`, so the CSS
+  workspace dialog and dock panels host the same editors. `CssWorkspace` shrank
+  from 611 to 452 lines. Variable metadata now comes from one
+  `css_inspection.inspect_variables()` pass backed by the token registry
+  (`VariableInfo`), shared with the workbench and variables panel. Colour parsing
+  and validation moved into `mdprint/colour.py` (`normalise_colour`,
+  `validate_colour`, WCAG `luminance`/`contrast_ratio`), and CSS values are parsed
+  through `mdprint.units` (`css_len`/`css_relative`) with inline validation in the
+  override editor (invalid input blocks apply and shows a message). New tests cover
+  colour formats, unit validation, component reuse and the inline editor.
 - **Shared M11 `EditorSession`**: Quick style, the CSS workbench and the Modules stack
   now share one `EditorSession` (`mdprint/qt_gui/editor_session.py`) holding the saved
   baseline/current snapshot, dirty state, atomic undo/redo transactions and deterministic
