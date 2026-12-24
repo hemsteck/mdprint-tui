@@ -115,6 +115,10 @@ def build(stem: str, spec: dict, mode: str, sheet_extra: dict, outdir: str) -> s
     # baseline pinned so a change to the app's default format preset does not
     # silently reflow the reference PDFs.
     job.content.columns = 2
+    # The stored expectations are Chromium output.  Leaving the renderer on "auto"
+    # lets a transient warm-browser failure fall back to WeasyPrint, whose
+    # hyphenation changes the extracted text and page count under load.
+    job.renderer = "chromium"
     job.mode = mode
     settings = dict(spec.get("content") or {})
     settings.update(spec.get(f"content_{mode}") or {})     # a per-mode override wins
@@ -157,6 +161,10 @@ class GoldenPdfTest(unittest.TestCase):
     """Build every golden in both modes and hold its summary against the stored one."""
 
     def test_every_golden_matches_its_expectation(self):
+        from mdprint import render
+
+        if render.find_browser() is None:
+            self.skipTest("golden PDFs require Chromium/Edge")
         sources = sorted(p.stem for p in GOLDEN.glob("*.md"))
         self.assertEqual(
             sources, sorted(FIXTURES),
