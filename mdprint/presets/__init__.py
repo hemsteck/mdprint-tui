@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from .preset_scope import (
+from ..preset_scope import (
     CSS_PRESET_KEYS,
     STYLE_MODULES,
     VARIABLE_GROUPS,
@@ -19,7 +19,7 @@ from .preset_scope import (
     owner,
     project,
 )
-from .spec import (
+from ..spec import (
     MODE_PRESETS,
     PRESET_ALIASES,
     PRESET_KIND,
@@ -56,7 +56,7 @@ def store_path() -> Path:
     env = os.environ.get("MDPRINT_PRESETS")
     if env:
         return Path(env).expanduser()
-    from . import paths
+    from .. import paths
     return paths.config_dir() / "presets.json"
 
 
@@ -107,7 +107,7 @@ def heading() -> dict:
 
 def default_job() -> Job:
     """A fresh session: A4, one sheet per page, 4 text columns (default look preset)."""
-    from .spec import DEFAULT_FORMAT_PRESET, DEFAULT_OUTPUT_PRESET, preset
+    from ..spec import DEFAULT_FORMAT_PRESET, DEFAULT_OUTPUT_PRESET, preset
     base = preset(DEFAULT_OUTPUT_PRESET)
     return apply_to_job(base, preset(DEFAULT_FORMAT_PRESET), kind="format")
 
@@ -487,7 +487,7 @@ def export_style_archive(job: Job, path: str | Path) -> Path:
     """Export a style recipe and its CSS catalogue without job paths or font files."""
     from zipfile import ZIP_DEFLATED, ZipFile
 
-    from .styles import base_css_text, get_style
+    from ..styles import base_css_text, get_style
 
     style = get_style(job.effective_style_id(), job.css.style_dir or None)
     blob = as_blob(job, "format")
@@ -611,14 +611,7 @@ def import_presets(path: str | Path, *, overwrite: bool = True) -> list[str]:
     return apply_import(review, destinations)
 
 
-def columns_text(columns: int) -> str:
-    if not columns:
-        return "style default"
-    return "1 column" if columns == 1 else f"{columns} columns"
-
-
-def kind_text(kind: str) -> str:
-    return {"output": "print set-up", "format": "look", "both": "combined"}.get(kind, kind)
+from .text import columns_text, kind_text
 
 
 def describe(name: str, preset: Job) -> str:

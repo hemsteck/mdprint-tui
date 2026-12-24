@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Sweep B (presets package facade)**: `mdprint/presets.py` became the
+  `mdprint/presets/` package (`__init__.py` facade preserving every public name and
+  monkeypatch surface, plus `text.py` label formatters `columns_text`/`kind_text`);
+  added `tests/test_presets_split.py`. No behaviour change.
 - **Sweep B (settings history onto JobDocument)**: `SettingsPanel` undo/redo now
   pushes and traverses the single `JobDocument` history (job + applied/locks extra
   state) instead of private stacks, keeping the existing `can_undo`/`undo`/`redo`
