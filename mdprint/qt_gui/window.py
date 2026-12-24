@@ -52,6 +52,7 @@ from .work import (
     draft,
     full_proof,
 )
+from .workspace_layouts import manage_workspace_layouts, save_workspace_layout
 
 BUILD_STAGES = {
     "start": (0, "Preparing document"),
@@ -78,6 +79,8 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
     _open_table_finding = _open_table_finding
     _show_assembly = _show_assembly
     find_in_pdf = find_in_pdf
+    save_workspace_layout = save_workspace_layout
+    manage_workspace_layouts = manage_workspace_layouts
     def __init__(self, job):
         super().__init__()
         self.setWindowTitle("mdprint")

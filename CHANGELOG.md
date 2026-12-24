@@ -4,6 +4,13 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Named workspace layouts (7.6)**: Qt **View → Save workspace layout…** captures window
+  geometry, panel splitter sizes/state and the active proof tab under a named layout;
+  **Manage workspace layouts…** lists, restores, saves and deletes layouts. Core
+  `mdprint/workspace_layouts.py` validates names and stores portable base64 JSON in QSettings;
+  `mdprint/qt_gui/workspace_layouts.py` applies geometry/panel/tab state. Tests in
+  `tests/test_workspace_layouts.py` cover name validation, corrupt entries, save/restore/delete
+  and dialog workflows.
 - **Watch/notes verification**: clean-worktree `ruff` clean, `mdprint audit` exit 0; batch 1
   **714 tests OK** (1 skipped); batch 2 ran 670 tests with 13 skipped and one flaky
   `test_warmbrowser` failure under concurrent load (`test_stop_releases_the_browser`: 3 != 2;
