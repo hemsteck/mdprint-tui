@@ -157,6 +157,7 @@ def _menu(self):
     view_menu.addSeparator()
     view_menu.addAction("Save workspace layout…", self.save_workspace_layout)
     view_menu.addAction("Manage workspace layouts…", self.manage_workspace_layouts)
+    view_menu.addAction("Diagnostics report…", self.show_diagnostics_report)
     view_menu.addSeparator()
     shorts = view_menu.addAction("Keyboard shortcuts…", self.show_shortcuts)
     shorts.setShortcut(QKeySequence("Ctrl+Shift+/"))

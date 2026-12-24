@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Qt diagnostics report preview (Q17A)**: **View → Diagnostics report…** opens a dialog with
+  toggles for path/term redaction, job summary/validation findings, cache summary and JSON
+  output, editable extra redaction terms (default printer/calibration names), and a live
+  preview of exactly what will be copied or saved. Buttons copy to clipboard or save a text/
+  JSON report; nothing is sent automatically. Tests cover preview/toggles, clipboard, save,
+  printer-term forwarding and redaction-off wiring.
 - **Wide-table companion prose continuity (Q1A/Q2A)**: wide-table companion planning now
   measures a plain paragraph at a line boundary: the head fills the free columns beside the
   table/companion band and the remainder stays in the full-width flow, preserving every word

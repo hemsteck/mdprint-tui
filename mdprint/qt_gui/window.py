@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QInputDialog as QInputDialog
 from .. import pipeline, printout
 from ..desktop_state import revision, stamps_current
 from . import calibration
+from .diagnostics_report import show_diagnostics_report
 from .file_tools import FileActionsMixin
 from .preflight_panel import PreflightPanel
 from .preview import PdfPane, PreviewPane, ProofPair, SheetMap
@@ -81,6 +82,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
     find_in_pdf = find_in_pdf
     save_workspace_layout = save_workspace_layout
     manage_workspace_layouts = manage_workspace_layouts
+    show_diagnostics_report = show_diagnostics_report
     def __init__(self, job):
         super().__init__()
         self.setWindowTitle("mdprint")

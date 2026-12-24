@@ -34,3 +34,11 @@ mdprint diagnostics --no-redact             # local use only: keep absolute path
 
 The report is built by `mdprint.diagnostics.build_report()` and is JSON-serialisable;
 `format_report()` renders the same data as text.
+
+## Qt diagnostics dialog
+
+**View → Diagnostics report…** opens a preview dialog for the same report. It can toggle
+path/term redaction, include the current job summary and validation findings, include cache
+usage, switch between human-readable text and JSON, and edit extra redaction terms
+(pre-filled with the default printer and any job calibration printer). The preview is exactly
+what **Copy report** or **Save report…** uses; nothing is uploaded or sent automatically.
