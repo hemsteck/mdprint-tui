@@ -4,6 +4,13 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **M01 typed settings accessor**: `Job.settings()` returns a `Settings` wrapper
+  (`mdprint/settings_access.py`) with typed getters/setters (`get_bool`/`get_int`/
+  `get_float`/`get_str`, typed values via the token registry), `validate_setting()`
+  structured `ValidationIssue` results, provenance source/timeline helpers and a
+  `SettingValueError` that carries the issue; virtual keys (margins, scale mode, CSS
+  variables, preview page count) stay on the explicit `fields_access` handlers.
+  Tests cover units, virtual keys, session preview pages and validation codes.
 - **M01 Job API, structured validation and schema migrations**: `Job` now has
   `clone()`, `diff()`/`apply_patch()` (pure `JobDiff`/`Change` records in
   `mdprint/job_ops.py`, with two-way sparse merge and three-way merge with

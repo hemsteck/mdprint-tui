@@ -422,6 +422,11 @@ class Job:
         from .validation import validation_issues
         return validation_issues(self)
 
+    def settings(self, session=None):
+        """Typed settings accessor for this job (see ``mdprint.settings_access``)."""
+        from .settings_access import Settings
+        return Settings(self, session)
+
     def set_mode(self, mode: str) -> "Job":
         mode = mode.strip().lower()
         if mode not in MODES:
