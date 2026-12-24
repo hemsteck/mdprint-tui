@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Final verification (settings/presets sweep)**: architecture guard updated for
+  `presets/`; full offscreen suite **1,361 tests OK** (14 skipped; 694 + 667 batches);
+  portable one-folder/one-file rebuilt and smoke-tested under minimal PATH: GUI alive,
+  auto/chromium/weasyprint/vivliostyle all exit 0 with PDF output.
 - **Sweep B (presets package facade)**: `mdprint/presets.py` became the
   `mdprint/presets/` package (`__init__.py` facade preserving every public name and
   monkeypatch surface, plus `text.py` label formatters `columns_text`/`kind_text`);
