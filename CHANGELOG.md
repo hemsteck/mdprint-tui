@@ -4,6 +4,10 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Modularisation Sweep A (pdfops)**: split `mdprint/pdfops.py` (738 lines) into
+  the `mdprint/pdfops/` package — `common.py`, `inspect.py`, `labels.py`, `heads.py`,
+  `guides.py` — with `__init__.py` re-exporting the full 32-name public API; added
+  `tests/test_pdfops_split.py` import/facade smoke tests. No behaviour change.
 - **Idea 6 — specimen gallery**: added canonical `mdprint/styles/specimen.md`
   (h1–h4, paragraph, lists/tasks, quotation/callout, 3-col table, code, figure, footnote)
   and Qt-free `mdprint/specimen.py` (eight fixture slices, filenames/groups, per-group
