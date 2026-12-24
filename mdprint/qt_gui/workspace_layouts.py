@@ -30,14 +30,20 @@ def capture(window) -> dict:
     if preview is not None and hasattr(preview, "tabText") and hasattr(preview, "count"):
         if 0 <= preview_index < preview.count():
             preview_tab = str(preview.tabText(preview_index) or "")
+    documents = getattr(window, "documents_panel", None)
+    settings = getattr(window, "settings", None)
     return {"geometry": geometry, "panels": panels, "preview": preview_index,
-            "preview_tab": preview_tab}
+            "preview_tab": preview_tab,
+            "documents_visible": bool(documents.isVisible()) if documents is not None else True,
+            "settings_visible": bool(settings.isVisible()) if settings is not None else True}
 
 
 def encode_window(window) -> str:
     state = capture(window)
     return core.encode_state(geometry=state["geometry"], panels=state["panels"],
-                             preview=state["preview"], preview_tab=state["preview_tab"])
+                             preview=state["preview"], preview_tab=state["preview_tab"],
+                             documents_visible=state["documents_visible"],
+                             settings_visible=state["settings_visible"])
 
 
 def apply_state(window, state: dict) -> None:
@@ -45,6 +51,12 @@ def apply_state(window, state: dict) -> None:
         window.restoreGeometry(QByteArray(state["geometry"]))
     if state.get("panels") and hasattr(window, "panels"):
         window.panels.restoreState(QByteArray(state["panels"]))
+    documents = getattr(window, "documents_panel", None)
+    if documents is not None and "documents_visible" in state:
+        documents.setVisible(bool(state["documents_visible"]))
+    settings = getattr(window, "settings", None)
+    if settings is not None and "settings_visible" in state:
+        settings.setVisible(bool(state["settings_visible"]))
     preview = getattr(window, "preview", None)
     if preview is not None and hasattr(preview, "setCurrentIndex"):
         index = int(state.get("preview", 0) or 0)

@@ -30,7 +30,8 @@ class WorkspaceCoreTest(unittest.TestCase):
         self.assertEqual(core.decode_state(core.encode_state(
             geometry=b"\x01\x02", panels=b"panels", preview=2, preview_tab="Sheet PDF")),
             {"version": 1, "geometry": b"\x01\x02", "panels": b"panels",
-             "preview": 2, "preview_tab": "Sheet PDF"})
+             "preview": 2, "preview_tab": "Sheet PDF",
+             "documents_visible": True, "settings_visible": True})
         with self.assertRaises(ValueError):
             core.decode_state('{"version": 99}')
 

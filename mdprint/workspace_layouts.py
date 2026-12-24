@@ -45,13 +45,16 @@ def _decode_bytes(text, field: str) -> bytes:
         raise ValueError(f"Workspace layout has invalid {field} data.") from error
 
 
-def encode_state(*, geometry, panels, preview: int = 0, preview_tab: str = "") -> str:
+def encode_state(*, geometry, panels, preview: int = 0, preview_tab: str = "",
+                 documents_visible: bool = True, settings_visible: bool = True) -> str:
     payload = {
         "version": VERSION,
         "geometry": _encode_bytes(geometry),
         "panels": _encode_bytes(panels),
         "preview": int(preview or 0),
         "preview_tab": str(preview_tab or ""),
+        "documents_visible": bool(documents_visible),
+        "settings_visible": bool(settings_visible),
     }
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
@@ -78,6 +81,8 @@ def decode_state(text) -> dict:
         "panels": _decode_bytes(payload.get("panels", ""), "panels"),
         "preview": max(0, preview),
         "preview_tab": str(payload.get("preview_tab", "") or ""),
+        "documents_visible": bool(payload.get("documents_visible", True)),
+        "settings_visible": bool(payload.get("settings_visible", True)),
     }
 
 

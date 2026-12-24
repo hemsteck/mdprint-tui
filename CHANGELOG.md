@@ -4,6 +4,13 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Qt responsive layout, focus-order audit and workspace visibility (Q12A,C,D)**: the
+  workbench minimum shrinks to 760x560 and `responsive_layout.apply_responsive` collapses the
+  documents panel on narrow windows, returning the space to proof/settings, and restores it on
+  widening only if the helper hid it (a user-hidden panel stays hidden). Accessibility check
+  now lists the actual Qt keyboard tab order and flags visible interactive controls missing
+  from the chain. Named workspace layouts also capture/restore documents/settings visibility.
+  Tests cover narrow/wide transitions, focus order and workspace visibility round-trip.
 - **Shared settled render (Q5B)**: new `pipeline.settled_render()`/`register_settled()` cache
   a full raw PDF keyed by the exact HTML/CSS/fonts/dimensions/resources. `count_logical_pages`
   now uses it, `render_first_page`/1:1 preview derives pages from a matching settled render

@@ -88,8 +88,9 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         self.setWindowTitle("mdprint")
         self.setAcceptDrops(True)
         self.resize(1350, 850)
-        self.setMinimumSize(900, 590)
+        self.setMinimumSize(760, 560)
         self.preferences = QSettings("mdprint", "Qt desktop")
+        self._responsive_hid_documents = False
         self.proofs = TemporaryDirectory(prefix="mdprint-proof-", ignore_cleanup_errors=True)
         self.proof_cache = ProofCache()
         self.worker = Worker(self)
@@ -176,6 +177,8 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         self.log.setMaximumHeight(120)
         self.log.hide()
         self._layout()
+        from .responsive_layout import apply_responsive
+        apply_responsive(self, self.width())
         self._menu()
         self._init_style_dock()
         self._sync_inputs()
@@ -437,6 +440,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
             return printout.print_job_results(queued.job, [item.result], printer=printer, copies=copies, paper=paper)
 
         self.worker.start("print", request, send)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        from .responsive_layout import apply_responsive
+        apply_responsive(self, event.size().width())
 
     def closeEvent(self, event):
         if self.active & EXCLUSIVE_WORK:
