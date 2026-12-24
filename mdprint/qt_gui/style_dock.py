@@ -183,7 +183,6 @@ class StyleDockMixin:
 
     def _style_preset_saved(self, name: str):
         self.settings.refresh_catalog()
-        self._refresh_preset_lists()
         self.style_dock.css.refresh_presets()
 
     def _style_css_preset_requested(self, name: str):

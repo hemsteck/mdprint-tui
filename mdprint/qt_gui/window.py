@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtWidgets import QFileDialog as QFileDialog
 from PySide6.QtWidgets import QInputDialog as QInputDialog
 
-from .. import pipeline, presets, printout
+from .. import pipeline, printout
 from ..desktop_state import revision, stamps_current
 from . import calibration
 from .file_tools import FileActionsMixin
@@ -93,10 +93,8 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         self.reader_geometry = None
         job.inputs = [canonical(item) for item in job.inputs]
         self.settings = SettingsPanel(job)
-        self.settings.variables_panel.open_workspace.connect(self.open_css_workspace)
         self.settings.job_changed.connect(self.refresh)
         self.settings.title.connect(self._report)
-        self.settings.catalog_changed.connect(self._refresh_preset_lists)
         self.settings.ai_style_requested.connect(self.create_ai_style)
         self.items = QListWidget()
         self.items.setAccessibleName("Markdown documents")
@@ -210,18 +208,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         activity.toggled.connect(self.log.setVisible)
         documents.addWidget(activity)
         documents.addSpacing(6)
-        self.preset_lists = {}
-        for title, group in (("Imposition presets", "output"), ("Style presets", "format")):
-            documents.addWidget(QLabel(title))
-            listing = QListWidget()
-            listing.setAccessibleName(f"{title} list")
-            listing.setMaximumHeight(118)
-            listing.setToolTip("Double-click a preset to apply it")
-            listing.itemDoubleClicked.connect(
-                lambda item, g=group: self.settings.apply_preset(g, item.text()))
-            documents.addWidget(listing)
-            self.preset_lists[group] = listing
-        self._refresh_preset_lists()
+        documents.addStretch(1)
 
         center = QWidget()
         center_layout = QVBoxLayout(center)
@@ -241,19 +228,6 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         outer.addWidget(self.log)
         outer.addWidget(self.status)
         self.setCentralWidget(root)
-
-    def _refresh_preset_lists(self):
-        if not hasattr(self, "preset_lists"):
-            return
-        for group, listing in self.preset_lists.items():
-            current = listing.currentItem().text() if listing.currentItem() else ""
-            listing.blockSignals(True)
-            listing.clear()
-            listing.addItems(sorted(presets.all_presets(group)))
-            matches = listing.findItems(current, Qt.MatchFlag.MatchExactly)
-            if matches:
-                listing.setCurrentItem(matches[0])
-            listing.blockSignals(False)
 
     def _menu(self):
         file_menu = self.menuBar().addMenu("File")

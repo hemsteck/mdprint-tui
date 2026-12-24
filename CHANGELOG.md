@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Removed duplicate preset/style surfaces**: the left sidebar's duplicate
+  `Imposition presets`/`Style presets` lists and the read-only `Variables` accordion
+  page were removed; presets are now managed in one place (the sidebar header preset
+  pickers plus the CSS workbench CSS-preset picker), and variable inspection/editing
+  lives in the CSS workbench / CSS workspace. Updated Qt tests assert the reduced
+  surface.
 - **CSS presets integrated into the CSS workbench**: added a first-class `css` preset
   kind (`PRESET_KINDS = output/format/css`, `CSS_PRESET_KEYS` = CSS overrides, CSS
   files, variable maps and inline stylesheet toggles). `presets.save_preset(...,

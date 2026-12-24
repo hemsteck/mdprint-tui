@@ -1392,17 +1392,9 @@ class TestQtWorkbench(unittest.TestCase):
         window = self.window
         titles = [window.settings.tabs.tabText(i) for i in range(window.settings.tabs.count())]
         self.assertEqual(titles, ["Imposition", "Output", "Type", "Page", "Blocks",
-                                  "Style", "Document", "Variables"])
-        for group in ("output", "format"):
-            listing = window.preset_lists[group]
-            self.assertEqual(listing.count(), len(presets.all_presets(group)))
-        panel = window.settings.variables_panel
-        self.assertIsNotNone(panel)
-        panel.refresh(window.job)
-        self.assertGreater(panel.table.rowCount(), 10)
-        self.assertIn("variables", panel.count.text())
-        self.assertIn("--mdp-", panel.table.item(0, 0).text())
-        self.assertTrue(panel.table.item(0, 1).text())
+                                  "Style", "Document"])
+        self.assertFalse(hasattr(window.settings, "variables_panel"))
+        self.assertFalse(hasattr(window, "preset_lists"))
         opened = []
 
         def capture_workspace(dialog):
@@ -1410,7 +1402,7 @@ class TestQtWorkbench(unittest.TestCase):
             return dialog.result()
 
         with patch.object(CssWorkspace, "exec", new=capture_workspace):
-            panel.open_workspace.emit()
+            window.open_css_workspace()
         self.assertEqual(opened, [(canonical(self.source), True)])
         self.assertGreaterEqual(window.preview.indexOf(window.live), 0)
         self.assertEqual(window.preview.tabText(window.preview.indexOf(window.live)), "Live type (1:1)")

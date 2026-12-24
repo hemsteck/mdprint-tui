@@ -30,7 +30,6 @@ from ..styles import get_style, load_styles
 from ..validation import parse_entry
 from .css_workspace import CssWorkspace
 from .settings_widgets import CollapsibleSection, SettingRow, SettingsAccordion
-from .variables_panel import VariablesPanel
 
 GROUPS = {"output": "Imposition", "format": "Style", "job": "Output"}
 #: Sidebar tabs: title, field groups, field sections (empty = custom page).
@@ -42,7 +41,6 @@ SIDEBAR_TABS = (
     ("Blocks", ("format",), ("Lists", "Code", "Tables", "Quotes & figures")),
     ("Style", ("format",), ("Style", "Colour")),
     ("Document", ("format",), ("Document", "CSS")),
-    ("Variables", ("format",), ()),
 )
 TAB_GROUP = {"Imposition": "output", "Output": "job"}
 
@@ -121,12 +119,7 @@ class SettingsPanel(QWidget):
         layout.addLayout(header)
         layout.addWidget(preset_host)
         layout.addWidget(self.tabs, 1)
-        self.variables_panel = None
         for index, (title, groups, sections) in enumerate(SIDEBAR_TABS):
-            if title == "Variables":
-                self.variables_panel = VariablesPanel()
-                self.tabs.addItem(self.variables_panel, title)
-                continue
             frame = QWidget()
             form = QVBoxLayout(frame)
             form.setContentsMargins(6, 2, 6, 6)
@@ -337,8 +330,6 @@ class SettingsPanel(QWidget):
         self._show_renderer_notes()
         self._update_comparisons()
         self._filter()
-        if self.variables_panel is not None:
-            self.variables_panel.schedule(job)
 
     def _show_inherited(self, job):
         """Put the effective stylesheet value beside every empty variable input."""
@@ -406,8 +397,6 @@ class SettingsPanel(QWidget):
         self._update_comparisons()
         if key == "mode":
             self._filter()
-        if self.variables_panel is not None:
-            self.variables_panel.schedule(self.job)
         self.job_changed.emit()
 
     def _sync_related(self, key):
@@ -566,8 +555,6 @@ class SettingsPanel(QWidget):
             key = "css.extra_css"
             self.rows[key].set_value(edited.css.extra_css, key in self.locks)
             self._update_comparisons()
-            if self.variables_panel is not None:
-                self.variables_panel.refresh(self.job)
             self.job_changed.emit()
         finally:
             dialog.deleteLater()
