@@ -61,14 +61,25 @@ def cmd_github(args) -> int:
     mode = "all" if args.all else "readme"
     try:
         refresh = bool(getattr(args, "refresh", False))
+        exclude = (github_import.DEFAULT_EXCLUDES
+                   if getattr(args, "exclude", None) is None else args.exclude)
+        filter_kwargs = {
+            "include": getattr(args, "filter", "") or "",
+            "recursive": not bool(getattr(args, "no_recursive", False)),
+            "markdown_only": not bool(getattr(args, "include_text", False)),
+            "exclude": exclude,
+            "max_size_kb": getattr(args, "max_size_kb", None),
+            "min_size_kb": getattr(args, "min_size_kb", None),
+            "sort": getattr(args, "sort", "path") or "path",
+        }
         if len(repos) == 1:
             fetched = github_import.fetch_repository(
                 repos[0], mode, destination=args.dest, branch=args.branch,
-                subdir=args.subdir, refresh=refresh)
+                subdir=args.subdir, refresh=refresh, **filter_kwargs)
         else:
             fetched = github_import.fetch_repositories(
                 repos, mode, destination=args.dest, branch=args.branch,
-                subdir=args.subdir, refresh=refresh)
+                subdir=args.subdir, refresh=refresh, **filter_kwargs)
     except (github_import.GitHubError, OSError, ValueError) as error:
         print(f"GitHub import failed: {error}", file=sys.stderr)
         return 2
@@ -93,6 +104,10 @@ def cmd_github(args) -> int:
               f"({fetched['commit'][:8]}) → {fetched['root']}")
         print(f"Fetched {len(fetched['files'])} Markdown file(s)"
               + (f", {len(fetched['assets'])} image(s)" if fetched.get("assets") else ""))
+        counts = fetched.get("counts") or {}
+        if counts:
+            print(f"Filter matched {counts.get('matched', 0)} of {counts.get('total', 0)} paths"
+                  f" ({counts.get('markdown', 0)} Markdown, {counts.get('excluded', 0)} skipped)")
         for path in fetched.get("files", []):
             print(f"  {path}")
     if getattr(args, "build", ""):

@@ -540,6 +540,20 @@ def build_parser() -> argparse.ArgumentParser:
                       help="fetch every Markdown file (default: README only)")
     p_gh.add_argument("--branch", default="", help="branch or tag to fetch")
     p_gh.add_argument("--subdir", default="", help="only Markdown under this folder")
+    p_gh.add_argument("--filter", default="", metavar="PATTERN",
+                      help="match path/filename text or globs (whitespace-separated, all must match)")
+    p_gh.add_argument("--exclude", default=None, metavar="PATTERNS",
+                      help="comma-separated exclude patterns (default: safe repo folders; empty clears)")
+    p_gh.add_argument("--no-recursive", action="store_true",
+                      help="only files directly inside --subdir, not its subfolders")
+    p_gh.add_argument("--include-text", action="store_true",
+                      help="also match text files (.txt, .rst, .adoc, .org) besides Markdown")
+    p_gh.add_argument("--max-size-kb", type=float, default=None,
+                      help="skip files larger than this size (when GitHub reports a size)")
+    p_gh.add_argument("--min-size-kb", type=float, default=None,
+                      help="skip files smaller than this size (when GitHub reports a size)")
+    p_gh.add_argument("--sort", choices=("path", "name", "size", "size_desc"), default="path",
+                      help="order of fetched files (default: path)")
     p_gh.add_argument("--dest", default=None,
                       help="destination folder for fetched files (default: cache)")
     p_gh.add_argument("--branches", action="store_true",

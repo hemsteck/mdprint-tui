@@ -95,7 +95,9 @@ for layout, missing desktop controls, and print verification.
    preset** to fill the brief, or open **History…** to reuse a previous generation (history
    keeps the last 20 and never stores API keys). The same integrations are available
    from the CLI: `mdprint github owner/repo --all --build OUT` (or several repositories:
-   `mdprint github one/a two/b --all --build OUT`; also `--search QUERY`, or `--branches`
+   `mdprint github one/a two/b --all --build OUT`; add filters such as
+   `--filter "docs *.md" --exclude node_modules,vendor --max-size-kb 100 --sort name`;
+   also `--search QUERY`, or `--branches`
    to list branches) and `mdprint ai-style "warm academic handout" --pick 2 --save`
    (also `--list-prompts`, `--prompt-preset NAME`, `--history`, `--restore N`,
    `--provider NAME`, `--save-provider NAME`, `--list-providers`, `--list-models`).

@@ -4,6 +4,20 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **GitHub import Markdown search filters**: added core `GitHubFilter`/`filter_paths`
+  with path/filename substring and glob include terms, subdirectory + non-recursive scope,
+  Markdown-only/extra-text toggle, safe default excludes plus editable comma patterns,
+  min/max KB size when GitHub reports sizes, path/name/size sorting, total/matched/
+  markdown counts, filter-aware cache metadata and default-cache filter suffix
+  (`-f<digest>`). `fetch_repository`/`fetch_repositories`/`select_markdown` accept the
+  filters while preserving readme/all/subdir behaviour and existing cache hits.
+  CLI `mdprint github` adds `--filter`, `--exclude`, `--no-recursive`, `--include-text`,
+  `--max-size-kb`, `--min-size-kb`, `--sort` and prints filter counts/JSON fields.
+  GitHub dialog adds filter/exclude/size/sort/subfolder fields, recursive and
+  Markdown-only toggles, **Preview files** with live filtered counts and
+  **Select all filtered**, persisted last filter and named filter presets in QSettings.
+  Tests in `tests/test_github_filters.py` cover matching, counts, cache isolation,
+  CLI JSON/human/error paths and Qt preview/presets/persistence.
 - **Final verification (settings/presets sweep)**: architecture guard updated for
   `presets/`; full offscreen suite **1,361 tests OK** (14 skipped; 694 + 667 batches);
   portable one-folder/one-file rebuilt and smoke-tested under minimal PATH: GUI alive,

@@ -8,6 +8,8 @@ Active combined programme (goal + ordered plan): [docs/HERMES-GOAL-STYLE-SYSTEM-
 
 ## Current baseline
 
+GitHub import (2026-12-24): composable Markdown filters (path/text/glob include, subfolder/recursive scope, Markdown/text toggle, default+editable excludes, min/max size, sort, live counts, select-all-filtered, remembered filter + named presets, filter-aware cache, CLI/JSON parity) are available in the dialog and `mdprint github`.
+
 Style-system subsystem (2026-12-24): role registry and Role views, style doctor
 (`mdprint css doctor` + Diagnostics tab), Inspector 2.0 dock, sparse variable-group
 presets, data-driven block patterns with schema v3, external-CSS source map/watcher,

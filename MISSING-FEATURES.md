@@ -15,6 +15,8 @@ The design target is dense, legible Markdown on as few physical sheets as practi
 
 See the [combined layout sample](examples/dense-print-sample.md) and [GitHub and Obsidian sample](examples/github-obsidian-markdown.md) for early end-to-end trials. Add targeted synthetic fixtures for cases they cannot isolate. Record the first milestone at fixed stock, margins, and minimum type size so a density improvement is measurable.
 
+GitHub Markdown filter delivery (2026-12-24): GitHub import now filters repository Markdown by path/filename/glob, subfolder with recursion control, Markdown-only/extra-text, exclude patterns, size, sort, live counts and select-all-filtered, with saved presets and CLI/JSON parity.
+
 Style-system delivery note (2026-12-24): the catalog's style/proof CSS gaps — full
 variable roles/groups, style diagnostics with one-click fixes, proof inspector cards,
 group-scoped variable presets, toggleable block patterns, live external CSS with source

@@ -126,6 +126,7 @@ and a transactional module stack.
 | `work.py` (273) | `Request`, `ProofVersion`, `ProofVersions`, `ProofCache`, `Worker`. Signals: `finished(str,object,object,str)`, `progress(str)`, `build_progress(object,int,int,str,str)`. Candidate base for `TaskService`. |
 | `file_tools.py` (518) | `FileActionsMixin`: open/save/import/export/report flows and dialogs. |
 | `comparison.py` (381), `flow_preview.py` (416), `recipes.py` (530) | Proof comparison/review, flow preview, recipe dialogs. `FlowPreview.element_selected(str)`; recipe signals `compare_requested`, `selection_changed`. |
+| `github_import.py` | GitHub repo parsing, tree/fetch, `GitHubFilter`/`filter_paths` (include glob/text, subdir/recursive, Markdown/text toggle, default+editable excludes, size, sort, counts), filter-aware cache metadata/digests; Qt dialog previews live filtered files, select-all, persisted last filter/presets; CLI `mdprint github` filter flags/JSON. |
 | `style_tools.py` (167), `github_import.py` (241), `history.py`, `print_dialog.py`, `preflight_panel.py` | Catalogue/font browser (`preview_requested(object)`), GitHub import, history, print confirmation and preflight panel (with profile picker re-rendering findings). Preflight policies live in `preflight.py` and are shared with CLI/HTTP; documented in `docs/PREFLIGHT-PROFILES.md`. |
 
 **Known M10 seams:** `MainWindow` and `ProofWorkMixin` both own build orchestration;
