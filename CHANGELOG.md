@@ -4,6 +4,9 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Sweep B (gallery tabs)**: `StyleGallery` now hosts **Styles** and **Specimens**
+  tabs; switching to Specimens binds the selected style/job to `SpecimenGallery`
+  and paints the eight cached mini cards. Test added in `tests/test_specimen.py`.
 - **Verification / packaging**: ruff, audit and full offscreen suite green
   (1,346 tests in two batches); rebuilt one-folder `dist/mdprint-portable/` and
   one-file `dist/mdprint.exe` with the vivliostyle bundle; smoke-tested a copy at

@@ -13,12 +13,15 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QSplitter,
+    QTabWidget,
     QVBoxLayout,
+    QWidget,
 )
 
 from .. import fonts
 from ..styles import load_styles
 from .preview import PdfPane
+from .specimen_gallery import SpecimenGallery
 
 
 class CatalogueDialog(QDialog):
@@ -57,14 +60,20 @@ class StyleGallery(CatalogueDialog):
 
     def __init__(self, parent, job):
         super().__init__(parent, "Choose a style", "Search by name, family, or tag")
-        self.resize(960, 650)
+        self.resize(1040, 680)
+        self.job = job
         self.proof = PdfPane()
+        for widget in (self.search, self.items, self.detail, self.buttons):
+            self.layout.removeWidget(widget)
+        styles_page = QWidget()
+        styles_layout = QVBoxLayout(styles_page)
+        styles_layout.setContentsMargins(0, 0, 0, 0)
+        styles_layout.addWidget(self.search)
         splitter = QSplitter()
-        self.layout.removeWidget(self.items)
         splitter.addWidget(self.items)
         splitter.addWidget(self.proof)
         splitter.setStretchFactor(1, 2)
-        self.layout.insertWidget(1, splitter, stretch=1)
+        styles_layout.addWidget(splitter, 1)
         self.preview_status = QLabel("Render a sample with the current renderer.")
         self.preview_status.setWordWrap(True)
         self.automatic = QCheckBox("Automatic sample", checked=True)
@@ -73,13 +82,27 @@ class StyleGallery(CatalogueDialog):
         actions = QHBoxLayout()
         for widget in (self.automatic, redraw, self.preview_status):
             actions.addWidget(widget)
-        self.layout.insertLayout(2, actions)
+        styles_layout.addLayout(actions)
+        styles_layout.addWidget(self.detail)
+        styles_layout.addWidget(self.buttons)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(styles_page, "Styles")
+        self.specimens = SpecimenGallery(self)
+        self.tabs.addTab(self.specimens, "Specimens")
+        self.layout.addWidget(self.tabs, 1)
+        self.tabs.currentChanged.connect(self._tab_changed)
         self.timer = QTimer(self, singleShot=True, interval=300)
         self.timer.timeout.connect(self.request_preview)
         self.automatic.toggled.connect(self._selection)
         self.styles = load_styles(job.css.style_dir or None)
         self.search.textChanged.connect(self._filter)
         self._filter("")
+
+    def _tab_changed(self, index):
+        if index == 1:
+            style = self.selected() or (self.styles[0] if self.styles else None)
+            self.specimens.set_job(self.job, style)
+            self.specimens.paint()
 
     def _filter(self, value):
         self.items.clear()
@@ -94,6 +117,8 @@ class StyleGallery(CatalogueDialog):
         super()._selection()
         style = self.selected()
         self.detail.setText(f"{style.description}\n{style.face} · {style.default_columns} columns" if style else "")
+        if hasattr(self, "specimens"):
+            self.specimens.set_job(self.job, style)
         self.timer.stop()
         self.proof.open(None)
         if style and self.automatic.isChecked():

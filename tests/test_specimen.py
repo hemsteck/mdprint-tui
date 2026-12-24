@@ -167,3 +167,30 @@ class SpecimenGalleryQtTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StyleGalleryTabsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_style_gallery_has_styles_and_specimens_tabs(self):
+        from PySide6.QtWidgets import QTabWidget
+
+        from mdprint.qt_gui.style_tools import StyleGallery
+
+        gallery = StyleGallery(None, presets.default_job())
+        try:
+            self.assertIsInstance(gallery.tabs, QTabWidget)
+            labels = [gallery.tabs.tabText(i) for i in range(gallery.tabs.count())]
+            self.assertEqual(labels, ["Styles", "Specimens"])
+            gallery.tabs.setCurrentIndex(1)
+            self.app.processEvents()
+            self.assertIsNotNone(gallery.specimens.job)
+            self.assertTrue(gallery.specimens.cards.count() == 8)
+            gallery.specimens.close_gallery()
+            gallery.specimens.wait(1)
+        finally:
+            gallery.deleteLater()
+            self.app.processEvents()
