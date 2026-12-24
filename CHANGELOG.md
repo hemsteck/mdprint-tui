@@ -4,6 +4,11 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Final verification after Sweep B**: full offscreen suite **1,359 tests OK**
+  (14 skipped; 694 + 665 batches; the second batch passed on rerun after the known
+  intermittent warmbrowser 180 s timeout); ruff clean, audit exit 0; portable
+  one-folder/one-file rebuilt after the Specimens tab and smoke-tested under minimal
+  PATH: GUI alive, auto/chromium/weasyprint/vivliostyle all exit 0 with PDFs.
 - **Sweep B (gallery tabs)**: `StyleGallery` now hosts **Styles** and **Specimens**
   tabs; switching to Specimens binds the selected style/job to `SpecimenGallery`
   and paints the eight cached mini cards. Test added in `tests/test_specimen.py`.
