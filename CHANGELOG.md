@@ -4,6 +4,15 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Named preflight profiles shared by CLI, Qt and serve**: added `Profile` /
+  `ProfileResult` / `PROFILES` (`office` default, `proof`, `print-shop`,
+  `large-format`) with stable rule codes (`font.not-embedded`, `font.standard-14`,
+  `image.low-dpi`, `image.below-floor`, `pdf.unreadable`) and warn/block policy
+  evaluation in `preflight.evaluate()`/`profile_text()`. CLI `mdprint preflight
+  --profile` (+ JSON `profile` section), Qt Preflight tab profile selector, HTTP
+  `GET /preflight?profile=…` (200/409/404/400) and profile-aware
+  `build_warnings()` now share the engine. Documented in
+  `docs/PREFLIGHT-PROFILES.md`; unit/CLI/Qt/serve tests added.
 - **Redacted shareable diagnostics**: added `mdprint diagnostics [--json] [--job
   FILE] [--cache] [--redact-terms ...] [--no-redact] [-o FILE]` backed by
   `mdprint/diagnostics.py` and `mdprint/cli_diagnostics.py`. The report includes
