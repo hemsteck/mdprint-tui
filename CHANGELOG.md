@@ -4,7 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
-- **Mode switching preserves explicit sheet stock/finishing**: changing the layout
+- **Typed colour validation in settings and colour picker**: colour fields now
+  validate via the shared `mdprint.colour` parser in `validation.parse_entry`
+  (accepts hex, `rgb()`, `hsl()` and named colours, shows an inline field error with
+  an example for invalid text), and the sidebar colour dialog resolves named/hsl/rgb
+  values through `normalise_colour` before opening the Qt picker. Tested.
+- **Mode switching preserves explicit sheet stock/finishing**:
   mode still applies its layout preset for the structural fields (orientation, pages
   per sheet, duplex, flip, guides), but now keeps explicitly-set paper, sheet gap,
   margin, trim, fit, paper thickness, bleed, crop marks, marks and watermark

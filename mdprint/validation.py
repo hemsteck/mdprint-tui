@@ -193,6 +193,12 @@ def parse_entry(field, raw):
         except ValueError:
             raise ValueError("Use 1 or 4 lengths, e.g. 8mm,6mm,8mm,6mm") from None
         return ",".join(map(str, values))
+    if field.kind == "color":
+        from .colour import validate_colour
+        message = validate_colour(raw, label=field.label)
+        if message:
+            raise ValueError(message)
+        return raw.strip()
     if field.kind not in ("int", "float", "slider"):
         return raw
     unit = "mm" if field.key.endswith("_mm") else "pt" if field.key.endswith("_pt") else ""

@@ -108,6 +108,16 @@ class GroupingTest(unittest.TestCase):
         "content.link_color", "content.hr_color", "content.quote_bg"]))
         self.assertIn("Colour", F.SECTIONS_FORMAT)
 
+    def test_colour_fields_validate_hex_rgb_hsl_and_names(self):
+        from mdprint.validation import parse_entry
+
+        field = F.FIELDS_BY_KEY["content.accent_color"]
+        for value in ("#112233", "rgb(31, 58, 95)", "hsl(210, 51%, 25%)", "teal"):
+            with self.subTest(value=value):
+                self.assertEqual(parse_entry(field, value), value)
+        with self.assertRaisesRegex(ValueError, "Accent: enter a colour"):
+            parse_entry(field, "not-a-colour")
+
     def test_no_code_hard_codes_a_section_name(self):
         """Sections get re-cut, so a literal name in the code is a latent KeyError.
 

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import colour as colour_values
 from ..validation import parse_entry
 
 LABEL_WIDTH = 150
@@ -164,10 +165,12 @@ class SettingRow(QWidget):
 
     def _choose_color(self):
         value = self.control.text().strip()
-        color = QColor(value)
+        normalised = colour_values.normalise_colour(value)
+        color = QColor(normalised or value)
         if not color.isValid():
             color = QColor(f"#{value}")
-        chosen = QColorDialog.getColor(color if color.isValid() else QColor("black"), self, self.field.label)
+        chosen = QColorDialog.getColor(color if color.isValid() else QColor("black"),
+                                       self, self.field.label)
         if chosen.isValid():
             self.control.setText(chosen.name())
 
