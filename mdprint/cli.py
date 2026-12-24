@@ -34,6 +34,7 @@ from .cli_commands import (
     cmd_swatch,
     cmd_watch,
 )
+from .cli_diagnostics import add_diagnostics_command
 from .cli_schema import (
     add_schema_commands,
     cmd_schema,
@@ -597,6 +598,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_schema_commands(sub)
     add_template_commands(sub)
+    add_diagnostics_command(sub)
 
     return parser
 
