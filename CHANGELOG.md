@@ -33,7 +33,7 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
   the whole sheet setup. Tested through the Qt settings panel.
 - **Removed duplicate preset/style surfaces**: the left sidebar's duplicate
   `Imposition presets`/`Style presets` lists and the read-only `Variables` accordion
-  page were removed; presets are now managed in one place (the sidebar header preset
+  page (plus the now-unused `variables_panel.py` module) were removed; presets are now managed in one place (the sidebar header preset
   pickers plus the CSS workbench CSS-preset picker), and variable inspection/editing
   lives in the CSS workbench / CSS workspace. Updated Qt tests assert the reduced
   surface.

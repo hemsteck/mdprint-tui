@@ -73,7 +73,6 @@ registry. The style engine is already Qt-free (guard covers it).
 | `css_components.py` (338, new) | Reusable M11 components usable in dock and dialog: `VariableGrid`, `InlineHighlighter`, `InlineCssEditor`, `ModuleCssEditor`, `EffectiveVariablesView`. |
 | `css_editor.py` (128) | `Numbers`, `CodeEditor`, `EditorTools` — numeric/CSS editing helpers. |
 | `css_inspection.py` (393) | Effective-variable inspection (`inspect_variables`/`VariableInfo`), matched declarations, source attribution and shared registry-backed value validation (`validate_variable_value`, `normalise_variable_value`). Single metadata lookup service for all CSS widgets. |
-| `variables_panel.py` (146) | Variable list panel; signal `open_workspace`. |
 | `modules_panel.py` (230) | Ordered enableable module stack; signals `stack_applied(object,object)`, `edit_requested(str)`, `message(str)`. Target: transactional stack. |
 | `style_modules.py` (143) | `StyleModules` stack state/UI; signals `compare_requested`, `selection_changed`. |
 | `cascade.py`, `sizing.py`, `budget.py`, `calibration.py` | Inspection/sizing/sheet-budget helpers used by the editors and shell. |
