@@ -371,6 +371,7 @@ class Job:
     name_suffix: str = ""
     open_after: bool = False
     combine: bool = False                 # build all inputs as ONE document
+    combine_page_break: bool = True       # insert a page break before each combined file
     keep_html: bool = False
     renderer: str = "auto"              # vivliostyle|auto|chromium|weasyprint
     calibration_printer: str = ""

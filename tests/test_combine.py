@@ -90,6 +90,17 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(self.one.read_text(encoding="utf-8"), FILE_ONE)
         self.assertEqual(self.two.read_text(encoding="utf-8"), FILE_TWO)
 
+    def test_files_are_merged_without_page_break_when_toggled(self):
+        job = presets.default_job()
+        job.inputs = [str(self.one), str(self.two)]
+        job.combine_page_break = False
+        merged = pipeline.merged_markdown(job, self.dir / "gesek.md")
+        text = merged.read_text(encoding="utf-8")
+        self.assertNotIn("```pagebreak", text,
+                         "no pagebreak fence when combine_page_break is off")
+        merged = pipeline.merged_markdown(self.job, self.dir / "gesmd.md")
+        self.assertIn("```pagebreak", merged.read_text(encoding="utf-8"))
+
     def test_combined_base_names_the_output_after_the_first_file(self):
         job = presets.default_job()
         base = pipeline.combined_base(job, "bericht.md", STYLE)

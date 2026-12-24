@@ -18,7 +18,7 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(data["inventory_version"], 1)
         self.assertEqual(data["mdprint"]["version"], __version__)
         self.assertEqual(data["mdprint"]["schema_version"], 3)
-        self.assertEqual(data["mdprint"]["token_count"], 285)
+        self.assertEqual(data["mdprint"]["token_count"], 286)
         self.assertEqual(len(data["mdprint"]["registry_hash"]), 64)
         rows = {row["name"]: row for row in data["components"]}
         self.assertIn("mdprint", rows)

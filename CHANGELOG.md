@@ -4,8 +4,19 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **GitHub import preview + selective download + recent filters (Slice 1)**: `mdprint github --preview`
+  lists the filtered repository files with KB size (and JSON `paths`/`sizes`) without downloading;
+  `--select PATH[,PATH...]` downloads only those filtered files. `preview_blob()` summarises a
+  single blob (bytes/word count/snippet) for dialogs. Qt `GitHubDialog` gains a **Recent filters**
+  combo (last 8 used filters, one-click re-apply) and passes the ticked preview files as `only=`,
+  so a fetch downloads just what was selected. Core `fetch_repository`/`fetch_repositories` take an
+  `only` subset; cache identity still keys on the filter. Tests: `tests/test_github_filters.py`.
+- **Combine page-break option**: new `combine_page_break` (Output, bool, default on) controls whether
+  combined files start on a fresh logical page; disable it to let the files flow as one continuous
+  scroll. CLI flag `--combine-no-page-break`; merge honours it in `merge_sources(page_break=...)`.
+  Token count 285→286. Tests: `tests/test_combine.py`.
 - **Workspace/package verification**: `ruff` clean, `mdprint audit` exit 0; Qt GUI,
-  accessibility and workspace-layout suites **63 OK (1 skipped)**; clean-worktree batch 1
+  accessibility and workspace-layout suites **63 OK (1 skipped)**;
   **714 OK (1 skipped)**; portable one-folder (1,019 MB) and one-file (401 MB) rebuilt from
   `b510fe3`; minimal-PATH smoke (`D:/mdprint-smoke8`) GUI alive (124), auto/chromium/
   weasyprint/vivliostyle exit 0 with PDFs, version 1.33.0, `printlog --note N TEXT` and

@@ -580,17 +580,22 @@ def fetch_repository(reference: str, mode: str = "readme", *, destination=None, 
                      max_files: int = 200, refresh: bool = False,
                      include="", recursive: bool = True, markdown_only: bool = True,
                      exclude=DEFAULT_EXCLUDES, max_size_kb=None, min_size_kb=None,
-                     sort: str = "path") -> dict:
+                     sort: str = "path", only: list[str] | None = None) -> dict:
     """Download a repository's README or filtered Markdown files into a local cache folder.
 
     An existing matching cache entry (including filter identity) is reused (also offline);
-    ``refresh=True`` ignores the cache and downloads again.
+    ``refresh=True`` ignores the cache and downloads again.  ``only`` restricts the download
+    to a subset of the filtered repository paths (e.g. files ticked in a preview dialog);
+    it takes effect on the download, not on the filter counts.
     """
     ref = parse_repo_reference(reference)
     owner, repo = ref["owner"], ref["repo"]
     requested_branch = str(branch or ref["branch"] or "").strip()
     scope = str(subdir if subdir is not None and subdir != "" else ref["subdir"]).strip("/")
     normalized_mode = mode if mode in {"readme", "all"} else "readme"
+    wanted = None
+    if only:
+        wanted = {str(item).strip("/") for item in only if str(item or "").strip()}
     filter_spec = GitHubFilter.from_dict({
         "include": include, "subdir": scope, "recursive": recursive,
         "markdown_only": markdown_only, "exclude": exclude,
@@ -617,13 +622,20 @@ def fetch_repository(reference: str, mode: str = "readme", *, destination=None, 
         tree, mode, scope, include=include, recursive=recursive,
         markdown_only=markdown_only, exclude=exclude, max_size_kb=max_size_kb,
         min_size_kb=min_size_kb, sort=sort, sizes=sizes)
+    download = selected
+    if wanted is not None:
+        download = [p for p in selected if str(p).strip("/") in wanted]
+        if not download:
+            raise GitHubError("No selected files matched this repository's filtered set; "
+                              "tick files in the preview before fetching.")
+        readme = readme if readme in download else ""
     outcome = filter_paths(
         tree, include=include, subdir=scope, recursive=recursive,
         markdown_only=markdown_only, exclude=exclude, max_size_kb=max_size_kb,
         min_size_kb=min_size_kb, sort=sort, sizes=sizes)
     counts = {key: value for key, value in outcome.to_dict().items() if key != "paths"}
-    if len(selected) > max_files:
-        raise GitHubError(f"This selection has {len(selected)} Markdown files; the limit is {max_files}.")
+    if len(download) > max_files:
+        raise GitHubError(f"This selection has {len(download)} Markdown files; the limit is {max_files}.")
     if destination is None:
         safe_branch = re.sub(r"[^A-Za-z0-9._-]+", "-", branch).strip("-") or "branch"
         suffix = "" if filter_spec.is_default() else f"-f{filter_spec.digest[:8]}"
@@ -633,7 +645,7 @@ def fetch_repository(reference: str, mode: str = "readme", *, destination=None, 
     tree_set = set(tree)
     files: list[str] = []
     assets: list[str] = []
-    for relative in selected:
+    for relative in download:
         url = (f"{RAW_ROOT}/{owner}/{repo}/{urllib.parse.quote(branch, safe='')}/"
                f"{urllib.parse.quote(relative, safe='/')}")
         payload = _get_bytes(url, opener=opener)
@@ -665,7 +677,7 @@ def fetch_repository(reference: str, mode: str = "readme", *, destination=None, 
         "filter": filter_dict,
         "counts": counts,
         "readme": readme,
-        "files": selected,
+        "files": download,
         "assets": assets,
         "fetched": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
     }
@@ -677,7 +689,7 @@ def fetch_repository(reference: str, mode: str = "readme", *, destination=None, 
         "commit": sha,
         "root": str(root),
         "files": files,
-        "paths": selected,
+        "paths": [str(p).strip("/") for p in download],
         "assets": [str(_safe_target(root, item)) for item in assets],
         "readme": readme,
         "mode": metadata["mode"],
@@ -693,7 +705,7 @@ def fetch_repositories(references, mode: str = "readme", *, destination=None,
                        opener=None, max_files: int = 200, refresh: bool = False,
                        include="", recursive: bool = True, markdown_only: bool = True,
                        exclude=DEFAULT_EXCLUDES, max_size_kb=None, min_size_kb=None,
-                       sort: str = "path") -> dict:
+                       sort: str = "path", only: list[str] | None = None) -> dict:
     """Fetch several repositories in order and return their combined Markdown file list."""
     refs = [str(item).strip() for item in references if str(item).strip()]
     if not refs:
@@ -715,7 +727,7 @@ def fetch_repositories(references, mode: str = "readme", *, destination=None,
             include_assets=include_assets, opener=opener, max_files=max_files,
             refresh=refresh, include=include, recursive=recursive,
             markdown_only=markdown_only, exclude=exclude, max_size_kb=max_size_kb,
-            min_size_kb=min_size_kb, sort=sort)
+            min_size_kb=min_size_kb, sort=sort, only=only)
         repositories.append(fetched)
         for path in fetched.get("files", []):
             key = str(Path(path)).lower()
@@ -753,3 +765,29 @@ def add_to_job(job, fetched: dict) -> list[str]:
         job.inputs = existing
         job.combine = True
     return added
+
+
+def preview_blob(owner: str, repo: str, branch: str, path: str, *, char_limit: int = 800,
+                 opener=None) -> dict:
+    """Fetch one repository blob and return a lightweight content summary.
+
+    Used by import dialogs to show a snippet and word count *before* downloading a whole
+    repository: ``bytes`` is the fetched size, ``words`` an approximate token count and
+    ``snippet`` the first ``char_limit`` characters with Markdown markers stripped on the
+    first line only.  Raises :class:`GitHubError` on a fetch failure (e.g. a deleted file).
+    """
+    url = (f"{RAW_ROOT}/{owner}/{repo}/{urllib.parse.quote(str(branch or ''), safe='')}/"
+           f"{urllib.parse.quote(str(path), safe='/')}")
+    payload = _get_bytes(url, opener=opener)
+    try:
+        text = payload.decode("utf-8")
+    except UnicodeDecodeError:
+        text = ""
+    stripped = text.replace("`", "").replace("_", "")
+    words = len([part for part in re.split(r"\s+", stripped) if part]) if text else 0
+    sniff = re.sub(r"^\s*(#{1,6}\s+)?[*_>-]*\s*[-#]{0,2}", "", text.lstrip(), flags=re.M)
+    snippet = re.sub(r"\s+", " ", sniff[:char_limit]).strip()
+    if len(text) > char_limit:
+        snippet += " …"
+    return {"path": str(path), "bytes": len(payload), "words": words, "snippet": snippet}
+

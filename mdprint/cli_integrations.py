@@ -59,6 +59,41 @@ def cmd_github(args) -> int:
                     print("No branches returned.")
         return 0
     mode = "all" if args.all else "readme"
+    if getattr(args, "preview", False):
+        try:
+            ref = github_import.parse_repo_reference(repos[0])
+            info = github_import.repository_info(ref["owner"], ref["repo"])
+            branch = (getattr(args, "branch", "") or ref["branch"] or info["default_branch"])
+            sha, tree, sizes = github_import.list_tree_details(ref["owner"], ref["repo"], branch)
+        except (github_import.GitHubError, OSError, ValueError) as error:
+            print(f"GitHub preview failed: {error}", file=sys.stderr)
+            return 2
+        spec = github_import.GitHubFilter.from_dict({
+            "include": getattr(args, "filter", "") or "", "subdir": args.subdir,
+            "recursive": not bool(getattr(args, "no_recursive", False)),
+            "markdown_only": not bool(getattr(args, "include_text", False)),
+            "exclude": (github_import.DEFAULT_EXCLUDES
+                        if getattr(args, "exclude", None) is None else args.exclude),
+            "max_size_kb": getattr(args, "max_size_kb", None),
+            "min_size_kb": getattr(args, "min_size_kb", None), "sort": args.sort,
+        })
+        outcome = github_import.filter_paths(
+            tree, include=spec.include, subdir=spec.subdir, recursive=spec.recursive,
+            markdown_only=spec.markdown_only, exclude=spec.exclude,
+            max_size_kb=spec.max_size_kb, min_size_kb=spec.min_size_kb,
+            sort=spec.sort, sizes=sizes)
+        if args.json:
+            print(json.dumps({"paths": outcome.paths, "total": outcome.total,
+                              "matched": outcome.matched,
+                              "sizes": {p: sizes.get(p) for p in outcome.paths}},
+                             indent=2, ensure_ascii=False))
+            return 0
+        print(f"Filter matched {outcome.matched} of {outcome.total} paths "
+              f"({outcome.markdown} Markdown, {outcome.excluded} skipped)")
+        for path in outcome.paths:
+            size = sizes.get(path)
+            print(f"  {path}" + (f"  [{size // 1024} KB]" if size else ""))
+        return 0
     try:
         refresh = bool(getattr(args, "refresh", False))
         exclude = (github_import.DEFAULT_EXCLUDES
@@ -72,14 +107,17 @@ def cmd_github(args) -> int:
             "min_size_kb": getattr(args, "min_size_kb", None),
             "sort": getattr(args, "sort", "path") or "path",
         }
+        only = None
+        if getattr(args, "select", None):
+            only = [p.strip() for p in str(args.select).split(",") if p.strip()]
         if len(repos) == 1:
             fetched = github_import.fetch_repository(
                 repos[0], mode, destination=args.dest, branch=args.branch,
-                subdir=args.subdir, refresh=refresh, **filter_kwargs)
+                subdir=args.subdir, refresh=refresh, only=only, **filter_kwargs)
         else:
             fetched = github_import.fetch_repositories(
                 repos, mode, destination=args.dest, branch=args.branch,
-                subdir=args.subdir, refresh=refresh, **filter_kwargs)
+                subdir=args.subdir, refresh=refresh, only=only, **filter_kwargs)
     except (github_import.GitHubError, OSError, ValueError) as error:
         print(f"GitHub import failed: {error}", file=sys.stderr)
         return 2

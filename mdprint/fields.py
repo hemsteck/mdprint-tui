@@ -198,6 +198,8 @@ FIELDS: tuple[Field, ...] = (
          "open the finished PDF in the system viewer as soon as the build ends"),
     _out("combine", "Combine files", "bool", (),
          "build all inputs as ONE document, each file starting on a new page"),
+    _out("combine_page_break", "Break pages between files", "bool", (),
+         "when combining: start every file on a fresh page (off lets the files flow together)"),
     _out("keep_html", "Also save the HTML", "bool", (),
          "writes the intermediate HTML next to the PDF"),
 

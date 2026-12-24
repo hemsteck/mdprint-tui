@@ -42,6 +42,8 @@ class GitHubDialog(QDialog):
         self.preview_counts: dict = {}
         self._preview_source = None
         self._loading_filter = False
+        self._presets: dict = {}
+        self._recent: list[str] = []
         self.input = QLineEdit(placeholderText=(
             "https://github.com/owner/repo, owner/repo, or search words"))
         self.input.setClearButtonEnabled(True)
@@ -93,6 +95,10 @@ class GitHubDialog(QDialog):
         self.preset_combo.currentIndexChanged.connect(self._preset_selected)
         self.save_preset_button = QPushButton("Save preset…")
         self.save_preset_button.clicked.connect(self.save_preset)
+        self.recent_combo = QComboBox()
+        self.recent_combo.setAccessibleName("Recent filters")
+        self.recent_combo.addItem("Recent filters…", "")
+        self.recent_combo.currentIndexChanged.connect(self._recent_selected)
         self.preview_button = QPushButton("Preview files")
         self.preview_button.clicked.connect(self.preview_files)
         self.select_all_button = QPushButton("Select all filtered")
@@ -103,6 +109,8 @@ class GitHubDialog(QDialog):
         self.preset_row = QHBoxLayout()
         self.preset_row.addWidget(self.preset_combo, 1)
         self.preset_row.addWidget(self.save_preset_button)
+        self.recent_row = QHBoxLayout()
+        self.recent_row.addWidget(self.recent_combo, 1)
         preview_row = QHBoxLayout()
         preview_row.addWidget(self.preview_button)
         preview_row.addWidget(self.select_all_button)
@@ -128,6 +136,7 @@ class GitHubDialog(QDialog):
         form.addRow("Size KB", self._size_row())
         form.addRow("Sort", self.sort_combo)
         form.addRow("Presets", self.preset_row)
+        form.addRow("Recent", self.recent_row)
         form.addRow("", self.recursive)
         form.addRow("", self.markdown_only)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
@@ -225,6 +234,43 @@ class GitHubDialog(QDialog):
             presets = None
         self._presets = dict(presets) if isinstance(presets, dict) else {}
         self._refresh_presets()
+        # Recent filters: an ordered list of previously used filter JSON strings.
+        recent_raw = self.preferences.value("github/filter_recent", [])
+        self._recent = []
+        for entry in (recent_raw if isinstance(recent_raw, list) else []):
+            if isinstance(entry, str):
+                self._recent.append(entry)
+            elif isinstance(entry, dict):
+                try:
+                    self._recent.append(json.dumps(entry))
+                except (TypeError, ValueError):
+                    pass
+        self._refresh_recent()
+
+    def _refresh_recent(self, selected: str = "") -> None:
+        self.recent_combo.blockSignals(True)
+        self.recent_combo.clear()
+        self.recent_combo.addItem("Recent filters…", "")
+        seen: set[str] = set()
+        for stored in self._recent:
+            try:
+                digest = gh.GitHubFilter.from_dict(json.loads(stored)).digest
+            except (TypeError, ValueError):
+                continue
+            if digest in seen:
+                continue
+            seen.add(digest)
+            try:
+                spec = gh.GitHubFilter.from_dict(json.loads(stored))
+            except (TypeError, ValueError):
+                continue
+            label = spec.include or "(no path filter)"
+            self.recent_combo.addItem(label, stored)
+        if selected:
+            index = self.recent_combo.findData(selected)
+            if index >= 0:
+                self.recent_combo.setCurrentIndex(index)
+        self.recent_combo.blockSignals(False)
 
     def _refresh_presets(self, selected: str = "") -> None:
         self.preset_combo.blockSignals(True)
@@ -243,9 +289,48 @@ class GitHubDialog(QDialog):
                                       json.dumps(self.current_filter().to_dict()))
             self.preferences.setValue("github/filter_presets",
                                       json.dumps(self._presets, ensure_ascii=False))
+            recent_json = []
+            for stored in self._recent[:8]:
+                try:
+                    recent_json.append(json.loads(stored))
+                except (TypeError, ValueError):
+                    continue
+            self.preferences.setValue("github/filter_recent", recent_json)
             self.preferences.sync()
         except (OSError, TypeError):
             pass
+
+    def _recent_selected(self, index: int) -> None:
+        if self._loading_filter:
+            return
+        stored = self.recent_combo.itemData(index) or ""
+        if not stored:
+            return
+        try:
+            data = json.loads(stored)
+        except (TypeError, ValueError):
+            return
+        self.set_filter(data)
+        self.status.setText("Loaded recent filter.")
+
+    def _remember_current_filter(self) -> None:
+        try:
+            stored = json.dumps(self.current_filter().to_dict())
+        except ValueError:
+            return
+        self._recent.insert(0, stored)
+        seen: set[str] = set()
+        deduped = []
+        for item in self._recent:
+            try:
+                digest = gh.GitHubFilter.from_dict(json.loads(item)).digest
+            except (TypeError, ValueError):
+                continue
+            if digest not in seen:
+                seen.add(digest)
+                deduped.append(item)
+        self._recent = deduped[:8]
+        self._refresh_recent(selected=stored)
 
     def _preset_selected(self, index: int) -> None:
         if self._loading_filter:
@@ -485,21 +570,24 @@ class GitHubDialog(QDialog):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             refresh = self.refresh.isChecked()
+            selected_paths = self.selected_preview_paths()
+            only = selected_paths or None
             if len(repos) == 1:
                 result = gh.fetch_repository(
                     data["full_name"], mode=mode, branch=branch, subdir=subdir,
                     include_assets=self.assets.isChecked(), refresh=refresh,
-                    **filter_options)
+                    only=only, **filter_options)
             else:
                 result = gh.fetch_repositories(
                     [item["full_name"] for item in repos], mode=mode, branch=branch,
                     subdir=subdir, include_assets=self.assets.isChecked(), refresh=refresh,
-                    **filter_options)
+                    only=only, **filter_options)
         except (gh.GitHubError, ValueError, OSError) as error:
             self.status.setText(str(error))
         else:
             self.result_info = result
             self.selected_files = list(result.get("files", []))
+            self._remember_current_filter()
             self._save_preferences()
             noun = "file" if len(self.selected_files) == 1 else "files"
             cached = " (from cache)" if result.get("cached") else ""

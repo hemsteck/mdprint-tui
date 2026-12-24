@@ -177,6 +177,9 @@ def _add_build_options(p: argparse.ArgumentParser) -> None:
     option("--combine", action="store_true",
                    help="build all input files as ONE document (each file starts "
                         "on a new page)")
+    option("--combine-no-page-break", dest="combine_page_break", action="store_false",
+                   help="with --combine: join the files as one continuous scroll "
+                        "instead of starting each on a new page")
 
     option("--columns", type=int, help="text columns (default 4; 0 = style default)")
     option("--set", dest="sets", action="append",
@@ -560,6 +563,12 @@ def build_parser() -> argparse.ArgumentParser:
                       help="skip files smaller than this size (when GitHub reports a size)")
     p_gh.add_argument("--sort", choices=("path", "name", "size", "size_desc"), default="path",
                       help="order of fetched files (default: path)")
+    p_gh.add_argument("--preview", action="store_true",
+                      help="list the filtered repository files with size and word count and "
+                           "exit without downloading")
+    p_gh.add_argument("--select", default=None, metavar="PATH[,PATH...]",
+                      help="download only these filtered file paths (comma-separated), "
+                           "e.g. README.md,docs/guide.md")
     p_gh.add_argument("--dest", default=None,
                       help="destination folder for fetched files (default: cache)")
     p_gh.add_argument("--branches", action="store_true",

@@ -99,6 +99,30 @@ class FilterMatchingTest(unittest.TestCase):
             gh.select_markdown(["README.md"], "all", include="nothing-matches")
 
 
+    def test_only_restricts_download_to_selected_paths(self):
+        tree = ["README.md", "docs/a.md", "docs/b.md"]
+        files = {"README.md": b"# Home\n", "docs/a.md": b"# A\n" * 20,
+                 "docs/b.md": b"# B\n" * 20}
+        with tempfile.TemporaryDirectory() as tmp:
+            opener, state = _tree_opener(tree, files)
+            result = gh.fetch_repository(
+                "octo/docs", "all", destination=Path(tmp) / "sel",
+                opener=opener, only=["docs/a.md"])
+            self.assertEqual(result["paths"], ["docs/a.md"])
+            self.assertIn("docs/a.md", state["raw"])
+            self.assertNotIn("docs/b.md", state["raw"])
+            self.assertNotIn("README.md", state["raw"])
+
+    def test_preview_blob_reports_bytes_words_and_snippet(self):
+        def opener(_url):
+            return b"# Title\nSome words here.  More of them."
+        summary = gh.preview_blob("octo", "docs", "main", "docs/a.md", opener=opener)
+        self.assertEqual(summary["bytes"], len(b"# Title\nSome words here.  More of them."))
+        self.assertGreater(summary["words"], 1)
+        self.assertEqual(summary["path"], "docs/a.md")
+        self.assertIn("Title", summary["snippet"])
+
+
 def _tree_opener(tree, files, sizes=None, sha="deadbeef12345678"):
     state = {"raw": []}
 
@@ -299,6 +323,9 @@ class GitHubFilterQtTest(unittest.TestCase):
                 fetched = {"owner": "octo", "repo": "docs", "branch": "main",
                            "files": ["/tmp/a.md"], "paths": ["docs/a.md"], "assets": [],
                            "counts": {"total": 8, "matched": 1, "excluded": 7, "markdown": 1}}
+                # A preview already shown: only the checked row is passed to fetch.
+                dialog.preview_paths = ["docs/a.md"]
+                dialog._fill_file_list(["docs/a.md"])
                 with patch.object(gh, "fetch_repository", return_value=fetched) as fetch:
                     dialog.run_fetch()
                 self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
@@ -306,9 +333,40 @@ class GitHubFilterQtTest(unittest.TestCase):
                 self.assertEqual(kwargs["include"], "docs")
                 self.assertEqual(kwargs["max_size_kb"], 25.0)
                 self.assertEqual(kwargs["sort"], "name")
+                self.assertEqual(kwargs["only"], ["docs/a.md"])
                 self.assertIn("Filter matched 1 of 8", dialog.status.text())
+                self.assertEqual(len(dialog._recent), 1,
+                                 "the used filter is remembered as recent")
             finally:
                 dialog.deleteLater()
+
+    def test_dialog_recent_filters_persist_and_apply(self):
+        from PySide6.QtCore import QSettings
+
+        from mdprint.qt_gui.github_import import GitHubDialog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = QSettings(str(Path(tmp) / "prefs.ini"), QSettings.Format.IniFormat)
+            dialog = GitHubDialog(None, preferences=settings)
+            try:
+                self.assertEqual(dialog.recent_combo.count(), 1, "placeholder only")
+                dialog.include_edit.setText("docs")
+                dialog.subdir.setText("guide")
+                dialog._remember_current_filter()
+                self.assertEqual(len(dialog._recent), 1)
+                dialog._save_preferences()
+                settings.sync()
+            finally:
+                dialog.deleteLater()
+            reopened = GitHubDialog(None, preferences=settings)
+            try:
+                self.assertGreaterEqual(reopened.recent_combo.count(), 2,
+                                        "recent filter is listed")
+                reopened.recent_combo.setCurrentIndex(1)
+                self.assertEqual(reopened.current_filter().include, "docs")
+                self.assertEqual(reopened.current_filter().subdir, "guide")
+            finally:
+                reopened.deleteLater()
 
 
 if __name__ == "__main__":

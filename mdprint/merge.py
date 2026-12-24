@@ -151,8 +151,10 @@ def merged_markdown(job: Job, target: str | Path,
 
     The first file keeps its front matter (it becomes the document's title block and
     PDF metadata); every later file's front matter is dropped so no second title block
-    appears mid-document.  Files are separated by a ```pagebreak fence, so each one
-    starts on a fresh logical page.  Returns the path of the merged file.
+    appears mid-document.  Files are separated by a ```pagebreak fence (so each one
+    starts on a fresh logical page), unless ``job.combine_page_break`` is off, in which
+    case they join directly so all files flow as one continuous scroll.  Returns the
+    path of the merged file.
 
     Because the merged file lives in a scratch directory, every relative image reference is
     resolved against the chapter that wrote it *before* joining (R2), and a reference label
@@ -160,17 +162,21 @@ def merged_markdown(job: Job, target: str | Path,
     Missing local images are appended to ``notes`` naming the chapter and the reference.
     """
     target = Path(target)
-    target.write_text(merge_sources(job.inputs, notes=notes), encoding="utf-8")
+    page_break = bool(getattr(job, "combine_page_break", True))
+    target.write_text(merge_sources(job.inputs, notes=notes, page_break=page_break),
+                      encoding="utf-8")
     return target
 
 
-def merge_sources(inputs, *, notes=None, limit=None, line_origins=None) -> str:
+def merge_sources(inputs, *, notes=None, limit=None, line_origins=None,
+                  page_break: bool = True) -> str:
     """Prepare chapters with absolute assets and independent Markdown references."""
     from .mdrender import split_frontmatter
     notes = notes if notes is not None else []
     parts: list[str] = []
     seen_labels: set[str] = set()
     remaining = limit
+    separator = PAGEBREAK_FENCE if page_break else "\n\n"
     for index, item in enumerate(inputs, start=1):
         chapter = Path(item).expanduser()
         chapter_dir = chapter.resolve().parent
@@ -203,7 +209,7 @@ def merge_sources(inputs, *, notes=None, limit=None, line_origins=None) -> str:
         part = text.strip("\n")
         if line_origins is not None:
             if parts:
-                line_origins.extend([None] * (PAGEBREAK_FENCE.count("\n") - 1))
+                line_origins.extend([None] * (separator.count("\n") - 1))
             count = part.count("\n") + 1
             if text.count("\n") == original_newlines:
                 first_line += len(text) - len(text.lstrip("\n"))
@@ -213,9 +219,9 @@ def merge_sources(inputs, *, notes=None, limit=None, line_origins=None) -> str:
                 line_origins.extend([None] * count)
         parts.append(part)
         if remaining is not None:
-            remaining -= len(part) + len(PAGEBREAK_FENCE)
+            remaining -= len(part) + len(separator)
             if remaining <= 0 or truncated:
                 break
     if line_origins is not None:
         line_origins.append(None)
-    return PAGEBREAK_FENCE.join(parts) + "\n"
+    return separator.join(parts) + "\n"

@@ -31,7 +31,7 @@ OVERRIDES: frozenset[str] = frozenset({
     "pages_per_sheet", "rows", "cols", "duplex", "auto_rotate",
     "flip", "gap_mm", "paper_thickness", "creep", "signature",
     "guides", "marks", "guides_overlay", "page_numbers", "page_offset",
-    "watermark", "cover_page", "reader_pdf", "combine",
+    "watermark", "cover_page", "reader_pdf", "combine", "combine_page_break",
     "columns", "column_gap", "column_rule", "body_size", "leading",
     "weight", "font", "mono_font", "lang", "flavor", "vault_dir",
     "font_dir", "margin", "margins", "scale", "no_auto_scale",
@@ -79,7 +79,8 @@ def apply_job_overrides(job: Job, args) -> Job:
                 k, v = item.split("=", 1)
                 name = k.strip()
                 job.content.variables[name if name.startswith("--") else f"--mdp-{name}"] = v.strip()
-        elif key in ("mode", "name_suffix", "combine", "keep_html", "renderer"):
+        elif key in ("mode", "name_suffix", "combine", "combine_page_break",
+                     "keep_html", "renderer"):
             setattr(job, key, value)
         else:
             for target in (job.content, job.sheet, job.css):
