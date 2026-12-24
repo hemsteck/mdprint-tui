@@ -493,7 +493,9 @@ class Job:
         text = p.read_text(encoding="utf-8")
         job = cls.from_json(text)
         report = job.migration_report
-        if report.get("from", report.get("to", 0)) != report.get("to"):
+        semantic = [change for change in report.get("changes", [])
+                    if change.get("path") != "schema_version"]
+        if report.get("from", report.get("to", 0)) != report.get("to") and semantic:
             backup = backup_path(p, report["from"])
             if not backup.exists():
                 backup.write_text(text, encoding="utf-8")
