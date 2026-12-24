@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    {
+      "id": "tinted-callout",
+      "name": "Tinted callout",
+      "summary": "Puts a soft tint and coloured rail behind callout boxes.",
+      "sample": "> [!NOTE]\n> A tinted callout keeps a warning visible without shouting.",
+      "options": [
+        {"key": "tint", "label": "Tint", "kind": "choice", "choices": ["amber", "blue", "green"], "default": "amber"}
+      ],
+      "css": "tinted-callout.css"
+    },
+    {
+      "id": "ruled-pull-quote",
+      "name": "Ruled pull quote",
+      "summary": "Frames plain quotations with hairline rules above and below.",
+      "sample": "> A plain quotation gets rules above and below.",
+      "options": [
+        {"key": "rule", "label": "Rule weight", "kind": "choice", "choices": ["hairline", "bold"], "default": "hairline"}
+      ],
+      "css": "ruled-pull-quote.css"
+    },
+    {
+      "id": "stat-strip",
+      "name": "Stat strip",
+      "summary": "Sets stat tiles side by side with an accent number.",
+      "sample": "<div class=\"mdp-stats\"><div><strong>12</strong><span>pages</span></div><div><strong>4</strong><span>columns</span></div></div>",
+      "options": [
+        {"key": "accent", "label": "Accent", "kind": "choice", "choices": ["underline", "bar"], "default": "underline"}
+      ],
+      "css": "stat-strip.css"
+    }
+  ]
+}

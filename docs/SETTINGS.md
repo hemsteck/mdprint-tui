@@ -63,6 +63,7 @@ Generated groups come from the semantic style registry; `—` means the token is
 | --- | --- | --- | --- | --- | --- |
 | `css.style_id` | Style | — | text |  | the selected style — pick one in the style list (Ctrl+G opens the gallery) |
 | `content.boxes` | Boxes/shading | — | bool | True | off = purely typographic, no backgrounds |
+| `content.patterns` | Block patterns | — | patterns |  | ordered pattern ids and typed option values; enable and edit them in the Patterns panel (schema v3; no CSS text is stored in the job) |
 
 ## Layout
 

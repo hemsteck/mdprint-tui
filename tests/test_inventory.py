@@ -17,7 +17,7 @@ class InventoryTest(unittest.TestCase):
         encoded = json.dumps(data, ensure_ascii=False)
         self.assertEqual(data["inventory_version"], 1)
         self.assertEqual(data["mdprint"]["version"], __version__)
-        self.assertEqual(data["mdprint"]["schema_version"], 2)
+        self.assertEqual(data["mdprint"]["schema_version"], 3)
         self.assertEqual(data["mdprint"]["token_count"], 284)
         self.assertEqual(len(data["mdprint"]["registry_hash"]), 64)
         rows = {row["name"]: row for row in data["components"]}

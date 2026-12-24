@@ -526,6 +526,8 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job,
         classes.append("mdp-no-decoration")
     if not c.boxes:
         classes.append("mdp-nobox")
+    from .cssbuild.patterns import pattern_classes
+    classes.extend(pattern_classes(job))
     main_open = f'<main class="{" ".join(classes)}">' if classes else "<main>"
     # A forced page break inside a multi-column container can be demoted to
     # a column break. Keep top-level page fences outside the column context.

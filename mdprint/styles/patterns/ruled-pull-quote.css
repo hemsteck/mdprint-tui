@@ -1,0 +1,7 @@
+main.mdp-pattern-ruled-pull-quote blockquote:not(.mdp-callout) {
+  border-top: var(--mdp-pat-ruled-pull-quote-rule, 0.4pt) solid var(--mdp-rule, #777777);
+  border-bottom: var(--mdp-pat-ruled-pull-quote-rule, 0.4pt) solid var(--mdp-rule, #777777);
+  padding: 1.2mm 0;
+  text-align: center;
+  font-style: italic;
+}

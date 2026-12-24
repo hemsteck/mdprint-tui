@@ -45,6 +45,10 @@ def stylesheet_parts(job: Job, style: Style, geom: Geometry, *, include_base: bo
     if not job.css.disable_style_css:
         foundation.append(("Selected style", f"/* --- style: {style.id} {style.name} --- */\n"
                            + strip_at_page(style.text)))
+    from .patterns import pattern_fragment
+    pattern_label, pattern_css = pattern_fragment(job)
+    if pattern_css:
+        foundation.append((pattern_label, "/* --- block patterns --- */\n" + pattern_css))
 
     engine = [("Generated rules", text) for text in
               (at_page_rule(geom), behaviour_rules(job), ENGINE_BEHAVIOUR.strip())]

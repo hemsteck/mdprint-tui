@@ -633,6 +633,9 @@ FIELDS: tuple[Field, ...] = (
          "typographic pair — German „…“ and ‚…‘, English “…” and ‘…’ — and -- becomes a "
          "dash. Code spans, code fences and link titles are left as written; a language "
          "with no pair is left untouched and reported"),
+    _fmt("content.patterns", "Block patterns", "Style", "patterns", (),
+         "ordered pattern ids and typed option values; enable and edit them in the "
+         "Patterns panel (schema v3; no CSS text is stored in the job)"),
 
     # --------------------------------------------------------- format · CSS
     _out("css.extra_css_file", "CSS file", "path", (),

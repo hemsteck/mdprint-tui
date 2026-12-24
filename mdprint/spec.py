@@ -76,6 +76,9 @@ class ContentSpec:
     #: one knob for "make everything bigger": type and spacing together (a page for someone
     #: who reads at arm's length), on top of whatever else the job does
     scale_all: float | None = None
+    #: Data-driven block patterns in application order: ``{pattern_id: {option: value}}``.
+    #: Empty by default so existing jobs render exactly as before (schema v3).
+    patterns: dict[str, dict] = field(default_factory=dict)
     #: Chromium 117+: "pretty" lets the breaker avoid a one-word last line, "balance" evens
     #: out headings; "auto" is the browser's own greedy breaker
     text_wrap: str = "auto"

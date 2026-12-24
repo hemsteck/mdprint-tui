@@ -22,6 +22,16 @@ The generator loads, in this order:
   mode/paper resolver. (They may be listed for documentation value only.)
 * Never edit other files; styles are self-contained fragments.
 
+## Block patterns (`mdprint/styles/patterns/`)
+
+Patterns are data-driven fragments listed in `patterns.json`, each with a CSS file
+of the same id. Rules must be scoped to `main.mdp-pattern-<id>` (the renderer adds
+that class only while the pattern is enabled), use only print units (`mm`, `pt`),
+and never declare geometry (`width`, `height`, `margin*`, `position`) or at-rules.
+Options are typed choices in `patterns.json`; resolved values reach CSS as
+`--mdp-pat-<id>-<option>` variables emitted in the pattern fragment, which the
+assembler places after the selected style and before the generated job `:root`.
+
 ## What a style is allowed to do
 
 * Set `:root` variables (typography, colour, rhythm, decoration).

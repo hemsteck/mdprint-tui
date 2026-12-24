@@ -1,0 +1,5 @@
+main.mdp-pattern-tinted-callout blockquote.mdp-callout {
+  background: var(--mdp-pat-tinted-callout-tint, #f7ead2);
+  border-left: 1.2pt solid var(--mdp-pat-tinted-callout-rail, #b26a1b);
+  padding: 1.2mm 2.4mm;
+}

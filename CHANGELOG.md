@@ -4,6 +4,18 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Idea 4 — block-pattern library (schema v3)**: added `mdprint/styles/patterns/`
+  (`patterns.json` plus `tinted-callout.css`, `ruled-pull-quote.css`,
+  `stat-strip.css`) with one typed option each. New Qt-free
+  `cssbuild/patterns.py` loads/validates the manifest (scoped selectors, print units,
+  no geometry properties, no at-rules), resolves `job.content.patterns` options into
+  a `Patterns` fragment after the selected style and before generated job overrides,
+  and emits `:root` `--mdp-pat-*` variables. `mdrender` adds
+  `mdp-pattern-<id>` classes to `<main>` only while enabled. Job schema bumped to
+  **v3** (`content.patterns` mapping) with v2→v3 migration reporting and backup.
+  Added `qt_gui/stack_editor.py` and view-only `qt_gui/patterns_panel.py`
+  (ordered checkable cards, typed option combos, sample preview). Tests in
+  `tests/test_patterns.py` include PDF raster proof and disable-restores-style.
 - **Foundation rails — JobDocument, controllers, TaskService and notifications**:
   added Qt-free `mdprint/document.py` (`JobDocument`: working job + saved baseline,
   dirty state, 64-entry undo/redo snapshots, transactions, listener hooks,

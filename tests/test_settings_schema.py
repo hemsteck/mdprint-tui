@@ -20,8 +20,8 @@ class RegistrySchemaTest(unittest.TestCase):
         self.assertEqual(first, settings_schema.registry_hash())
         meta = settings_schema.registry_metadata()
         self.assertEqual(meta["registry_hash"], first)
-        self.assertEqual(meta["token_count"], 284)
-        self.assertEqual(meta["schema_version"], 2)
+        self.assertEqual(meta["token_count"], 285)
+        self.assertEqual(meta["schema_version"], 3)
         token = settings_schema.fields.FIELDS[0]
         with mock.patch.object(token, "label", token.label + " changed"):
             self.assertNotEqual(first, settings_schema.registry_hash())
@@ -33,7 +33,7 @@ class RegistrySchemaTest(unittest.TestCase):
     def test_job_json_schema_is_generated_from_tokens(self):
         schema = settings_schema.job_json_schema()
         self.assertEqual(schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
-        self.assertEqual(schema["properties"]["schema_version"]["const"], 2)
+        self.assertEqual(schema["properties"]["schema_version"]["const"], 3)
         self.assertEqual(schema["properties"]["mode"]["enum"],
                          ["pages", "nup", "labels", "booklet", "zine", "pocketfold"])
         columns = schema["properties"]["content"]["properties"]["columns"]
@@ -135,7 +135,7 @@ class SchemaCliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         data = json.loads(out.getvalue())
         self.assertEqual(data["title"], "mdprint job")
-        self.assertEqual(data["x-mdprint-schema-version"], 2)
+        self.assertEqual(data["x-mdprint-schema-version"], 3)
 
     def test_schema_summary_and_registry_hash(self):
         out = io.StringIO()

@@ -1,0 +1,15 @@
+main.mdp-pattern-stat-strip .mdp-stats {
+  display: flex;
+  gap: 3mm;
+  text-align: center;
+}
+main.mdp-pattern-stat-strip .mdp-stats > div {
+  flex: 1;
+  border-bottom: 1.2pt solid var(--mdp-pat-stat-strip-accent, #333333);
+  padding-bottom: 1mm;
+}
+main.mdp-pattern-stat-strip .mdp-stats strong {
+  display: block;
+  font-size: 18pt;
+  color: var(--mdp-pat-stat-strip-accent, #333333);
+}

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 
-JOB_SCHEMA_VERSION = 2
+JOB_SCHEMA_VERSION = 3
 
 
 def _v0_to_v1(data: dict) -> list[dict]:
@@ -29,7 +29,19 @@ def _v1_to_v2(data: dict) -> list[dict]:
     return changes
 
 
-MIGRATIONS = {0: _v0_to_v1, 1: _v1_to_v2}
+def _v2_to_v3(data: dict) -> list[dict]:
+    """v3 introduces ``content.patterns``; existing jobs get an empty ordered mapping."""
+    content = data.get("content")
+    if not isinstance(content, dict):
+        content = {}
+        data["content"] = content
+    if "patterns" in content:
+        return []
+    content["patterns"] = {}
+    return [{"path": "content.patterns", "old": None, "new": {}}]
+
+
+MIGRATIONS = {0: _v0_to_v1, 1: _v1_to_v2, 2: _v2_to_v3}
 
 
 def migrate_job_data(data: dict) -> tuple[dict, dict]:

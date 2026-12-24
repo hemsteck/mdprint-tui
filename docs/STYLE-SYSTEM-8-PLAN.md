@@ -312,6 +312,13 @@ round-trip export/import of group preset; Qt panel test.
 
 ## Slice 5 — Block-pattern library (`4`)
 
+**Status:** implemented (see CHANGELOG): `styles/patterns/` manifest + three patterns
+(tinted callout, ruled pull quote, stat strip), Qt-free `cssbuild/patterns.py`,
+`content.patterns` schema v3 migration/backup/report, renderer `mdp-pattern-*` classes,
+`stack_editor.py`/`patterns_panel.py`, and `tests/test_patterns.py` including PDF
+raster proof and disable-restores-style. Wiring the panel into the main dock continues
+with Sweep B.
+
 **Idea.** Middle tier between curated styles and raw CSS: combinable, documented
 patterns with HTML signatures, CSS fragments, typed options and live previews.
 
