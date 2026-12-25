@@ -4,6 +4,14 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **GitHub batch import → build (one click)**: the import dialog gains a **"Fetch and
+  build…"** button and a **Build style** picker — select several repositories, pick one
+  style, and fetch + build all their Markdown as ONE combined PDF in a single step. The
+  shared core `github_import.build_fetched_job()` builds a combined job (`combine=True`)
+  to an output dir under a chosen style, exercised by both the CLI `--build` flow and the
+  Qt dialog. Verified with a real combined build (2 chapters, one `*_gesamt_*` PDF, 2
+  pages, outline `[Eins→1, Zwei→2]`). `run_fetch(build_after=...)` reports built PDFs on
+  the dialog; results land in `dialog.build_results`. Tests: `tests/test_github_filters.py`.
 - **New active goal: Vivliostyle production hardening.** Goal
   `docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md` + ordered plan
   `docs/VIVLIOSTYLE-PRODUCTION-PLAN.md` record the 13 identified gaps (native PDF

@@ -784,6 +784,7 @@ def preview_blob(owner: str, repo: str, branch: str, path: str, *, char_limit: i
     except UnicodeDecodeError:
         text = ""
     stripped = text.replace("`", "").replace("_", "")
+    stripped = text.replace("`", "").replace("_", "")
     words = len([part for part in re.split(r"\s+", stripped) if part]) if text else 0
     sniff = re.sub(r"^\s*(#{1,6}\s+)?[*_>-]*\s*[-#]{0,2}", "", text.lstrip(), flags=re.M)
     snippet = re.sub(r"\s+", " ", sniff[:char_limit]).strip()
@@ -791,3 +792,28 @@ def preview_blob(owner: str, repo: str, branch: str, path: str, *, char_limit: i
         snippet += " …"
     return {"path": str(path), "bytes": len(payload), "words": words, "snippet": snippet}
 
+
+def build_fetched_job(fetched: dict, *, output_dir: str = "", style: str = "",
+                      base=None, build_handler=None) -> tuple[object, list]:
+    """Build the fetched Markdown files as ONE combined document.
+
+    Returns ``(job, results)``. ``base`` is the starting job (default: the app's
+    default job); ``build_handler`` is the pipeline entry point with signature
+    ``(job, style=...)`` returning build results (default: ``pipeline.build_job``).
+    Sharing this one path keeps the CLI ``--build`` flow and the Qt dialog's
+    fetch-and-build identical.
+    """
+    from . import pipeline, presets
+    from .styles import get_style
+
+    job = base if base is not None else presets.default_job()
+    add_to_job(job, fetched)
+    if output_dir:
+        job.output_dir = str(Path(output_dir).expanduser())
+    if style:
+        job.css.style_id = style
+        job.style_id = style
+    style_obj = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
+    results = (build_handler if build_handler is not None else pipeline.build_job)(
+        job, style=style_obj)
+    return job, list(results)

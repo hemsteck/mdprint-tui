@@ -421,5 +421,66 @@ class GitHubPreviewUsageTest(unittest.TestCase):
             finally:
                 dialog.deleteLater()
 
+    def test_dialog_fetch_and_build_runs_combined_build(self):
+        from PySide6.QtCore import QSettings, Qt
+        from PySide6.QtWidgets import QDialog
+
+        from mdprint.qt_gui.github_import import GitHubDialog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = QSettings(str(Path(tmp) / "prefs.ini"), QSettings.Format.IniFormat)
+            dialog = GitHubDialog(None, preferences=settings)
+            try:
+                dialog.input.setText("octo/docs")
+                dialog.search()
+                dialog.mode.setCurrentIndex(1)
+                dialog.set_filter({"include": "docs", "exclude": "", "sort": "path"})
+                fetched = {"owner": "octo", "repo": "docs", "branch": "main",
+                           "files": ["/tmp/a.md"], "paths": ["docs/a.md"], "assets": [],
+                           "counts": {"total": 3, "matched": 2, "excluded": 1, "markdown": 2}}
+
+                class FakeResult:
+                    print_pdf = "/tmp/out.pdf"
+                    source = "/tmp/a.md"
+                    warnings = []
+
+                    def summary(self):
+                        return "1 page"
+
+                with patch.object(gh, "fetch_repository", return_value=fetched) as fetch, \
+                     patch.object(gh, "build_fetched_job",
+                                  return_value=(object(), [FakeResult()])):
+                    dialog.build_results = []
+                    dialog.run_fetch(build_after=True)
+                self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+                kwargs = fetch.call_args.kwargs
+                self.assertEqual(kwargs["include"], "docs")
+                self.assertEqual(len(dialog.build_results), 1)
+                self.assertTrue(dialog.build_results[0].print_pdf.endswith(".pdf"))
+                self.assertIn("Built 1 PDF", dialog.status.text())
+            finally:
+                dialog.deleteLater()
+
+    def test_build_fetched_job_uses_shared_core_and_injected_handler(self):
+        fetched = {"owner": "o", "repo": "r", "branch": "main", "files": ["/tmp/a.md"],
+                   "assets": [], "paths": ["docs/a.md"], "counts": {}}
+        captured = {}
+
+        def fake_build(job, style=None):
+            captured["style_id"] = job.css.style_id
+            captured["output_dir"] = job.output_dir
+            captured["combine"] = job.combine
+            captured["inputs"] = list(job.inputs)
+            return ["result-ok"]
+
+        job, results = gh.build_fetched_job(
+            fetched, output_dir="/tmp/out", style="09-swiss-minimal",
+            build_handler=fake_build)
+        self.assertEqual(results, ["result-ok"])
+        self.assertTrue(captured["combine"], "fetched files are combined into one document")
+        self.assertEqual(captured["style_id"], "09-swiss-minimal")
+        self.assertEqual(str(Path(captured["output_dir"])), str(Path("/tmp/out")))
+        self.assertIn("/tmp/a.md", captured["inputs"])
+
 if __name__ == "__main__":
     unittest.main()

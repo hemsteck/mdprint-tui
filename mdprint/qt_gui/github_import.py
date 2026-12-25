@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import github_import as gh
+from ..styles import load_styles
 
 
 class GitHubDialog(QDialog):
@@ -36,6 +37,9 @@ class GitHubDialog(QDialog):
         self.resize(780, 680)
         self.result_info = None
         self.selected_files: list[str] = []
+        self.build_results: list = []
+        self.output_dir = getattr(parent, "output_dir", "") if parent else ""
+        self.base_job = getattr(parent, "job", None)
         self.preferences = preferences if preferences is not None else getattr(parent, "preferences", None)
         if self.preferences is None:
             self.preferences = QSettings("mdprint", "Qt desktop")
@@ -102,6 +106,19 @@ class GitHubDialog(QDialog):
         self.recent_combo.setAccessibleName("Recent filters")
         self.recent_combo.addItem("Recent filters…", "")
         self.recent_combo.currentIndexChanged.connect(self._recent_selected)
+        self.style_combo = QComboBox()
+        self.style_combo.setAccessibleName("Style for fetch-and-build")
+        self.style_combo.addItem("Use current job style", "")
+        try:
+            for item in load_styles():
+                self.style_combo.addItem(f"{item.name} ({item.id})", item.id)
+        except (OSError, ValueError):
+            pass
+        current_style = getattr(getattr(parent, "job", None), "style_id", "") or ""
+        if current_style:
+            index = self.style_combo.findData(current_style)
+            if index >= 0:
+                self.style_combo.setCurrentIndex(index)
         self.preview_button = QPushButton("Preview files")
         self.preview_button.clicked.connect(self.preview_files)
         self.select_all_button = QPushButton("Select all filtered")
@@ -144,6 +161,7 @@ class GitHubDialog(QDialog):
         form.addRow("Exclude", self.exclude_edit)
         form.addRow("Size KB", self._size_row())
         form.addRow("Sort", self.sort_combo)
+        form.addRow("Build style", self.style_combo)
         form.addRow("Presets", self.preset_row)
         form.addRow("Recent", self.recent_row)
         form.addRow("", self.recursive)
@@ -153,6 +171,11 @@ class GitHubDialog(QDialog):
         self.fetch_button.setDefault(True)
         self.fetch_button.clicked.connect(self.run_fetch)
         buttons.addButton(self.fetch_button, QDialogButtonBox.ButtonRole.AcceptRole)
+        self.build_button = QPushButton("Fetch and build…")
+        self.build_button.setToolTip("Fetch the selected repositories, then build all their "
+                                     "Markdown as ONE combined document to a PDF in one step.")
+        self.build_button.clicked.connect(lambda: self.run_fetch(build_after=True))
+        buttons.addButton(self.build_button, QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
         layout.addLayout(entry)
@@ -578,7 +601,7 @@ class GitHubDialog(QDialog):
             self.branch_menu.exec(self.branch_button.mapToGlobal(
                 self.branch_button.rect().bottomLeft()))
 
-    def run_fetch(self):
+    def run_fetch(self, build_after: bool = False):
         selected = [item for item in self.results.selectedItems()
                     if isinstance(item.data(Qt.ItemDataRole.UserRole), dict)]
         if not selected and self.results.currentItem() is not None:
@@ -648,6 +671,24 @@ class GitHubDialog(QDialog):
                                f"{counts.get('total', 0)} paths." if counts else "")
                 self.status.setText(f"Fetched {len(self.selected_files)} Markdown {noun} from "
                                     f"{data['full_name']}@{result['branch']}{cached}.{filter_note}")
+            if build_after:
+                style = self.style_combo.currentData() or ""
+                output_dir = getattr(self, "output_dir", "") or ""
+                QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+                QApplication.processEvents()
+                try:
+                    _job, results = gh.build_fetched_job(
+                        result, output_dir=output_dir, style=style,
+                        base=getattr(self, "base_job", None))
+                    self.build_results = results
+                    ok = sum(1 for r in results if getattr(r, "print_pdf", None))
+                    self.status.setText(f"Built {ok} PDF from {len(repos)} repositories "
+                                        f"(combined, style={style or 'current'}).")
+                except Exception as error:  # pipeline failure is still a usable result
+                    self.build_results = []
+                    self.status.setText(f"Fetched files, but build failed: {error}")
+                finally:
+                    QApplication.restoreOverrideCursor()
             self.accept()
         finally:
             QApplication.restoreOverrideCursor()
