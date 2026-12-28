@@ -26,4 +26,13 @@
   panels and crash-safe workspace autosave implemented with tests in
   `tests/test_workspace_features.py`, `tests/test_workspace_layouts.py` and existing Qt
   suite coverage. User also requested suggestions 6, 7 and 9 implemented in the same
-  workspace slice.
+  workspace slice. Committed and pushed: `9cf6b68` (workspace slice) and `220e4c8`
+  (build-start closing-flag fix).
+- 2026-12-29 verification: `ruff check mdprint tests` clean; `mdprint audit — clean`;
+  offscreen suite batches 568 OK (3 skipped), 412 OK, 449 tests with one regression fixed
+  and `tests.test_qt_gui` rerun 53 OK (1 skipped). Known environmental flake:
+  `tests.test_warmbrowser.test_stop_releases_the_browser` (3 != 2 / CdpError) under the
+  current headless browser environment. Portable `dist/mdprint.exe` (401 MB) and
+  `dist/mdprint-portable/` (1019 MB) rebuilt; minimal-PATH smoke: auto/chromium/weasyprint/
+  vivliostyle builds exit 0 with PDFs, one-file auto build exit 0 with PDF, both GUI
+  launches stay alive.
