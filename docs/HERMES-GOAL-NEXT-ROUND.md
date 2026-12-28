@@ -30,9 +30,9 @@
   (build-start closing-flag fix).
 - 2026-12-29 verification: `ruff check mdprint tests` clean; `mdprint audit — clean`;
   offscreen suite batches 568 OK (3 skipped), 412 OK, 449 tests with one regression fixed
-  and `tests.test_qt_gui` rerun 53 OK (1 skipped). Known environmental flake:
-  `tests.test_warmbrowser.test_stop_releases_the_browser` (3 != 2 / CdpError) under the
-  current headless browser environment. Portable `dist/mdprint.exe` (401 MB) and
+  and `tests.test_qt_gui` rerun 53 OK (1 skipped). `tests.test_warmbrowser` now passes
+  **9 OK** after retrying target attach/Page.enable and a transient `Page.printToPDF`
+  failure before restarting the browser (`eb9ea14`). Portable `dist/mdprint.exe` (401 MB) and
   `dist/mdprint-portable/` (1019 MB) rebuilt; minimal-PATH smoke: auto/chromium/weasyprint/
   vivliostyle builds exit 0 with PDFs, one-file auto build exit 0 with PDF, both GUI
   launches stay alive.
