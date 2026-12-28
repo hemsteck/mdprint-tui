@@ -428,9 +428,16 @@ class WarmBrowser:
                         attached = ws.call("Target.attachToTarget",
                                            {"targetId": target, "flatten": True},
                                            deadline=deadline)["sessionId"]
+                        ws.call("Page.enable", session=attached, deadline=deadline)
+                        ws.call("Page.setLifecycleEventsEnabled", {"enabled": True},
+                                session=attached, deadline=deadline)
                         break
                     except CdpError as exc:
                         last_error = exc
+                        if attached:
+                            with contextlib.suppress(Exception):
+                                ws.forget_session(attached)
+                            attached = None
                         with contextlib.suppress(Exception):
                             ws.call("Target.closeTarget", {"targetId": target},
                                     deadline=time.monotonic() + 3)
@@ -438,9 +445,6 @@ class WarmBrowser:
                         time.sleep(0.1 * (attempt + 1))
                 if not attached:
                     raise CdpError(f"could not attach to a page target ({last_error})")
-                ws.call("Page.enable", session=attached, deadline=deadline)
-                ws.call("Page.setLifecycleEventsEnabled", {"enabled": True},
-                        session=attached, deadline=deadline)
                 navigation = ws.call("Page.navigate", {"url": html_path.as_uri()},
                                      session=attached, deadline=deadline)
                 if navigation.get("errorText") or not navigation.get("loaderId"):
@@ -449,12 +453,21 @@ class WarmBrowser:
                 ws.wait_event("Page.lifecycleEvent", session=attached, deadline=deadline,
                               params={"name": "load", "loaderId": navigation["loaderId"],
                                       "frameId": navigation["frameId"]})
-                result = ws.call(
-                    "Page.printToPDF",
-                    {"printBackground": True, "preferCSSPageSize": True, "generateDocumentOutline": True,
-                     "displayHeaderFooter": False,
-                     "marginTop": 0, "marginBottom": 0, "marginLeft": 0, "marginRight": 0},
-                    session=attached, deadline=deadline)
+                result = None
+                for print_attempt in range(2):
+                    try:
+                        result = ws.call(
+                            "Page.printToPDF",
+                            {"printBackground": True, "preferCSSPageSize": True,
+                             "generateDocumentOutline": True,
+                             "displayHeaderFooter": False,
+                             "marginTop": 0, "marginBottom": 0, "marginLeft": 0, "marginRight": 0},
+                            session=attached, deadline=deadline)
+                        break
+                    except CdpError:
+                        if print_attempt:
+                            raise
+                        time.sleep(0.15)
                 data = base64.b64decode(result["data"])
             finally:
                 if target:
