@@ -602,6 +602,9 @@ def build_parser() -> argparse.ArgumentParser:
                       help="start from this existing preset instead of the defaults")
     p_ai.add_argument("--base-job", default="", metavar="PATH",
                       help="start from this saved job JSON (takes precedence over --base-preset)")
+    p_ai.add_argument("--module", default="", choices=("tables", "code", "blocks", "type", "page"),
+                      help="generate a scoped style module (tables/code/blocks/type/page) "
+                           "instead of a full style preset")
     p_ai.add_argument("--provider", default="", metavar="NAME",
                       help="use a saved provider profile")
     p_ai.add_argument("--save-provider", default="", metavar="NAME",

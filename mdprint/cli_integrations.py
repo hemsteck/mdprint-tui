@@ -327,9 +327,14 @@ def cmd_ai_style(args) -> int:
                 print("Describe the look you want, or use --prompt-preset/--restore.",
                       file=sys.stderr)
                 return 2
-            candidates = ai_styles.generate_style_candidates(
-                description, count=candidates_count, base_job=base_job,
-                base_url=base_url, model=model, api_key=api_key)
+            if getattr(args, "module", ""):
+                candidates = ai_styles.generate_module_candidates(
+                    args.module, description, count=candidates_count, base_job=base_job,
+                    base_url=base_url, model=model, api_key=api_key)
+            else:
+                candidates = ai_styles.generate_style_candidates(
+                    description, count=candidates_count, base_job=base_job,
+                    base_url=base_url, model=model, api_key=api_key)
             pick = int(getattr(args, "pick", 1) or 1)
             if not 1 <= pick <= len(candidates):
                 print(f"Candidate {pick} is out of range (1-{len(candidates)}).",
@@ -360,7 +365,8 @@ def cmd_ai_style(args) -> int:
                   file=sys.stderr)
             return 2
         try:
-            path = presets.save_preset(name, result["job"], kind="format")
+            path = presets.save_preset(name, result["job"], kind="format",
+                                       module=result.get("module", ""))
         except (OSError, ValueError, KeyError) as error:
             print(f"Could not save preset: {error}", file=sys.stderr)
             return 2
@@ -372,7 +378,8 @@ def cmd_ai_style(args) -> int:
         payload["saved_path"] = saved_path
         if candidates:
             payload["candidates"] = [
-                {key: item.get(key) for key in ("candidate", "name", "description", "settings")}
+                {key: item.get(key) for key in ("candidate", "name", "description",
+                                                "module", "settings")}
                 for item in candidates]
             payload["picked"] = int(getattr(args, "pick", 1) or 1)
         print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))

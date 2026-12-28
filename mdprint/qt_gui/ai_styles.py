@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from .. import ai_providers, ai_styles, presets
+from .. import ai_providers, ai_styles, preset_scope, presets
 
 
 class AICandidateDialog(QDialog):
@@ -181,9 +181,16 @@ class AIStyleDialog(QDialog):
         self.save_prompt_button = QPushButton("Save prompt…")
         self.save_prompt_button.setToolTip("Save the current brief as a reusable prompt preset")
         self.save_prompt_button.clicked.connect(self.save_prompt)
+        self.module_choice = QComboBox()
+        self.module_choice.setAccessibleName("AI module scope")
+        self.module_choice.addItem("Full style (all scopes)", "")
+        for key, (label, _tabs) in preset_scope.STYLE_MODULES.items():
+            self.module_choice.addItem(f"{label} module", key)
         preset_row = QHBoxLayout()
         preset_row.addWidget(QLabel("Prompt preset"))
         preset_row.addWidget(self.prompt_choice, 1)
+        preset_row.addWidget(QLabel("Scope"))
+        preset_row.addWidget(self.module_choice)
         preset_row.addWidget(self.save_prompt_button)
         preset_row.addWidget(self.history_button)
         layout = QVBoxLayout(self)
@@ -339,12 +346,21 @@ class AIStyleDialog(QDialog):
         self.status.setText("Generating 3 style versions with preview…")
         QApplication.processEvents()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        module = self.module_choice.currentData() or ""
         try:
-            candidates = ai_styles.generate_style_candidates(
-                description, count=ai_styles.CANDIDATE_COUNT, base_job=self.base_job,
-                base_url=self.base_url.text().strip(),
-                model=self.model.currentText().strip(),
-                api_key=self.api_key.text().strip())
+            if module:
+                candidates = ai_styles.generate_module_candidates(
+                    module, description, count=ai_styles.CANDIDATE_COUNT,
+                    base_job=self.base_job,
+                    base_url=self.base_url.text().strip(),
+                    model=self.model.currentText().strip(),
+                    api_key=self.api_key.text().strip())
+            else:
+                candidates = ai_styles.generate_style_candidates(
+                    description, count=ai_styles.CANDIDATE_COUNT, base_job=self.base_job,
+                    base_url=self.base_url.text().strip(),
+                    model=self.model.currentText().strip(),
+                    api_key=self.api_key.text().strip())
         except (ai_styles.AIUnavailable, ai_styles.AIResponseError, ValueError, OSError) as error:
             self.status.setText(str(error))
         else:
@@ -414,7 +430,8 @@ class AIStyleDialog(QDialog):
             if QMessageBox.question(self, "Replace preset?", f"Save over “{name}”?") != yes:
                 return
         try:
-            path = presets.save_preset(name, self.generated["job"], kind="format")
+            path = presets.save_preset(name, self.generated["job"], kind="format",
+                                       module=self.generated.get("module", ""))
         except (OSError, ValueError, KeyError) as error:
             self.status.setText(str(error))
             QMessageBox.warning(self, "Could not save style preset", str(error))

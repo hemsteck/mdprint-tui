@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import ai_providers, ai_styles, fontinstall, presets
+from .. import ai_providers, ai_styles, fontinstall, preset_scope, presets
 from .quick_style import color_hex
 
 
@@ -230,9 +230,16 @@ class AIProposalsPanel(QWidget):
         self.save_prompt_button = QPushButton("Save prompt…")
         self.save_prompt_button.setAccessibleName("Save prompt preset")
         self.save_prompt_button.clicked.connect(self.save_prompt)
+        self.module_choice = QComboBox()
+        self.module_choice.setAccessibleName("AI module scope")
+        self.module_choice.addItem("Full style (all scopes)", "")
+        for key, (label, _tabs) in preset_scope.STYLE_MODULES.items():
+            self.module_choice.addItem(f"{label} module", key)
         top = QHBoxLayout()
         top.addWidget(QLabel("Prompt preset"))
         top.addWidget(self.prompt_choice, 1)
+        top.addWidget(QLabel("Scope"))
+        top.addWidget(self.module_choice)
         top.addWidget(self.save_prompt_button)
         top.addWidget(QLabel("Provider"))
         top.addWidget(self.provider, 1)
@@ -351,7 +358,13 @@ class AIProposalsPanel(QWidget):
         }
         self.generate_button.setEnabled(False)
         self.status.setText("Generating three style proposals…")
-        self._thread = _GenerateThread(self.generator, text, kwargs, self)
+        module = self.module_choice.currentData() or ""
+        if module:
+            generator = lambda description, count=3, _module=module, **kw: (  # noqa: E731
+                ai_styles.generate_module_candidates(_module, description, count=count, **kw))
+        else:
+            generator = self.generator
+        self._thread = _GenerateThread(generator, text, kwargs, self)
         self._thread.done.connect(self.show_candidates)
         self._thread.failed.connect(self._generation_failed)
         self._thread.finished.connect(lambda: self.generate_button.setEnabled(True))
@@ -465,7 +478,8 @@ class AIProposalsPanel(QWidget):
             name = f"{base_name} {suffix}"
             suffix += 1
         try:
-            path = presets.save_preset(name, job, "format")
+            path = presets.save_preset(name, job, "format",
+                                       module=candidate.get("module", ""))
         except (OSError, ValueError, KeyError) as error:
             self.status.setText(f"Could not save preset · {error}")
             return

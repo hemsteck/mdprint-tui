@@ -4,6 +4,15 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **AI scoped module presets**: `ai_styles.generate_module_preset()` /
+  `generate_module_candidates()` create scoped tables, code, blocks, typography (`type`) or
+  reading-layout (`page`) modules with only in-scope settings; out-of-scope AI keys are ignored
+  with notes. Module proposals keep sparse `_preset_fields`, save through
+  `presets.save_preset(..., module=...)`, compose into the module stack, and retain scope through
+  refinement/history/restore. CLI `ai-style --module tables|code|blocks|type|page` generates and
+  saves module presets; Qt AI dialogs/panel gain an **AI module scope** selector and save with the
+  chosen module. Tests in `tests/test_ai_module_presets.py` cover scope filtering, prompt/apply,
+  sparse module save/compose, history/refine scope, candidates and CLI/Qt module saving.
 - **AI functionality improvements (styling/presets)**: added four built-in prompt presets
   (Care/social report handout, Data appendix, Newsletter/zine, Minimal memo); user-saved
   custom prompt presets in `ai-prompt-presets.json` (`MDPRINT_AI_PROMPTS` override) with CLI
