@@ -53,7 +53,15 @@ from .work import (
     draft,
     full_proof,
 )
-from .workspace_layouts import manage_workspace_layouts, save_workspace_layout
+from .workspace_layouts import (
+    _autosave_workspace,
+    _quick_workspace,
+    manage_workspace_layouts,
+    restore_autosave,
+    restore_autosave_files,
+    save_autosave,
+    save_workspace_layout,
+)
 
 BUILD_STAGES = {
     "start": (0, "Preparing document"),
@@ -82,6 +90,8 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
     find_in_pdf = find_in_pdf
     save_workspace_layout = save_workspace_layout
     manage_workspace_layouts = manage_workspace_layouts
+    _quick_workspace = _quick_workspace
+    _autosave_workspace = _autosave_workspace
     show_diagnostics_report = show_diagnostics_report
     def __init__(self, job):
         super().__init__()
@@ -89,7 +99,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         self.setAcceptDrops(True)
         self.resize(1350, 850)
         self.setMinimumSize(760, 560)
-        self.preferences = QSettings("mdprint", "Qt desktop")
+        if QSettings.defaultFormat() != QSettings.Format.NativeFormat:
+            self.preferences = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope,
+                                         "mdprint", "Qt desktop")
+        else:
+            self.preferences = QSettings("mdprint", "Qt desktop")
         self._responsive_hid_documents = False
         self.proofs = TemporaryDirectory(prefix="mdprint-proof-", ignore_cleanup_errors=True)
         self.proof_cache = ProofCache()
@@ -173,6 +187,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         self.watch = QTimer(self, interval=700)
         self.watch.timeout.connect(self._poll)
         self.log = QPlainTextEdit(readOnly=True)
+        self.log.setAccessibleName("Build activity log")
         self.log.document().setMaximumBlockCount(300)
         self.log.setMaximumHeight(120)
         self.log.hide()
@@ -182,12 +197,29 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         self._menu()
         self._init_style_dock()
         self._sync_inputs()
-        geometry = self.preferences.value("geometry")
-        if geometry:
-            self.restoreGeometry(geometry)
-        layout = self.preferences.value("panels")
-        if layout:
-            self.panels.restoreState(layout)
+        restored = restore_autosave(self)
+        if restored is not None:
+            if not self.job.inputs and restored["files"]:
+                restore_autosave_files(self, restored)
+            self._report("Recovered workspace after an unexpected last session."
+                         if restored["crashed"] else "Restored last workspace.")
+        else:
+            geometry = self.preferences.value("geometry")
+            if geometry:
+                self.restoreGeometry(geometry)
+            layout = self.preferences.value("panels")
+            if layout:
+                self.panels.restoreState(layout)
+        from .responsive_layout import apply_compact
+        apply_compact(self, bool(self.preferences.value("compact_layout", False, type=bool)))
+        self.preferences.setValue("workspace_autosave/clean", False)
+        self.preferences.sync()
+        self.autosave_timer = QTimer(self, interval=15000)
+        self.autosave_timer.timeout.connect(self._autosave_workspace)
+        self.autosave_timer.start()
+        tabs = getattr(self.preview, "tabs", None)
+        if tabs is not None and hasattr(tabs, "currentChanged"):
+            tabs.currentChanged.connect(lambda _index: self._autosave_workspace())
         self.watch.start()
         self.refresh()
 
@@ -196,7 +228,8 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         return self.settings.job
 
     def _start_draft(self):
-        if self.active or self.settings.errors or not self.source() or self._current() or self.plan_geometry is None:
+        if (getattr(self, "_closing", False) or self.active or self.settings.errors
+                or not self.source() or self._current() or self.plan_geometry is None):
             return
         request = Request.capture(self.job, self.source())
         cancel = self.draft_cancel = Event()
@@ -234,6 +267,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
     def _start_build(self, print_after=False, all_files=False):
         if self.settings.errors or self.plan_geometry is None or EXCLUSIVE_WORK & self.active:
             return
+        self._closing = True
         self.timer.stop()
         self.draft_cancel.set()
         request = Request.capture(self.job, self.source(), all_files=all_files)
@@ -451,11 +485,15 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
             self._report("Wait for the current operation to finish before closing.")
             event.ignore()
             return
+        self._closing = True
         self.timer.stop()
         self.draft_cancel.set()
         self.style_sample_cancel.set()
         self._cancel_proof_review()
         self.watch.stop()
+        if hasattr(self, "autosave_timer"):
+            self.autosave_timer.stop()
+        save_autosave(self, clean=True)
         self.preferences.setValue("geometry", self.saveGeometry())
         self.preferences.setValue("panels", self.panels.saveState())
         self.worker.shutdown()

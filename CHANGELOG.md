@@ -4,6 +4,20 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Workspace 4C + compact/dock/autosave (Telegram `4c only, nothing else`)**:
+  - Named workspace quick restore: View → **Restore saved layout…**, `Ctrl+Shift+1…9`,
+    and 1–9 digit keys inside **Manage workspace layouts…** (`quick_restore`).
+  - **Compact layout** (`Ctrl+Shift+C`, View menu): narrow sidebars (Documents 155 px,
+    Settings 245 px) and short sidebar button labels/icons for small screens.
+  - **Drag-to-rearrange panels**: Documents, Proof, Settings and Console are native
+    `QDockWidget`s; move, dock, float, tabify or close them freely, with View-menu
+    visibility toggles for each panel.
+  - **Auto-save workspace**: arrangement, dock/tab layout, preview tab and open documents
+    are saved periodically and on close; a clean-close marker distinguishes normal
+    restore from crash recovery of the last workspace.
+  - Tests in `tests/test_workspace_features.py` cover compact mode, dock movement and
+    tabification, visibility toggles, autosave round-trip/open-document/tab recovery and
+    the clean-shutdown flag.
 - **Measured wide-table tail retry (1A/Q1A/Q2A continuation)**: `source_map.peek_table_hits()` reads
   tracked cell boxes without rewriting the proof, and `flow.measure_table_tails()` groups hits by
   table and page to measure the actual last rendered fragment. In compact wide-table mode with a

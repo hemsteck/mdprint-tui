@@ -117,6 +117,14 @@ for layout, missing desktop controls, and print verification.
    The sheet map draws trim, gutters, folds and cuts before a build. After a build it
    adds page placement, front and back faces, signatures, and assembly instructions.
    Press **F11** to hide the Documents and Settings panels for more preview space.
+   Documents, Proof, Settings and Console are dockable panels: drag their titles to
+   rearrange, dock, float or tab them, and toggle them from **View**. **View →
+   Compact layout** (`Ctrl+Shift+C`) narrows the sidebars and shortens their labels
+   for small screens. Named layouts are saved with **View → Save workspace layout…**
+   and restored from **View → Restore saved layout…** (`Ctrl+Shift+1…9`) or by
+   pressing 1–9 in **Manage workspace layouts…**. The current arrangement, active
+   proof tab and open documents are auto-saved and restored after restart, including
+   after an unexpected exit.
 5. **Print** confirms printer, copies, physical stock, actual size, duplex edge, and the
    number of sheets required. For a stale proof, rebuild before confirming. When direct print is unavailable,
    open the saved PDF and apply those settings manually.

@@ -101,15 +101,44 @@ class WorkspaceLayoutsQtTest(unittest.TestCase):
             self.assertTrue(ui.delete("Proof", prefs))
             self.assertEqual(ui.list_names(prefs), [])
 
-    def test_dialog_saves_restores_and_deletes_named_layouts(self):
-        from PySide6.QtCore import QSettings
+    def test_quick_restore_by_digit_key_and_helper(self):
+        from PySide6.QtCore import QEvent, QSettings, Qt
+        from PySide6.QtGui import QKeyEvent
 
-        from mdprint.qt_gui.workspace_layouts import WorkspaceLayoutsDialog
+        from mdprint.qt_gui import workspace_layouts as ui
         with tempfile.TemporaryDirectory() as tmp:
             prefs = QSettings(str(Path(tmp) / "prefs.ini"), QSettings.Format.IniFormat)
             window = self._window()
             self.addCleanup(window.deleteLater)
-            dialog = WorkspaceLayoutsDialog(window, prefs)
+            window.preview.setCurrentIndex(0)   # Alpha -> "Sheet PDF" (index 0)
+            ui.save_current(window, "Alpha", prefs)
+            window.preview.setCurrentIndex(1)   # Bravo -> "Reading PDF" (index 1)
+            ui.save_current(window, "Bravo", prefs)
+            # quick_restore is 1-based by visible order.
+            window.preview.setCurrentIndex(0)
+            self.assertEqual(ui.quick_restore(window, 2, prefs), "Bravo")
+            self.assertEqual(window.preview.currentIndex(), 1)  # Bravo preview_tab
+            self.assertIsNone(ui.quick_restore(window, 9, prefs))  # out of range
+            # Digit key in the dialog restores the corresponding row.
+            dialog = ui.WorkspaceLayoutsDialog(window, prefs)
+            self.addCleanup(dialog.deleteLater)
+            window.preview.setCurrentIndex(2)
+            key = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_1,
+                            Qt.KeyboardModifier.NoModifier, "1")
+            dialog.list_widget.setCurrentItem(dialog.list_widget.item(0))
+            dialog.keyPressEvent(key)
+            self.assertIn("Restored workspace layout: Alpha", dialog.status.text())
+            self.assertEqual(window.preview.currentIndex(), 0)
+
+    def test_dialog_saves_restores_and_deletes_named_layouts(self):
+        from PySide6.QtCore import QSettings
+
+        from mdprint.qt_gui import workspace_layouts as ui
+        with tempfile.TemporaryDirectory() as tmp:
+            prefs = QSettings(str(Path(tmp) / "prefs.ini"), QSettings.Format.IniFormat)
+            window = self._window()
+            self.addCleanup(window.deleteLater)
+            dialog = ui.WorkspaceLayoutsDialog(window, prefs)
             self.addCleanup(dialog.deleteLater)
             with patch("mdprint.qt_gui.workspace_layouts.QInputDialog.getText",
                        return_value=("Handout", True)):

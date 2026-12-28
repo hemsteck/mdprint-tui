@@ -27,7 +27,7 @@ workbench has `JobDocument`/controller/TaskService rails and `window.py` is 455 
 | Print | The current confirmation shows stock, copies, sheet use, duplex edge, and scaling. Named recipes resolve separate style and imposition presets and printer profiles. Saved printer offsets and a duplex test PDF provide the starting point for registration. |
 | Budget comparison | Vivliostyle renders candidate reading and imposed PDFs, lists changed pages, and asks for approval before applying a tighter trial. |
 
-The integrated Linux workbench retains the grouped style sidebar, live 1:1 proof, modular presets and recipes, and the CSS workspace. Packaging and physical printing on Windows remain release checks.
+The integrated Linux workbench retains the grouped style sidebar, live 1:1 proof, modular presets and recipes, and the CSS workspace. Qt workspace layouts support named quick restore (`Ctrl+Shift+1…9`), compact layout (`Ctrl+Shift+C`), draggable/tabbable Documents, Proof, Settings and Console docks, and crash-safe autosave of arrangement, active proof tab and open documents. Packaging and physical printing on Windows remain release checks.
 
 ## Next release · Layout, Markdown, and CSS
 

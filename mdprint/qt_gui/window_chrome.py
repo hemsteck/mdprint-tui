@@ -5,79 +5,124 @@ from PySide6.QtCore import QSettings, Qt  # noqa: F401
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
+    QDockWidget,
     QHBoxLayout,
-    QLabel,
+    QMainWindow,
     QMessageBox,
     QPushButton,
-    QSplitter,
+    QSizePolicy,
+    QToolBar,
     QVBoxLayout,
     QWidget,
 )
 
 from ..desktop_state import revision
+from . import workspace_layouts as workspaces
 from .preview import PdfPane
 from .shortcuts import ShortcutDialog, action_entries
 
 
 def _layout(self):
-    def button(label, call):
+    self._compact_buttons = []
+
+    def button(label, call, short=None):
         widget = QPushButton(label)
         widget.clicked.connect(call)
+        if short:
+            self._compact_buttons.append((widget, label, short))
+            widget.setToolTip(label)
         return widget
 
-    root = QWidget()
-    outer = QVBoxLayout(root)
-    outer.setContentsMargins(14, 12, 14, 10)
-    toolbar = QHBoxLayout()
-    for widget in (self.heading, button("Add Markdown…", self.add_files),
-                   button("GitHub…", self.import_github),
-                   button("Open job…", self.open_job), button("Save job…", self.save_job)):
+    # Use native dock widgets so Documents, Proof, Settings and Console can be dragged,
+    # docked and tabbed freely; the empty central widget leaves the dock area to them.
+    placeholder = QWidget(self)
+    placeholder.setMaximumSize(0, 0)
+    self.setCentralWidget(placeholder)
+    self.setDockOptions(QMainWindow.DockOption.AnimatedDocks
+                        | QMainWindow.DockOption.AllowTabbedDocks
+                        | QMainWindow.DockOption.AllowNestedDocks)
+    self.setDockNestingEnabled(True)
+    toolbar = QToolBar("Main")
+    toolbar.setObjectName("main_toolbar")
+    toolbar.setMovable(False)
+    toolbar.setFloatable(False)
+    self.addToolBar(Qt.ToolBarArea.TopToolBarArea, toolbar)
+    for widget in (self.heading,
+                   button("Add Markdown…", self.add_files, "Add +"),
+                   button("GitHub…", self.import_github, "GitHub"),
+                   button("Open job…", self.open_job, "Open"),
+                   button("Save job…", self.save_job, "Save")):
         toolbar.addWidget(widget)
-    toolbar.addStretch()
+    spacer = QWidget()
+    spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    toolbar.addWidget(spacer)
     for widget in (self.auto, self.build_button, self.print_button):
         toolbar.addWidget(widget)
-    outer.addLayout(toolbar)
+    self.statusBar().addWidget(self.status, 1)
 
     left = self.documents_panel = QWidget()
+    left.setMinimumWidth(0)
+    left.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     documents = QVBoxLayout(left)
     documents.setContentsMargins(2, 0, 2, 0)
-    documents.addWidget(QLabel("Documents"))
     documents.addWidget(self.scope)
     documents.addWidget(self.items, 1)
     controls = QHBoxLayout()
-    for label, callback in (
-            ("Remove", self.remove_file), ("Up", lambda: self.move_file(-1)),
-            ("Down", lambda: self.move_file(1))):
-        controls.addWidget(button(label, callback))
+    for label, callback, short in (
+            ("Remove", self.remove_file, "−"), ("Up", lambda: self.move_file(-1), "↑"),
+            ("Down", lambda: self.move_file(1), "↓")):
+        controls.addWidget(button(label, callback, short))
     documents.addLayout(controls)
     documents.addWidget(self.summary)
-    self.compare_button = button("Compare builds…", self.compare_builds)
+    self.compare_button = button("Compare builds…", self.compare_builds, "Compare")
     documents.addWidget(self.compare_button)
-    documents.addWidget(button("Open output folder", self.open_output))
-    activity = QCheckBox("Build activity")
-    activity.toggled.connect(self.log.setVisible)
-    documents.addWidget(activity)
+    documents.addWidget(button("Open output folder", self.open_output, "Output"))
+    self.activity_check = QCheckBox("Build activity")
+    documents.addWidget(self.activity_check)
     documents.addSpacing(6)
     documents.addStretch(1)
 
     center = QWidget()
+    center.setMinimumSize(0, 0)
+    center.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+    self.preview.setMinimumWidth(0)
+    self.preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
     center_layout = QVBoxLayout(center)
     center_layout.setContentsMargins(8, 0, 8, 0)
     center_layout.addWidget(self.doc_label)
     center_layout.addWidget(self.proof_progress)
     center_layout.addWidget(self.build_progress)
     center_layout.addWidget(self.preview, 1)
-    panels = self.panels = QSplitter()
-    panels.setChildrenCollapsible(False)
-    panels.addWidget(left)
-    panels.addWidget(center)
-    panels.addWidget(self.settings)
-    panels.setStretchFactor(1, 1)
-    panels.setSizes([205, 780, 345])
-    outer.addWidget(panels, 1)
-    outer.addWidget(self.log)
-    outer.addWidget(self.status)
-    self.setCentralWidget(root)
+
+    def dock(title, name, widget):
+        box = QDockWidget(title, self)
+        box.setObjectName(name)
+        box.setWidget(widget)
+        box.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
+        return box
+
+    self.documents_dock = dock("Documents", "documents_dock", left)
+    self.proof_dock = dock("Proof", "proof_dock", center)
+    self.settings.setMinimumWidth(0)
+    self.settings.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+    self.settings_dock = dock("Settings", "settings_dock", self.settings)
+    self.console_dock = dock("Console", "console_dock", self.log)
+    self.workspace_docks = {
+        "documents": self.documents_dock, "proof": self.proof_dock,
+        "settings": self.settings_dock, "console": self.console_dock,
+    }
+    self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.documents_dock)
+    self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.proof_dock)
+    self.splitDockWidget(self.proof_dock, self.settings_dock, Qt.Orientation.Horizontal)
+    self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.console_dock)
+    self.console_dock.hide()
+    for _dock in (self.documents_dock, self.proof_dock, self.settings_dock):
+        _dock.show()
+    self.panels = self
+    self.resizeDocks([self.documents_dock, self.proof_dock, self.settings_dock],
+                     [205, 780, 345], Qt.Orientation.Horizontal)
+    self.activity_check.toggled.connect(self.console_dock.setVisible)
+    self.console_dock.visibilityChanged.connect(self.activity_check.setChecked)
 
 def _menu(self):
     file_menu = self.menuBar().addMenu("File")
@@ -141,11 +186,30 @@ def _menu(self):
     self.save_extras.toggled.connect(self.refresh)
     self.show_documents = view_menu.addAction("Documents")
     self.show_settings = view_menu.addAction("Settings")
-    for action, panel in ((self.show_documents, self.documents_panel),
-                          (self.show_settings, self.settings)):
+    self.show_proof = view_menu.addAction("Proof")
+    self.show_console = view_menu.addAction("Console")
+    for action, dock, content in (
+            (self.show_documents, self.documents_dock, self.documents_panel),
+            (self.show_proof, self.proof_dock, None),
+            (self.show_settings, self.settings_dock, self.settings),
+            (self.show_console, self.console_dock, self.log)):
         action.setCheckable(True)
-        action.setChecked(True)
-        action.toggled.connect(panel.setVisible)
+        action.setChecked(not dock.isHidden())
+        action.toggled.connect(lambda visible, d=dock, c=content: (
+            d.setVisible(bool(visible)),
+            c.setVisible(bool(visible)) if c is not None else None))
+
+        def sync_checked(visible, target=action, body=content):
+            try:
+                target.blockSignals(True)
+                target.setChecked(bool(visible))
+                target.blockSignals(False)
+                if body is not None:
+                    body.setVisible(bool(visible))
+            except RuntimeError:
+                pass
+
+        dock.visibilityChanged.connect(sync_checked)
     focus = view_menu.addAction("Toggle proof focus", self._toggle_proof_focus)
     focus.setShortcut(QKeySequence("F11"))
     view_menu.addAction("Sheet layout", lambda: self.preview.setCurrentWidget(self.map))
@@ -155,8 +219,18 @@ def _menu(self):
     view_menu.addAction("Inspect element…", lambda: self.show_text_flow("Inspect element"))
     view_menu.addAction("Live type (1:1)", lambda: self.preview.setCurrentWidget(self.live))
     view_menu.addSeparator()
+    self.compact_action = view_menu.addAction("Compact layout")
+    self.compact_action.setCheckable(True)
+    self.compact_action.setShortcut(QKeySequence("Ctrl+Shift+C"))
+    self.compact_action.setChecked(bool(
+        self.preferences.value("compact_layout", False, type=bool)))
+    self.compact_action.toggled.connect(lambda checked: (
+        _set_compact_layout(self, checked), self._autosave_workspace()))
     view_menu.addAction("Save workspace layout…", self.save_workspace_layout)
     view_menu.addAction("Manage workspace layouts…", self.manage_workspace_layouts)
+    quick_menu = view_menu.addMenu("Restore saved layout…")
+    quick_menu.setAccessibleName("Restore saved layout")
+    quick_menu.aboutToShow.connect(lambda: _populate_quick_workspaces(self, quick_menu))
     view_menu.addAction("Diagnostics report…", self.show_diagnostics_report)
     view_menu.addSeparator()
     shorts = view_menu.addAction("Keyboard shortcuts…", self.show_shortcuts)
@@ -235,3 +309,24 @@ def find_in_pdf(self):
     if isinstance(widget, PdfPane):
         widget.search_entry.setFocus()
         widget.search_entry.selectAll()
+
+
+def _populate_quick_workspaces(self, menu):
+    """Rebuild the View-menu quick-restore entries (Ctrl+Shift+1..N) on open."""
+    menu.clear()
+    names = workspaces.list_names()
+    for index, name in enumerate(names[:9], start=1):
+        action = menu.addAction(f"{index}. {name}")
+        action.setShortcut(QKeySequence(f"Ctrl+Shift+{index}"))
+        action.triggered.connect(lambda _=False, n=index: self._quick_workspace(n))
+    if not names:
+        menu.addAction("No saved layouts").setEnabled(False)
+
+
+def _set_compact_layout(self, enabled: bool) -> None:
+    """Window action: narrow sidebars and shorten sidebar button labels."""
+    from .responsive_layout import apply_compact
+    apply_compact(self, bool(enabled))
+    self.preferences.setValue("compact_layout", bool(enabled))
+    self.preferences.sync()
+    self._report("Compact layout on" if enabled else "Compact layout off")
