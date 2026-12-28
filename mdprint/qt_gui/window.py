@@ -267,7 +267,6 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
     def _start_build(self, print_after=False, all_files=False):
         if self.settings.errors or self.plan_geometry is None or EXCLUSIVE_WORK & self.active:
             return
-        self._closing = True
         self.timer.stop()
         self.draft_cancel.set()
         request = Request.capture(self.job, self.source(), all_files=all_files)
