@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -171,15 +172,19 @@ class AIStyleDialog(QDialog):
         self.prompt_choice = QComboBox()
         self.prompt_choice.addItem("Choose a prompt preset…", "")
         for preset in ai_styles.prompt_presets():
-            self.prompt_choice.addItem(preset["name"], preset["description"])
+            self.prompt_choice.addItem(preset["name"], preset)
         self.prompt_choice.setAccessibleName("Prompt presets")
         self.prompt_choice.currentIndexChanged.connect(self._preset_chosen)
         self.history_button = QPushButton("History…")
         self.history_button.setToolTip("Reuse a previous AI style generation")
         self.history_button.clicked.connect(self.open_history)
+        self.save_prompt_button = QPushButton("Save prompt…")
+        self.save_prompt_button.setToolTip("Save the current brief as a reusable prompt preset")
+        self.save_prompt_button.clicked.connect(self.save_prompt)
         preset_row = QHBoxLayout()
         preset_row.addWidget(QLabel("Prompt preset"))
         preset_row.addWidget(self.prompt_choice, 1)
+        preset_row.addWidget(self.save_prompt_button)
         preset_row.addWidget(self.history_button)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Look description"))
@@ -265,11 +270,41 @@ class AIStyleDialog(QDialog):
         self._load_providers(select=name)
         self.status.setText(f"Saved provider “{name}” locally ({path.name}).")
 
+    def _restore_prompt_choices(self):
+        self.prompt_choice.blockSignals(True)
+        self.prompt_choice.clear()
+        self.prompt_choice.addItem("Choose a prompt preset…", "")
+        for preset in ai_styles.prompt_presets():
+            self.prompt_choice.addItem(preset["name"], preset)
+        self.prompt_choice.blockSignals(False)
+
     def _preset_chosen(self):
-        brief = self.prompt_choice.currentData()
+        data = self.prompt_choice.currentData()
+        brief = data.get("description", "") if isinstance(data, dict) else data
         if brief:
             self.description.setPlainText(brief)
             self.status.setText("Prompt preset loaded. Edit it or press Generate style.")
+
+    def save_prompt(self) -> str:
+        brief = self.description.toPlainText().strip()
+        if len(brief) < 8:
+            self.status.setText("Describe the look first, then save it as a prompt preset.")
+            return ""
+        name, ok = QInputDialog.getText(self, "Save prompt preset", "Preset name:")
+        name = str(name or "").strip()
+        if not ok or not name:
+            return ""
+        try:
+            saved = ai_styles.save_custom_preset(name, brief)
+        except (OSError, ValueError) as error:
+            self.status.setText(f"Could not save prompt preset: {error}")
+            return ""
+        self._restore_prompt_choices()
+        index = self.prompt_choice.findText(saved["name"])
+        if index >= 0:
+            self.prompt_choice.setCurrentIndex(index)
+        self.status.setText(f"Saved prompt preset: {saved['name']}")
+        return saved["id"]
 
     def _remember(self, result):
         try:

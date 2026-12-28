@@ -210,6 +210,15 @@ def cmd_ai_style(args) -> int:
                 print(f"  {item['id']}: {item['name']}")
                 print(f"     {item['description']}")
         return 0
+    if getattr(args, "delete_prompt", ""):
+        if ai_styles.delete_custom_preset(args.delete_prompt):
+            if args.json:
+                print(json.dumps({"deleted_prompt": args.delete_prompt}, indent=2))
+            else:
+                print(f"Deleted prompt preset: {args.delete_prompt}")
+            return 0
+        print(f"Unknown custom prompt preset: {args.delete_prompt}", file=sys.stderr)
+        return 2
     if getattr(args, "history", False):
         entries = ai_styles.load_history()
         if args.json:
@@ -270,7 +279,14 @@ def cmd_ai_style(args) -> int:
                 print(f"  {number}. {name}")
         return 0
     base_job = None
-    if args.base_preset:
+    if getattr(args, "base_job", ""):
+        from .spec import Job
+        try:
+            base_job = Job.load(args.base_job)
+        except (OSError, ValueError, KeyError) as error:
+            print(f"Could not load base job: {error}", file=sys.stderr)
+            return 2
+    elif args.base_preset:
         try:
             base_job = presets.get_preset(args.base_preset)
         except KeyError:
@@ -282,6 +298,17 @@ def cmd_ai_style(args) -> int:
             print(f"Unknown prompt preset: {args.prompt_preset}", file=sys.stderr)
             return 2
         description = preset["description"]
+    if getattr(args, "save_prompt", ""):
+        try:
+            saved = ai_styles.save_custom_preset(args.save_prompt, description)
+        except (OSError, ValueError) as error:
+            print(f"Could not save prompt preset: {error}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps({"saved_prompt": saved}, indent=2, ensure_ascii=False))
+        else:
+            print(f"Saved prompt preset: {saved['name']} ({saved['id']})")
+        return 0
     candidates_count = max(ai_styles.CANDIDATE_COUNT,
                            min(int(getattr(args, "candidates", 3) or 3),
                                ai_styles.MAX_CANDIDATES))

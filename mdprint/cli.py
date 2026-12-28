@@ -589,13 +589,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_ai.add_argument("--list-prompts", action="store_true",
                       help="list built-in prompt presets and exit")
     p_ai.add_argument("--prompt-preset", default="", metavar="NAME",
-                      help="start from a built-in prompt preset (id or name)")
+                      help="start from a built-in or saved prompt preset (id or name)")
+    p_ai.add_argument("--save-prompt", default="", metavar="NAME",
+                      help="save the current brief as a custom prompt preset and exit")
+    p_ai.add_argument("--delete-prompt", default="", metavar="ID",
+                      help="delete a saved custom prompt preset and exit")
     p_ai.add_argument("--history", action="store_true",
                       help="list saved AI style generations and exit")
     p_ai.add_argument("--restore", type=int, default=0, metavar="N",
                       help="restore generation N from history instead of calling AI")
     p_ai.add_argument("--base-preset", default="", metavar="NAME",
                       help="start from this existing preset instead of the defaults")
+    p_ai.add_argument("--base-job", default="", metavar="PATH",
+                      help="start from this saved job JSON (takes precedence over --base-preset)")
     p_ai.add_argument("--provider", default="", metavar="NAME",
                       help="use a saved provider profile")
     p_ai.add_argument("--save-provider", default="", metavar="NAME",

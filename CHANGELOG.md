@@ -4,6 +4,14 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **AI functionality improvements (styling/presets)**: added four built-in prompt presets
+  (Care/social report handout, Data appendix, Newsletter/zine, Minimal memo); user-saved
+  custom prompt presets in `ai-prompt-presets.json` (`MDPRINT_AI_PROMPTS` override) with CLI
+  `ai-style --save-prompt NAME` / `--delete-prompt ID` and Qt "Save prompt…" buttons in both AI
+  dialogs; `ai-style --base-job PATH` starts from a saved job; the generation prompt now lists
+  current non-default style settings so refinements preserve the user's existing look.
+  Tests in `tests/test_ai_improvements.py` cover custom presets, expanded built-ins, prompt
+  context, CLI save/list/delete/base-job and Qt prompt saving.
 - **GitHub batch import → build (one click)**: the import dialog gains a **"Fetch and
   build…"** button and a **Build style** picker — select several repositories, pick one
   style, and fetch + build all their Markdown as ONE combined PDF in a single step. The
