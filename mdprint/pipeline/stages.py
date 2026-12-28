@@ -1,6 +1,7 @@
 """End-to-end build stages: file and job builds."""
 from __future__ import annotations
 
+from .. import flow
 from .cache import register_settled
 from .common import (
     CancelledError,
@@ -112,6 +113,75 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         column_bands = job.renderer == "vivliostyle"
         engine = render_pdf(html_text)
         register_settled(job, md, style, html_text, raw_pdf)
+        # Bounded proof retry for wide tables that continue across pages: measure the
+        # rendered tail rows and try one companion plan bounded to that fragment.
+        flow_retry = None
+        kept_retry_tails = False
+        if (job.renderer == "vivliostyle" and job.content.wide_table_flow == "compact"
+                and document.table_cells):
+            original_html, original_stats = html_text, stats
+            original_cells = list(document.table_cells)
+            try:
+                initial_hits = source_map.peek_table_hits(
+                    raw_pdf, document.table_prefix, original_cells, cover=job.sheet.cover_page)
+                tails = flow.measure_table_tails(initial_hits)
+                multi = {idx: info for idx, info in tails.items()
+                         if len(info["pages"]) > 1 and info["height"] > 0}
+                if multi:
+                    initial_pages = pdfops.count_pages(raw_pdf)
+                    initial_findings = table_preflight.inspect_tables(
+                        html_text, raw_pdf, document.table_prefix, original_cells,
+                        initial_hits, cover=job.sheet.cover_page)
+                    setattr(job, "_flow_measured_tails",
+                            {idx: info["height"] for idx, info in multi.items()})
+                    retry_html, retry_stats = typeset()
+                    retry_pdf = tmpdir / "flow-retry.pdf"
+                    retry_key = render_key(retry_html, md, job.renderer)
+                    retry_options = {"cancelled": cancelled} if cancelled else {}
+                    retry_engine = render_raw(
+                        retry_html, retry_key, job.renderer,
+                        tmpdir / "flow-retry.html", retry_pdf, **retry_options)
+                    retry_hits = source_map.peek_table_hits(
+                        retry_pdf, document.table_prefix, document.table_cells,
+                        cover=job.sheet.cover_page)
+                    retry_findings = table_preflight.inspect_tables(
+                        retry_html, retry_pdf, document.table_prefix, document.table_cells,
+                        retry_hits, cover=job.sheet.cover_page)
+                    retry_pages = pdfops.count_pages(retry_pdf)
+                    verified = (len(retry_findings) <= len(initial_findings)
+                                and len(retry_hits) >= len(initial_hits))
+                    denser = (retry_pages < initial_pages
+                              or (retry_pages == initial_pages
+                                  and len(retry_findings) < len(initial_findings)))
+                    keep_retry = bool(verified and denser)
+                    flow_retry = {
+                        "attempted": True, "kept": "retry" if keep_retry else "initial",
+                        "initial_pages": initial_pages, "retry_pages": retry_pages,
+                        "initial_findings": len(initial_findings),
+                        "retry_findings": len(retry_findings),
+                        "measured_tails": {str(idx): info for idx, info in multi.items()},
+                    }
+                    if keep_retry:
+                        raw_pdf.write_bytes(retry_pdf.read_bytes())
+                        html_text, stats, engine = retry_html, retry_stats, retry_engine
+                        proof_key = retry_key
+                        kept_retry_tails = True
+                    else:
+                        document.table_cells = original_cells
+                        html_text, stats = original_html, original_stats
+                else:
+                    flow_retry = {"attempted": False, "reason": "no multi-page wide table",
+                                  "measured_tails": tails}
+            except (OSError, RuntimeError, ValueError) as error:
+                warnings.append(f"Wide-table measured retry skipped: {error}")
+                document.table_cells = original_cells
+                html_text, stats = original_html, original_stats
+                flow_retry = {"attempted": False, "error": str(error)}
+            finally:
+                if not kept_retry_tails and hasattr(job, "_flow_measured_tails"):
+                    delattr(job, "_flow_measured_tails")
+        if flow_retry is not None:
+            stats["flow_retry"] = flow_retry
         toc_entries = []
         if have_toc and job.content.toc_page_numbers:
             toc_entries = _find_toc_headings(typeset, render_pdf, raw_pdf, stats, column_bands=column_bands)
@@ -299,6 +369,10 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
         files["job"] = str(job_path)
         say("files", ", ".join(Path(v).name for v in files.values()))
 
+    if flow_retry is not None:
+        stats["flow_retry"] = flow_retry
+    if kept_retry_tails and hasattr(job, "_flow_measured_tails"):
+        delattr(job, "_flow_measured_tails")
     result = BuildResult(
         source=str(md), mode=job.mode, style=style.id, style_name=style.name,
         print_pdf=str(print_pdf), reader_pdf=str(reader_pdf or ""),

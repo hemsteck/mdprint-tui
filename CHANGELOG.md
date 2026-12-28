@@ -4,6 +4,14 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Measured wide-table tail retry (1A/Q1A/Q2A continuation)**: `source_map.peek_table_hits()` reads
+  tracked cell boxes without rewriting the proof, and `flow.measure_table_tails()` groups hits by
+  table and page to measure the actual last rendered fragment. In compact wide-table mode with a
+  multi-page table, `build_file` re-plans companion prose once using the mapped tail height,
+  verifies rows/content and keeps the retry only when it is denser (fewer pages, or equal pages
+  with fewer findings); otherwise the initial proof is retained. Outcome is stored in
+  `stats["flow_retry"]`. New `tests/test_flow_retry.py` covers tail measurement, measured companion
+  override without prose loss, and a Vivliostyle runtime proof run.
 - **AI scoped module presets**: `ai_styles.generate_module_preset()` /
   `generate_module_candidates()` create scoped tables, code, blocks, typography (`type`) or
   reading-layout (`page`) modules with only in-scope settings; out-of-scope AI keys are ignored

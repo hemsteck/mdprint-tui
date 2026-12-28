@@ -149,7 +149,9 @@ Compact captioned tables can move to the foot of the same or following reading p
 Following paragraphs can use the remaining columns beside an inline table, with a
 following heading kept with its opening block.
 In **Style**, set **Wide-table flow** to **prose-below** to keep following text beneath
-each wide table, or use **compact** to fill the space beside it.
+each wide table, or use **compact** to fill the space beside it. For a wide table continuing across
+pages, the compact planner measures the rendered last fragment and performs one bounded proof retry
+when that can improve density without losing verified rows or prose.
 **View › Inspect text flow** shows the reading proof with column guides, text block outlines,
 numbered PDF text order, or gaps in text and image coverage. The overlays are for review.
 In **View › Inspect element**, a mapped Vivliostyle table cell shows its source file,

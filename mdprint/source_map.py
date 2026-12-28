@@ -27,6 +27,7 @@ class TableCell:
     path: str
     line: int
     column: int
+    table: int = 0
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,10 @@ def register_table_sources(parser, origins, prefix, cells):
     def mark(state):
         source = None
         column = 0
+        table_index = 0
         for token in state.tokens:
+            if token.type == "table_open":
+                table_index += 1
             if token.type == "tr_open":
                 index = token.map[0] if token.map else len(origins)
                 source = origins[index] if index < len(origins) else None
@@ -52,7 +56,7 @@ def register_table_sources(parser, origins, prefix, cells):
             elif token.type in {"td_open", "th_open"}:
                 column += 1
                 if source:
-                    cells.append(TableCell(*source, column))
+                    cells.append(TableCell(*source, column, table_index))
                     token.meta["table_source"] = len(cells)
 
     def render_cell(renderer, tokens, index, options, env):
@@ -73,24 +77,35 @@ def clean_html(html, prefix):
                   "", html).replace(TABLE_SOURCE_CSS, "")
 
 
-def take_table_hits(pdf_path, prefix, cells, *, cover=False):
-    """Read renderer annotation boxes and remove tracking links from the output."""
+def _read_table_hits(document, prefix, cells, *, cover=False, remove=True):
     hits = []
-    with open_pdf(pdf_path) as document:
-        changed = False
-        for page in document:
-            for link in page.get_links():
-                uri = link.get("uri") or ""
-                if not uri.startswith(prefix):
-                    continue
-                value = uri.removeprefix(prefix)
-                if value.isascii() and value.isdecimal() and len(value) <= len(str(len(cells))):
-                    key = int(value)
-                    box = link["from"] & page.rect
-                    if 1 <= key <= len(cells) and not box.is_empty:
-                        hits.append(TableHit(page.number + int(cover), tuple(box), cells[key - 1], key))
+    changed = False
+    for page in document:
+        for link in page.get_links():
+            uri = link.get("uri") or ""
+            if not uri.startswith(prefix):
+                continue
+            value = uri.removeprefix(prefix)
+            if value.isascii() and value.isdecimal() and len(value) <= len(str(len(cells))):
+                key = int(value)
+                box = link["from"] & page.rect
+                if 1 <= key <= len(cells) and not box.is_empty:
+                    hits.append(TableHit(page.number + int(cover), tuple(box), cells[key - 1], key))
+            if remove:
                 page.delete_link(link)
                 changed = True
-        if changed:
-            document.saveIncr()
+    if changed:
+        document.saveIncr()
     return tuple(hits)
+
+
+def take_table_hits(pdf_path, prefix, cells, *, cover=False):
+    """Read renderer annotation boxes and remove tracking links from the output."""
+    with open_pdf(pdf_path) as document:
+        return _read_table_hits(document, prefix, cells, cover=cover, remove=True)
+
+
+def peek_table_hits(pdf_path, prefix, cells, *, cover=False):
+    """Read renderer annotation boxes without removing/rewriting the PDF."""
+    with open_pdf(pdf_path) as document:
+        return _read_table_hits(document, prefix, cells, cover=cover, remove=False)

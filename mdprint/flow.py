@@ -230,6 +230,31 @@ def block_catalog(html):
     return blocks.items
 
 
+def measure_table_tails(hits) -> dict[int, dict]:
+    """Measure the last rendered fragment of each tracked table from cell boxes.
+
+    Returns ``{table_index_1based: {page, pages, rows, top, bottom, height}}`` in points.
+    """
+    by_table: dict[int, list] = {}
+    for hit in hits:
+        table = int(getattr(hit.cell, "table", 0) or 0)
+        by_table.setdefault(table, []).append(hit)
+    result: dict[int, dict] = {}
+    for table, items in by_table.items():
+        pages = sorted({int(item.page) for item in items})
+        last_page = pages[-1]
+        tail = [item for item in items if int(item.page) == last_page]
+        if not tail:
+            continue
+        row_lines = sorted({item.cell.line for item in tail})
+        top = min(item.box[1] for item in tail)
+        bottom = max(item.box[3] for item in tail)
+        result[table] = {"page": last_page, "pages": pages, "rows": len(row_lines),
+                         "top": float(top), "bottom": float(bottom),
+                         "height": max(0.0, float(bottom - top))}
+    return result
+
+
 def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, stats=None):
     settings = Settings.from_job(job, geom)
     variables = variables or {}
@@ -387,6 +412,8 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
         main.attrs["class"] = f'{main.attrs.get("class", "")} mdp-fluid'.strip()
         groups, flow = [], []
         index = 0
+        table_index = 0
+        measured_tails = getattr(job, "_flow_measured_tails", None) or {}
 
         def flush():
             if flow:
@@ -412,6 +439,7 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
             span, height, short_table = plans.get(id(item), (1, 0, False))
             captioned = tag == "table" and any(elements(item, {"caption"}))
             if tag == "table":
+                table_index += 1
                 chosen.append(span)
             if span == 1:
                 flow.append(item)
@@ -456,7 +484,10 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                 # prose under the same reading-order rules as a wide table.
                 if heading:
                     height += measure_prose_height(heading[0], settings, font)
-                companion, consumed = adjacent_flow(children, index, slots, height, settings, font)
+                tail_height = measured_tails.get(table_index) or measured_tails.get(str(table_index))
+                effective_height = float(tail_height) if tail_height else height
+                companion, consumed = adjacent_flow(children, index, slots, effective_height,
+                                                     settings, font)
                 if consumed:
                     note_placement(item.attrs.get("data-mdp-block", "") if isinstance(item, Element) else "",
                                    "companion", slots)
