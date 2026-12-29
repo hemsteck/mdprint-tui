@@ -4,33 +4,56 @@
 
 Improve the mdprint desktop UI: move Imposition to the left, split and
 rearrange the remaining settings panels, split Style and Layout settings into
-new dedicated panels, and add creative, productive features selected from a
-Telegram survey with the user.
+new dedicated panels, and add creative, productive features selected from the
+Telegram survey.
 
-## Fixed directions (from user)
+## Survey answers (Telegram, recorded 2026-12-29)
 
-- Move **Imposition** settings to the **left** side of the workspace.
-- Split and rearrange the other settings panels.
-- Split **Style** and **Layout** settings into new dedicated panels.
-- Ask the user on Telegram for new feature ideas; keep the work creative and
-  productive without losing existing Qt surfaces or settings.
+- `1d` — Left bay: **separate second left dock** (Documents stays; new
+  Imposition dock beside it).
+- `2a` — Right side split into **4 panels**: **Layout / Style / Blocks /
+  Document**.
+- `3b` — Imposition extras: **one-click mode cards** (Booklet / N-up / Zine /
+  Pocketfold).
+- `4b` — Center/preview: **before/after compare**.
+- `5a` — Panel ergonomics: **drag tabs between docks**.
+- `6ac` — Style panel: **style gallery with thumbnails** + **style tags/vibe
+  search**.
+- `7b` — Layout panel: **layout preset cards with previews**.
+- `8d` — Workbench extras: **shortcut cheat-sheet**.
+- Extra: **add much more module presets** and **integrate Modules as a panel**.
 
-## Survey
+## Chosen panel map (to implement)
 
-Telegram questionnaire sent to chat `714859385` (see answer log below once
-answers arrive); the answers choose the creative features and refine the
-panel grouping. Answer log: **pending**.
+- **Left:** Documents dock + separate **Imposition** left dock: Sheet tab and
+  one-click mode cards (Booklet / N-up / Zine / Pocketfold).
+- **Right, four panels:** **Layout** (Output + Page: Layout/Scaling),
+  **Style** (Type + Style: Style/Colour), **Blocks** (Lists, Code, Tables,
+  Quotes & figures), **Document** (Document, CSS); plus first-class
+  **Modules** panel.
+- **Bottom:** Styling workbench (Quick style, CSS workbench, AI styles) and
+  Vivliostyle dock; Console hidden by default.
+- Existing search, pins, preset bars, undo history, workspace layouts and
+  focus routing stay intact.
 
 ## Subgoals
 
-1. Collect Telegram survey answers; record chosen panel grouping and features.
-2. Move Imposition (Sheet) into a left-side dock; preserve focus, layouts,
-   menu visibility and tests.
-3. Split and rearrange remaining settings into coherent Layout, Style and
-   supporting panels per survey.
-4. Deliver the selected creative features with accessibility and Qt tests.
-5. Verify (ruff, audit, offscreen Qt suites, startup probe/screenshot, docs)
-   and commit/push slices to `origin/main`.
+1. **Slice 0 — scope:** record Telegram answers, finalize panel map and feature
+   list in this file; update goal subgoals. (this record)
+2. **Slice 1 — left Imposition:** move Imposition (Sheet) to a separate
+   left-side dock; add one-click mode cards; preserve focus routing, View menu,
+   workspace layouts, shortcuts, accessibility and Qt tests.
+3. **Slice 2 — four-panel split:** split remaining settings into Layout, Style,
+   Blocks and Document panels; keep pins/search/undo/preset bars; allow dragging
+   tabs between docks; migrate saved workspace layouts.
+4. **Slice 3 — Modules panel + presets:** expand built-in module presets
+   substantially across all five scopes (target 65+) and integrate Modules as a
+   first-class panel with tests/docs.
+5. **Slice 4 — creative features:** Style gallery with thumbnails + style
+   tags/vibe search; Layout preset cards with previews; before/after proof
+   compare; shortcut cheat-sheet improvements.
+6. **Slice 5 — verify & ship:** ruff, audit, offscreen Qt suites, startup probe
+   exactly one window, screenshots, docs check; commit and push each slice.
 
 ## Verification and constraints
 
@@ -40,6 +63,5 @@ panel grouping. Answer log: **pending**.
   persisted; never delete `.venv`, `dist/`, `D:/mdprint-vivliostyle`, user
   jobs/presets/styles/fonts or git history; no portable rebuild unless asked.
 - Gate: `ruff check mdprint tests`, `mdprint audit`, offscreen Qt suites
-  including workspace/accessibility/startup, startup probe exactly one window
-  plus screenshot for visual changes, `mdprint docs --check`; commit and push
-  each coherent slice.
+  including workspace/accessibility/startup, startup probe plus screenshot for
+  visual changes, `mdprint docs --check`; commit and push each coherent slice.

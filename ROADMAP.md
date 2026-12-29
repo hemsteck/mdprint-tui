@@ -23,9 +23,11 @@ and what remains queued. Historical programmes and release notes live in
 
 ## Active goal — UI improvement
 
-- Move **Imposition** to the left, split/rearrange the settings panels, split
-  **Style** and **Layout** into dedicated panels, and add survey-selected
-  creative features. Details and answer log:
+- Move **Imposition** to a second left dock with one-click mode cards, split
+  **Layout / Style / Blocks / Document** into four right panels, add
+  style-gallery/tag search, layout preset cards, before/after compare,
+  drag-tab docking, shortcut cheat-sheet and a first-class **Modules** panel
+  with many more presets. Answers and slices:
   [docs/UI-IMPROVEMENT-GOAL.md](docs/UI-IMPROVEMENT-GOAL.md).
 
 ## Queued product follow-ups
