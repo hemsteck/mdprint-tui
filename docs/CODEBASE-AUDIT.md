@@ -53,6 +53,14 @@ Every baseline tracked path has a disposition. `keep` = stays (may get symbol-le
 - **CLI inventory:** 37 baseline commands preserved + `tidy` added ⇒ 38 commands now (remaining new commands arrive in Slices 3–5); 289 settings keys/schema unchanged.
 - **Metrics:** tracked files 472 → 465 after Slice 2; tracked generated images zero; `.cache` 4.7 GB → 168 MB (locked Chromium cache remains, safe to retry later); root workspace cleaner.
 
+## Slice 3 results (applied 2026-12-29)
+
+- **New `mdprint health`** (`mdprint/health.py`, 232 lines, Qt-free): one report reusing existing diagnostics/audit/cache/font/store probes — renderer (`chromium`, `weasyprint`, `vivliostyle`), body font, settings store writability, audit failures, cache budget (`DEFAULT_BUDGET_MB`), styles/folds, plus optional `--job FILE` load/validation via `Job.load` + `validation_issues`. Text and `--json` formats, `--strict`, stable exit policy (fail = 1; strict also warns/unknown). Real smoke: **6 ok / 0 warn / 0 fail**, exit 0.
+- **New `mdprint find`** (`mdprint/find.py`, 234 lines, Qt-free): case-insensitive AND search across 40 commands (`cli_parser` introspection), 289 settings (`fields.FIELDS`), styles (`load_styles`), presets (`all_presets`), and Markdown docs/examples (skipping generated `MDPRINT-COMPLETE.md`); ranked exact/prefix/substring with kind filter, limit and `--json`; text result includes doc path:line. Smoke: `find table --kind setting` and `find tidy --json` OK.
+- **Tests:** new `tests/test_health_find.py` **8 tests OK** (shape/probes/job ok+bad/CLI text+JSON; find all kinds/limit/ranking/empty error; subprocess Qt-free check); `test_cli` + `test_cli_precedence` + `test_audit` combined **68 tests OK**; `ruff check mdprint tests` and `mdprint audit` clean.
+- **CLI inventory:** 37 baseline commands preserved + `tidy`, `health`, `find` = **40 commands**; 289 settings keys and schema unchanged.
+- **Metrics:** tracked files 465 → 468 (+2 modules, +1 test); app Python lines ~46,707 (final ≤40,000 budget remains open for later prune/rewrite); max module still 600.
+
 ## Unreferenced top-level symbols (removed in Slice 1)
 
 - `mdprint/colour.py`: `is_valid_colour`

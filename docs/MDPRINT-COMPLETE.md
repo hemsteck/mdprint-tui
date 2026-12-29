@@ -4216,7 +4216,7 @@ measured before/after evidence.
 | 0 Safety tag + audit ledger | **done** | tag `pre-renewal-2026-12-29`; `.cache/renewal/{metrics,cli-snapshot,settings-keys,schema}.json`; `docs/CODEBASE-AUDIT.md` covers all 458 baseline files (239 keep, 174 rewrite, 24 merge, 9 delete, 12 split); 11 unreferenced top-level symbol candidates; 37 CLI commands/289 settings snapshotted |
 | 1 Dead-code/dependency prune + module diet | **done** | removed 11 unreferenced symbols; 12 modules split into 14 helper modules, max app module 600; audit cap 600 clean; audit 14.3→1.8s; CLI 37/289/schema identical; full suite 1,481 OK (16 skipped), ~265s |
 | 2 Clutter sweep + `mdprint tidy` | **done** | 9 tracked clutter deletions incl. out-booklet PNGs/fixtures/duplicate icon; `.cache` 4.7GB→168MB; 2.91GB reclaimed; `mdprint tidy` dry-run/apply/JSON/protected refusal/partial-locked; 7 tidy tests + 67 CLI/audit OK; ruff/audit clean |
-| 3 `mdprint health` + `mdprint find` | pending | — |
+| 3 `mdprint health` + `mdprint find` | **done** | Qt-free `health.py` 232 + `find.py` 234; health 6 checks text/JSON/--strict/--job; find 5 kinds text/JSON/kind/limit; 8 tests + 68 CLI/audit OK; ruff/audit clean; 40 commands |
 | 4 Samples rewrite + `mdprint samples` | pending | — |
 | 5 Docs/roadmaps rewrite + `mdprint docs` | pending | — |
 | 6 Full test rewrite/consolidation | pending | — |
@@ -7081,6 +7081,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Codebase renewal Slice 3 — `mdprint health` + `mdprint find`**: new
+  Qt-free health report (renderer/weasyprint/vivliostyle, fonts, settings store,
+  audit, cache budget, styles, optional `--job` validation; text/JSON, strict
+  exit policy) and unified search across commands, settings, styles, presets and
+  Markdown docs/examples (kind filter, limit, ranked exact/prefix matches,
+  text/JSON). 8 new tests.
 - **Codebase renewal Slice 2 — `mdprint tidy` + clutter sweep**: new safe
   `mdprint tidy` command (dry-run default, `--apply`, `--json`, `--root`,
   `--include-exports`) that recognises known generated workspace artefacts only

@@ -41,6 +41,8 @@ from .cli_schema import (
 )
 from .cli_style import add_css_commands
 from .cli_templates import add_template_commands
+from .find import cmd_find
+from .health import cmd_health
 from .overlay import OVERLAY_CHOICES
 from .paper import PAPERS
 from .preset_scope import STYLE_MODULES
@@ -440,6 +442,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_tidy.add_argument("--include-exports", action="store_true",
                         help="also include generated root-level print/export artefacts")
     p_tidy.set_defaults(func=cmd_tidy)
+
+    p_health = sub.add_parser("health", help="check renderer, fonts, settings store, "
+                                               "audit, cache and styles in one report")
+    p_health.add_argument("--job", metavar="FILE", help="also validate this job JSON")
+    p_health.add_argument("--json", action="store_true", help="machine-readable output")
+    p_health.add_argument("--strict", action="store_true",
+                          help="exit non-zero on warnings or unknown checks too")
+    p_health.set_defaults(func=cmd_health)
+
+    p_find = sub.add_parser("find", help="search commands, settings, styles, presets and docs")
+    p_find.add_argument("query", nargs="+", help="words to search for (case-insensitive AND)")
+    p_find.add_argument("--kind", choices=("all", "command", "setting", "style", "preset", "doc"),
+                        default="all", help="restrict to one result kind")
+    p_find.add_argument("--limit", type=int, default=50, help="maximum number of results")
+    p_find.add_argument("--json", action="store_true", help="machine-readable output")
+    p_find.set_defaults(func=cmd_find)
 
     p_serve = sub.add_parser("serve", help="serve the plan, the settings and the built PDF "
                                            "over HTTP (for a phone or a small screen)")

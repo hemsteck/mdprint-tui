@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Codebase renewal Slice 3 — `mdprint health` + `mdprint find`**: new
+  Qt-free health report (renderer/weasyprint/vivliostyle, fonts, settings store,
+  audit, cache budget, styles, optional `--job` validation; text/JSON, strict
+  exit policy) and unified search across commands, settings, styles, presets and
+  Markdown docs/examples (kind filter, limit, ranked exact/prefix matches,
+  text/JSON). 8 new tests.
 - **Codebase renewal Slice 2 — `mdprint tidy` + clutter sweep**: new safe
   `mdprint tidy` command (dry-run default, `--apply`, `--json`, `--root`,
   `--include-exports`) that recognises known generated workspace artefacts only
