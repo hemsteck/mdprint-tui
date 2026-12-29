@@ -181,6 +181,11 @@ class CommandPalette(QDialog):
                 entries, 'panel:metric_dashboard', 'Open', 'Metric dashboard', 'Panel',
                 lambda: (host.metrics_dashboard_dock.show(), host.metrics_dashboard_dock.raise_()),
             )
+        if hasattr(host, 'block_shelf_dock'):
+            self._add_entry(
+                entries, 'panel:block_shelf', 'Open', 'Block palette', 'Panel',
+                lambda: (host.block_shelf_dock.show(), host.block_shelf_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,

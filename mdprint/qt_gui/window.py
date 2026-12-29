@@ -26,6 +26,7 @@ from .. import pipeline, printout
 from ..desktop_state import revision, stamps_current
 from . import calibration
 from .activity_timeline import ActivityTimelineMixin
+from .block_shelf import BlockShelfMixin
 from .command_palette import CommandPaletteMixin
 from .comparison import ProofComparison
 from .contextual_properties import ContextualPropertiesMixin
@@ -89,7 +90,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -107,7 +108,6 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
     _quick_workspace = _quick_workspace
     _autosave_workspace = _autosave_workspace
     show_diagnostics_report = show_diagnostics_report
-
     def __init__(self, job):
         super().__init__()
         self.setWindowTitle('mdprint')
@@ -253,6 +253,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self._init_time_machine()
         self._init_workbench_ribbon()
         self._init_metric_dashboard()
+        self._init_block_shelf()
         self._init_drop_zones()
         self._init_resize_handles()
         self._sync_inputs()
@@ -559,13 +560,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
             timer.timeout.connect(lambda: (apply_responsive(self, self.width()), self._update_section_modes()) if hasattr(self, '_layout') else None)
             self._responsive_timer = timer
         timer.start()
-
     def resizeEvent(self, event):
         super().resizeEvent(event)
         from .responsive_layout import apply_responsive
         apply_responsive(self, event.size().width())
         self._update_section_modes()
-
     def closeEvent(self, event):
         if self.active & EXCLUSIVE_WORK:
             self._report('Wait for the current operation to finish before closing.')

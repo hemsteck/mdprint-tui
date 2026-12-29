@@ -1425,6 +1425,79 @@ def _load_1():
             QApplication.processEvents()
             self.assertTrue(self.window.style_settings_dock.isVisible())
             self.assertIn("Jumped · Ink coverage", dash.status.text())
+
+        def test_block_palette_shelf_templates_search_drag_drop_insert_style(self):
+            from pathlib import Path
+
+            from PySide6.QtCore import QPointF, Qt
+            from PySide6.QtGui import QDropEvent
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.block_shelf_action.text(), "Block palette shelf")
+            self.assertTrue(self.window.block_shelf_dock.isHidden())
+            self.window.block_shelf_action.trigger()
+            QApplication.processEvents()
+            self.assertFalse(self.window.block_shelf_dock.isHidden())
+            shelf = self.window.block_shelf
+            self.assertEqual(shelf.accessibleName(), "Layout block palette shelf")
+            self.assertEqual(list(shelf.cards), ["callout", "compare", "gallery", "ledger", "quote"])
+            for card in shelf.cards.values():
+                self.assertFalse(card.thumb.pixmap().isNull())
+                self.assertIn("Block template", card.accessibleName())
+            self.assertIn("outline", self.window.block_drop_filters)
+            self.assertIn("proof", self.window.block_drop_filters)
+            self.assertTrue(self.window.block_drop_filters["outline"].target_widget.acceptDrops())
+            self.assertTrue(self.window.block_drop_filters["proof"].target_widget.acceptDrops())
+            # Filter templates.
+            shelf.search.setText("gallery")
+            QApplication.processEvents()
+            self.assertEqual(len(shelf.visible_cards()), 1)
+            self.assertEqual(shelf.count_label.text(), "1 / 5 block template(s)")
+            shelf.search.setText("")
+            QApplication.processEvents()
+            self.assertEqual(len(shelf.visible_cards()), 5)
+            # Prepare a real Markdown source and insert via click.
+            doc = Path(self.root) / "block-shelf.md"
+            doc.write_text("# Shelf test\n\nIntro paragraph.\n", encoding="utf-8")
+            self.window.job.inputs = [str(doc)]
+            self.assertTrue(shelf.cards["callout"].click())
+            text = doc.read_text(encoding="utf-8")
+            self.assertIn("> [!NOTE]", text)
+            self.assertIn("Callout body text", text)
+            self.assertIn(".mdp-callout", self.window.job.css.extra_css)
+            self.assertIn("Inserted Callout box", shelf.status.text())
+            self.assertTrue(shelf.insert("callout"))
+            self.assertEqual(self.window.job.css.extra_css.count(".mdp-callout {"), 1)
+            # Drag/drop mime onto the outline target inserts and styles another block.
+            card = shelf.cards["ledger"]
+            mime = card.drag_data()
+            self.assertTrue(mime.hasFormat(card.panel.MIME_TYPE) if hasattr(card.panel, "MIME_TYPE") else mime.hasFormat("application/x-mdprint-block-template"))
+            event = QDropEvent(
+                QPointF(8, 8),
+                Qt.DropAction.CopyAction,
+                mime,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+            outline_target = self.window.block_drop_filters["outline"].target_widget
+            drop_filter = self.window.block_drop_filters["outline"]
+            self.assertTrue(drop_filter.eventFilter(outline_target, event))
+            QApplication.processEvents()
+            self.assertIn("mdp-ledger", doc.read_text(encoding="utf-8"))
+            self.assertIn(".mdp-ledger", self.window.job.css.extra_css)
+            # Other targets and templates.
+            self.assertTrue(shelf.insert("gallery", "proof"))
+            self.assertTrue(shelf.insert("quote", "proof"))
+            self.assertTrue(shelf.insert("compare"))
+            for marker in (".mdp-gallery", ".mdp-quote", ".mdp-compare"):
+                self.assertIn(marker, self.window.job.css.extra_css)
+            self.assertIn("mdp-gallery", doc.read_text(encoding="utf-8"))
+            self.assertIn("mdp-quote", doc.read_text(encoding="utf-8"))
+            self.assertIn("mdp-compare", doc.read_text(encoding="utf-8"))
+            self.assertIn("Inserted Two-column compare", shelf.status.text())
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
