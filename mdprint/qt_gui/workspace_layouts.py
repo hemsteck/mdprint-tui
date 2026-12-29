@@ -45,11 +45,11 @@ def capture(window) -> dict:
     if preview is not None and hasattr(preview, 'tabText') and hasattr(preview, 'count'):
         if 0 <= preview_index < preview.count():
             preview_tab = str(preview.tabText(preview_index) or '')
-    return {'geometry': geometry, 'panels': panels, 'preview': preview_index, 'preview_tab': preview_tab, 'documents_visible': _visible(window, 'documents_dock', 'documents_panel'), 'imposition_visible': _visible(window, 'imposition_dock', 'imposition_settings'), 'settings_visible': _visible(window, 'settings_dock', 'settings'), 'style_visible': _visible(window, 'style_settings_dock', 'style_settings'), 'blocks_visible': _visible(window, 'blocks_dock', 'blocks_settings'), 'document_visible': _visible(window, 'document_dock', 'document_settings'), 'vivliostyle_visible': _visible(window, 'vivliostyle_dock', 'vivliostyle_settings')}
+    return {'geometry': geometry, 'panels': panels, 'preview': preview_index, 'preview_tab': preview_tab, 'documents_visible': _visible(window, 'documents_dock', 'documents_panel'), 'imposition_visible': _visible(window, 'imposition_dock', 'imposition_settings'), 'settings_visible': _visible(window, 'settings_dock', 'settings'), 'style_visible': _visible(window, 'style_settings_dock', 'style_settings'), 'blocks_visible': _visible(window, 'blocks_dock', 'blocks_settings'), 'document_visible': _visible(window, 'document_dock', 'document_settings'), 'modules_visible': _visible(window, 'modules_dock', 'modules_settings'), 'vivliostyle_visible': _visible(window, 'vivliostyle_dock', 'vivliostyle_settings')}
 
 def encode_window(window) -> str:
     state = capture(window)
-    return core.encode_state(geometry=state['geometry'], panels=state['panels'], preview=state['preview'], preview_tab=state['preview_tab'], documents_visible=state['documents_visible'], imposition_visible=state['imposition_visible'], settings_visible=state['settings_visible'], style_visible=state['style_visible'], blocks_visible=state['blocks_visible'], document_visible=state['document_visible'], vivliostyle_visible=state['vivliostyle_visible'])
+    return core.encode_state(geometry=state['geometry'], panels=state['panels'], preview=state['preview'], preview_tab=state['preview_tab'], documents_visible=state['documents_visible'], imposition_visible=state['imposition_visible'], settings_visible=state['settings_visible'], style_visible=state['style_visible'], blocks_visible=state['blocks_visible'], document_visible=state['document_visible'], modules_visible=state['modules_visible'], vivliostyle_visible=state['vivliostyle_visible'])
 
 def apply_state(window, state: dict) -> None:
     if state.get('geometry'):
@@ -66,7 +66,7 @@ def apply_state(window, state: dict) -> None:
     if settings is not None and 'settings_visible' in state:
         settings.setVisible(bool(state['settings_visible']))
     legacy_design = state.get('design_visible', True)
-    for key, dock_name, widget_name in (('style_visible', 'style_settings_dock', 'style_settings'), ('blocks_visible', 'blocks_dock', 'blocks_settings'), ('document_visible', 'document_dock', 'document_settings')):
+    for key, dock_name, widget_name in (('style_visible', 'style_settings_dock', 'style_settings'), ('blocks_visible', 'blocks_dock', 'blocks_settings'), ('document_visible', 'document_dock', 'document_settings'), ('modules_visible', 'modules_dock', 'modules_settings')):
         dock = getattr(window, dock_name, None) or getattr(window, widget_name, None)
         visible = state.get(key, legacy_design if key == 'style_visible' else True)
         if dock is not None and (key in state or key == 'style_visible'):

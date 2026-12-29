@@ -213,8 +213,10 @@ def _load_2():
             from PySide6.QtCore import Qt
             dock = self.window.style_dock; self.assertEqual(self.window.dockWidgetArea(dock), Qt.DockWidgetArea.BottomDockWidgetArea)
             self.assertEqual([dock.tabs.tabText(index) for index in range(dock.tabs.count())], ['Quick style', 'CSS workbench', 'AI styles']); self.assertEqual(len(dock.quick.colors), 7)
-            modules_dock = self.window.modules_dock; self.assertEqual(modules_dock.objectName(), 'modules_dock'); self.assertIs(modules_dock.widget(), dock.modules)
+            modules_dock = self.window.modules_dock; self.assertEqual(modules_dock.objectName(), 'modules_dock'); self.assertEqual(modules_dock.windowTitle(), 'Modules'); self.assertIs(modules_dock.widget(), dock.modules)
             self.assertIs(self.window.dockWidgetArea(modules_dock), Qt.DockWidgetArea.RightDockWidgetArea)
+            self.assertIn(modules_dock, self.window.tabifiedDockWidgets(self.window.settings_dock)); self.assertIn('modules', self.window.workspace_docks)
+            self.assertGreaterEqual(self.window.style_dock.modules.choice.count(), 65)
             self.assertEqual(len(dock.quick.sliders), 3); self.assertIn('content.body_size_pt', dock.quick.sliders)
             self.assertGreater(dock.css.table.rowCount(), 20); self.assertGreaterEqual(dock.modules.choice.count(), 4)
             self.assertEqual(dock.ai.generate_button.text(), 'Generate 3 styles')

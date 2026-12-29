@@ -729,9 +729,11 @@ def _load_8():
     by_key = {field.key: field for field in FIELDS}
     class BuiltinModulePresetTest(unittest.TestCase):
         def test_catalogue_is_substantial_and_covers_every_scope(self):
-            self.assertGreaterEqual(len(module_presets.BUILTIN_MODULES), 30)
+            self.assertGreaterEqual(len(module_presets.BUILTIN_MODULES), 65)
             scopes = {scope for scope, _ in module_presets.BUILTIN_MODULES.values()}
             self.assertEqual(scopes, set(STYLE_MODULES))
+            counts = {scope: sum(1 for s, _ in module_presets.BUILTIN_MODULES.values() if s == scope) for scope in STYLE_MODULES}
+            self.assertTrue(all(count >= 12 for count in counts.values()), counts)
         def test_every_entry_is_inside_its_scope_and_has_valid_values(self):
             for name, (scope, settings) in module_presets.BUILTIN_MODULES.items():
                 with self.subTest(preset=name):

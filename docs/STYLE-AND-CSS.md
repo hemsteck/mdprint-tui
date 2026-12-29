@@ -16,7 +16,10 @@ owns canonical tokens and `TOKEN_VERSION`.
 
 ## Specimen and gallery
 
-`mdprint/styles/specimen.md` is the compact specimen fixture. Eight groups are
+The built-in modular preset catalogue (`mdprint/module_presets.py`, 83 entries
+across tables, code, blocks, typography and reading layout) powers the
+first-class **Modules** right-hand panel: add module presets, reorder the
+stack, preview live changes and apply only each module's scope. `mdprint/styles/specimen.md` is the compact specimen fixture. Eight groups are
 sliced by the `<!-- specimen:key -->` markers: typography, paragraphs, lists,
 tables, code, quotes, colour and page (`specimen.py`). `mdprint gallery
 --specimen --json` exposes groups/cache keys; the Qt gallery renders cached cards.

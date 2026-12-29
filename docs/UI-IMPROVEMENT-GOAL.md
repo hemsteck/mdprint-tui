@@ -73,6 +73,14 @@ Telegram survey.
   visibility (old layouts default visible). Verified: ruff, audit, Qt access /
   workspace / startup suites (42 tests) green.
 
+- **Slice 3 (done):** built-in modular preset catalogue expanded from 35 to
+  **83** entries across all five scopes (tables 18, code 16, blocks 18, type 17,
+  page 14), validated against field scopes/choices/ranges; **Modules** is now a
+  first-class right-hand dock tabbed with Layout/Style/Blocks/Document, with
+  View-menu toggle and `modules_visible` workspace persistence (old layouts
+  default visible). Verified: ruff, audit, module-preset tests 4/4, style-UI 51
+  tests, workspace 16 tests, sidebar window test green.
+
 ## Verification and constraints
 
 - Preserve all existing Qt surfaces, settings keys, job/preset/schema formats,
