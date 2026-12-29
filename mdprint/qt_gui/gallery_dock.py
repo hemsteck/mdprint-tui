@@ -185,6 +185,9 @@ class GalleryDockMixin:
         self.show_gallery.blockSignals(False)
 
     def _show_modules_dock(self):
+        if hasattr(self, '_reveal_contextual'):
+            self._reveal_contextual('modules')
+            return
         dock = getattr(self, 'modules_dock', None)
         if dock is not None:
             dock.show()

@@ -105,10 +105,10 @@ Telegram survey.
 - **Grid:** proof preview is the central pane; left has full-height **Documents
   | Imposition** sidebars; right inner is one tab group (**Layout | Blocks |
   Document | Modules | Vivliostyle**), right outer is a full-height **Style**
-  sidebar; **Styling workbench** sits in the bottom dock between the sides,
-  tabbed with the persistent **Style gallery** (thumbnail grid, vibe/tag filter,
-  search, Apply). Visible resizing handles come from styled
-  `QMainWindow::separator` and `QSplitter::handle` rules.
+  sidebar; bottom workflow strip tabs **Styling workbench · Style gallery ·
+  Modules · Console** with workbench doc summary/build status; gallery has
+  thumbnails, vibe/tag search and Apply; grip-dot separators come from styled
+  `QMainWindow::separator`/`QSplitter::handle` rules.
 - **Context tabs:** right inner always shows Layout / Blocks / Document;
   Modules and Vivliostyle hide behind a **More** tab until used by the job
   (enabled module stack or Vivliostyle renderer) or revealed from More; View

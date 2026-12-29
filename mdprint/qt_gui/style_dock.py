@@ -84,9 +84,40 @@ class StyleWorkbench(QDockWidget):
                 tool.clicked.connect(lambda _checked=False, index=(0 if label == 'Quick edits' else 1): self.tabs.setCurrentIndex(index))
             strip_layout.addWidget(tool)
         strip_layout.addStretch(1)
+        self._strip_stretch_index = strip_layout.count() - 1
+        self.strip_layout = strip_layout
+        self.workflow_strip = strip
         host_layout.addWidget(strip)
         host_layout.addWidget(self.tabs, 1)
         self.setWidget(host)
+
+    def attach_status_widgets(self, doc_widget, summary_widget, status_widget):
+        """Move the active document summary and build status into the bottom strip."""
+        for widget in (doc_widget, summary_widget, status_widget):
+            if widget is None:
+                continue
+            parent = widget.parentWidget()
+            if parent is not None and parent.layout() is not None:
+                parent.layout().removeWidget(widget)
+            if hasattr(widget, 'setWordWrap'):
+                try:
+                    widget.setWordWrap(False)
+                except RuntimeError:
+                    pass
+        if doc_widget is not None:
+            doc_widget.setMinimumWidth(0)
+            doc_widget.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            doc_widget.setObjectName('document')
+            self.strip_layout.insertWidget(self._strip_stretch_index, doc_widget, 1)
+        if summary_widget is not None:
+            summary_widget.setMinimumWidth(0)
+            summary_widget.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            self.strip_layout.insertWidget(self._strip_stretch_index + 1, summary_widget, 1)
+        if status_widget is not None:
+            status_widget.setMinimumWidth(0)
+            status_widget.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            self.strip_layout.insertWidget(self._strip_stretch_index + 2, status_widget, 2)
+        self._strip_stretch_index = self.strip_layout.count() - 1
         self.quick.field_changed.connect(self.field_changed.emit)
         self.quick.message.connect(self.message.emit)
         self.css.field_changed.connect(self.field_changed.emit)
@@ -177,8 +208,8 @@ class StyleDockMixin:
         self.modules_dock = box
         if hasattr(self, 'workspace_docks'):
             self.workspace_docks['modules'] = box
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, box)
-        group = getattr(self, 'settings_dock', None) or getattr(self, 'blocks_dock', None)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, box)
+        group = getattr(self, 'style_dock', None)
         if group is not None:
             self.tabifyDockWidget(group, box)
             group.raise_()
@@ -194,6 +225,14 @@ class StyleDockMixin:
     def _init_style_dock(self):
         self.style_dock = StyleWorkbench(self)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.style_dock)
+        console = getattr(self, 'console_dock', None)
+        if console is not None:
+            self.tabifyDockWidget(self.style_dock, console)
+            console.show()
+        self.style_dock.raise_()
+        self.style_dock.attach_status_widgets(getattr(self, 'doc_label', None), getattr(self, 'summary', None), getattr(self, 'status', None))
+        if console is not None:
+            self.style_dock.raise_()
         self.style_dock.field_changed.connect(self._style_field_changed)
         self.style_dock.inline_changed.connect(self._style_inline_changed)
         self.style_dock.module_job.connect(self._style_module_applied)
