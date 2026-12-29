@@ -24,8 +24,14 @@ class DockVariantsMixin:
             "All side rails full-height with helper panels stacked in columns, proof central, CSS Workspace dedicated"
         )
         self.variant1_action.triggered.connect(lambda: self.apply_variant_layout("v1"))
+        self.variant2_action = QAction("Variant 2 · Command Center Matrix", self)
+        self.variant2_action.setToolTip(
+            "Command deck top; proof center block; CSS Workspace, Layout, Blocks, Style, Gallery and Inspect around the matrix"
+        )
+        self.variant2_action.triggered.connect(lambda: self.apply_variant_layout("v2"))
         if self.variant_menu is not None:
             self.variant_menu.addAction(self.variant1_action)
+            self.variant_menu.addAction(self.variant2_action)
         self.active_variant = None
 
     def _variant_dock(self, key):
@@ -42,8 +48,11 @@ class DockVariantsMixin:
             anchor.raise_()
 
     def apply_variant_layout(self, name: str):
-        if str(name).lower() in ("v1", "1", "variant 1", "total cockpit"):
+        key = str(name).lower()
+        if key in ("v1", "1", "variant 1", "total cockpit"):
             return self.apply_variant1_layout()
+        if key in ("v2", "2", "variant 2", "command center"):
+            return self.apply_variant2_layout()
         raise ValueError(f"Unknown layout variant: {name!r}")
 
     def apply_variant1_layout(self):
@@ -190,6 +199,160 @@ class DockVariantsMixin:
         if hasattr(self, "_report"):
             self._report("Workspace variant: Variant 1 · Total Cockpit 4K.")
         return "v1"
+
+    def _relax_variant_widths(self):
+        from PySide6.QtWidgets import QSizePolicy
+
+        for dock in list(getattr(self, "workspace_docks", {}).values()) + list(
+            getattr(self, "extra_docks", {}).values()
+        ):
+            if dock is None:
+                continue
+            dock.setMinimumWidth(0)
+            widget = dock.widget()
+            if widget is not None:
+                widget.setMinimumWidth(0)
+                widget.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def apply_variant2_layout(self):
+        """Variant 2 · Command Center Matrix.
+
+        Command deck top, proof centre block. Left: Documents/Outline and
+        Imposition/Findings. Right matrix columns:
+        CSS Workspace/History, Layout/Swatches, Blocks/Gallery,
+        Style (Typography + Style), Inspect/Notes. Helper tabs stay in rails.
+        """
+        if hasattr(self, "_show_all_panels"):
+            self._show_all_panels()
+        self._relax_variant_widths()
+        right = Qt.DockWidgetArea.RightDockWidgetArea
+        left = Qt.DockWidgetArea.LeftDockWidgetArea
+        vertical = Qt.Orientation.Vertical
+        horizontal = Qt.Orientation.Horizontal
+        ex = self._variant_dock
+        docks = self.workspace_docks
+        documents, imposition = self.documents_dock, self.imposition_dock
+        outline, findings = ex("outline"), ex("findings")
+        calculator = ex("calculator")
+        settings, document = self.settings_dock, self.document_dock
+        css_workspace, history = ex("css_workspace"), ex("history")
+        blocks, swatches = self.blocks_dock, ex("swatches")
+        gallery = docks.get("gallery")
+        style, inspect, notes = self.style_settings_dock, self.inspect_dock, ex("notes")
+        more = getattr(self, "more_dock", None)
+        vivliostyle = getattr(self, "vivliostyle_dock", None)
+        all_docks = [
+            documents,
+            imposition,
+            outline,
+            findings,
+            calculator,
+            css_workspace,
+            settings,
+            document,
+            more,
+            vivliostyle,
+            history,
+            ex("presets"),
+            swatches,
+            ex("fonts"),
+            blocks,
+            ex("patterns"),
+            gallery,
+            style,
+            inspect,
+            notes,
+            ex("ai_prompts"),
+            ex("print_queue"),
+            ex("diagnostics"),
+        ]
+        for dock in all_docks:
+            if dock is not None:
+                self.removeDockWidget(dock)
+        more_visible = bool(more is not None and not more.isHidden())
+        viv_visible = bool(vivliostyle is not None and not vivliostyle.isHidden())
+        # Left rails.
+        self.addDockWidget(left, documents)
+        documents.show()
+        self.splitDockWidget(documents, imposition, horizontal)
+        imposition.show()
+        self.addDockWidget(left, outline)
+        self.splitDockWidget(documents, outline, vertical)
+        outline.show()
+        self.addDockWidget(left, findings)
+        self.splitDockWidget(imposition, findings, vertical)
+        findings.show()
+        self.addDockWidget(left, calculator)
+        self.tabifyDockWidget(findings, calculator)
+        calculator.show()
+        findings.raise_()
+        # Matrix columns: horizontal anchors first, then vertical pairs.
+        for dock in (css_workspace, settings, blocks, style, inspect):
+            self.addDockWidget(right, dock)
+            dock.show()
+        self.splitDockWidget(css_workspace, settings, horizontal)
+        self.splitDockWidget(settings, blocks, horizontal)
+        self.splitDockWidget(blocks, style, horizontal)
+        self.splitDockWidget(style, inspect, horizontal)
+        for top, bottom in (
+            (css_workspace, history),
+            (settings, swatches),
+            (blocks, gallery),
+            (inspect, notes),
+        ):
+            if top is not None and bottom is not None:
+                self.addDockWidget(right, bottom)
+                self.splitDockWidget(top, bottom, vertical)
+                bottom.show()
+        for anchor, key in (
+            (settings, "presets"),
+            (history, "print_queue"),
+            (blocks, "patterns"),
+            (swatches, "fonts"),
+            (inspect, "ai_prompts"),
+            (notes, "diagnostics"),
+        ):
+            dock = ex(key)
+            if dock is not None:
+                self.addDockWidget(right, dock)
+                self._tab_into(anchor, dock)
+        for dock in (document, more, vivliostyle):
+            if dock is not None:
+                self._tab_into(settings, dock)
+        if more is not None and not more_visible:
+            more.hide()
+        if vivliostyle is not None and not viv_visible:
+            vivliostyle.hide()
+        for key in ("presets", "print_queue", "patterns", "fonts", "ai_prompts", "diagnostics"):
+            dock = ex(key)
+            if dock is not None:
+                dock.show()
+        settings.raise_()
+        self.proof_dock.raise_()
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.processEvents()
+        self.resizeDocks([documents, imposition], [170, 190], horizontal)
+        self.resizeDocks(
+            [css_workspace, settings, blocks, style, inspect],
+            [190, 170, 170, 170, 160],
+            horizontal,
+        )
+        for top, bottom, top_h, bottom_h in (
+            (documents, outline, 430, 390),
+            (imposition, findings, 500, 320),
+            (css_workspace, history, 500, 320),
+            (settings, swatches, 430, 390),
+            (blocks, gallery, 430, 390),
+            (inspect, notes, 420, 400),
+        ):
+            if top is not None and bottom is not None:
+                self.resizeDocks([top, bottom], [top_h, bottom_h], vertical)
+        QApplication.processEvents()
+        self.active_variant = "v2"
+        if hasattr(self, "_report"):
+            self._report("Workspace variant: Variant 2 · Command Center Matrix.")
+        return "v2"
 
 
 __all__ = ["DockVariantsMixin"]

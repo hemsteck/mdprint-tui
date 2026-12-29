@@ -134,7 +134,43 @@ def _load_1():
             for key in ('outline', 'findings', 'history', 'swatches', 'notes', 'patterns', 'fonts', 'presets', 'calculator', 'print_queue', 'diagnostics', 'ai_prompts'):
                 self.assertFalse(self.window.extra_docks[key].isHidden(), key)
             self.assertIn(self.window.extra_docks['patterns'], self.window.tabifiedDockWidgets(blocks))
-            self.assertIn(self.window.extra_docks['fonts'], self.window.tabifiedDockWidgets(swatches))
+            self.assertIn(self.window.extra_docks["fonts"], self.window.tabifiedDockWidgets(swatches))
+
+        def test_variant2_command_center_matrix_positions_matrix_columns(self):
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.apply_variant_layout("v2"), "v2")
+            self.assertEqual(self.window.active_variant, "v2")
+            self.assertEqual(self.window.variant2_action.text(), "Variant 2 · Command Center Matrix")
+            QApplication.processEvents()
+            docks = self.window.workspace_docks
+            css, history = docks["css_workspace"], docks["history"]
+            settings, swatches = docks["settings"], docks["swatches"]
+            blocks, gallery = docks["blocks"], docks["gallery"]
+            style, inspect, notes = docks["style"], docks["inspect"], docks["notes"]
+            self.assertEqual(css.geometry().x(), history.geometry().x())
+            self.assertGreater(history.geometry().y(), css.geometry().y())
+            self.assertEqual(settings.geometry().x(), swatches.geometry().x())
+            self.assertGreater(swatches.geometry().y(), settings.geometry().y())
+            self.assertEqual(blocks.geometry().x(), gallery.geometry().x())
+            self.assertGreater(gallery.geometry().y(), blocks.geometry().y())
+            self.assertEqual(inspect.geometry().x(), notes.geometry().x())
+            self.assertGreater(notes.geometry().y(), inspect.geometry().y())
+            for dock in (css, settings, blocks, style, inspect):
+                self.assertTrue(dock.isVisible(), dock.objectName())
+            self.assertLess(css.geometry().x(), settings.geometry().x())
+            self.assertLess(settings.geometry().x(), blocks.geometry().x())
+            self.assertLess(blocks.geometry().x(), style.geometry().x())
+            self.assertLess(style.geometry().x(), inspect.geometry().x())
+            self.assertGreater(style.geometry().height(), swatches.geometry().height())
+            self.assertIn(self.window.extra_docks["patterns"], self.window.tabifiedDockWidgets(blocks))
+            self.assertIn(self.window.extra_docks["fonts"], self.window.tabifiedDockWidgets(swatches))
+            self.assertIn(self.window.extra_docks["print_queue"], self.window.tabifiedDockWidgets(history))
+            self.assertEqual(self.window.apply_variant_layout("v1"), "v1")
+            self.assertEqual(self.window.active_variant, "v1")
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
