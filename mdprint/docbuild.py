@@ -9,7 +9,20 @@ ROOT = Path(__file__).resolve().parent.parent
 COMPLETE = Path('docs') / 'MDPRINT-COMPLETE.md'
 MAX_DOC_FILES = 28
 MAX_DOC_BYTES = 400 * 1024
-DOCS: tuple[tuple[str, str, str], ...] = (('README.md', 'I — Orientation', 'What mdprint does, quick commands, workbench tour and where to go next.'), ('docs/ARCHITECTURE.md', 'I — Orientation', 'Core/Qt boundary, module ownership and the request flow from Markdown to PDF.'), ('docs/SETTINGS.md', 'II — Settings and styling', 'Generated reference of every setting: key, label, section, kind, default and help.'), ('docs/SETTINGS-IO.md', 'II — Settings and styling', 'Job JSON, schema, settings store, presets, locks, templates and import/export.'), ('docs/STYLE-AND-CSS.md', 'II — Settings and styling', 'Style catalogue, CSS variables, CSS doctor, StyleBot and specimen groups.'), ('mdprint/styles/CONTRACT.md', 'II — Settings and styling', 'Contract for stylesheet modules and tokens consumed by the style system.'), ('mdprint/styles/specimen.md', 'II — Settings and styling', 'Compact specimen fixture exercising all eight style token groups.'), ('docs/QUALITY.md', 'III — Print quality and output', 'Preflight, diagnostics, typing, accessibility, packaging and housekeeping.'), ('docs/folding.md', 'III — Print quality and output', 'Fold maps, zine/PocketMod, Pocketfold, saddle-stitch signatures and checks.'), ('ROADMAP.md', 'IV — Work in progress', 'Delivered capability summary, active renewal slices and queued follow-ups.'), ('MISSING-FEATURES.md', 'IV — Work in progress', 'Known gaps, layout/table follow-ups and platform limits.'), ('docs/CODEBASE-RENEWAL-PLAN.md', 'IV — Work in progress', 'Ordered renewal slices, safety ledger, budgets and verification contract.'), ('docs/CODEBASE-AUDIT.md', 'V — Evidence and history', 'Baseline 458-file ledger, per-slice measured evidence and open-decision log.'), ('docs/HISTORY.md', 'V — Evidence and history', 'Archive of delivered programmes and retained decisions.'), ('CHANGELOG.md', 'VI — Changes', 'Recent releases and the current renewal programme.'))
+DOCS: tuple[tuple[str, str, str], ...] = (
+    ('README.md', 'I — Orientation', 'What mdprint does, quick commands, workbench tour and where to go next.'),
+    ('docs/ARCHITECTURE.md', 'I — Orientation', 'Core/Qt boundary, module ownership, request flow and settings/job I/O contracts.'),
+    ('docs/SETTINGS.md', 'II — Settings and styling', 'Generated reference of every setting: key, label, section, kind, default and help.'),
+    ('docs/STYLE-AND-CSS.md', 'II — Settings and styling', 'Style catalogue, CSS variables, CSS doctor, StyleBot and specimen groups.'),
+    ('mdprint/styles/CONTRACT.md', 'II — Settings and styling', 'Contract for stylesheet modules and tokens consumed by the style system.'),
+    ('mdprint/styles/specimen.md', 'II — Settings and styling', 'Compact specimen fixture exercising all eight style token groups.'),
+    ('docs/QUALITY.md', 'III — Print quality and output', 'Preflight, diagnostics, typing, accessibility, packaging and housekeeping.'),
+    ('docs/folding.md', 'III — Print quality and output', 'Fold maps, zine/PocketMod, Pocketfold, saddle-stitch signatures and checks.'),
+    ('ROADMAP.md', 'IV — Work in progress', 'Delivered capability summary, queued follow-ups, open gaps and limits.'),
+    ('docs/CODEBASE-RENEWAL-PLAN.md', 'IV — Work in progress', 'Ordered renewal slices, safety ledger, budgets and verification contract.'),
+    ('docs/CODEBASE-AUDIT.md', 'V — Evidence and history', 'Baseline ledger, per-slice measured evidence and open-decision log.'),
+    ('docs/HISTORY.md', 'V — Evidence and history', 'Delivered programmes, retained decisions and merged changelog.'),
+)
 
 def _root(root: Path | str | None=None) -> Path:
     return Path(root).expanduser().resolve() if root else ROOT
@@ -73,7 +86,7 @@ def toc_errors(text: str) -> list[str]:
 
 def doc_files(root: Path | str | None=None) -> list[Path]:
     base = _root(root)
-    files = [base / name for name in ('README.md', 'CHANGELOG.md', 'ROADMAP.md', 'MISSING-FEATURES.md')]
+    files = [base / name for name in ('README.md', 'ROADMAP.md')]
     docs_dir = base / 'docs'
     if docs_dir.is_dir():
         files.extend(sorted(docs_dir.glob('*.md')))

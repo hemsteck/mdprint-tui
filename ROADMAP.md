@@ -1,7 +1,7 @@
 # Roadmap
 
-This roadmap points at what is delivered, what the current renewal programme is
-finishing, and what remains queued. Historical programmes live in
+This roadmap points at what is delivered, what the renewal programme completed,
+and what remains queued. Historical programmes and release notes live in
 [docs/HISTORY.md](docs/HISTORY.md).
 
 ## Delivered
@@ -15,18 +15,11 @@ finishing, and what remains queued. Historical programmes live in
   compact density, presets/history, diagnostics and accessibility names.
 - PDF tools: control sheets, preflight profiles, PDF diff, lint, print dispatch
   and print log; GitHub/import, AI style helpers, local serve, portable package.
-- Renewal slices 0–4: audit ledger and snapshots; dead-code prune and 600-line
-  module cap; `mdprint tidy`; `mdprint health` and `mdprint find`; rewritten
-  samples and `mdprint samples`; docs rewrite and `mdprint docs` (Slice 5).
-
-## Current renewal slices
-
-- **Slice 6** — consolidate the test suite from 136 modules to ≤70 behaviour
-  suites / ≤18,000 lines, with a mapping ledger for all 1,481 baseline tests and
-  coverage for the five new commands.
-- **Slice 7** — final prune pass, docs/metrics refresh, full verification
-  (ruff, audit, batches, docs check, samples, CLI/schema parity, startup probe
-  and screenshot), and measured before/after report.
+- Renewal slices 0–7 (2026-12-29): audit ledger and snapshots; dead-code prune
+  and 600-line module cap; `mdprint tidy`; `mdprint health` and `mdprint find`;
+  rewritten samples and `mdprint samples`; docs rewrite and `mdprint docs`;
+  test consolidation and mapping ledger; final AST compaction, verification and
+  measured report. Evidence: [docs/CODEBASE-AUDIT.md](docs/CODEBASE-AUDIT.md).
 
 ## Queued product follow-ups
 
@@ -37,6 +30,33 @@ finishing, and what remains queued. Historical programmes live in
   merged cells, imposed-face jumps, code-line checks, true sidenote margins and
   baseline verification.
 - Physical proof verification on target printers for final stock/fold choices.
+
+## Open gaps and limits
+
+### Layout and tables
+
+- Continuation-page companion prose across table page breaks, mixed-width
+  bands, measured gap-fix trials and measured whitespace/awkward-break ranking
+  (P1-1 dense tables continuation).
+- Rejected-placement traces and planned-vs-rendered comparison in the layout
+  inspector.
+- Further table-column tuning cases beyond the current measured solver.
+
+### Vivliostyle production hardening
+
+- PDF bookmarks/outline polish, nested sizing, merged-cell handling, imposed-face
+  jumps across spreads, code-line checks, true sidenote margins and baseline
+  verification.
+
+### Verification and platform limits
+
+- Physical-printer verification (duplex registration, actual-size scaling,
+  stock/fold checks, thin-rule visibility) is still a manual proof step.
+- Optional renderer runtimes (Vivliostyle, WeasyPrint, Chromium) remain
+  environment-dependent; missing runtimes are reported honestly rather than
+  guessed.
+- Portable `.exe` rebuilds are intentionally out of scope until explicitly
+  requested; existing `dist/` embeds older code.
 
 ## Constraints for new work
 

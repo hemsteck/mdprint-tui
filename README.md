@@ -84,14 +84,13 @@ build PDFs.
 Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), then:
 
 - [docs/SETTINGS.md](docs/SETTINGS.md)
-- [docs/SETTINGS-IO.md](docs/SETTINGS-IO.md)
 - [docs/STYLE-AND-CSS.md](docs/STYLE-AND-CSS.md)
 - [docs/QUALITY.md](docs/QUALITY.md)
 - [docs/folding.md](docs/folding.md)
 - [docs/CODEBASE-RENEWAL-PLAN.md](docs/CODEBASE-RENEWAL-PLAN.md)
-- [docs/HISTORY.md](docs/HISTORY.md)
+- [docs/HISTORY.md](docs/HISTORY.md) — programmes, decisions and changelog
 - [docs/CODEBASE-AUDIT.md](docs/CODEBASE-AUDIT.md)
-- [ROADMAP.md](ROADMAP.md) and [MISSING-FEATURES.md](MISSING-FEATURES.md)
+- [ROADMAP.md](ROADMAP.md) — delivered, queued follow-ups, open gaps and limits
 - [docs/MDPRINT-COMPLETE.md](docs/MDPRINT-COMPLETE.md) — generated combined
   reading order with clickable TOC
 

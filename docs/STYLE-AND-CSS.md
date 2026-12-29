@@ -46,5 +46,5 @@ effective value and the layer that decided it.
 ## Related docs
 
 - [SETTINGS.md](SETTINGS.md) — every setting key, kind, default and help
-- [SETTINGS-IO.md](SETTINGS-IO.md) — job JSON, presets, locks, templates, I/O
-- [ARCHITECTURE.md](ARCHITECTURE.md) — module ownership
+- [ARCHITECTURE.md](ARCHITECTURE.md) — module ownership and settings/job I/O
+- [HISTORY.md](HISTORY.md) — delivered programmes and changelog
