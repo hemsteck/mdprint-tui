@@ -116,7 +116,7 @@ def _load_1():
             from PySide6.QtCore import Qt
             from PySide6.QtWidgets import QDockWidget
             window = self._window(); docks = window.workspace_docks
-            self.assertEqual(set(docks), {'documents', 'imposition', 'proof', 'settings', 'style', 'blocks', 'document', 'modules', 'vivliostyle', 'console'}); self.assertTrue(all((isinstance(dock, QDockWidget) for dock in docks.values())))
+            self.assertEqual(set(docks), {'documents', 'imposition', 'proof', 'settings', 'style', 'blocks', 'document', 'modules', 'vivliostyle', 'gallery', 'console'}); self.assertTrue(all((isinstance(dock, QDockWidget) for dock in docks.values())))
             options = window.dockOptions(); self.assertTrue(options & window.DockOption.AllowTabbedDocks)
             self.assertTrue(options & window.DockOption.AllowNestedDocks); self.assertTrue(options & window.DockOption.AnimatedDocks)
             self.assertTrue(docks['documents'].isVisible()); self.assertTrue(docks['proof'].isVisible())
@@ -274,9 +274,9 @@ def _load_3():
             from mdprint.qt_gui.density import metrics
             from mdprint.qt_gui.theme import apply_theme
             density = apply_theme(self.app, 'light'); self.assertEqual(density, 'compact')
-            self.assertEqual(self.app.property('mdprint_density'), 'compact'); self.assertEqual(self.app.font().pixelSize(), 10)
-            self.assertEqual(metrics('compact').label_width, 104); self.assertEqual(metrics('compact').pin_size, 14)
-            stylesheet = self.app.styleSheet(); self.assertIn('font-size: 14px', stylesheet)
+            self.assertEqual(self.app.property('mdprint_density'), 'compact'); self.assertEqual(self.app.font().pixelSize(), 9)
+            self.assertEqual(metrics('compact').label_width, 96); self.assertEqual(metrics('compact').pin_size, 12)
+            stylesheet = self.app.styleSheet(); self.assertIn('font-size: 12px', stylesheet)
             self.assertIn('QLabel#fieldError', stylesheet); self.assertIn('QLineEdit[invalid="true"]', stylesheet)
             self.assertIn('QPushButton#primary:disabled', stylesheet); self.assertNotIn('QPushButton, QToolButton', stylesheet)
             self.assertIn('QMainWindow::separator:hover', stylesheet); self.assertNotIn('QPushButton:hover', stylesheet)
@@ -286,7 +286,7 @@ def _load_3():
             density = apply_theme(self.app, 'light', 'comfortable'); self.assertEqual(density, 'comfortable')
             self.assertEqual(self.app.font().pixelSize(), 12); self.assertIn('font-size: 18px', self.app.styleSheet())
             self.assertEqual(metrics('comfortable').label_width, 120); self.assertEqual(metrics('comfortable').pin_size, 16)
-            self.assertEqual(set_density('compact', self.app), 'compact'); self.assertEqual(self.app.font().pixelSize(), 10)
+            self.assertEqual(set_density('compact', self.app), 'compact'); self.assertEqual(self.app.font().pixelSize(), 9)
         def test_setting_row_geometry_tracks_density_and_keeps_accessibility(self):
             from mdprint import fields
             from mdprint.qt_gui.density import metrics
@@ -341,7 +341,7 @@ def _load_3():
             window.show(); self.addCleanup(window.deleteLater)
             self.addCleanup(window.close); self.assertEqual(window.density_name, 'compact')
             self.assertTrue(window.ui_compact_action.isChecked()); self.assertFalse(window.ui_comfortable_action.isChecked())
-            self.assertEqual(self.app.font().pixelSize(), 10); row = window.settings.rows['content.body_size_pt']
+            self.assertEqual(self.app.font().pixelSize(), 9); row = window.settings.rows['content.body_size_pt']
             self.assertEqual(row.pin.width(), metrics('compact').pin_size); window.set_ui_density('comfortable')
             self.app.processEvents(); self.assertEqual(window.density_name, 'comfortable')
             self.assertTrue(window.ui_comfortable_action.isChecked()); self.assertEqual(str(window.preferences.value('ui_density', '')), 'comfortable')

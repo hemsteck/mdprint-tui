@@ -120,8 +120,8 @@ Telegram survey.
   `SectionTabsHost`: accordion section groups become a tab group when width
   <1050 px or dock height <540 px and restore accordions when wide; search
   hides empty tabs.
-- **Density & migration:** compact 10 px / 14 px, label 104 px, pin 14 px,
-  slider 52 px, style dock 120 px; comfortable 12 px / 18 px. Prefs
+- **Density & migration:** ultra-compact 9 px / 12 px, label 96 px, pin 12 px,
+  slider 48 px, style dock 105 px; comfortable 12 px / 18 px. Prefs
   `layout_version < 5` and workspace `layout_version < 4` skip `restoreState`
   and land on the grid; new saves write 5/4.
 - Verified: ruff, audit, core 53 OK, access/workspace 39 OK, style/styles 98 OK.
