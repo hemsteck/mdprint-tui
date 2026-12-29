@@ -28,7 +28,11 @@ class TabOrderMixin:
             self._tab_order[group] = self._read_list(f'tabs/{group}_order', [])
         self._workbench_pins = self._read_list('tabs/workbench_pins', DEFAULT_WORKBENCH_PINS)
         self._workbench_order = self._read_list('tabs/workbench_order', [])
-        QTimer.singleShot(0, self._bind_and_apply_tab_strips)
+        self._tab_bind_timer = QTimer(self)
+        self._tab_bind_timer.setSingleShot(True)
+        self._tab_bind_timer.setInterval(0)
+        self._tab_bind_timer.timeout.connect(self._bind_and_apply_tab_strips)
+        self._tab_bind_timer.start()
 
     def _read_list(self, key: str, default: list) -> list:
         value = self.preferences.value(key, default)

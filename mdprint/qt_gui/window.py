@@ -524,7 +524,14 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
     def showEvent(self, event):
         super().showEvent(event)
         from .responsive_layout import apply_responsive
-        QTimer.singleShot(0, lambda: (apply_responsive(self, self.width()), self._update_section_modes()) if hasattr(self, '_layout') else None)
+        timer = getattr(self, '_responsive_timer', None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(0)
+            timer.timeout.connect(lambda: (apply_responsive(self, self.width()), self._update_section_modes()) if hasattr(self, '_layout') else None)
+            self._responsive_timer = timer
+        timer.start()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -556,4 +563,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self.proof_pair.open(None, None, keep_position=False)
         self._discard_automatic_proof()
         self.proofs.cleanup()
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
+        for name in ('_tab_bind_timer', '_tab_refresh_timer', '_tab_labels_timer', '_tab_overflow_timer', '_sidebar_restore_timer', '_sidebar_save_timer', '_responsive_timer', 'workspace_hud_timer'):
+            timer = getattr(self, name, None)
+            if timer is not None:
+                timer.stop()
         event.accept()

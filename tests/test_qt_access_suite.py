@@ -31,8 +31,21 @@ def _load_1():
         def setUp(self):
             self.temp = tempfile.TemporaryDirectory(); self.root = Path(self.temp.name)
             self.env = mock.patch.dict(os.environ, {'MDPRINT_PRESETS': str(self.root / 'presets.json'), 'MDPRINT_LOCKS': str(self.root / 'locks.json'), 'MDPRINT_ACTIVITY': str(self.root / 'activity.jsonl'), 'MDPRINT_PREFS': str(self.root / 'prefs.json')}); self.env.start()
-            self.window = MainWindow(presets.default_job()); self.addCleanup(self.window.deleteLater)
+            self.window = MainWindow(presets.default_job())
             self.addCleanup(self.env.stop); self.addCleanup(self.temp.cleanup)
+            self.addCleanup(self._clear_shared_prefs)
+        def _clear_shared_prefs(self):
+            from PySide6.QtCore import QEvent
+            from PySide6.QtWidgets import QApplication
+            app = QApplication.instance()
+            if app is not None:
+                app.removeEventFilter(self.window)
+            self.window.close()
+            self.window.preferences.clear(); self.window.preferences.sync()
+            self.window.deleteLater()
+            if app is not None:
+                app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                app.processEvents()
         def test_main_window_interactive_widgets_all_have_names(self):
             findings = accessibility_findings(self.window); self.assertEqual(findings, [], findings)
         def test_accessibility_findings_detect_missing_name_and_dialog_lists_it(self):

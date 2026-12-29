@@ -479,6 +479,10 @@ class DropZonesMixin:
 
     def eventFilter(self, obj, event):
         kind = event.type()
+        if isinstance(obj, QWidget) and obj is not self and not self.isAncestorOf(obj):
+            if hasattr(super(), 'eventFilter'):
+                return super().eventFilter(obj, event)
+            return False
         if (
             kind == QEvent.Type.KeyPress
             and event.key() == Qt.Key.Key_Escape

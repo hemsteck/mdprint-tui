@@ -26,6 +26,10 @@ class SidebarColumnsMixin:
         self._sidebar_apply = False
         self._sidebar_save_timer = QTimer(self, singleShot=True, interval=300)
         self._sidebar_save_timer.timeout.connect(self._save_sidebar_widths)
+        self._sidebar_restore_timer = QTimer(self)
+        self._sidebar_restore_timer.setSingleShot(True)
+        self._sidebar_restore_timer.setInterval(50)
+        self._sidebar_restore_timer.timeout.connect(self._restore_sidebar_state)
         self.sidebar_menus = {}
         view_menu = None
         for menu_action in self.menuBar().actions():
@@ -40,7 +44,7 @@ class SidebarColumnsMixin:
                 self.sidebar_menus[side] = self._populate_sidebar_menu(submenu, side)
         for dock in self._sidebar_docks("left") + self._sidebar_docks("right"):
             self._bind_sidebar_dock_menu(dock)
-        QTimer.singleShot(50, self._restore_sidebar_state)
+        self._sidebar_restore_timer.start()
 
     def _read_sidebar_widths(self):
         raw = str(self.preferences.value("sidebars/widths", "") or "")

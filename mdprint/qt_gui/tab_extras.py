@@ -37,7 +37,19 @@ class TabExtrasMixin:
             button.clicked.connect(lambda _checked=False, g=group: self._show_tab_overflow(g))
             button.hide()
             self.tab_overflow_buttons[group] = button
-        QTimer.singleShot(0, self._refresh_tab_extras)
+        self._tab_refresh_timer = QTimer(self)
+        self._tab_refresh_timer.setSingleShot(True)
+        self._tab_refresh_timer.setInterval(0)
+        self._tab_refresh_timer.timeout.connect(self._refresh_tab_extras)
+        self._tab_labels_timer = QTimer(self)
+        self._tab_labels_timer.setSingleShot(True)
+        self._tab_labels_timer.setInterval(0)
+        self._tab_labels_timer.timeout.connect(self._deferred_tab_labels)
+        self._tab_overflow_timer = QTimer(self)
+        self._tab_overflow_timer.setSingleShot(True)
+        self._tab_overflow_timer.setInterval(0)
+        self._tab_overflow_timer.timeout.connect(self._position_tab_overflow)
+        self._tab_refresh_timer.start()
 
     def _read_tab_json(self, key, default):
         raw = self.preferences.value(key, "")
@@ -303,7 +315,7 @@ class TabExtrasMixin:
                     bar.installEventFilter(self)
                 self._apply_tab_labels(group)
         self._position_tab_overflow()
-        QTimer.singleShot(0, self._deferred_tab_labels)
+        self._tab_labels_timer.start()
 
     def eventFilter(self, obj, event):
         if (
@@ -317,7 +329,7 @@ class TabExtrasMixin:
                     self._prompt_rename_tab(group, index, obj)
                     return True
         if isinstance(obj, QTabBar) and event.type() == QEvent.Type.Resize:
-            QTimer.singleShot(0, self._position_tab_overflow)
+            self._tab_overflow_timer.start()
         if hasattr(super(), "eventFilter"):
             return super().eventFilter(obj, event)
         return False
