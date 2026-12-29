@@ -124,7 +124,9 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         job.inputs = [canonical(item) for item in job.inputs]
         self.settings = SettingsPanel(job)
         self.imposition_settings = self.settings.imposition_sidebar
-        self.design_settings = self.settings.design_sidebar
+        self.style_settings = self.settings.style_sidebar
+        self.blocks_settings = self.settings.blocks_sidebar
+        self.document_settings = self.settings.document_sidebar
         self.settings.job_changed.connect(self.refresh)
         self.settings.title.connect(self._report)
         self.settings.ai_style_requested.connect(self.create_ai_style)

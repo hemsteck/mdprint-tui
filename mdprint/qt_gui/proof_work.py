@@ -22,11 +22,11 @@ TABLE_FLOW_LABELS = {'compact': 'Compact', 'prose-below': 'Prose below'}
 class ProofWorkMixin:
 
     def _toggle_proof_focus(self):
-        show_panels = not (self.show_documents.isChecked() or self.show_settings.isChecked() or (hasattr(self, 'show_design') and self.show_design.isChecked()))
-        self.show_documents.setChecked(show_panels)
-        self.show_settings.setChecked(show_panels)
-        if hasattr(self, 'show_design'):
-            self.show_design.setChecked(show_panels)
+        panel_actions = [getattr(self, name, None) for name in ('show_documents', 'show_imposition', 'show_settings', 'show_style', 'show_blocks', 'show_document')]
+        panel_actions = [action for action in panel_actions if action is not None]
+        show_panels = not any(action.isChecked() for action in panel_actions)
+        for action in panel_actions:
+            action.setChecked(show_panels)
 
     def _cancel_proof_review(self):
         if self.proof_review:

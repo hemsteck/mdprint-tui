@@ -1,9 +1,10 @@
 """Right-hand options sidebar registry and chrome.
 
-The options panel is split into two native docks: **Layout** (Imposition and
-Output) and **Design** (Type, Page, Blocks, Style, Document).  This module holds
-the shared registry and the lightweight per-panel QWidget chrome; the shared
-editing state, undo history and validation stay in ``SettingsPanel``.
+The options panel is split into native docks: **Imposition** on the left and
+**Layout** (Output, Page), **Style** (Type, Style), **Blocks** and **Document**
+on the right, with engine-only fields in the bottom **Vivliostyle** dock.  This
+module holds the shared registry and the lightweight per-panel QWidget chrome;
+the shared editing state, undo history and validation stay in ``SettingsPanel``.
 """
 from __future__ import annotations
 
@@ -13,8 +14,8 @@ from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QV
 from .settings_widgets import CollapsibleSection, SettingsAccordion
 
 ENGINE_ONLY_KEYS = ('renderer', 'content.wide_table_flow', 'content.table_page_floats', 'content.column_rule')
-SIDEBAR_TABS = (('Imposition', ('output',), ('Sheet',)), ('Output', ('job',), ('Output',)), ('Type', ('format',), ('Body text', 'Headings', 'Paragraphs')), ('Page', ('format',), ('Layout', 'Scaling')), ('Blocks', ('format',), ('Lists', 'Code', 'Tables', 'Quotes & figures')), ('Style', ('format',), ('Style', 'Colour')), ('Document', ('format',), ('Document', 'CSS')), ('Vivliostyle', ('engine',), ('Engine and flow',)))
-SIDEBAR_PANELS = (('imposition', 'Imposition', ('Imposition',), 'output'), ('layout', 'Layout', ('Output',), ''), ('design', 'Design', ('Type', 'Page', 'Blocks', 'Style', 'Document'), 'format'), ('vivliostyle', 'Vivliostyle', ('Vivliostyle',), ''))
+SIDEBAR_TABS = (('Imposition', ('output',), ('Sheet',)), ('Output', ('job',), ('Output',)), ('Page', ('format',), ('Layout', 'Scaling')), ('Type', ('format',), ('Body text', 'Headings', 'Paragraphs')), ('Style', ('format',), ('Style', 'Colour')), ('Blocks', ('format',), ('Lists', 'Code', 'Tables', 'Quotes & figures')), ('Document', ('format',), ('Document', 'CSS')), ('Vivliostyle', ('engine',), ('Engine and flow',)))
+SIDEBAR_PANELS = (('imposition', 'Imposition', ('Imposition',), 'output'), ('layout', 'Layout', ('Output', 'Page'), ''), ('style', 'Style', ('Type', 'Style'), 'format'), ('blocks', 'Blocks', ('Blocks',), ''), ('document', 'Document', ('Document',), ''), ('vivliostyle', 'Vivliostyle', ('Vivliostyle',), ''))
 TAB_GROUP = {'Imposition': 'output', 'Output': 'job'}
 
 def panel_spec(name: str):

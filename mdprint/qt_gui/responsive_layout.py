@@ -25,12 +25,13 @@ def apply_compact(window, enabled: bool) -> bool:
         widget.setText(short if enabled else full)
     documents = getattr(window, 'documents_panel', None)
     settings = getattr(window, 'settings', None)
-    design = getattr(window, 'design_settings', None)
+    design = getattr(window, 'style_settings', None)
+    imposition = getattr(window, 'imposition_settings', None)
     log = getattr(window, 'log', None)
     limit = 190 if enabled else 16777215
     if documents is not None and hasattr(documents, 'setMaximumWidth'):
         documents.setMaximumWidth(limit)
-    for panel in (settings, design):
+    for panel in (settings, imposition, design, getattr(window, 'blocks_settings', None), getattr(window, 'document_settings', None)):
         if panel is not None and hasattr(panel, 'setMaximumWidth'):
             panel.setMaximumWidth(320 if enabled else 16777215)
     if log is not None and hasattr(log, 'setMaximumHeight'):
@@ -58,11 +59,11 @@ def apply_responsive(window, width: int) -> str:
     panels = getattr(window, 'panels', None)
     documents = getattr(window, 'documents_panel', None)
     settings = getattr(window, 'settings', None)
-    design = getattr(window, 'design_settings', None)
+    design = getattr(window, 'style_settings', None)
     documents_dock = getattr(window, 'documents_dock', None)
     proof_dock = getattr(window, 'proof_dock', None)
     settings_dock = getattr(window, 'settings_dock', None)
-    design_dock = getattr(window, 'design_dock', None)
+    design_dock = getattr(window, 'style_settings_dock', None)
     dock_mode = documents_dock is not None and proof_dock is not None and (settings_dock is not None)
     if dock_mode:
         if compact:

@@ -116,7 +116,7 @@ def _load_1():
             from PySide6.QtCore import Qt
             from PySide6.QtWidgets import QDockWidget
             window = self._window(); docks = window.workspace_docks
-            self.assertEqual(set(docks), {'documents', 'imposition', 'proof', 'settings', 'design', 'modules', 'vivliostyle', 'console'}); self.assertTrue(all((isinstance(dock, QDockWidget) for dock in docks.values())))
+            self.assertEqual(set(docks), {'documents', 'imposition', 'proof', 'settings', 'style', 'blocks', 'document', 'modules', 'vivliostyle', 'console'}); self.assertTrue(all((isinstance(dock, QDockWidget) for dock in docks.values())))
             options = window.dockOptions(); self.assertTrue(options & window.DockOption.AllowTabbedDocks)
             self.assertTrue(options & window.DockOption.AllowNestedDocks); self.assertTrue(options & window.DockOption.AnimatedDocks)
             self.assertTrue(docks['documents'].isVisible()); self.assertTrue(docks['proof'].isVisible())
@@ -167,7 +167,7 @@ def _load_2():
                     core.clean_name(bad)
             with self.assertRaises(ValueError):
                 core.encode_state(geometry=b'x', panels=b'y', preview=0); core.decode_state('not-json')
-            self.assertEqual(core.decode_state(core.encode_state(geometry=b'\x01\x02', panels=b'panels', preview=2, preview_tab='Sheet PDF')), {'version': 1, 'geometry': b'\x01\x02', 'panels': b'panels', 'preview': 2, 'preview_tab': 'Sheet PDF', 'documents_visible': True, 'imposition_visible': True, 'settings_visible': True, 'design_visible': True, 'vivliostyle_visible': True})
+            self.assertEqual(core.decode_state(core.encode_state(geometry=b'\x01\x02', panels=b'panels', preview=2, preview_tab='Sheet PDF')), {'version': 1, 'geometry': b'\x01\x02', 'panels': b'panels', 'preview': 2, 'preview_tab': 'Sheet PDF', 'documents_visible': True, 'imposition_visible': True, 'settings_visible': True, 'style_visible': True, 'blocks_visible': True, 'document_visible': True, 'vivliostyle_visible': True})
             with self.assertRaises(ValueError):
                 core.decode_state('{"version": 99}')
         def test_store_roundtrip_list_delete_and_corrupt_ignored(self):

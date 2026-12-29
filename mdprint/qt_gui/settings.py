@@ -74,9 +74,11 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         self._redo_stack = []
         self.imposition_sidebar = SettingsSidebar(self, 'imposition', self)
         self.layout_sidebar = SettingsSidebar(self, 'layout', self)
-        self.design_sidebar = SettingsSidebar(self, 'design', self)
+        self.style_sidebar = SettingsSidebar(self, 'style', self)
+        self.blocks_sidebar = SettingsSidebar(self, 'blocks', self)
+        self.document_sidebar = SettingsSidebar(self, 'document', self)
         self.vivliostyle_sidebar = SettingsSidebar(self, 'vivliostyle', self)
-        self.sidebar_views = [self.imposition_sidebar, self.layout_sidebar, self.design_sidebar, self.vivliostyle_sidebar]
+        self.sidebar_views = [self.imposition_sidebar, self.layout_sidebar, self.style_sidebar, self.blocks_sidebar, self.document_sidebar, self.vivliostyle_sidebar]
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(self.layout_sidebar)
@@ -87,7 +89,9 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         self.tabs = SidebarTabsProxy([view.tabs for view in self.sidebar_views])
         self.imposition_tabs = self.imposition_sidebar.tabs
         self.layout_tabs = self.layout_sidebar.tabs
-        self.design_tabs = self.design_sidebar.tabs
+        self.style_tabs = self.style_sidebar.tabs
+        self.blocks_tabs = self.blocks_sidebar.tabs
+        self.document_tabs = self.document_sidebar.tabs
         self.vivliostyle_tabs = self.vivliostyle_sidebar.tabs
         self.refresh_catalog()
         self.bind_job(job)
@@ -180,7 +184,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         view = self._row_view.get(key, self.layout_sidebar)
         win = self.window()
         if win is not None and win is not self:
-            dock_name = {'imposition': 'imposition_dock', 'layout': 'settings_dock', 'design': 'design_dock', 'vivliostyle': 'vivliostyle_dock'}.get(view.panel_name, 'settings_dock')
+            dock_name = {'imposition': 'imposition_dock', 'layout': 'settings_dock', 'style': 'style_settings_dock', 'blocks': 'blocks_dock', 'document': 'document_dock', 'vivliostyle': 'vivliostyle_dock'}.get(view.panel_name, 'settings_dock')
             dock = getattr(win, dock_name, None)
             if dock is not None:
                 if dock.isHidden():

@@ -833,7 +833,7 @@ def _load_1():
             from mdprint import presets
             from mdprint.qt_gui.css_workspace import CssWorkspace
             window = self.window; titles = [window.settings.tabs.tabText(i) for i in range(window.settings.tabs.count())]
-            self.assertEqual(titles, ['Imposition', 'Output', 'Type', 'Page', 'Blocks', 'Style', 'Document', 'Vivliostyle']); self.assertFalse(hasattr(window.settings, 'variables_panel'))
+            self.assertEqual(titles, ['Imposition', 'Output', 'Page', 'Type', 'Style', 'Blocks', 'Document', 'Vivliostyle']); self.assertFalse(hasattr(window.settings, 'variables_panel'))
             self.assertFalse(hasattr(window, 'preset_lists')); opened = []
             def capture_workspace(dialog):
                 opened.append((dialog.source, not dialog.compare.isHidden())); return dialog.result()

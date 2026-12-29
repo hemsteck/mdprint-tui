@@ -64,6 +64,15 @@ Telegram survey.
   accessibility names and Qt tests updated. Verified: ruff, audit, Qt access /
   workspace / core / style-UI suites, startup probe 3/3 green.
 
+- **Slice 2 (done):** right settings split into four dock panels — **Layout**
+  (Output, Page), **Style** (Type, Style), **Blocks**, **Document** — tabbed in
+  the right dock area with native movable/tabbed docks for drag-tab docking;
+  format preset bar lives on Style, output preset bar on Imposition; search,
+  pins, undo, focus routing and View-menu toggles preserved. Workspace layouts
+  migrate legacy `design_visible` → `style_visible` and store blocks/document
+  visibility (old layouts default visible). Verified: ruff, audit, Qt access /
+  workspace / startup suites (42 tests) green.
+
 ## Verification and constraints
 
 - Preserve all existing Qt surfaces, settings keys, job/preset/schema formats,

@@ -41,8 +41,9 @@ def _decode_bytes(text, field: str) -> bytes:
     except (ValueError, TypeError) as error:
         raise ValueError(f'Workspace layout has invalid {field} data.') from error
 
-def encode_state(*, geometry, panels, preview: int=0, preview_tab: str='', documents_visible: bool=True, imposition_visible: bool=True, settings_visible: bool=True, design_visible: bool=True, vivliostyle_visible: bool=True) -> str:
-    payload = {'version': VERSION, 'geometry': _encode_bytes(geometry), 'panels': _encode_bytes(panels), 'preview': int(preview or 0), 'preview_tab': str(preview_tab or ''), 'documents_visible': bool(documents_visible), 'imposition_visible': bool(imposition_visible), 'settings_visible': bool(settings_visible), 'design_visible': bool(design_visible), 'vivliostyle_visible': bool(vivliostyle_visible)}
+def encode_state(*, geometry, panels, preview: int=0, preview_tab: str='', documents_visible: bool=True, imposition_visible: bool=True, settings_visible: bool=True, style_visible: bool=True, blocks_visible: bool=True, document_visible: bool=True, design_visible: bool=True, vivliostyle_visible: bool=True) -> str:
+    style_visible = bool(style_visible) and bool(design_visible)
+    payload = {'version': VERSION, 'geometry': _encode_bytes(geometry), 'panels': _encode_bytes(panels), 'preview': int(preview or 0), 'preview_tab': str(preview_tab or ''), 'documents_visible': bool(documents_visible), 'imposition_visible': bool(imposition_visible), 'settings_visible': bool(settings_visible), 'style_visible': bool(style_visible), 'blocks_visible': bool(blocks_visible), 'document_visible': bool(document_visible), 'vivliostyle_visible': bool(vivliostyle_visible)}
     return json.dumps(payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 def decode_state(text) -> dict:
@@ -61,7 +62,8 @@ def decode_state(text) -> dict:
         preview = int(payload.get('preview', 0))
     except (TypeError, ValueError):
         preview = 0
-    return {'version': VERSION, 'geometry': _decode_bytes(payload.get('geometry', ''), 'geometry'), 'panels': _decode_bytes(payload.get('panels', ''), 'panels'), 'preview': max(0, preview), 'preview_tab': str(payload.get('preview_tab', '') or ''), 'documents_visible': bool(payload.get('documents_visible', True)), 'imposition_visible': bool(payload.get('imposition_visible', True)), 'settings_visible': bool(payload.get('settings_visible', True)), 'design_visible': bool(payload.get('design_visible', True)), 'vivliostyle_visible': bool(payload.get('vivliostyle_visible', True))}
+    legacy_design = bool(payload.get('design_visible', True))
+    return {'version': VERSION, 'geometry': _decode_bytes(payload.get('geometry', ''), 'geometry'), 'panels': _decode_bytes(payload.get('panels', ''), 'panels'), 'preview': max(0, preview), 'preview_tab': str(payload.get('preview_tab', '') or ''), 'documents_visible': bool(payload.get('documents_visible', True)), 'imposition_visible': bool(payload.get('imposition_visible', True)), 'settings_visible': bool(payload.get('settings_visible', True)), 'style_visible': bool(payload.get('style_visible', legacy_design)), 'blocks_visible': bool(payload.get('blocks_visible', True)), 'document_visible': bool(payload.get('document_visible', True)), 'vivliostyle_visible': bool(payload.get('vivliostyle_visible', True))}
 
 def _key(name: str) -> str:
     return PREFIX + clean_name(name)
