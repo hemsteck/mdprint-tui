@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
+    QTabWidget,
     QToolBar,
     QToolButton,
     QVBoxLayout,
@@ -39,6 +40,7 @@ def _layout(self):
     self.setCentralWidget(placeholder)
     self.setDockOptions(QMainWindow.DockOption.AnimatedDocks | QMainWindow.DockOption.AllowTabbedDocks | QMainWindow.DockOption.AllowNestedDocks)
     self.setDockNestingEnabled(True)
+    self.setTabPosition(Qt.DockWidgetArea.AllDockWidgetAreas, QTabWidget.TabPosition.North)
     toolbar = QToolBar('Main')
     toolbar.setObjectName('main_toolbar')
     toolbar.setMovable(False)

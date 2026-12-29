@@ -315,6 +315,39 @@ def _load_1():
                 self.assertTrue(second.workspace_docks["css_workspace"].isVisible())
             finally:
                 second.close()
+
+        def test_dock_tabs_on_top_bigger_drop_zones_and_multicolumn_sidebars(self):
+            from PySide6.QtCore import Qt
+            from PySide6.QtWidgets import QApplication, QTabWidget
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            for area in (Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea, Qt.DockWidgetArea.BottomDockWidgetArea, Qt.DockWidgetArea.TopDockWidgetArea):
+                self.assertEqual(self.window.tabPosition(area), QTabWidget.TabPosition.North)
+            self.assertTrue(self.window.isDockNestingEnabled())
+            self.assertTrue(self.window.dockOptions() & self.window.DockOption.AllowNestedDocks)
+            overlay = self.window.drop_overlay
+            self.assertTrue(overlay.isHidden())
+            self.assertEqual(overlay.objectName(), "dropZonesOverlay")
+            self.assertEqual(overlay.accessibleName(), "Dock drop areas overlay")
+            labels = [label for label, _rect in overlay.zones()]
+            self.assertIn("Left column 1", labels)
+            self.assertIn("Left column 2", labels)
+            self.assertIn("Right column 1", labels)
+            self.assertIn("Right column 2", labels)
+            self.assertIn("Tab into current group", labels)
+            self.window.show_drop_areas()
+            QApplication.processEvents()
+            self.assertTrue(overlay.isVisible())
+            self.assertTrue(overlay.active)
+            self.window.hide_drop_areas()
+            self.assertTrue(overlay.isHidden())
+            self.assertFalse(overlay.active)
+            self.assertTrue(self.window._is_dock_drag_source(self.window.style_dock))
+            self.assertFalse(self.window._is_dock_drag_source(self.window.documents_panel))
+            self.assertGreaterEqual(self.window.style_dock.tabs.tabBar().height(), 20)
+            self.assertNotEqual(self.window.documents_dock.geometry().x(), self.window.imposition_dock.geometry().x())
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
