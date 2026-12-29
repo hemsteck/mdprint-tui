@@ -15,7 +15,6 @@ from ..paper import PT_PER_MM
 
 PAGE = int | None
 FaceGrid = list[list[PAGE]]
-STYLE_CUT_MODES = ("zine", "pocketfold", "labels")
-FACE_NAMES = ("Front", "Back")
-
-__all__ = ['FACE_NAMES', 'FaceGrid', 'Geometry', 'PAGE', 'PT_PER_MM', 'Path', 'STYLE_CUT_MODES', 'annotations', 'cached_property', 'dataclass', 'field', 'fitz', 'marks', 'math', 'overlay', 'pdfops', 're']  # re-exported shared names
+STYLE_CUT_MODES = ('zine', 'pocketfold', 'labels')
+FACE_NAMES = ('Front', 'Back')
+__all__ = ['FACE_NAMES', 'FaceGrid', 'Geometry', 'PAGE', 'PT_PER_MM', 'Path', 'STYLE_CUT_MODES', 'annotations', 'cached_property', 'dataclass', 'field', 'fitz', 'marks', 'math', 'overlay', 'pdfops', 're']

@@ -6,20 +6,13 @@ back to a value-vs-spec-default check, so callers outside ``set_value`` keep wor
 """
 from __future__ import annotations
 
-DEFAULT = "default"
-PRESET = "preset"
-EXPLICIT = "explicit"
+DEFAULT = 'default'
+PRESET = 'preset'
+EXPLICIT = 'explicit'
+ALIASES: dict[str, tuple[str, ...]] = {'content.margin_mm': ('content.margins_mm',), 'content.margins_explicit': ('content.margins_mm',), 'content.scale_mode': ('content.auto_scale', 'content.scale_override')}
 
-#: Virtual form keys map to the real spec path(s) they write.
-ALIASES: dict[str, tuple[str, ...]] = {
-    "content.margin_mm": ("content.margins_mm",),
-    "content.margins_explicit": ("content.margins_mm",),
-    "content.scale_mode": ("content.auto_scale", "content.scale_override"),
-}
-
-
-def _table(job, create: bool = False) -> dict[str, str]:
-    table = getattr(job, "field_provenance", None)
+def _table(job, create: bool=False) -> dict[str, str]:
+    table = getattr(job, 'field_provenance', None)
     if not isinstance(table, dict):
         table = {}
         if create:
@@ -29,29 +22,25 @@ def _table(job, create: bool = False) -> dict[str, str]:
                 return {}
     return table
 
-
-def mark(job, key: str, source: str = EXPLICIT) -> None:
+def mark(job, key: str, source: str=EXPLICIT) -> None:
     """Record that *key* was supplied by an explicit write or a preset."""
     if source not in (PRESET, EXPLICIT):
         source = EXPLICIT
     _table(job, create=True)[key] = source
 
-
 def clear(job, key: str) -> None:
     """Forget *key*’s origin (an empty field means the style/default decides)."""
     _table(job).pop(key, None)
 
-
 def record_write(job, key: str, raw) -> None:
     """Mark a value written through ``fields.set_value`` as explicit, or clear it."""
     targets = ALIASES.get(key, (key,))
-    empty = raw is None or (isinstance(raw, str) and not raw.strip())
+    empty = raw is None or (isinstance(raw, str) and (not raw.strip()))
     for target in targets:
         if empty:
             clear(job, target)
         else:
             mark(job, target, EXPLICIT)
-
 
 def source(job, key: str) -> str:
     """Return ``explicit`` / ``preset`` / ``default`` for *key*.
@@ -62,7 +51,7 @@ def source(job, key: str) -> str:
     table = _table(job)
     if key in table:
         return table[key]
-    for alias in ALIASES.get(key, ()):          # accept the real key for a virtual form row
+    for alias in ALIASES.get(key, ()):
         if alias in table:
             return table[alias]
     try:
@@ -74,15 +63,12 @@ def source(job, key: str) -> str:
         default = fields.spec_default(key)
     except Exception:
         return DEFAULT
-    if value not in (None, "") and str(value) != str(default):
+    if value not in (None, '') and str(value) != str(default):
         return EXPLICIT
     return DEFAULT
-
-
 MAX_TIMELINE_ENTRIES = 32
 
-
-def record_event(job, key: str, label: str, *, limit: int = MAX_TIMELINE_ENTRIES) -> list[str]:
+def record_event(job, key: str, label: str, *, limit: int=MAX_TIMELINE_ENTRIES) -> list[str]:
     """Append a source line for *key* to ``setting_sources`` (bounded history)."""
     history = job.setting_sources.setdefault(key, [])
     if not isinstance(history, list):
@@ -93,8 +79,7 @@ def record_event(job, key: str, label: str, *, limit: int = MAX_TIMELINE_ENTRIES
         del history[:-limit]
     return history
 
-
-def timeline(job, key: str | None = None) -> dict[str, list[dict]]:
+def timeline(job, key: str | None=None) -> dict[str, list[dict]]:
     """Per-setting provenance entries combining saved history and the live origin.
 
     Returns ``{setting_key: [{"kind": "history"|"current", "source": ..., ...}]}``.
@@ -102,18 +87,16 @@ def timeline(job, key: str | None = None) -> dict[str, list[dict]]:
     keys = [key] if key else sorted(set(job.setting_sources or {}) | set(job.field_provenance or {}))
     out: dict[str, list[dict]] = {}
     for setting in keys:
-        entries = [{"kind": "history", "source": line} for line in (job.setting_sources or {}).get(setting, [])]
+        entries = [{'kind': 'history', 'source': line} for line in (job.setting_sources or {}).get(setting, [])]
         current = source(job, setting)
-        entries.append({"kind": "current", "source": current})
+        entries.append({'kind': 'current', 'source': current})
         out[setting] = entries
     return out
-
 
 def registry_digest() -> str:
     """Hash of the current token registry (for cache/build provenance records)."""
     from .settings_schema import registry_hash
     return registry_hash()
-
 
 def is_default(job, key: str) -> bool:
     return source(job, key) == DEFAULT

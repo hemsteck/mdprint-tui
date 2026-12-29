@@ -18,22 +18,18 @@ from .. import dialects, mdreport
 
 
 class MarkdownReportDialog(QDialog):
-    COLUMNS = ("Feature", "Status", "Count", "Source lines", "Notes")
+    COLUMNS = ('Feature', 'Status', 'Count', 'Source lines', 'Notes')
 
     def __init__(self, parent, source_path, job):
         super().__init__(parent)
-        self.setWindowTitle("Markdown feature report")
+        self.setWindowTitle('Markdown feature report')
         self.resize(920, 560)
         self.source_path = Path(source_path)
-        self.source_text = self.source_path.read_text(encoding="utf-8")
+        self.source_text = self.source_path.read_text(encoding='utf-8')
         self.job = job
         self.rows = mdreport.scan(self.source_text, job, base_dir=self.source_path.parent)
-        flavors = dialects.plan(
-            getattr(job.content, "markdown_flavor", "auto"), self.source_text)
-        self.header = QLabel(
-            f"{self.source_path.name} · dialect {flavors['dialect']} "
-            f"(detected {flavors['detected']}) · {len(self.rows)} feature(s). "
-            "Double-click a row to open its first source line.", wordWrap=True)
+        flavors = dialects.plan(getattr(job.content, 'markdown_flavor', 'auto'), self.source_text)
+        self.header = QLabel(f"{self.source_path.name} · dialect {flavors['dialect']} (detected {flavors['detected']}) · {len(self.rows)} feature(s). Double-click a row to open its first source line.", wordWrap=True)
         self.table = QTableWidget(len(self.rows), len(self.COLUMNS))
         self.table.setHorizontalHeaderLabels(list(self.COLUMNS))
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -53,17 +49,16 @@ class MarkdownReportDialog(QDialog):
 
     def _open_line(self, item):
         row = item.row()
-        if row < 0 or row >= len(self.rows) or not self.rows[row].lines:
+        if row < 0 or row >= len(self.rows) or (not self.rows[row].lines):
             return
         show_source_line(self, self.source_path, self.rows[row].lines[0])
-
 
 def show_source_line(parent, path: Path, line_number: int):
     """Read-only source viewer with one 1-based line highlighted."""
     path = Path(path)
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding='utf-8')
     dialog = QDialog(parent)
-    dialog.setWindowTitle(f"{path.name} · line {line_number}")
+    dialog.setWindowTitle(f'{path.name} · line {line_number}')
     dialog.resize(780, 520)
     edit = QPlainTextEdit(text, readOnly=True)
     edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -77,7 +72,7 @@ def show_source_line(parent, path: Path, line_number: int):
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
     buttons.rejected.connect(dialog.reject)
     layout = QVBoxLayout(dialog)
-    layout.addWidget(QLabel(f"Markdown line {line_number}"))
+    layout.addWidget(QLabel(f'Markdown line {line_number}'))
     layout.addWidget(edit, 1)
     layout.addWidget(buttons)
     try:

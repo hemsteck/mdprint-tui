@@ -6,228 +6,148 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPLETE = Path("docs") / "MDPRINT-COMPLETE.md"
+COMPLETE = Path('docs') / 'MDPRINT-COMPLETE.md'
 MAX_DOC_FILES = 28
 MAX_DOC_BYTES = 400 * 1024
+DOCS: tuple[tuple[str, str, str], ...] = (('README.md', 'I — Orientation', 'What mdprint does, quick commands, workbench tour and where to go next.'), ('docs/ARCHITECTURE.md', 'I — Orientation', 'Core/Qt boundary, module ownership and the request flow from Markdown to PDF.'), ('docs/SETTINGS.md', 'II — Settings and styling', 'Generated reference of every setting: key, label, section, kind, default and help.'), ('docs/SETTINGS-IO.md', 'II — Settings and styling', 'Job JSON, schema, settings store, presets, locks, templates and import/export.'), ('docs/STYLE-AND-CSS.md', 'II — Settings and styling', 'Style catalogue, CSS variables, CSS doctor, StyleBot and specimen groups.'), ('mdprint/styles/CONTRACT.md', 'II — Settings and styling', 'Contract for stylesheet modules and tokens consumed by the style system.'), ('mdprint/styles/specimen.md', 'II — Settings and styling', 'Compact specimen fixture exercising all eight style token groups.'), ('docs/QUALITY.md', 'III — Print quality and output', 'Preflight, diagnostics, typing, accessibility, packaging and housekeeping.'), ('docs/folding.md', 'III — Print quality and output', 'Fold maps, zine/PocketMod, Pocketfold, saddle-stitch signatures and checks.'), ('ROADMAP.md', 'IV — Work in progress', 'Delivered capability summary, active renewal slices and queued follow-ups.'), ('MISSING-FEATURES.md', 'IV — Work in progress', 'Known gaps, layout/table follow-ups and platform limits.'), ('docs/CODEBASE-RENEWAL-PLAN.md', 'IV — Work in progress', 'Ordered renewal slices, safety ledger, budgets and verification contract.'), ('docs/CODEBASE-AUDIT.md', 'V — Evidence and history', 'Baseline 458-file ledger, per-slice measured evidence and open-decision log.'), ('docs/HISTORY.md', 'V — Evidence and history', 'Archive of delivered programmes and retained decisions.'), ('CHANGELOG.md', 'VI — Changes', 'Recent releases and the current renewal programme.'))
 
-#: (source path, part, short summary) in curated reading order.
-DOCS: tuple[tuple[str, str, str], ...] = (
-    ("README.md", "I — Orientation",
-     "What mdprint does, quick commands, workbench tour and where to go next."),
-    ("docs/ARCHITECTURE.md", "I — Orientation",
-     "Core/Qt boundary, module ownership and the request flow from Markdown to PDF."),
-    ("docs/SETTINGS.md", "II — Settings and styling",
-     "Generated reference of every setting: key, label, section, kind, default and help."),
-    ("docs/SETTINGS-IO.md", "II — Settings and styling",
-     "Job JSON, schema, settings store, presets, locks, templates and import/export."),
-    ("docs/STYLE-AND-CSS.md", "II — Settings and styling",
-     "Style catalogue, CSS variables, CSS doctor, StyleBot and specimen groups."),
-    ("mdprint/styles/CONTRACT.md", "II — Settings and styling",
-     "Contract for stylesheet modules and tokens consumed by the style system."),
-    ("mdprint/styles/specimen.md", "II — Settings and styling",
-     "Compact specimen fixture exercising all eight style token groups."),
-    ("docs/QUALITY.md", "III — Print quality and output",
-     "Preflight, diagnostics, typing, accessibility, packaging and housekeeping."),
-    ("docs/folding.md", "III — Print quality and output",
-     "Fold maps, zine/PocketMod, Pocketfold, saddle-stitch signatures and checks."),
-    ("ROADMAP.md", "IV — Work in progress",
-     "Delivered capability summary, active renewal slices and queued follow-ups."),
-    ("MISSING-FEATURES.md", "IV — Work in progress",
-     "Known gaps, layout/table follow-ups and platform limits."),
-    ("docs/CODEBASE-RENEWAL-PLAN.md", "IV — Work in progress",
-     "Ordered renewal slices, safety ledger, budgets and verification contract."),
-    ("docs/CODEBASE-AUDIT.md", "V — Evidence and history",
-     "Baseline 458-file ledger, per-slice measured evidence and open-decision log."),
-    ("docs/HISTORY.md", "V — Evidence and history",
-     "Archive of delivered programmes and retained decisions."),
-    ("CHANGELOG.md", "VI — Changes",
-     "Recent releases and the current renewal programme."),
-)
-
-
-def _root(root: Path | str | None = None) -> Path:
+def _root(root: Path | str | None=None) -> Path:
     return Path(root).expanduser().resolve() if root else ROOT
-
 
 def _embed_source(root: Path, source: str, number: int) -> tuple[str, list[tuple[str, str]]]:
     path = root / source
     if not path.is_file():
         raise FileNotFoundError(source)
-    text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+    text = path.read_text(encoding='utf-8-sig').replace('\r\n', '\n')
     out: list[str] = []
     sections: list[tuple[str, str]] = []
     fenced = False
     index = 0
-    for line in text.split("\n"):
+    for line in text.split('\n'):
         stripped = line.lstrip()
-        if stripped.startswith(("```", "~~~")):
+        if stripped.startswith(('```', '~~~')):
             fenced = not fenced
-        if not fenced and line.startswith("## ") and not line.startswith("###"):
+        if not fenced and line.startswith('## ') and (not line.startswith('###')):
             title = line[3:].strip()
             index += 1
-            anchor = f"doc-{number:02d}-h2-{index:03d}"
+            anchor = f'doc-{number:02d}-h2-{index:03d}'
             out.append(f'<a id="{anchor}"></a>')
-            out.append("")
+            out.append('')
             sections.append((title, anchor))
         out.append(line)
-    return "\n".join(out).strip(), sections
+    return ('\n'.join(out).strip(), sections)
 
-
-def build_complete(root: Path | str | None = None) -> str:
+def build_complete(root: Path | str | None=None) -> str:
     """Return the deterministic combined document text."""
     base = _root(root)
-    toc: list[str] = [
-        "# mdprint — complete Markdown reading order",
-        "",
-        f"> Generated by `mdprint docs` from {len(DOCS)} curated source files. "
-        "Do not hand-edit; edit the source document and run `mdprint docs`.",
-        "",
-        "## Table of contents",
-        "",
-    ]
+    toc: list[str] = ['# mdprint — complete Markdown reading order', '', f'> Generated by `mdprint docs` from {len(DOCS)} curated source files. Do not hand-edit; edit the source document and run `mdprint docs`.', '', '## Table of contents', '']
     embedded: list[str] = []
-    last_part = ""
+    last_part = ''
     for number, (source, part, summary) in enumerate(DOCS, start=1):
         body, sections = _embed_source(base, source, number)
         if part != last_part:
-            toc.extend(["", f"### Part {part}", ""])
+            toc.extend(['', f'### Part {part}', ''])
             last_part = part
-        toc.append(f"{number}. [{source}](#doc-{number:02d}) — {summary}  ")
+        toc.append(f'{number}. [{source}](#doc-{number:02d}) — {summary}  ')
         for title, anchor in sections:
-            toc.append(f"    - [{title}](#{anchor})")
-        link = source[3:] if source.startswith("docs/") else "../" + source
-        embedded.extend([
-            "---",
-            "",
-            f'<a id="doc-{number:02d}"></a>',
-            "",
-            f"## {number:02d} · {source}",
-            "",
-            f"**Source:** [{source}]({link.replace(chr(92), '/')}) · **Summary:** {summary}",
-            "",
-            body,
-            "",
-        ])
-    return "\n".join(toc + ["", "---", "", *embedded]).rstrip() + "\n"
-
+            toc.append(f'    - [{title}](#{anchor})')
+        link = source[3:] if source.startswith('docs/') else '../' + source
+        embedded.extend(['---', '', f'<a id="doc-{number:02d}"></a>', '', f'## {number:02d} · {source}', '', f"**Source:** [{source}]({link.replace(chr(92), '/')}) · **Summary:** {summary}", '', body, ''])
+    return '\n'.join(toc + ['', '---', '', *embedded]).rstrip() + '\n'
 
 def toc_errors(text: str) -> list[str]:
     """Validate generated TOC links against unique anchors in *text*."""
     errors: list[str] = []
-    anchors = re.findall(r'<a id="([^"]+)"></a>', text)
+    anchors = re.findall('<a id="([^"]+)"></a>', text)
     seen: set[str] = set()
     for anchor in anchors:
         if anchor in seen:
-            errors.append(f"duplicate anchor: {anchor}")
+            errors.append(f'duplicate anchor: {anchor}')
         seen.add(anchor)
     if not anchors:
-        errors.append("no document anchors found")
-    for target in re.findall(r"^\s*(?:\d+\.|    -) \[[^\]]+\]\(#([^)]+)\)", text, flags=re.M):
+        errors.append('no document anchors found')
+    for target in re.findall('^\\s*(?:\\d+\\.|    -) \\[[^\\]]+\\]\\(#([^)]+)\\)', text, flags=re.M):
         if target not in seen:
-            errors.append(f"TOC link points to missing anchor: {target}")
+            errors.append(f'TOC link points to missing anchor: {target}')
     return errors
 
-
-def doc_files(root: Path | str | None = None) -> list[Path]:
+def doc_files(root: Path | str | None=None) -> list[Path]:
     base = _root(root)
-    files = [base / name for name in ("README.md", "CHANGELOG.md", "ROADMAP.md",
-                                      "MISSING-FEATURES.md")]
-    docs_dir = base / "docs"
+    files = [base / name for name in ('README.md', 'CHANGELOG.md', 'ROADMAP.md', 'MISSING-FEATURES.md')]
+    docs_dir = base / 'docs'
     if docs_dir.is_dir():
-        files.extend(sorted(docs_dir.glob("*.md")))
-    for extra in ("mdprint/styles/CONTRACT.md", "mdprint/styles/specimen.md"):
+        files.extend(sorted(docs_dir.glob('*.md')))
+    for extra in ('mdprint/styles/CONTRACT.md', 'mdprint/styles/specimen.md'):
         path = base / extra
         if path.is_file():
             files.append(path)
     return [path for path in files if path.is_file()]
 
-
-def budget(root: Path | str | None = None) -> dict:
+def budget(root: Path | str | None=None) -> dict:
     files = doc_files(root)
-    total = sum(path.stat().st_size for path in files)
-    return {"files": len(files), "bytes": total, "max_files": MAX_DOC_FILES,
-            "max_bytes": MAX_DOC_BYTES,
-            "ok": len(files) <= MAX_DOC_FILES and total <= MAX_DOC_BYTES}
+    total = sum((path.stat().st_size for path in files))
+    return {'files': len(files), 'bytes': total, 'max_files': MAX_DOC_FILES, 'max_bytes': MAX_DOC_BYTES, 'ok': len(files) <= MAX_DOC_FILES and total <= MAX_DOC_BYTES}
 
-
-def check_docs(root: Path | str | None = None) -> dict:
+def check_docs(root: Path | str | None=None) -> dict:
     base = _root(root)
     out = base / COMPLETE
     missing = [source for source, _part, _summary in DOCS if not (base / source).is_file()]
     errors: list[str] = []
     if missing:
-        errors.append("missing source document(s): " + ", ".join(missing))
-    built = ""
+        errors.append('missing source document(s): ' + ', '.join(missing))
+    built = ''
     if not missing:
         built = build_complete(base)
     exists = out.is_file()
     stale = True
     if exists and built:
-        stale = out.read_text(encoding="utf-8").replace("\r\n", "\n") != built
+        stale = out.read_text(encoding='utf-8').replace('\r\n', '\n') != built
     if not exists:
-        errors.append(f"{COMPLETE.as_posix()} is missing")
+        errors.append(f'{COMPLETE.as_posix()} is missing')
     elif stale:
-        errors.append(f"{COMPLETE.as_posix()} is stale; run `mdprint docs`")
+        errors.append(f'{COMPLETE.as_posix()} is stale; run `mdprint docs`')
     toc = toc_errors(built) if built else []
     errors.extend(toc)
     bud = budget(base)
-    if not bud["ok"]:
-        errors.append(f"Markdown docs budget exceeded: {bud['files']}/{bud['max_files']} files, "
-                      f"{bud['bytes']}/{bud['max_bytes']} bytes")
-    return {"docs_version": 1, "ok": not errors, "errors": errors,
-            "sources": len(DOCS), "missing": missing, "complete_exists": exists,
-            "complete_stale": stale, "toc_errors": toc,
-            "generated_chars": len(built), "budget": bud}
-
+    if not bud['ok']:
+        errors.append(f"Markdown docs budget exceeded: {bud['files']}/{bud['max_files']} files, {bud['bytes']}/{bud['max_bytes']} bytes")
+    return {'docs_version': 1, 'ok': not errors, 'errors': errors, 'sources': len(DOCS), 'missing': missing, 'complete_exists': exists, 'complete_stale': stale, 'toc_errors': toc, 'generated_chars': len(built), 'budget': bud}
 
 def format_check(report: dict) -> str:
-    head = "OK" if report["ok"] else "ATTENTION"
-    bud = report["budget"]
-    lines = [f"mdprint docs --check — {head}",
-             f"  sources: {report['sources']} · generated: {report['generated_chars']:,} chars · "
-             f"docs budget: {bud['files']}/{bud['max_files']} files, "
-             f"{bud['bytes']:,}/{bud['max_bytes']:,} bytes"]
-    if report["complete_stale"]:
-        lines.append("  docs/MDPRINT-COMPLETE.md is stale — run `mdprint docs`")
-    if report["toc_errors"]:
+    head = 'OK' if report['ok'] else 'ATTENTION'
+    bud = report['budget']
+    lines = [f'mdprint docs --check — {head}', f"  sources: {report['sources']} · generated: {report['generated_chars']:,} chars · docs budget: {bud['files']}/{bud['max_files']} files, {bud['bytes']:,}/{bud['max_bytes']:,} bytes"]
+    if report['complete_stale']:
+        lines.append('  docs/MDPRINT-COMPLETE.md is stale — run `mdprint docs`')
+    if report['toc_errors']:
         lines.append(f"  TOC errors: {len(report['toc_errors'])}")
-    for error in report["errors"]:
-        lines.append(f"  error: {error}")
-    return "\n".join(lines)
+    for error in report['errors']:
+        lines.append(f'  error: {error}')
+    return '\n'.join(lines)
 
-
-def write_complete(root: Path | str | None = None) -> Path:
+def write_complete(root: Path | str | None=None) -> Path:
     base = _root(root)
     out = base / COMPLETE
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(build_complete(base), encoding="utf-8", newline="\n")
+    out.write_text(build_complete(base), encoding='utf-8', newline='\n')
     return out
-
 
 def cmd_docs(args) -> int:
     """CLI entry point for `mdprint docs`."""
-    root = getattr(args, "root", None) or None
-    as_json = bool(getattr(args, "json", False))
+    root = getattr(args, 'root', None) or None
+    as_json = bool(getattr(args, 'json', False))
     try:
-        if getattr(args, "check", False):
+        if getattr(args, 'check', False):
             report = check_docs(root)
             print(json.dumps(report, indent=2, ensure_ascii=False) if as_json else format_check(report))
-            return 0 if report["ok"] else 1
+            return 0 if report['ok'] else 1
         out = write_complete(root)
-        text = out.read_text(encoding="utf-8")
-        report = {"docs_version": 1, "ok": True, "out": str(out), "sources": len(DOCS),
-                  "chars": len(text), "lines": text.count("\n"),
-                  "budget": budget(root), "toc_errors": toc_errors(text)}
-        report["ok"] = not report["toc_errors"] and report["budget"]["ok"]
-        print(json.dumps(report, indent=2, ensure_ascii=False) if as_json else
-              f"Wrote {out} ({len(DOCS)} sources, {len(text):,} chars, {report['lines']:,} lines; "
-              f"docs {report['budget']['files']}/{MAX_DOC_FILES} files, "
-              f"{report['budget']['bytes']:,}/{MAX_DOC_BYTES:,} bytes)")
-        return 0 if report["ok"] else 1
+        text = out.read_text(encoding='utf-8')
+        report = {'docs_version': 1, 'ok': True, 'out': str(out), 'sources': len(DOCS), 'chars': len(text), 'lines': text.count('\n'), 'budget': budget(root), 'toc_errors': toc_errors(text)}
+        report['ok'] = not report['toc_errors'] and report['budget']['ok']
+        print(json.dumps(report, indent=2, ensure_ascii=False) if as_json else f"Wrote {out} ({len(DOCS)} sources, {len(text):,} chars, {report['lines']:,} lines; docs {report['budget']['files']}/{MAX_DOC_FILES} files, {report['budget']['bytes']:,}/{MAX_DOC_BYTES:,} bytes)")
+        return 0 if report['ok'] else 1
     except (OSError, FileNotFoundError) as error:
-        print(f"mdprint docs: {error}")
+        print(f'mdprint docs: {error}')
         return 2
-
-
-__all__ = ["COMPLETE", "DOCS", "MAX_DOC_BYTES", "MAX_DOC_FILES", "budget", "build_complete",
-           "check_docs", "cmd_docs", "doc_files", "format_check", "toc_errors", "write_complete"]
+__all__ = ['COMPLETE', 'DOCS', 'MAX_DOC_BYTES', 'MAX_DOC_FILES', 'budget', 'build_complete', 'check_docs', 'cmd_docs', 'doc_files', 'format_check', 'toc_errors', 'write_complete']

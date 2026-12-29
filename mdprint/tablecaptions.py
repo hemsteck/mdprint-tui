@@ -14,15 +14,14 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-_TABLE = re.compile(r"<table\b[^>]*>(.*?)</table>", re.S)
-_CAPTION = re.compile(r"<caption[^>]*>(.*?)</caption>", re.S)
-_THEAD = re.compile(r"<thead[^>]*>(.*?)</thead>", re.S)
-_TR = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S)
-_CELL = re.compile(r"<t[hd][^>]*>(.*?)</t[hd]>", re.S)
-_TAG = re.compile(r"<[^>]+>")
-_TOKEN = re.compile(r"[0-9A-Za-z\u00C0-\u024F]+")
+_TABLE = re.compile('<table\\b[^>]*>(.*?)</table>', re.S)
+_CAPTION = re.compile('<caption[^>]*>(.*?)</caption>', re.S)
+_THEAD = re.compile('<thead[^>]*>(.*?)</thead>', re.S)
+_TR = re.compile('<tr[^>]*>(.*?)</tr>', re.S)
+_CELL = re.compile('<t[hd][^>]*>(.*?)</t[hd]>', re.S)
+_TAG = re.compile('<[^>]+>')
+_TOKEN = re.compile('[0-9A-Za-z\\u00C0-\\u024F]+')
 _GRAY = (0.35, 0.35, 0.35)
-
 
 @dataclass(frozen=True)
 class TableCaptionInfo:
@@ -31,19 +30,16 @@ class TableCaptionInfo:
     header_tokens: tuple[str, ...]
     caption_tokens: tuple[str, ...]
 
-
 def _plain(fragment: str) -> str:
-    return " ".join(unescape(_TAG.sub(" ", fragment or "")).split())
-
+    return ' '.join(unescape(_TAG.sub(' ', fragment or '')).split())
 
 def _tokens(text: str) -> tuple[str, ...]:
-    return tuple(token.casefold() for token in _TOKEN.findall(text or ""))
-
+    return tuple((token.casefold() for token in _TOKEN.findall(text or '')))
 
 def tables_from_html(html_text: str) -> list[TableCaptionInfo]:
     """Captioned tables in document order, with their header text for PDF matching."""
     found = []
-    for table in _TABLE.finditer(html_text or ""):
+    for table in _TABLE.finditer(html_text or ''):
         body = table.group(1)
         caption_match = _CAPTION.search(body)
         if caption_match is None:
@@ -62,19 +58,16 @@ def tables_from_html(html_text: str) -> list[TableCaptionInfo]:
                     cells.append(text)
         if not cells:
             continue
-        tokens = _tokens(" ".join(cells))
+        tokens = _tokens(' '.join(cells))
         caption_tokens = _tokens(caption)
         if not tokens or not caption_tokens:
             continue
-        found.append(TableCaptionInfo(caption=caption, header_cells=tuple(cells),
-                                      header_tokens=tokens,
-                                      caption_tokens=caption_tokens))
+        found.append(TableCaptionInfo(caption=caption, header_cells=tuple(cells), header_tokens=tokens, caption_tokens=caption_tokens))
     return found
-
 
 def _page_tokens(page) -> list[tuple[str, tuple[float, float, float, float]]]:
     """(normalised token, bbox) in reading order (top-to-bottom, left-to-right)."""
-    words = page.get_text("words")
+    words = page.get_text('words')
     ordered = sorted(words, key=lambda item: (round(item[1], 1), item[0]))
     result = []
     for word in ordered:
@@ -83,7 +76,6 @@ def _page_tokens(page) -> list[tuple[str, tuple[float, float, float, float]]]:
             result.append((token, (x0, y0, x1, y1)))
     return result
 
-
 def _find_sequence(tokens, needle: tuple[str, ...]):
     """Every contiguous occurrence of *needle*: yields the combined bbox."""
     if not needle:
@@ -91,36 +83,31 @@ def _find_sequence(tokens, needle: tuple[str, ...]):
     length = len(needle)
     matches = []
     for start in range(0, len(tokens) - length + 1):
-        if any(tokens[start + offset][0] != needle[offset] for offset in range(length)):
+        if any((tokens[start + offset][0] != needle[offset] for offset in range(length))):
             continue
         boxes = [tokens[start + offset][1] for offset in range(length)]
-        matches.append((min(box[0] for box in boxes), min(box[1] for box in boxes),
-                        max(box[2] for box in boxes), max(box[3] for box in boxes)))
+        matches.append((min((box[0] for box in boxes)), min((box[1] for box in boxes)), max((box[2] for box in boxes)), max((box[3] for box in boxes))))
     return matches
-
 
 def _stamp_caption(page, box, info: TableCaptionInfo) -> bool:
     text = info.caption
-    if "(continued)" not in text.casefold():
-        text = f"{text} (continued)"
+    if '(continued)' not in text.casefold():
+        text = f'{text} (continued)'
     rect = page.rect
     x0, y0, x1, y1 = box
     size = max(4.2, min(7.0, (y1 - y0) * 0.62))
     available = max(24.0, rect.width - x0 - 6.0)
-    while size > 3.2 and fitz.get_text_length(text, fontname="helv", fontsize=size) > available:
+    while size > 3.2 and fitz.get_text_length(text, fontname='helv', fontsize=size) > available:
         size -= 0.25
-    if fitz.get_text_length(text, fontname="helv", fontsize=size) > available:
+    if fitz.get_text_length(text, fontname='helv', fontsize=size) > available:
         return False
     baseline = y0 - 1.5
     if baseline - size * 0.8 < 1.0:
         baseline = max(size + 1.0, y0 + (y1 - y0) + size * 0.9)
-    page.insert_text((max(2.0, x0), min(rect.height - 2.0, baseline)), text,
-                     fontsize=size, fontname="helv", color=_GRAY, overlay=True)
+    page.insert_text((max(2.0, x0), min(rect.height - 2.0, baseline)), text, fontsize=size, fontname='helv', color=_GRAY, overlay=True)
     return True
 
-
-def stamp_table_continuations(src: str | Path, out: str | Path,
-                              tables: list[TableCaptionInfo]) -> int:
+def stamp_table_continuations(src: str | Path, out: str | Path, tables: list[TableCaptionInfo]) -> int:
     """Stamp a continuation caption on every repeated captionless continuation header."""
     if not tables:
         return 0

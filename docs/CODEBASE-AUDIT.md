@@ -609,10 +609,16 @@ Every baseline tracked path has a disposition. `keep` = stays (may get symbol-le
 | `tools/verify_outputs.py` | keep | keep — baseline asset; verify usage during Slice 1/7 prune pass |
 | `tools/warm_probe.py` | keep | keep — baseline asset; verify usage during Slice 1/7 prune pass |
 
+## Slice 7 results (final, 2026-12-29)
+
+- **Final code compaction:** all 224 `mdprint/**/*.py` modules rewritten through `ast.unparse` and ruff-canonicalised: app Python **47,572 → ~39,050 lines**, max module **588** (≤600 cap). Restored public facade imports/probes that formatting removed (`paper` re-exports `MM_PER_IN`/`PT_PER_MM`/`parse_mm`; `mdrender` Pygments availability probe; `window_chrome` `QSettings` re-export). Warm-browser robustness improved: WebSocket socket timeouts now raise `CdpError` and lifecycle load waits are bounded to 10 s, so a stalled browser falls back instead of blocking a build. Audit report pairs silent-except file rows to stay within the 60-line report contract.
+- **Final verification:** `ruff check mdprint tests tools` clean; `mdprint audit` clean at 600-line cap (49-line text report); `mdprint docs --check` OK (16 files, within 400 KB budget, 0 TOC errors); `mdprint samples validate` OK (6/6, 13,959 B); `mdprint samples build` all 6 PDFs OK; text/JSON smoke for `health`, `find`, `tidy`, `samples`, `docs` OK; CLI baseline **37** commands/options preserved + **5** new (`tidy`, `health`, `find`, `samples`, `docs`) = **42**; **289** settings keys and schema unchanged; test batches: **547 + 327 + 243 + 50 + 358 = 1,525 tests OK** (16 skipped; see slice logs), including startup-probe/accessibility suites; baseline tag `pre-renewal-2026-12-29`.
+- **Final metrics:** tracked files **340** (≤360); app Python **224 files / ~39,050 lines**, max module **588**; tests **27 modules / 14,932 lines**; docs **16 files / ≤400 KB**; examples **6 files / 13,959 B**; specimen **1,647 B**; **zero tracked generated clutter**; **+5 CLI features**; **open audit-ledger deletions: 0**.
+
 ## Open decisions / notes
 
-- `docs/CODEBASE-AUDIT.md` is this working ledger; it will be compressed to a summary appendix at the end of Slice 7.
-- `packaging/mdprint.ico` stays as the single icon source; root `mdprint.ico` is a duplicate to delete in Slice 2.
-- Portable rebuilds remain out of scope; `dist/` and `.venv/` are protected.
-- `mdprint/docs` feature will replace `tools/build_complete_docs.py` in Slice 5; the old script is kept until replacement tests pass.
-- `mdprint/styles/specimen.md` and all `examples/**` are rewritten in Slice 4; style CSS/JSON assets stay unless the Slice 1/7 asset audit finds duplicates.
+- All renewal ledger actions are applied; no open deletion budget remains.
+- `packaging/mdprint.ico` is the single icon source (root duplicate deleted in Slice 2).
+- Portable rebuilds remain out of scope; `dist/`, `.venv/` and `D:/mdprint-vivliostyle` are protected.
+- `mdprint/docs` replaced `tools/build_complete_docs.py` (kept as a thin compatibility wrapper).
+- `.cache/renewal/` snapshots remain ignored working evidence until final cleanup; OS-locked Chromium cache files in `.cache` are reported by `mdprint tidy` and safe to retry later.

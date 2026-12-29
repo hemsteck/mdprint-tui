@@ -19,48 +19,42 @@ class SettingValueError(ValueError):
         self.issue = issue
         super().__init__(issue.message)
 
-
 def validate_setting(key: str, raw) -> list[ValidationIssue]:
     """Validate one raw form value against the registry row without writing it."""
     token = fields.FIELDS_BY_KEY.get(key)
     if token is None:
-        return [ValidationIssue(
-            "setting.unknown", "error", f"{key}: unknown setting", key,
-            "Try `mdprint settings` for the available keys.",
-        )]
-    hint = token.help or ""
+        return [ValidationIssue('setting.unknown', 'error', f'{key}: unknown setting', key, 'Try `mdprint settings` for the available keys.')]
+    hint = token.help or ''
     try:
         parsed = parse_entry(token, raw)
     except ValueError as exc:
-        return [ValidationIssue("setting.invalid", "error", str(exc), key, hint)]
+        return [ValidationIssue('setting.invalid', 'error', str(exc), key, hint)]
     message = token.validate(parsed)
     if message:
-        return [ValidationIssue("setting.invalid", "error", message, key, hint)]
+        return [ValidationIssue('setting.invalid', 'error', message, key, hint)]
     return []
-
 
 def typed_value(job, key: str, session=None):
     """Read a setting and coerce it according to its token kind."""
     value = fields.get_value(job, key, session)
     token = fields.FIELDS_BY_KEY.get(key)
-    if token is None or value is None or value == "":
+    if token is None or value is None or value == '':
         return value
     kind = str(token.kind)
-    if kind == "bool":
+    if kind == 'bool':
         return bool(value)
-    integral = kind == "int" or (kind == "slider" and bool(token.integral))
+    integral = kind == 'int' or (kind == 'slider' and bool(token.integral))
     try:
         if integral:
             number = float(value)
             return int(number)
-        if kind in ("float", "slider"):
+        if kind in ('float', 'slider'):
             return float(value)
     except (TypeError, ValueError):
         return value
-    if kind in ("enum", "path", "text", "color", "multiline"):
+    if kind in ('enum', 'path', 'text', 'color', 'multiline'):
         return str(value)
     return value
-
 
 class Settings:
     """Typed view over one job's settings (plus an optional sitting for preview pages)."""
@@ -82,19 +76,19 @@ class Settings:
 
     def get_int(self, key: str) -> int | None:
         value = self.get(key)
-        if value is None or value == "":
+        if value is None or value == '':
             return None
         return int(float(value))
 
     def get_float(self, key: str) -> float | None:
         value = self.get(key)
-        if value is None or value == "":
+        if value is None or value == '':
             return None
         return float(value)
 
     def get_str(self, key: str) -> str:
         value = self.get(key)
-        return "" if value is None else str(value)
+        return '' if value is None else str(value)
 
     def validate(self, key: str, raw) -> list[ValidationIssue]:
         return validate_setting(key, raw)
@@ -114,11 +108,11 @@ class Settings:
 
     def set_int(self, key: str, value: int) -> int | None:
         result = self.set(key, int(value))
-        return None if result in (None, "") else int(result)
+        return None if result in (None, '') else int(result)
 
     def set_float(self, key: str, value: float) -> float | None:
         result = self.set(key, float(value))
-        return None if result in (None, "") else float(result)
+        return None if result in (None, '') else float(result)
 
     def set_str(self, key: str, value: str) -> str:
         return str(self.set(key, value))

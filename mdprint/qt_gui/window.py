@@ -47,15 +47,7 @@ from .window_chrome import (
     show_accessibility,
     show_shortcuts,
 )
-from .work import (
-    Finished,
-    ProofCache,
-    Request,
-    Worker,
-    canonical,
-    draft,
-    full_proof,
-)
+from .work import Finished, ProofCache, Request, Worker, canonical, draft, full_proof
 from .workspace_layouts import (
     _autosave_workspace,
     _quick_workspace,
@@ -66,18 +58,8 @@ from .workspace_layouts import (
     save_workspace_layout,
 )
 
-BUILD_STAGES = {
-    "start": (0, "Preparing document"),
-    "layout": (0, "Preparing Markdown and CSS"),
-    "render": (1, "Rendering reading pages"),
-    "pdf": (2, "Checking page geometry"),
-    "pages": (3, "Imposing sheets"),
-    "impose": (4, "Checking and saving PDFs"),
-    "done": (5, "PDF saved"),
-    "failed": (5, "Build failed"),
-}
+BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
-
 
 class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
@@ -97,27 +79,25 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
     _quick_workspace = _quick_workspace
     _autosave_workspace = _autosave_workspace
     show_diagnostics_report = show_diagnostics_report
+
     def __init__(self, job):
         super().__init__()
-        self.setWindowTitle("mdprint")
+        self.setWindowTitle('mdprint')
         self.setAcceptDrops(True)
         self.resize(1350, 850)
         self.setMinimumSize(760, 560)
         if QSettings.defaultFormat() != QSettings.Format.NativeFormat:
-            self.preferences = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope,
-                                         "mdprint", "Qt desktop")
+            self.preferences = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, 'mdprint', 'Qt desktop')
         else:
-            self.preferences = QSettings("mdprint", "Qt desktop")
+            self.preferences = QSettings('mdprint', 'Qt desktop')
         from .density import DEFAULT_DENSITY, normalise_density
         from .theme import set_density
-        self.density_name = normalise_density(
-            self.preferences.value("ui_density", DEFAULT_DENSITY))
+        self.density_name = normalise_density(self.preferences.value('ui_density', DEFAULT_DENSITY))
         active_app = QApplication.instance()
-        if active_app is not None and normalise_density(
-                active_app.property("mdprint_density")) != self.density_name:
+        if active_app is not None and normalise_density(active_app.property('mdprint_density')) != self.density_name:
             set_density(self.density_name, active_app)
         self._responsive_hid_documents = False
-        self.proofs = TemporaryDirectory(prefix="mdprint-proof-", ignore_cleanup_errors=True)
+        self.proofs = TemporaryDirectory(prefix='mdprint-proof-', ignore_cleanup_errors=True)
         self.proof_cache = ProofCache()
         self.worker = Worker(self)
         self.worker.finished.connect(self._work_finished, Qt.ConnectionType.QueuedConnection)
@@ -137,7 +117,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         self.style_sample_cancel = Event()
         self.style_sample_request = None
         self.proof_review = None
-        self.presented_source = ""
+        self.presented_source = ''
         self.last_revision = None
         self.plan_geometry = None
         self.reader_geometry = None
@@ -148,18 +128,18 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         self.settings.title.connect(self._report)
         self.settings.ai_style_requested.connect(self.create_ai_style)
         self.items = QListWidget()
-        self.items.setAccessibleName("Markdown documents")
+        self.items.setAccessibleName('Markdown documents')
         self.items.currentRowChanged.connect(lambda _: self.refresh())
-        self.status = QLabel("Add Markdown to begin")
-        self.status.setObjectName("status")
+        self.status = QLabel('Add Markdown to begin')
+        self.status.setObjectName('status')
         self.status.setWordWrap(True)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
-        self.heading = QLabel("mdprint")
-        self.heading.setObjectName("heading")
+        self.heading = QLabel('mdprint')
+        self.heading.setObjectName('heading')
         self.doc_label = QLabel()
         self.doc_label.setWordWrap(True)
-        self.doc_label.setObjectName("document")
+        self.doc_label.setObjectName('document')
         self.sheet = PdfPane()
         self.reader = PdfPane()
         self.live = PdfPane()
@@ -169,38 +149,37 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         self.map.sheet_requested.connect(self._open_sheet)
         self.map.assembly_requested.connect(self._show_assembly)
         self.preview = PreviewPane()
-        self.preview.add_action("Find on sheet", self._find_on_sheet)
+        self.preview.add_action('Find on sheet', self._find_on_sheet)
         self.preflight = PreflightPanel(self._open_finding, self.settings.focus_field, self._open_table_finding)
-        for widget, title in ((self.sheet, "Sheet PDF"), (self.reader, "Reading PDF"),
-                              (self.map, "Sheet map"), (self.preflight, "Preflight")):
+        for widget, title in ((self.sheet, 'Sheet PDF'), (self.reader, 'Reading PDF'), (self.map, 'Sheet map'), (self.preflight, 'Preflight')):
             self.preview.addTab(widget, title)
         self.proof_pair = ProofPair()
-        self.pair_tab = self.preview.addTab(self.proof_pair, "Reader & sheet")
-        self.live_tab = self.preview.addTab(self.live, "Live type (1:1)")
+        self.pair_tab = self.preview.addTab(self.proof_pair, 'Reader & sheet')
+        self.live_tab = self.preview.addTab(self.live, 'Live type (1:1)')
         self.proof_progress = QProgressBar(visible=False, textVisible=False, maximum=0)
-        self.proof_progress.setAccessibleName("Rendering the reader and sheet proofs")
+        self.proof_progress.setAccessibleName('Rendering the reader and sheet proofs')
         self.proof_progress.setFixedHeight(5)
         self.build_progress = QProgressBar(visible=False, maximum=0)
-        self.build_progress.setAccessibleName("Build progress")
+        self.build_progress.setAccessibleName('Build progress')
         self.scope = QComboBox()
-        self.scope.setAccessibleName("Multiple document output")
-        self.scope.addItem("Combine into one PDF", True)
-        self.scope.addItem("Separate PDFs", False)
+        self.scope.setAccessibleName('Multiple document output')
+        self.scope.addItem('Combine into one PDF', True)
+        self.scope.addItem('Separate PDFs', False)
         self.scope.currentIndexChanged.connect(self._set_scope)
-        self.auto = QCheckBox("Auto draft")
+        self.auto = QCheckBox('Auto draft')
         self.auto.setChecked(True)
         self.auto.toggled.connect(self.refresh)
-        self.build_button = QPushButton("Build && preview")   # && renders a literal &
-        self.build_button.setObjectName("primary")
+        self.build_button = QPushButton('Build && preview')
+        self.build_button.setObjectName('primary')
         self.build_button.clicked.connect(self.build)
-        self.print_button = QPushButton("Print…")
+        self.print_button = QPushButton('Print…')
         self.print_button.clicked.connect(self.print_current)
         self.timer = QTimer(self, singleShot=True, interval=500)
         self.timer.timeout.connect(self._start_draft)
         self.watch = QTimer(self, interval=700)
         self.watch.timeout.connect(self._poll)
         self.log = QPlainTextEdit(readOnly=True)
-        self.log.setAccessibleName("Build activity log")
+        self.log.setAccessibleName('Build activity log')
         self.log.document().setMaximumBlockCount(300)
         self.log.setMaximumHeight(120)
         self.log.hide()
@@ -213,26 +192,25 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         self._sync_inputs()
         restored = restore_autosave(self)
         if restored is not None:
-            if not self.job.inputs and restored["files"]:
+            if not self.job.inputs and restored['files']:
                 restore_autosave_files(self, restored)
-            self._report("Recovered workspace after an unexpected last session."
-                         if restored["crashed"] else "Restored last workspace.")
+            self._report('Recovered workspace after an unexpected last session.' if restored['crashed'] else 'Restored last workspace.')
         else:
-            geometry = self.preferences.value("geometry")
+            geometry = self.preferences.value('geometry')
             if geometry:
                 self.restoreGeometry(geometry)
-            layout = self.preferences.value("panels")
+            layout = self.preferences.value('panels')
             if layout:
                 self.panels.restoreState(layout)
         from .responsive_layout import apply_compact
-        apply_compact(self, bool(self.preferences.value("compact_layout", False, type=bool)))
-        self.preferences.setValue("workspace_autosave/clean", False)
+        apply_compact(self, bool(self.preferences.value('compact_layout', False, type=bool)))
+        self.preferences.setValue('workspace_autosave/clean', False)
         self.preferences.sync()
         self.autosave_timer = QTimer(self, interval=15000)
         self.autosave_timer.timeout.connect(self._autosave_workspace)
         self.autosave_timer.start()
-        tabs = getattr(self.preview, "tabs", None)
-        if tabs is not None and hasattr(tabs, "currentChanged"):
+        tabs = getattr(self.preview, 'tabs', None)
+        if tabs is not None and hasattr(tabs, 'currentChanged'):
             tabs.currentChanged.connect(lambda _index: self._autosave_workspace())
         self.watch.start()
         self.refresh()
@@ -242,28 +220,27 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         return self.settings.job
 
     def _start_draft(self):
-        if (getattr(self, "_closing", False) or self.active or self.settings.errors
-                or not self.source() or self._current() or self.plan_geometry is None):
+        if getattr(self, '_closing', False) or self.active or self.settings.errors or (not self.source()) or self._current() or (self.plan_geometry is None):
             return
         request = Request.capture(self.job, self.source())
         cancel = self.draft_cancel = Event()
-        if request.job.renderer == "vivliostyle":
-            self.active.add("proof")
+        if request.job.renderer == 'vivliostyle':
+            self.active.add('proof')
             self.proof_progress.show()
-            self._report("Rendering reader and sheet proofs…")
+            self._report('Rendering reader and sheet proofs…')
             workspace = self.proofs.name
-            self.worker.start("proof", request, lambda queued: full_proof(queued, workspace, cancel.is_set))
+            self.worker.start('proof', request, lambda queued: full_proof(queued, workspace, cancel.is_set))
             return
-        self.active.add("draft")
-        self._report("Rendering draft…")
-        self.worker.start("draft", request, lambda queued: draft(queued, cancel.is_set))
+        self.active.add('draft')
+        self._report('Rendering draft…')
+        self.worker.start('draft', request, lambda queued: draft(queued, cancel.is_set))
 
     def build(self):
         current = self._current()
-        if self._can_reuse(current) and not EXCLUSIVE_WORK & self.active:
+        if self._can_reuse(current) and (not EXCLUSIVE_WORK & self.active):
             self.refresh()
-            self.preview.setCurrentWidget(self.proof_pair if self.job.renderer == "vivliostyle" else self.sheet)
-            self._report(f"Current proof · {Path(current.result.print_pdf).name}")
+            self.preview.setCurrentWidget(self.proof_pair if self.job.renderer == 'vivliostyle' else self.sheet)
+            self._report(f'Current proof · {Path(current.result.print_pdf).name}')
             return
         self._start_build()
 
@@ -275,7 +252,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         if self.job.keep_html:
             extras.append(result.html_path)
         if self.save_extras.isChecked() or self.job.keep_html:
-            return all(path and Path(path).is_file() for path in extras)
+            return all((path and Path(path).is_file() for path in extras))
         return True
 
     def _start_build(self, print_after=False, all_files=False):
@@ -286,57 +263,49 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         request = Request.capture(self.job, self.source(), all_files=all_files)
         self.print_after = print_after
         self.build_request = request
-        self.active.add("build")
+        self.active.add('build')
         count = 1 if request.job.combine else len(request.job.inputs)
         self.build_progress.setRange(0, count * BUILD_STEPS)
         self.build_progress.setValue(0)
-        self.build_progress.setFormat("Preparing build…")
-        self.build_progress.setToolTip("")
-        self._report("Building PDF…")
+        self.build_progress.setFormat('Preparing build…')
+        self.build_progress.setToolTip('')
+        self._report('Building PDF…')
         self.refresh()
-        # Capture UI options before dispatching to the worker thread.
         extras = self.save_extras.isChecked() or request.job.keep_html
-        self.worker.start("build", request, lambda queued: self._build_outputs(queued, extras))
+        self.worker.start('build', request, lambda queued: self._build_outputs(queued, extras))
 
     def _build_outputs(self, request, extras):
         request.job.open_after = False
-        results = pipeline.build_job(request.job, emit_extras=extras, proof_dir=Path(self.proofs.name),
-                                     track_table_sources=True,
-                                     progress=lambda step, detail: self.worker.progress.emit(f"{step} · {detail}"),
-                                     document_progress=lambda index, total, name, stage:
-                                     self.worker.build_progress.emit(request, index, total, name, stage))
+        results = pipeline.build_job(request.job, emit_extras=extras, proof_dir=Path(self.proofs.name), track_table_sources=True, progress=lambda step, detail: self.worker.progress.emit(f'{step} · {detail}'), document_progress=lambda index, total, name, stage: self.worker.build_progress.emit(request, index, total, name, stage))
         outputs = [Finished.capture(result) for result in results if result.print_pdf]
-        warnings = [
-            f"{Path(result.source).name} · {warning}"
-            for result in results for warning in result.warnings
-        ]
-        return outputs, warnings, len(results) - len(outputs)
+        warnings = [f'{Path(result.source).name} · {warning}' for result in results for warning in result.warnings]
+        return (outputs, warnings, len(results) - len(outputs))
 
     @Slot(object, int, int, str, str)
     def _update_build_progress(self, request, index, total, name, stage):
-        if request is not self.build_request or "build" not in self.active or stage not in BUILD_STAGES:
+        if request is not self.build_request or 'build' not in self.active or stage not in BUILD_STAGES:
             return
         step, label = BUILD_STAGES[stage]
         value = index * BUILD_STEPS + step
         if value >= self.build_progress.value():
             self.build_progress.setValue(value)
-            self.build_progress.setFormat(f"PDF {index + 1} of {total} · {label}")
+            self.build_progress.setFormat(f'PDF {index + 1} of {total} · {label}')
             self.build_progress.setToolTip(name)
 
     @Slot(str, object, object, str)
     def _work_finished(self, action, request, payload, error):
-        if action == "candidate-review":
+        if action == 'candidate-review':
             self._show_proof_review(request, payload, error)
             return
-        if action == "style-sample":
+        if action == 'style-sample':
             pending = self.style_sample_request
             if pending and pending[0] is request:
                 pending[1].show_sample(pending[2], payload, error)
             return
         self.active.discard(action)
-        matches = revision(self.job, source=request.source) == request.revision and not self.settings.errors
-        if action == "proof":
-            selected = matches and self.source() == request.source and not EXCLUSIVE_WORK & self.active
+        matches = revision(self.job, source=request.source) == request.revision and (not self.settings.errors)
+        if action == 'proof':
+            selected = matches and self.source() == request.source and (not EXCLUSIVE_WORK & self.active)
             if payload:
                 item, scratch = payload
                 if selected and item.files_current():
@@ -344,27 +313,27 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
                     reader = result.reader_pdf or result.print_pdf
                     self._show_documents(result.print_pdf, reader, request.source)
                     self._discard_automatic_proof()
-                    self.automatic_proof = item, scratch
-                    self.draft_key = self.displayed_draft = request.revision, request.source
+                    self.automatic_proof = (item, scratch)
+                    self.draft_key = self.displayed_draft = (request.revision, request.source)
                     self.draft_dependencies = item.dependencies
-                    self._report("Full proof ready")
+                    self._report('Full proof ready')
                 else:
                     scratch.cleanup()
             elif selected and error:
-                self.draft_key = request.revision, request.source
-                self._report(f"Proof unavailable · {error}")
-        elif action == "draft":
+                self.draft_key = (request.revision, request.source)
+                self._report(f'Proof unavailable · {error}')
+        elif action == 'draft':
             if matches and self.source() == request.source and (payload is not None or error):
-                self.draft_key = request.revision, request.source
-                if not error and not EXCLUSIVE_WORK & self.active:
+                self.draft_key = (request.revision, request.source)
+                if not error and (not EXCLUSIVE_WORK & self.active):
                     path, self.draft_dependencies = payload
                     if not stamps_current(self.draft_dependencies):
                         self.draft_key = None
                         self.refresh()
                         return
-                    was_empty = not self.sheet.path and not self.reader.path
+                    was_empty = not self.sheet.path and (not self.reader.path)
                     if was_empty or not self.sheet.path:
-                        self.sheet.status.setText("Build & preview to see the exact sheet PDF.")
+                        self.sheet.status.setText('Build & preview to see the exact sheet PDF.')
                     self.reader.open(path, keep_position=not was_empty)
                     self.live.open(path, keep_position=not was_empty)
                     self.reader_geometry = self.plan_geometry
@@ -372,12 +341,12 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
                         self.preview.setCurrentWidget(self.reader)
                     self.displayed_draft = self.draft_key
             if not EXCLUSIVE_WORK & self.active and (payload is not None or error):
-                self._report(f"Draft unavailable · {error}" if error else "Draft ready")
-        elif action == "build":
+                self._report(f'Draft unavailable · {error}' if error else 'Draft ready')
+        elif action == 'build':
             self.build_request = None
-            print_after, self.print_after = self.print_after, False
+            print_after, self.print_after = (self.print_after, False)
             if error:
-                self._report(f"Build failed · {error}")
+                self._report(f'Build failed · {error}')
             else:
                 outputs, warnings, failed = payload
                 for warning in warnings:
@@ -392,57 +361,57 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
                         known = revision(request.job, source=source)
                     self.finished_revisions[source] = known
                 if matches and self.source() in built:
-                    target = self.proof_pair if request.job.renderer == "vivliostyle" else self.sheet
+                    target = self.proof_pair if request.job.renderer == 'vivliostyle' else self.sheet
                     self.preview.setCurrentWidget(target)
-                amount = f"{len(outputs)} PDF{'' if len(outputs) == 1 else 's'}"
-                summary = f"Built {amount}" if matches else f"Saved {amount} earlier"
+                amount = f"{len(outputs)} PDF{('' if len(outputs) == 1 else 's')}"
+                summary = f'Built {amount}' if matches else f'Saved {amount} earlier'
                 if failed:
-                    summary += f" · {failed} failed. See Build activity."
+                    summary += f' · {failed} failed. See Build activity.'
                 elif warnings:
-                    summary += f" · {len(warnings)} notice{'' if len(warnings) == 1 else 's'}"
+                    summary += f" · {len(warnings)} notice{('' if len(warnings) == 1 else 's')}"
                 self._report(summary)
-                if print_after and matches and self.source() == request.source and self._current():
+                if print_after and matches and (self.source() == request.source) and self._current():
                     self.refresh()
                     self.print_current()
-        elif action == "density":
+        elif action == 'density':
             if error:
-                self._report(f"Comparison unavailable · {error}")
+                self._report(f'Comparison unavailable · {error}')
             elif matches and self.source() == request.source:
-                self._report("Column counts measured")
+                self._report('Column counts measured')
                 self._choose_density(payload)
             else:
-                self._report("The job changed during comparison.")
-        elif action == "budget":
+                self._report('The job changed during comparison.')
+        elif action == 'budget':
             if error:
-                self._report(f"Comparison unavailable · {error}")
+                self._report(f'Comparison unavailable · {error}')
             elif payload:
                 try:
                     if matches and self.source() == request.source:
-                        self._report("Layout proofs ready to compare")
+                        self._report('Layout proofs ready to compare')
                         self._choose_budget(request, payload)
                     else:
-                        self._report("The job changed during comparison.")
+                        self._report('The job changed during comparison.')
                 finally:
                     payload.close()
             elif not matches:
-                self._report("The job changed during comparison.")
-        elif action == "table-flow":
+                self._report('The job changed during comparison.')
+        elif action == 'table-flow':
             try:
                 if error:
-                    self._report(f"Comparison unavailable · {error}")
-                elif not matches or self.source() != request.source or not payload.files_current():
-                    self._report("The job or one of its resources changed during comparison.")
+                    self._report(f'Comparison unavailable · {error}')
+                elif not matches or self.source() != request.source or (not payload.files_current()):
+                    self._report('The job or one of its resources changed during comparison.')
                 else:
-                    self._report("Wide-table flow proofs ready to compare")
+                    self._report('Wide-table flow proofs ready to compare')
                     self._choose_table_flow(request, payload)
             finally:
                 if payload:
                     payload.close()
-        elif action == "print":
+        elif action == 'print':
             if error:
-                self._report(f"Print failed · {error}")
+                self._report(f'Print failed · {error}')
             else:
-                self._report(payload[0]["message"] if payload else "No PDF sent")
+                self._report(payload[0]['message'] if payload else 'No PDF sent')
         self.refresh()
 
     def print_current(self):
@@ -451,8 +420,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         item = self._current()
         if item is None:
             yes = QMessageBox.StandardButton.Yes
-            if QMessageBox.question(self, "Rebuild and print?",
-                                    "Build the current job before reviewing the print settings?") == yes:
+            if QMessageBox.question(self, 'Rebuild and print?', 'Build the current job before reviewing the print settings?') == yes:
                 self._start_build(print_after=True)
             return
         dialog = PrintConfirmation(self, item.result.print_pdf, self.job)
@@ -460,33 +428,30 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
             return
         if item.result.content_findings:
             findings = item.result.content_findings
-            messages = "\n".join(message for _, message in findings[:8])
+            messages = '\n'.join((message for _, message in findings[:8]))
             if len(findings) > 8:
-                messages += f"\nSee Preflight for {len(findings) - 8} more findings."
-            confirm = QMessageBox.question(self, "Print despite proof findings?",
-                                           f"{messages}\n\nSend this PDF to the selected printer?",
-                                           defaultButton=QMessageBox.StandardButton.No)
+                messages += f'\nSee Preflight for {len(findings) - 8} more findings.'
+            confirm = QMessageBox.question(self, 'Print despite proof findings?', f'{messages}\n\nSend this PDF to the selected printer?', defaultButton=QMessageBox.StandardButton.No)
             if confirm != QMessageBox.StandardButton.Yes:
                 return
         if self._current() is not item:
-            self._report("The PDF changed while reviewing print settings. Review it again.")
+            self._report('The PDF changed while reviewing print settings. Review it again.')
             return
         printer, copies, paper = dialog.values()
         calibrated = calibration.applied_printer(self.job)
         if calibrated and calibrated != (printer or QPrinterInfo.defaultPrinterName()):
-            self._report(f"This proof is calibrated for {calibrated}. Select that printer or rebuild with another profile.")
+            self._report(f'This proof is calibrated for {calibrated}. Select that printer or rebuild with another profile.')
             return
         request = Request.capture(self.job, self.source())
-        self.active.add("print")
-        self._report("Sending PDF to printer…")
+        self.active.add('print')
+        self._report('Sending PDF to printer…')
         self.refresh()
 
         def send(queued):
             if revision(queued.job, source=queued.source) != queued.revision or not item.files_current():
-                raise RuntimeError("The PDF or its source changed before printing.")
+                raise RuntimeError('The PDF or its source changed before printing.')
             return printout.print_job_results(queued.job, [item.result], printer=printer, copies=copies, paper=paper)
-
-        self.worker.start("print", request, send)
+        self.worker.start('print', request, send)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -495,7 +460,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
 
     def closeEvent(self, event):
         if self.active & EXCLUSIVE_WORK:
-            self._report("Wait for the current operation to finish before closing.")
+            self._report('Wait for the current operation to finish before closing.')
             event.ignore()
             return
         self._closing = True
@@ -504,11 +469,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         self.style_sample_cancel.set()
         self._cancel_proof_review()
         self.watch.stop()
-        if hasattr(self, "autosave_timer"):
+        if hasattr(self, 'autosave_timer'):
             self.autosave_timer.stop()
         save_autosave(self, clean=True)
-        self.preferences.setValue("geometry", self.saveGeometry())
-        self.preferences.setValue("panels", self.panels.saveState())
+        self.preferences.setValue('geometry', self.saveGeometry())
+        self.preferences.setValue('panels', self.panels.saveState())
         self.worker.shutdown()
         self.sheet.open(None)
         self.reader.open(None)

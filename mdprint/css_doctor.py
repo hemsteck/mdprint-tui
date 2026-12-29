@@ -25,21 +25,14 @@ from .cssdoctor import (
 from .styles import get_style
 
 
-def doctor(job=None, *, style=None, geom=None, html: str | None = None) -> Report:
+def doctor(job=None, *, style=None, geom=None, html: str | None=None) -> Report:
     """Diagnose *job* (default: fresh default job); Qt-free entry point."""
     if job is None:
         from . import presets
-
         job = presets.default_job()
     if style is None:
         style = get_style(job.css.style_id or None)
     if geom is None:
         geom = geometry.resolve(job, style)
     return doctor_report(job, style, geom, html=html)
-
-
-__all__ = [
-    "CONTRAST_PAIRS", "FIX_ACTIONS", "Finding", "LENGTH_PROPERTIES", "Report",
-    "SEVERITIES", "Surface", "apply_fix", "checked_fix", "doctor",
-    "doctor_report", "dry_run_fix", "make_finding", "proof_digest", "validate_fix",
-]
+__all__ = ['CONTRAST_PAIRS', 'FIX_ACTIONS', 'Finding', 'LENGTH_PROPERTIES', 'Report', 'SEVERITIES', 'Surface', 'apply_fix', 'checked_fix', 'doctor', 'doctor_report', 'dry_run_fix', 'make_finding', 'proof_digest', 'validate_fix']

@@ -13,19 +13,16 @@ class Notification:
     source: str
     message: str
     actions: tuple = field(default_factory=tuple)
-    timestamp: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
+    timestamp: str = field(default_factory=lambda: datetime.now().isoformat(timespec='seconds'))
 
     def to_dict(self) -> dict:
-        return {"severity": self.severity, "source": self.source, "message": self.message,
-                "actions": list(self.actions), "timestamp": self.timestamp}
-
+        return {'severity': self.severity, 'source': self.source, 'message': self.message, 'actions': list(self.actions), 'timestamp': self.timestamp}
 
 class NotificationCentre(QObject):
     """Small severity/source/actions notification bus replacing status strings."""
-
     added = Signal(object)
 
-    def __init__(self, parent=None, *, limit: int = 200):
+    def __init__(self, parent=None, *, limit: int=200):
         super().__init__(parent)
         self._items: list[Notification] = []
         self.limit = limit
@@ -47,6 +44,4 @@ class NotificationCentre(QObject):
 
     def clear(self) -> None:
         self._items.clear()
-
-
-__all__ = ["Notification", "NotificationCentre"]
+__all__ = ['Notification', 'NotificationCentre']

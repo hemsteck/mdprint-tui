@@ -12,21 +12,17 @@ def reproducible() -> bool:
     and ``modDate``, which is the *only* thing that differs between two identical builds
     (measured), so hashing or diffing output needs this switch.
     """
-    if os.environ.get("SOURCE_DATE_EPOCH", "").strip().isdigit():
+    if os.environ.get('SOURCE_DATE_EPOCH', '').strip().isdigit():
         return True
-    return os.environ.get("MDPRINT_REPRODUCIBLE", "").strip().lower() in (
-        "1", "true", "yes", "on")
-
+    return os.environ.get('MDPRINT_REPRODUCIBLE', '').strip().lower() in ('1', 'true', 'yes', 'on')
 
 def fixed_dates() -> dict[str, str]:
     """``{creationDate, modDate}`` for a reproducible build, else an empty dict."""
     if not reproducible():
         return {}
-    epoch = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
-    stamp = (time.strftime("D:%Y%m%d%H%M%S", time.gmtime(int(epoch))) + "Z"
-             if epoch.isdigit() else REPRO_DATE)
-    return {"creationDate": stamp, "modDate": stamp}
-
+    epoch = os.environ.get('SOURCE_DATE_EPOCH', '').strip()
+    stamp = time.strftime('D:%Y%m%d%H%M%S', time.gmtime(int(epoch))) + 'Z' if epoch.isdigit() else REPRO_DATE
+    return {'creationDate': stamp, 'modDate': stamp}
 
 def stamp_dates(doc: fitz.Document) -> None:
     """Apply the reproducible timestamps to an open document (no-op when off)."""
@@ -37,9 +33,8 @@ def stamp_dates(doc: fitz.Document) -> None:
     current.update(dates)
     try:
         doc.set_metadata(current)
-    except (ValueError, RuntimeError):      # a save must never fail for a timestamp
+    except (ValueError, RuntimeError):
         pass
-
 
 def normalise_ids(path: str | Path) -> bool:
     """Rewrite a saved PDF's trailer /ID pair to a content-derived constant.
@@ -63,16 +58,13 @@ def normalise_ids(path: str | Path) -> bool:
     if not matches:
         return False
     out = bytearray(data)
-    # the basis must not contain any /ID — otherwise the digest depends on the very value
-    # it is meant to replace (which is random per run) and two builds still differ
-    basis = _ID_RE.sub(b"/ID[<> <>]", data)
+    basis = _ID_RE.sub(b'/ID[<> <>]', data)
     changed = False
     for index, match in enumerate(matches):
-        first, second = match.group(1), match.group(2)
-        digest = hashlib.blake2b(basis + b"|%d" % index,
-                                 digest_size=16).hexdigest().upper()
-        pattern = digest * 3                      # long enough for either width
-        new_first, new_second = pattern[:len(first)], pattern[:len(second)]
+        first, second = (match.group(1), match.group(2))
+        digest = hashlib.blake2b(basis + b'|%d' % index, digest_size=16).hexdigest().upper()
+        pattern = digest * 3
+        new_first, new_second = (pattern[:len(first)], pattern[:len(second)])
         if new_first.encode() != first or new_second.encode() != second:
             changed = True
         out[match.start(1):match.end(1)] = new_first.encode()
@@ -81,10 +73,8 @@ def normalise_ids(path: str | Path) -> bool:
         path.write_bytes(bytes(out))
     return changed
 
-
 def open_pdf(path: str | Path) -> fitz.Document:
     return fitz.open(str(path))
-
 
 def count_pages(path: str | Path) -> int:
     doc = fitz.open(str(path))
@@ -93,8 +83,7 @@ def count_pages(path: str | Path) -> int:
     finally:
         doc.close()
 
-
-def page_sizes_mm(path: str | Path, limit: int | None = None) -> list[tuple[float, float]]:
+def page_sizes_mm(path: str | Path, limit: int | None=None) -> list[tuple[float, float]]:
     doc = fitz.open(str(path))
     try:
         out: list[tuple[float, float]] = []
@@ -107,30 +96,25 @@ def page_sizes_mm(path: str | Path, limit: int | None = None) -> list[tuple[floa
     finally:
         doc.close()
 
-
-def size_matches(path: str | Path, w_mm: float, h_mm: float, tol_mm: float = 0.6) -> bool:
+def size_matches(path: str | Path, w_mm: float, h_mm: float, tol_mm: float=0.6) -> bool:
     sizes = page_sizes_mm(path, limit=3)
-    return all(abs(w - w_mm) <= tol_mm and abs(h - h_mm) <= tol_mm for w, h in sizes)
+    return all((abs(w - w_mm) <= tol_mm and abs(h - h_mm) <= tol_mm for w, h in sizes))
 
-
-def normalize_to(src: str | Path, out: str | Path, w_mm: float, h_mm: float,
-                 *, tol_mm: float = 3.0) -> int:
+def normalize_to(src: str | Path, out: str | Path, w_mm: float, h_mm: float, *, tol_mm: float=3.0) -> int:
     """Copy a PDF onto exact-size pages (used only when the renderer deviated)."""
     source = fitz.open(str(src))
     if not source.page_count:
         source.close()
-        raise RuntimeError("renderer produced a PDF without pages")
+        raise RuntimeError('renderer produced a PDF without pages')
     target = fitz.open()
-    width, height = w_mm * PT_PER_MM, h_mm * PT_PER_MM
+    width, height = (w_mm * PT_PER_MM, h_mm * PT_PER_MM)
     for i in range(source.page_count):
         page = source[i]
         rect = page.rect
         if abs(rect.width - width) > tol_mm * PT_PER_MM or abs(rect.height - height) > tol_mm * PT_PER_MM:
             source.close()
             target.close()
-            raise RuntimeError(
-                f"page size mismatch: got {rect.width / PT_PER_MM:.2f}x"
-                f"{rect.height / PT_PER_MM:.2f}mm, expected {w_mm:.2f}x{h_mm:.2f}mm")
+            raise RuntimeError(f'page size mismatch: got {rect.width / PT_PER_MM:.2f}x{rect.height / PT_PER_MM:.2f}mm, expected {w_mm:.2f}x{h_mm:.2f}mm')
         dst = target.new_page(width=width, height=height)
         dst.show_pdf_page(dst.rect, source, page.number, keep_proportion=False)
     n = target.page_count

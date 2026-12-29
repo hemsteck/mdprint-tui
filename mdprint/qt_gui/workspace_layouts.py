@@ -22,14 +22,12 @@ from .. import workspace_layouts as core
 def _default_preferences():
     fmt = QSettings.defaultFormat()
     if fmt != QSettings.Format.NativeFormat:
-        return QSettings(fmt, QSettings.Scope.UserScope, "mdprint", "Qt desktop")
-    return QSettings("mdprint", "Qt desktop")
-
+        return QSettings(fmt, QSettings.Scope.UserScope, 'mdprint', 'Qt desktop')
+    return QSettings('mdprint', 'Qt desktop')
 
 def preferences_for(window):
-    prefs = getattr(window, "preferences", None)
+    prefs = getattr(window, 'preferences', None)
     return prefs if prefs is not None else _default_preferences()
-
 
 def _visible(window, dock_name: str, widget_name: str) -> bool:
     dock = getattr(window, dock_name, None)
@@ -38,88 +36,68 @@ def _visible(window, dock_name: str, widget_name: str) -> bool:
     widget = getattr(window, widget_name, None)
     return bool(widget.isVisible()) if widget is not None else True
 
-
 def capture(window) -> dict:
     geometry = window.saveGeometry()
     panels = window.panels.saveState()
-    preview = getattr(window, "preview", None)
-    preview_index = preview.currentIndex() if preview is not None and hasattr(preview, "currentIndex") else 0
-    preview_tab = ""
-    if preview is not None and hasattr(preview, "tabText") and hasattr(preview, "count"):
+    preview = getattr(window, 'preview', None)
+    preview_index = preview.currentIndex() if preview is not None and hasattr(preview, 'currentIndex') else 0
+    preview_tab = ''
+    if preview is not None and hasattr(preview, 'tabText') and hasattr(preview, 'count'):
         if 0 <= preview_index < preview.count():
-            preview_tab = str(preview.tabText(preview_index) or "")
-    return {"geometry": geometry, "panels": panels, "preview": preview_index,
-            "preview_tab": preview_tab,
-            "documents_visible": _visible(window, "documents_dock", "documents_panel"),
-            "settings_visible": _visible(window, "settings_dock", "settings"),
-            "design_visible": _visible(window, "design_dock", "design_settings"),
-            "vivliostyle_visible": _visible(window, "vivliostyle_dock",
-                                             "vivliostyle_settings")}
-
+            preview_tab = str(preview.tabText(preview_index) or '')
+    return {'geometry': geometry, 'panels': panels, 'preview': preview_index, 'preview_tab': preview_tab, 'documents_visible': _visible(window, 'documents_dock', 'documents_panel'), 'settings_visible': _visible(window, 'settings_dock', 'settings'), 'design_visible': _visible(window, 'design_dock', 'design_settings'), 'vivliostyle_visible': _visible(window, 'vivliostyle_dock', 'vivliostyle_settings')}
 
 def encode_window(window) -> str:
     state = capture(window)
-    return core.encode_state(geometry=state["geometry"], panels=state["panels"],
-                             preview=state["preview"], preview_tab=state["preview_tab"],
-                             documents_visible=state["documents_visible"],
-                             settings_visible=state["settings_visible"],
-                             design_visible=state["design_visible"],
-                             vivliostyle_visible=state["vivliostyle_visible"])
-
+    return core.encode_state(geometry=state['geometry'], panels=state['panels'], preview=state['preview'], preview_tab=state['preview_tab'], documents_visible=state['documents_visible'], settings_visible=state['settings_visible'], design_visible=state['design_visible'], vivliostyle_visible=state['vivliostyle_visible'])
 
 def apply_state(window, state: dict) -> None:
-    if state.get("geometry"):
-        window.restoreGeometry(QByteArray(state["geometry"]))
-    if state.get("panels") and hasattr(window, "panels"):
-        window.panels.restoreState(QByteArray(state["panels"]))
-    documents = getattr(window, "documents_dock", None) or getattr(window, "documents_panel", None)
-    if documents is not None and "documents_visible" in state:
-        documents.setVisible(bool(state["documents_visible"]))
-    settings = getattr(window, "settings_dock", None) or getattr(window, "settings", None)
-    if settings is not None and "settings_visible" in state:
-        settings.setVisible(bool(state["settings_visible"]))
-    design = getattr(window, "design_dock", None) or getattr(window, "design_settings", None)
-    if design is not None and "design_visible" in state:
-        design.setVisible(bool(state["design_visible"]))
-    vivliostyle = (getattr(window, "vivliostyle_dock", None)
-                   or getattr(window, "vivliostyle_settings", None))
-    if vivliostyle is not None and "vivliostyle_visible" in state:
-        vivliostyle.setVisible(bool(state["vivliostyle_visible"]))
-    preview = getattr(window, "preview", None)
-    if preview is not None and hasattr(preview, "setCurrentIndex"):
-        index = int(state.get("preview", 0) or 0)
-        tab = str(state.get("preview_tab", "") or "")
+    if state.get('geometry'):
+        window.restoreGeometry(QByteArray(state['geometry']))
+    if state.get('panels') and hasattr(window, 'panels'):
+        window.panels.restoreState(QByteArray(state['panels']))
+    documents = getattr(window, 'documents_dock', None) or getattr(window, 'documents_panel', None)
+    if documents is not None and 'documents_visible' in state:
+        documents.setVisible(bool(state['documents_visible']))
+    settings = getattr(window, 'settings_dock', None) or getattr(window, 'settings', None)
+    if settings is not None and 'settings_visible' in state:
+        settings.setVisible(bool(state['settings_visible']))
+    design = getattr(window, 'design_dock', None) or getattr(window, 'design_settings', None)
+    if design is not None and 'design_visible' in state:
+        design.setVisible(bool(state['design_visible']))
+    vivliostyle = getattr(window, 'vivliostyle_dock', None) or getattr(window, 'vivliostyle_settings', None)
+    if vivliostyle is not None and 'vivliostyle_visible' in state:
+        vivliostyle.setVisible(bool(state['vivliostyle_visible']))
+    preview = getattr(window, 'preview', None)
+    if preview is not None and hasattr(preview, 'setCurrentIndex'):
+        index = int(state.get('preview', 0) or 0)
+        tab = str(state.get('preview_tab', '') or '')
         chosen = -1
-        if tab and hasattr(preview, "findText"):
+        if tab and hasattr(preview, 'findText'):
             chosen = preview.findText(tab)
-        if chosen < 0 and hasattr(preview, "count"):
+        if chosen < 0 and hasattr(preview, 'count'):
             chosen = index if 0 <= index < preview.count() else -1
         if chosen >= 0:
             preview.setCurrentIndex(chosen)
 
-
 def list_names(preferences=None) -> list[str]:
     return core.list_names(preferences or _default_preferences())
-
 
 def save_current(window, name: str, preferences=None) -> str:
     prefs = preferences or preferences_for(window)
     return core.save(prefs, name, encode_window(window))
 
-
 def restore(window, name: str, preferences=None) -> dict:
     prefs = preferences or preferences_for(window)
     state = core.get(prefs, name)
     if state is None:
-        raise KeyError(f"No saved workspace layout named {name!r}.")
+        raise KeyError(f'No saved workspace layout named {name!r}.')
     apply_state(window, state)
     return state
-
 
 def delete(name: str, preferences=None) -> bool:
     prefs = preferences or _default_preferences()
     return core.delete(prefs, name)
-
 
 def quick_restore(window, index: int, preferences=None):
     """Restore the workspace layout at ``index`` (1-based, the digit-key order).
@@ -134,7 +112,6 @@ def quick_restore(window, index: int, preferences=None):
     restore(window, name, prefs)
     return name
 
-
 class WorkspaceLayoutsDialog(QDialog):
     """List, save, restore and delete named window/dock layouts."""
 
@@ -142,16 +119,16 @@ class WorkspaceLayoutsDialog(QDialog):
         super().__init__(window)
         self.window = window
         self.preferences = preferences or preferences_for(window)
-        self.setWindowTitle("Workspace layouts")
+        self.setWindowTitle('Workspace layouts')
         self.resize(460, 320)
         self.list_widget = QListWidget()
-        self.list_widget.setAccessibleName("Saved workspace layouts")
+        self.list_widget.setAccessibleName('Saved workspace layouts')
         self.status = QLabel(wordWrap=True)
-        save_button = QPushButton("Save current…")
+        save_button = QPushButton('Save current…')
         save_button.clicked.connect(self.save_current)
-        restore_button = QPushButton("Restore")
+        restore_button = QPushButton('Restore')
         restore_button.clicked.connect(self.restore_selected)
-        delete_button = QPushButton("Delete")
+        delete_button = QPushButton('Delete')
         delete_button.clicked.connect(self.delete_selected)
         row = QHBoxLayout()
         row.addWidget(save_button)
@@ -161,9 +138,7 @@ class WorkspaceLayoutsDialog(QDialog):
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(
-            "Workspace layouts store window geometry, panel/dock state and the active proof tab.",
-            wordWrap=True))
+        layout.addWidget(QLabel('Workspace layouts store window geometry, panel/dock state and the active proof tab.', wordWrap=True))
         layout.addWidget(self.list_widget, 1)
         layout.addWidget(self.status)
         layout.addLayout(row)
@@ -174,48 +149,48 @@ class WorkspaceLayoutsDialog(QDialog):
         names = core.list_names(self.preferences)
         self.list_widget.clear()
         for index, name in enumerate(names, start=1):
-            item = QListWidgetItem(f"{index}. {name}")
+            item = QListWidgetItem(f'{index}. {name}')
             item.setData(Qt.ItemDataRole.UserRole, name)
             self.list_widget.addItem(item)
-        self.status.setText(f"{self.list_widget.count()} saved layout(s): press 1-{max(len(names), 1)} to restore.")
+        self.status.setText(f'{self.list_widget.count()} saved layout(s): press 1-{max(len(names), 1)} to restore.')
 
     def selected_name(self) -> str:
         item = self.list_widget.currentItem()
         if item is None:
-            return ""
-        return str(item.data(Qt.ItemDataRole.UserRole) or "") or item.text()
+            return ''
+        return str(item.data(Qt.ItemDataRole.UserRole) or '') or item.text()
 
     def save_current(self) -> str:
-        name, ok = QInputDialog.getText(self, "Save workspace layout", "Layout name:")
-        name = str(name or "").strip()
+        name, ok = QInputDialog.getText(self, 'Save workspace layout', 'Layout name:')
+        name = str(name or '').strip()
         if not ok or not name:
-            return ""
+            return ''
         try:
             saved = save_current(self.window, name, self.preferences)
         except ValueError as error:
             self.status.setText(str(error))
-            return ""
+            return ''
         self.refresh()
-        self.status.setText(f"Saved workspace layout: {saved}")
+        self.status.setText(f'Saved workspace layout: {saved}')
         return saved
 
     def restore_selected(self) -> dict | None:
         name = self.selected_name()
         if not name:
-            self.status.setText("Select a workspace layout to restore.")
+            self.status.setText('Select a workspace layout to restore.')
             return None
         try:
             state = restore(self.window, name, self.preferences)
         except (KeyError, ValueError) as error:
             self.status.setText(str(error))
             return None
-        self.status.setText(f"Restored workspace layout: {name}")
+        self.status.setText(f'Restored workspace layout: {name}')
         return state
 
     def keyPressEvent(self, event):
         """Digit keys restore the layout at that visible index (quick access)."""
         text = event.text()
-        if text and text.isdigit() and 1 <= int(text) <= 9:
+        if text and text.isdigit() and (1 <= int(text) <= 9):
             index = int(text) - 1
             item = self.list_widget.item(index)
             if item is not None:
@@ -228,29 +203,26 @@ class WorkspaceLayoutsDialog(QDialog):
     def delete_selected(self) -> bool:
         name = self.selected_name()
         if not name:
-            self.status.setText("Select a workspace layout to delete.")
+            self.status.setText('Select a workspace layout to delete.')
             return False
         removed = delete(name, self.preferences)
         self.refresh()
-        self.status.setText(f"Deleted workspace layout: {name}" if removed
-                            else f"Workspace layout not found: {name}")
+        self.status.setText(f'Deleted workspace layout: {name}' if removed else f'Workspace layout not found: {name}')
         return removed
-
 
 def save_workspace_layout(self) -> str:
     """Window action: ask for a name and save the current geometry/panels/active tab."""
-    name, ok = QInputDialog.getText(self, "Save workspace layout", "Layout name:")
-    name = str(name or "").strip()
+    name, ok = QInputDialog.getText(self, 'Save workspace layout', 'Layout name:')
+    name = str(name or '').strip()
     if not ok or not name:
-        return ""
+        return ''
     try:
         saved = save_current(self, name)
     except ValueError as error:
         self._report(str(error))
-        return ""
-    self._report(f"Saved workspace layout: {saved}")
+        return ''
+    self._report(f'Saved workspace layout: {saved}')
     return saved
-
 
 def manage_workspace_layouts(self) -> None:
     """Window action: open the named workspace layouts manager."""
@@ -263,18 +235,15 @@ def _quick_workspace(self, index: int) -> None:
     """Window action: restore the saved layout at ``index`` (1-based) via Ctrl+Shift+N."""
     name = quick_restore(self, index)
     if name is None:
-        self._report("No saved workspace layout for that position.")
+        self._report('No saved workspace layout for that position.')
     else:
-        self._report(f"Restored workspace layout: {name}")
+        self._report(f'Restored workspace layout: {name}')
+AUTOSAVE_STATE = 'workspace_autosave/state'
+AUTOSAVE_FILES = 'workspace_autosave/files'
+AUTOSAVE_ROW = 'workspace_autosave/row'
+AUTOSAVE_CLEAN = 'workspace_autosave/clean'
 
-
-AUTOSAVE_STATE = "workspace_autosave/state"
-AUTOSAVE_FILES = "workspace_autosave/files"
-AUTOSAVE_ROW = "workspace_autosave/row"
-AUTOSAVE_CLEAN = "workspace_autosave/clean"
-
-
-def save_autosave(window, preferences=None, *, clean: bool = False) -> bool:
+def save_autosave(window, preferences=None, *, clean: bool=False) -> bool:
     """Persist the current arrangement, preview tab and open documents for recovery."""
     prefs = preferences or preferences_for(window)
     try:
@@ -282,18 +251,17 @@ def save_autosave(window, preferences=None, *, clean: bool = False) -> bool:
     except (AttributeError, TypeError, ValueError):
         return False
     prefs.setValue(AUTOSAVE_STATE, encoded)
-    job = getattr(window, "job", None)
-    inputs = list(getattr(job, "inputs", ()) or ()) if job is not None else []
+    job = getattr(window, 'job', None)
+    inputs = list(getattr(job, 'inputs', ()) or ()) if job is not None else []
     prefs.setValue(AUTOSAVE_FILES, [str(path) for path in inputs if str(path)])
-    items = getattr(window, "items", None)
-    row = items.currentRow() if items is not None and hasattr(items, "currentRow") else 0
+    items = getattr(window, 'items', None)
+    row = items.currentRow() if items is not None and hasattr(items, 'currentRow') else 0
     prefs.setValue(AUTOSAVE_ROW, max(0, int(row or 0)))
     prefs.setValue(AUTOSAVE_CLEAN, bool(clean))
-    sync = getattr(prefs, "sync", None)
+    sync = getattr(prefs, 'sync', None)
     if callable(sync):
         sync()
     return True
-
 
 def restore_autosave(window, preferences=None) -> dict | None:
     """Restore the autosaved arrangement and report open document paths."""
@@ -314,34 +282,30 @@ def restore_autosave(window, preferences=None) -> dict | None:
     except (TypeError, ValueError):
         row = 0
     clean = bool(prefs.value(AUTOSAVE_CLEAN, True, type=bool))
-    items = getattr(window, "items", None)
-    if items is not None and hasattr(items, "setCurrentRow") and hasattr(items, "count"):
+    items = getattr(window, 'items', None)
+    if items is not None and hasattr(items, 'setCurrentRow') and hasattr(items, 'count'):
         if items.count():
             items.setCurrentRow(min(row, items.count() - 1))
-    return {"state": state, "files": [str(path) for path in files if str(path)],
-            "row": max(0, row), "clean": clean, "crashed": not clean}
-
+    return {'state': state, 'files': [str(path) for path in files if str(path)], 'row': max(0, row), 'clean': clean, 'crashed': not clean}
 
 def restore_autosave_files(window, info: dict) -> list[str]:
     """Reopen autosaved documents that still exist; returns the restored paths."""
-    paths = [path for path in (info or {}).get("files", ()) if Path(path).is_file()]
-    job = getattr(window, "job", None)
+    paths = [path for path in (info or {}).get('files', ()) if Path(path).is_file()]
+    job = getattr(window, 'job', None)
     if not paths or job is None:
         return []
     job.inputs = list(paths)
-    if hasattr(window, "_sync_inputs"):
-        window._sync_inputs(max(0, int(info.get("row", 0) or 0)))
+    if hasattr(window, '_sync_inputs'):
+        window._sync_inputs(max(0, int(info.get('row', 0) or 0)))
     return paths
-
 
 def clear_autosave(preferences=None) -> None:
     prefs = preferences or _default_preferences()
     for key in (AUTOSAVE_STATE, AUTOSAVE_FILES, AUTOSAVE_ROW, AUTOSAVE_CLEAN):
         prefs.remove(key)
-    sync = getattr(prefs, "sync", None)
+    sync = getattr(prefs, 'sync', None)
     if callable(sync):
         sync()
-
 
 def _autosave_workspace(self) -> None:
     """Window hook: save the current arrangement without marking a clean shutdown."""

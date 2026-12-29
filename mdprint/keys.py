@@ -13,23 +13,19 @@ from __future__ import annotations
 
 import hashlib
 
-__all__ = ["stable_digest", "stable_key", "cache_identity"]
-
+__all__ = ['stable_digest', 'stable_key', 'cache_identity']
 
 def _raw(parts) -> bytes:
-    return "|".join(str(p) for p in parts).encode("utf-8")
+    return '|'.join((str(p) for p in parts)).encode('utf-8')
 
-
-def stable_digest(*parts: object, digits: int = 10) -> str:
+def stable_digest(*parts: object, digits: int=10) -> str:
     """A fixed-width decimal key, stable across processes (cache filenames)."""
-    value = int.from_bytes(hashlib.blake2b(_raw(parts), digest_size=8).digest(), "big")
-    return f"{value % (10 ** digits):0{digits}d}"
-
+    value = int.from_bytes(hashlib.blake2b(_raw(parts), digest_size=8).digest(), 'big')
+    return f'{value % 10 ** digits:0{digits}d}'
 
 def stable_key(*parts: object) -> str:
     """A short hex key, stable across processes (cache lookups, dictionaries)."""
     return hashlib.blake2b(_raw(parts), digest_size=8).hexdigest()
-
 
 def cache_identity(*parts: object) -> str:
     """Cache-key digest including the current token-registry hash.
@@ -38,5 +34,4 @@ def cache_identity(*parts: object) -> str:
     anything derived from settings, so derived caches should key through this.
     """
     from .settings_schema import registry_hash
-
-    return stable_key("registry", registry_hash(), *parts)
+    return stable_key('registry', registry_hash(), *parts)

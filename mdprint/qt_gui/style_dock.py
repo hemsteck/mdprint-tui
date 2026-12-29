@@ -16,7 +16,6 @@ from .stylebot_panel import PdfBlockPicker, resolve_block_selector
 
 class StyleWorkbench(QDockWidget):
     """Dock with Quick style, CSS workbench, Modules and AI styles tabs."""
-
     field_changed = Signal(str, str)
     inline_changed = Signal(str)
     module_job = Signal(object, object)
@@ -32,13 +31,10 @@ class StyleWorkbench(QDockWidget):
     pick_requested = Signal(bool)
 
     def __init__(self, parent=None):
-        super().__init__("Styling workbench", parent)
-        self.setObjectName("styleWorkbench")
-        self.setAllowedAreas(Qt.DockWidgetArea.BottomDockWidgetArea |
-                             Qt.DockWidgetArea.TopDockWidgetArea)
-        self.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable |
-                         QDockWidget.DockWidgetFeature.DockWidgetMovable |
-                         QDockWidget.DockWidgetFeature.DockWidgetFloatable)
+        super().__init__('Styling workbench', parent)
+        self.setObjectName('styleWorkbench')
+        self.setAllowedAreas(Qt.DockWidgetArea.BottomDockWidgetArea | Qt.DockWidgetArea.TopDockWidgetArea)
+        self.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable | QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
         self.setMinimumHeight(current_metrics().style_dock_min_height)
         self.session = EditorSession()
         self.quick = QuickStylePanel()
@@ -49,10 +45,10 @@ class StyleWorkbench(QDockWidget):
         self.css.bind_session(self.session)
         self.modules.bind_session(self.session)
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.quick, "Quick style")
-        self.tabs.addTab(self.css, "CSS workbench")
-        self.tabs.addTab(self.modules, "Modules")
-        self.tabs.addTab(self.ai, "AI styles")
+        self.tabs.addTab(self.quick, 'Quick style')
+        self.tabs.addTab(self.css, 'CSS workbench')
+        self.tabs.addTab(self.modules, 'Modules')
+        self.tabs.addTab(self.ai, 'AI styles')
         self.setWidget(self.tabs)
         self.quick.field_changed.connect(self.field_changed.emit)
         self.quick.message.connect(self.message.emit)
@@ -77,7 +73,7 @@ class StyleWorkbench(QDockWidget):
         self.setMinimumHeight(m.style_dock_min_height)
         self.updateGeometry()
 
-    def sync_job(self, job, locks=(), *, capture_saved: bool = False):
+    def sync_job(self, job, locks=(), *, capture_saved: bool=False):
         self.quick.sync(job, capture_saved=capture_saved)
         self.css.sync(job, capture_saved=capture_saved)
         self.modules.sync_job(job, locks=locks, capture_base=capture_saved)
@@ -117,7 +113,6 @@ class StyleWorkbench(QDockWidget):
             self.restore_requested.emit(change.key, change.after)
         return True
 
-
 class StyleDockMixin:
     """Wire the styling workbench into MainWindow without growing window.py."""
 
@@ -140,12 +135,11 @@ class StyleDockMixin:
         self.live_block_picker = PdfBlockPicker(self.live, self)
         self.live_block_picker.block_picked.connect(self._live_block_picked)
         self.settings.job_changed.connect(self._style_job_changed)
-        if hasattr(self.settings, "preset_applied"):
+        if hasattr(self.settings, 'preset_applied'):
             self.settings.preset_applied.connect(self._style_preset_applied)
-        self._style_last_source = "__unset__"
+        self._style_last_source = '__unset__'
         self._style_track_source(self.source())
-        self.style_dock.sync_job(self.job, locks=getattr(self.settings, "locks", ()),
-                                 capture_saved=True)
+        self.style_dock.sync_job(self.job, locks=getattr(self.settings, 'locks', ()), capture_saved=True)
         self._style_add_view_action()
         self.settings.history_changed.connect(self._sync_history_actions)
         self._sync_history_actions(False, False)
@@ -156,36 +150,36 @@ class StyleDockMixin:
 
     def undo(self):
         if self.settings.undo():
-            self._report("Undid last setting change")
+            self._report('Undid last setting change')
             return
-        if hasattr(self, "style_dock") and self.style_dock.undo():
-            self._report("Undid last style change")
+        if hasattr(self, 'style_dock') and self.style_dock.undo():
+            self._report('Undid last style change')
             return
-        self._report("Nothing to undo")
+        self._report('Nothing to undo')
 
     def redo(self):
         if self.settings.redo():
-            self._report("Redid setting change")
+            self._report('Redid setting change')
             return
-        if hasattr(self, "style_dock") and self.style_dock.redo():
-            self._report("Redid style change")
+        if hasattr(self, 'style_dock') and self.style_dock.redo():
+            self._report('Redid style change')
             return
-        self._report("Nothing to redo")
+        self._report('Nothing to redo')
 
     def _style_add_view_action(self):
         action = self.style_dock.toggleViewAction()
-        action.setText("Styling workbench")
+        action.setText('Styling workbench')
         for menu_action in self.menuBar().actions():
             menu = menu_action.menu()
-            if menu is not None and menu_action.text().replace("&", "").lower() == "view":
+            if menu is not None and menu_action.text().replace('&', '').lower() == 'view':
                 menu.addSeparator()
                 menu.addAction(action)
                 break
 
     def _style_track_source(self, source):
-        if source != getattr(self, "_style_last_source", "__unset__"):
+        if source != getattr(self, '_style_last_source', '__unset__'):
             self._style_last_source = source
-            if hasattr(self, "style_dock"):
+            if hasattr(self, 'style_dock'):
                 self.style_dock.capture_saved(self.job)
 
     def _style_field_changed(self, key: str, value: str):
@@ -196,43 +190,41 @@ class StyleDockMixin:
         try:
             fields.set_value(self.job, key, value)
         except (KeyError, ValueError, TypeError) as error:
-            self._report(f"Could not apply {key}: {error}")
+            self._report(f'Could not apply {key}: {error}')
             return
         self.settings._push_history(before)
         self.settings.job_changed.emit()
 
     def _style_job_changed(self):
-        if hasattr(self, "style_dock"):
-            self.style_dock.sync_job(self.job, locks=getattr(self.settings, "locks", ()))
+        if hasattr(self, 'style_dock'):
+            self.style_dock.sync_job(self.job, locks=getattr(self.settings, 'locks', ()))
 
     def _style_pick_requested(self, enabled: bool):
-        if enabled and hasattr(self, "preview") and hasattr(self, "live"):
+        if enabled and hasattr(self, 'preview') and hasattr(self, 'live'):
             self.preview.setCurrentWidget(self.live)
-        if hasattr(self, "live_block_picker"):
+        if hasattr(self, 'live_block_picker'):
             self.live_block_picker.set_enabled(bool(enabled))
-        self._report("Pick a block in Live type (1:1)" if enabled
-                     else "Stopped block picking")
+        self._report('Pick a block in Live type (1:1)' if enabled else 'Stopped block picking')
 
     def _live_block_picked(self, block):
-        source = self.source() if hasattr(self, "source") else ""
-        if not source and getattr(self.job, "inputs", None):
+        source = self.source() if hasattr(self, 'source') else ''
+        if not source and getattr(self.job, 'inputs', None):
             source = self.job.inputs[0]
         if not source:
-            self._report("Add Markdown and refresh the proof before picking a block.")
+            self._report('Add Markdown and refresh the proof before picking a block.')
             return
         selector = resolve_block_selector(self.job, source, block)
         panel = self.style_dock.css.stylebot
         if not selector:
-            panel.select_block("", getattr(block, "description", ""))
-            self._report("Could not match that block to the draft HTML; pick inside a text "
-                         "block or type a CSS selector in StyleBot.")
+            panel.select_block('', getattr(block, 'description', ''))
+            self._report('Could not match that block to the draft HTML; pick inside a text block or type a CSS selector in StyleBot.')
             return
-        panel.select_block(selector, getattr(block, "description", ""))
+        panel.select_block(selector, getattr(block, 'description', ''))
         self.style_dock.tabs.setCurrentWidget(self.style_dock.css)
         self.style_dock.css.inner.setCurrentWidget(panel)
-        self._report(f"Block selected · {selector}")
+        self._report(f'Block selected · {selector}')
 
-    def _stylebot_apply(self, selector: str, values, *, reset: bool = False):
+    def _stylebot_apply(self, selector: str, values, *, reset: bool=False):
         before = self.settings._capture_state()
         try:
             if reset:
@@ -241,19 +233,19 @@ class StyleDockMixin:
             else:
                 css = stylebot.apply_to_job(self.job, selector, values)
         except (ValueError, KeyError) as error:
-            self._report(f"StyleBot: {error}")
+            self._report(f'StyleBot: {error}')
             return
-        row = self.settings.rows.get("css.extra_css")
+        row = self.settings.rows.get('css.extra_css')
         if row is not None:
-            row.set_value(css, "css.extra_css" in self.settings.locks)
-        self.settings.record_override("css.extra_css", css)
+            row.set_value(css, 'css.extra_css' in self.settings.locks)
+        self.settings.record_override('css.extra_css', css)
         self.settings._push_history(before)
         self.settings.job_changed.emit()
         if reset:
-            self._report(f"StyleBot: reset block {selector}")
+            self._report(f'StyleBot: reset block {selector}')
         else:
             count = len([value for value in (values or {}).values() if str(value).strip()])
-            self._report(f"StyleBot: {count} declaration(s) applied to {selector}")
+            self._report(f'StyleBot: {count} declaration(s) applied to {selector}')
 
     def _stylebot_applied(self, selector: str, values):
         self._stylebot_apply(selector, values)
@@ -264,16 +256,16 @@ class StyleDockMixin:
     def _style_inline_changed(self, text: str):
         before = self.settings._capture_state()
         self.job.css.extra_css = text
-        row = self.settings.rows.get("css.extra_css")
+        row = self.settings.rows.get('css.extra_css')
         if row is not None:
-            row.set_value(text, "css.extra_css" in self.settings.locks)
-        self.settings.record_override("css.extra_css", text)
+            row.set_value(text, 'css.extra_css' in self.settings.locks)
+        self.settings.record_override('css.extra_css', text)
         self.settings._push_history(before)
         self.settings.job_changed.emit()
 
     def _style_module_applied(self, job, trace):
         if self.settings.errors:
-            self._report("Correct highlighted settings before applying style modules.")
+            self._report('Correct highlighted settings before applying style modules.')
             return
         before = self.settings._capture_state()
         self.settings.bind_job(job)
@@ -282,8 +274,8 @@ class StyleDockMixin:
         self.settings._push_history(before)
         self.style_dock.sync_job(job, locks=self.settings.locks)
         self.refresh()
-        count = sum(1 for _name, change in (trace or []) if not change.pinned)
-        self._report(f"Applied module stack · {count} setting change(s)")
+        count = sum((1 for _name, change in trace or [] if not change.pinned))
+        self._report(f'Applied module stack · {count} setting change(s)')
 
     def _style_ai_applied(self, job):
         before = self.settings._capture_state()
@@ -291,7 +283,7 @@ class StyleDockMixin:
         self.settings._push_history(before)
         self.style_dock.sync_job(job, locks=self.settings.locks, capture_saved=True)
         self.refresh()
-        self._report("Applied AI style preset")
+        self._report('Applied AI style preset')
 
     def _style_preset_saved(self, name: str):
         self.settings.refresh_catalog()
@@ -299,63 +291,58 @@ class StyleDockMixin:
 
     def _style_css_preset_requested(self, name: str):
         if self.settings.errors:
-            self._report("Correct highlighted settings before applying a CSS preset.")
+            self._report('Correct highlighted settings before applying a CSS preset.')
             return
         before = self.settings._capture_state()
         try:
-            job = presets.apply_to_job(self.job, presets.get_preset(name), "css",
-                                       locks=self.settings.locks)
+            job = presets.apply_to_job(self.job, presets.get_preset(name), 'css', locks=self.settings.locks)
         except (ValueError, KeyError, OSError) as error:
-            self._report(f"Could not apply CSS preset: {error}")
+            self._report(f'Could not apply CSS preset: {error}')
             return
         self.settings.bind_job(job)
         self.settings._push_history(before)
         self.style_dock.sync_job(job, locks=self.settings.locks)
         self.refresh()
-        self._report(f"Applied CSS preset · {name}")
+        self._report(f'Applied CSS preset · {name}')
 
     def _style_preset_applied(self):
         self.style_dock.capture_saved(self.job)
 
     def _style_restore_value(self, key: str, value):
-        if key.startswith("quick.override."):
-            field_key = key[len("quick.override."):]
-            self._style_field_changed(field_key, "" if value is None else str(value))
-        elif key.startswith("quick.slider."):
-            field_key = key[len("quick.slider."):]
-            rendered = "" if value is None else f"{float(value):g}"
+        if key.startswith('quick.override.'):
+            field_key = key[len('quick.override.'):]
+            self._style_field_changed(field_key, '' if value is None else str(value))
+        elif key.startswith('quick.slider.'):
+            field_key = key[len('quick.slider.'):]
+            rendered = '' if value is None else f'{float(value):g}'
             self._style_field_changed(field_key, rendered)
-        elif key.startswith("css.override:"):
-            name = key.split(":", 1)[1]
-            self._style_field_changed("css.var." + name.lstrip("-"),
-                                      "" if value is None else str(value))
-        elif key == "css.inline":
-            self._style_inline_changed("" if value is None else str(value))
-        elif key == "modules.enabled":
+        elif key.startswith('css.override:'):
+            name = key.split(':', 1)[1]
+            self._style_field_changed('css.var.' + name.lstrip('-'), '' if value is None else str(value))
+        elif key == 'css.inline':
+            self._style_inline_changed('' if value is None else str(value))
+        elif key == 'modules.enabled':
             panel = self.style_dock.modules
             panel.restore_enabled(value)
             panel.apply_stack()
 
     def _style_edit_module(self, name: str):
         if self.settings.errors:
-            self._report("Correct highlighted settings before editing a style module.")
+            self._report('Correct highlighted settings before editing a style module.')
             return
         from PySide6.QtWidgets import QDialog
 
         from . import style_modules
-
-        dialog = style_modules.StyleModules(self, self.job, self.settings.locks,
-                                           can_compare=False, preset_name=name)
+        dialog = style_modules.StyleModules(self, self.job, self.settings.locks, can_compare=False, preset_name=name)
         try:
             if dialog.exec() == QDialog.DialogCode.Accepted and dialog.updated_job is not None:
                 changes = []
                 presets_name = dialog.preset.currentText()
-                presets.compose_module(self.job, dialog.preset.currentData(),
-                                       self.settings.locks, trace=changes)
+                presets.compose_module(self.job, dialog.preset.currentData(), self.settings.locks, trace=changes)
                 self.settings.bind_job(dialog.updated_job)
-                self.settings.record_sources((presets_name, item) for item in changes)
+                self.settings.record_sources(((presets_name, item) for item in changes))
                 self.style_dock.sync_job(dialog.updated_job, locks=self.settings.locks)
                 self.refresh()
-                self._report(f"Edited style module · {presets_name}")
+                self._report(f'Edited style module · {presets_name}')
         finally:
             dialog.deleteLater()

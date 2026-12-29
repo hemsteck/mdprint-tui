@@ -16,13 +16,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-PROPERTIES = """background border color column-count column-gap column-span break-before break-after
-break-inside display font-family font-size font-weight font-style font-feature-settings font-optical-sizing
-font-variation-settings font-variant-numeric font-variant-ligatures height hyphens line-height margin margin-top
-margin-bottom min-height max-height min-width max-width padding text-align white-space width word-break""".split()
-
+PROPERTIES = 'background border color column-count column-gap column-span break-before break-after\nbreak-inside display font-family font-size font-weight font-style font-feature-settings font-optical-sizing\nfont-variation-settings font-variant-numeric font-variant-ligatures height hyphens line-height margin margin-top\nmargin-bottom min-height max-height min-width max-width padding text-align white-space width word-break'.split()
 
 class Numbers(QWidget):
+
     def paintEvent(self, event):
         editor = self.parentWidget()
         painter = QPainter(self)
@@ -33,13 +30,12 @@ class Numbers(QWidget):
             top = int(editor.blockBoundingGeometry(block).translated(editor.contentOffset()).top())
             if top > event.rect().bottom():
                 break
-            painter.drawText(0, top, self.width() - 5, editor.fontMetrics().height(),
-                             Qt.AlignmentFlag.AlignRight, str(block.blockNumber() + 1))
+            painter.drawText(0, top, self.width() - 5, editor.fontMetrics().height(), Qt.AlignmentFlag.AlignRight, str(block.blockNumber() + 1))
             block = block.next()
         painter.end()
 
-
 class CodeEditor(QPlainTextEdit):
+
     def __init__(self, text):
         super().__init__(text)
         self.numbers = Numbers(self)
@@ -56,30 +52,29 @@ class CodeEditor(QPlainTextEdit):
         super().resizeEvent(event)
         self.update_margin()
 
-
 class EditorTools(QHBoxLayout):
+
     def __init__(self, editor):
         super().__init__()
         self.editor = editor
         self.line = QSpinBox(minimum=1, maximum=editor.blockCount())
-        self.line.setAccessibleName("Go to CSS line")
+        self.line.setAccessibleName('Go to CSS line')
         editor.blockCountChanged.connect(self.line.setMaximum)
         editor.cursorPositionChanged.connect(lambda: self.line.setValue(editor.textCursor().blockNumber() + 1))
         self.line.editingFinished.connect(lambda: self.jump(self.line.value()))
-        self.addWidget(QLabel("Line"))
+        self.addWidget(QLabel('Line'))
         self.addWidget(self.line)
-        self.search = QLineEdit(placeholderText="Find in CSS")
+        self.search = QLineEdit(placeholderText='Find in CSS')
         self.addWidget(self.search, 1)
         self.search.returnPressed.connect(self.find)
         self.model = QStringListModel(PROPERTIES, editor)
         self.completer = QCompleter(self.model, editor)
         self.completer.setWidget(editor)
         self.completer.activated.connect(self.insert)
-        actions = [("Find next", self.find)]
+        actions = [('Find next', self.find)]
         if not editor.isReadOnly():
-            actions.extend([("Replace", self.replace), ("Color", self.color),
-                            ("Complete", self.complete), ("Undo", editor.undo)])
-            QShortcut(QKeySequence("Ctrl+Space"), editor, activated=self.complete)
+            actions.extend([('Replace', self.replace), ('Color', self.color), ('Complete', self.complete), ('Undo', editor.undo)])
+            QShortcut(QKeySequence('Ctrl+Space'), editor, activated=self.complete)
         for label, action in actions:
             button = QPushButton(label, autoDefault=False)
             button.clicked.connect(action)
@@ -106,7 +101,7 @@ class EditorTools(QHBoxLayout):
             self.find()
         cursor = self.editor.textCursor()
         if cursor.selectedText().casefold() == needle.casefold():
-            text, ok = QInputDialog.getText(self.editor, "Replace selection", "Replacement")
+            text, ok = QInputDialog.getText(self.editor, 'Replace selection', 'Replacement')
             if ok:
                 cursor.insertText(text)
                 self.editor.setTextCursor(cursor)
@@ -119,7 +114,7 @@ class EditorTools(QHBoxLayout):
 
     def complete(self):
         cursor = self.editor.textCursor()
-        prefix = re.search(r"[\w-]*$", cursor.block().text()[:cursor.positionInBlock()])[0]
+        prefix = re.search('[\\w-]*$', cursor.block().text()[:cursor.positionInBlock()])[0]
         self.completer.setCompletionPrefix(prefix)
         self.editor.setFocus()
         self.completer.complete(self.editor.cursorRect())

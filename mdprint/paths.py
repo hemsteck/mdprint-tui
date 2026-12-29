@@ -23,14 +23,12 @@ from pathlib import Path
 
 def is_frozen() -> bool:
     """True when running from a PyInstaller (or similar) bundle."""
-    return bool(getattr(sys, "frozen", False))
-
+    return bool(getattr(sys, 'frozen', False))
 
 def _meipass() -> Path | None:
     """The bundle's data root, or ``None`` when not frozen."""
-    base = getattr(sys, "_MEIPASS", None)
+    base = getattr(sys, '_MEIPASS', None)
     return Path(base) if base else None
-
 
 def package_dir() -> Path:
     """Directory that holds the ``mdprint`` package's own files.
@@ -45,27 +43,23 @@ def package_dir() -> Path:
     candidates = [here]
     root = _meipass()
     if root is not None:
-        candidates += [root / "mdprint", root]
+        candidates += [root / 'mdprint', root]
     for candidate in candidates:
         if candidate.is_dir():
             return candidate
     return here
 
-
 def resource_dir(*parts: str) -> Path:
     """A directory of bundled resources, e.g. ``resource_dir("styles")``."""
     return package_dir().joinpath(*parts)
-
 
 def resource_path(*parts: str) -> Path:
     """A single bundled resource, e.g. ``resource_path("styles", "catalog.json")``."""
     return package_dir().joinpath(*parts)
 
-
 def data_root() -> Path:
     """The bundle root (``_MEIPASS`` when frozen) — the base for the ``.cache`` folder."""
     return _meipass() or package_dir().parent
-
 
 def config_dir() -> Path:
     """Per-user settings/cache directory, or a portable folder beside a frozen exe.
@@ -77,20 +71,19 @@ def config_dir() -> Path:
     overrides both.
     """
     import os
-
-    env = os.environ.get("MDPRINT_DATA_DIR")
+    env = os.environ.get('MDPRINT_DATA_DIR')
     if env:
         return Path(env).expanduser()
     if is_frozen():
-        portable = Path(sys.executable).resolve().parent / "mdprint-data"
+        portable = Path(sys.executable).resolve().parent / 'mdprint-data'
         try:
             portable.mkdir(parents=True, exist_ok=True)
-            probe = portable / ".write-probe"
-            probe.write_text("", encoding="utf-8")
+            probe = portable / '.write-probe'
+            probe.write_text('', encoding='utf-8')
             probe.unlink()
         except OSError:
             pass
         else:
             return portable
-    base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CONFIG_HOME")
-    return Path(base) / "mdprint" if base else Path.home() / ".mdprint"
+    base = os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_CONFIG_HOME')
+    return Path(base) / 'mdprint' if base else Path.home() / '.mdprint'

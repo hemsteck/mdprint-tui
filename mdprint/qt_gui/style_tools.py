@@ -25,6 +25,7 @@ from .specimen_gallery import SpecimenGallery
 
 
 class CatalogueDialog(QDialog):
+
     def __init__(self, parent, title, placeholder):
         super().__init__(parent)
         self.setWindowTitle(title)
@@ -54,12 +55,11 @@ class CatalogueDialog(QDialog):
         item.setData(Qt.ItemDataRole.UserRole, value)
         self.items.addItem(item)
 
-
 class StyleGallery(CatalogueDialog):
     preview_requested = Signal(object)
 
     def __init__(self, parent, job):
-        super().__init__(parent, "Choose a style", "Search by name, family, or tag")
+        super().__init__(parent, 'Choose a style', 'Search by name, family, or tag')
         self.resize(1040, 680)
         self.job = job
         self.proof = PdfPane()
@@ -74,10 +74,10 @@ class StyleGallery(CatalogueDialog):
         splitter.addWidget(self.proof)
         splitter.setStretchFactor(1, 2)
         styles_layout.addWidget(splitter, 1)
-        self.preview_status = QLabel("Render a sample with the current renderer.")
+        self.preview_status = QLabel('Render a sample with the current renderer.')
         self.preview_status.setWordWrap(True)
-        self.automatic = QCheckBox("Automatic sample", checked=True)
-        redraw = QPushButton("Render sample")
+        self.automatic = QCheckBox('Automatic sample', checked=True)
+        redraw = QPushButton('Render sample')
         redraw.clicked.connect(self.request_preview)
         actions = QHBoxLayout()
         for widget in (self.automatic, redraw, self.preview_status):
@@ -86,9 +86,9 @@ class StyleGallery(CatalogueDialog):
         styles_layout.addWidget(self.detail)
         styles_layout.addWidget(self.buttons)
         self.tabs = QTabWidget()
-        self.tabs.addTab(styles_page, "Styles")
+        self.tabs.addTab(styles_page, 'Styles')
         self.specimens = SpecimenGallery(self)
-        self.tabs.addTab(self.specimens, "Specimens")
+        self.tabs.addTab(self.specimens, 'Specimens')
         self.layout.addWidget(self.tabs, 1)
         self.tabs.currentChanged.connect(self._tab_changed)
         self.timer = QTimer(self, singleShot=True, interval=300)
@@ -96,7 +96,7 @@ class StyleGallery(CatalogueDialog):
         self.automatic.toggled.connect(self._selection)
         self.styles = load_styles(job.css.style_dir or None)
         self.search.textChanged.connect(self._filter)
-        self._filter("")
+        self._filter('')
 
     def _tab_changed(self, index):
         if index == 1:
@@ -107,50 +107,49 @@ class StyleGallery(CatalogueDialog):
     def _filter(self, value):
         self.items.clear()
         for style in self.styles:
-            searchable = " ".join((style.id, style.name, style.family, *style.tags)).casefold()
-            if all(word in searchable for word in value.casefold().split()):
-                self.add(f"{style.name} · {style.family}", style)
+            searchable = ' '.join((style.id, style.name, style.family, *style.tags)).casefold()
+            if all((word in searchable for word in value.casefold().split())):
+                self.add(f'{style.name} · {style.family}', style)
         self.items.setCurrentRow(0)
         self._selection()
 
     def _selection(self, *_):
         super()._selection()
         style = self.selected()
-        self.detail.setText(f"{style.description}\n{style.face} · {style.default_columns} columns" if style else "")
-        if hasattr(self, "specimens"):
+        self.detail.setText(f'{style.description}\n{style.face} · {style.default_columns} columns' if style else '')
+        if hasattr(self, 'specimens'):
             self.specimens.set_job(self.job, style)
         self.timer.stop()
         self.proof.open(None)
         if style and self.automatic.isChecked():
-            self.preview_status.setText(f"Preparing {style.name}…")
+            self.preview_status.setText(f'Preparing {style.name}…')
             self.timer.start()
         else:
-            self.preview_status.setText("Render a sample with the current renderer.")
+            self.preview_status.setText('Render a sample with the current renderer.')
 
     def request_preview(self):
         self.timer.stop()
         style = self.selected()
         if style:
-            self.preview_status.setText(f"Rendering {style.name}…")
+            self.preview_status.setText(f'Rendering {style.name}…')
             self.preview_requested.emit(style)
 
     def show_sample(self, style_id, path, error):
         selected = self.selected()
         if selected and selected.id == style_id:
             self.proof.open(path)
-            self.preview_status.setText(error or f"{selected.name} · reader sample")
-
+            self.preview_status.setText(error or f'{selected.name} · reader sample')
 
 class FontBrowser(CatalogueDialog):
+
     def __init__(self, parent, job):
-        super().__init__(parent, "Choose a font", "Search installed and local font families")
+        super().__init__(parent, 'Choose a font', 'Search installed and local font families')
         self.families = fonts.installed() + fonts.folder_families(job.css.font_dir or None)
         self.role = QComboBox()
-        for label, key in (("Body", "content.body_font"), ("Headings", "content.heading_font"),
-                           ("Code", "content.mono_font")):
+        for label, key in (('Body', 'content.body_font'), ('Headings', 'content.heading_font'), ('Code', 'content.mono_font')):
             self.role.addItem(label, key)
-        self.only_favourites = QCheckBox("Favourites")
-        self.favourite = QPushButton("Toggle favourite")
+        self.only_favourites = QCheckBox('Favourites')
+        self.favourite = QPushButton('Toggle favourite')
         controls = QHBoxLayout()
         for widget in (self.role, self.only_favourites, self.favourite):
             controls.addWidget(widget)
@@ -164,10 +163,9 @@ class FontBrowser(CatalogueDialog):
         previous = self.selected()
         starred = {name.casefold() for name in fonts.favourite_names()}
         self.items.clear()
-        for family in fonts.search(self.search.text(), families=self.families,
-                                   favourites_only=self.only_favourites.isChecked()):
-            star = "★ " if family.name.casefold() in starred else ""
-            self.add(f"{star}{family.name} · {family.source}", family)
+        for family in fonts.search(self.search.text(), families=self.families, favourites_only=self.only_favourites.isChecked()):
+            star = '★ ' if family.name.casefold() in starred else ''
+            self.add(f'{star}{family.name} · {family.source}', family)
             if family == previous:
                 self.items.setCurrentRow(self.items.count() - 1)
         if self.items.currentRow() < 0:
@@ -186,7 +184,7 @@ class FontBrowser(CatalogueDialog):
         self.favourite.setEnabled(family is not None)
         if family:
             self.detail.setFont(QFont(family.name, 14))
-            label = "Qt sample" if family.source == "installed" else "Local font · check the rendered proof"
-            self.detail.setText(f"{label}\nAa Bb 0123456789")
+            label = 'Qt sample' if family.source == 'installed' else 'Local font · check the rendered proof'
+            self.detail.setText(f'{label}\nAa Bb 0123456789')
         else:
             self.detail.clear()

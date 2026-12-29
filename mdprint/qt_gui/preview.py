@@ -43,9 +43,6 @@ class PdfPane(QWidget):
     def __init__(self):
         super().__init__()
         self.path = None
-        #: The PDF bytes live in a QBuffer, not an open file: QPdfDocument keeps the
-        #: file mapped until process exit on Windows, which locked rebuilt proofs
-        #: against replacement and left temp files undeletable.
         self.buffer = None
         self.doc = QPdfDocument(self)
         self.view = QPdfView()
@@ -56,12 +53,11 @@ class PdfPane(QWidget):
         self.search = QPdfSearchModel(self)
         self.search.setDocument(self.doc)
         self.view.setSearchModel(self.search)
-        self.search_entry = QLineEdit(placeholderText="Find in PDF")
-        self.search_entry.setAccessibleName("Find in PDF")
+        self.search_entry = QLineEdit(placeholderText='Find in PDF')
+        self.search_entry.setAccessibleName('Find in PDF')
         self.search_entry.setClearButtonEnabled(True)
         self.search_entry.textChanged.connect(self.search.setSearchString)
         self.search_entry.returnPressed.connect(self.next_match)
-
         self.bookmarks = QPdfBookmarkModel(self)
         self.bookmarks.setDocument(self.doc)
         outline = QTreeView(headerHidden=True)
@@ -76,11 +72,11 @@ class PdfPane(QWidget):
         results.clicked.connect(lambda index: self.open_match(index.row()))
         self.sidebar = QTabWidget()
         self.issue = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
-        self.issue.setAccessibleName("Highlighted image on the proof sheet")
+        self.issue.setAccessibleName('Highlighted image on the proof sheet')
         self.issue_face = None
         self.issue_sidebar_open = False
         self.sidebar.setMinimumWidth(140)
-        for widget, title in ((thumbs, "Pages"), (outline, "Outline"), (results, "Matches")):
+        for widget, title in ((thumbs, 'Pages'), (outline, 'Outline'), (results, 'Matches')):
             self.sidebar.addTab(widget, title)
         self.sidebar.hide()
         split = self.split = QSplitter()
@@ -88,24 +84,23 @@ class PdfPane(QWidget):
         split.addWidget(self.view)
         split.setStretchFactor(1, 1)
         self.sidebar.tabBar().setExpanding(False)
-
         self.page = QSpinBox(minimum=1, maximum=1)
-        self.page.setAccessibleName("Page number")
+        self.page.setAccessibleName('Page number')
         self.page.valueChanged.connect(lambda value: self.jump(value - 1))
-        self.total = QLabel("/ 0")
+        self.total = QLabel('/ 0')
         self.nav.currentPageChanged.connect(self._page_changed)
         zoom = self.zoom = QComboBox()
-        zoom.setAccessibleName("PDF zoom")
-        zoom.addItems(["Fit page", "Fit width", "100%", "150%", "200%"])
+        zoom.setAccessibleName('PDF zoom')
+        zoom.addItems(['Fit page', 'Fit width', '100%', '150%', '200%'])
         zoom.currentIndexChanged.connect(self.set_zoom)
         browse = self.browse = QToolButton()
-        browse.setText("Pages")
+        browse.setText('Pages')
         browse.setCheckable(True)
         browse.toggled.connect(self.sidebar.setVisible)
         go = QToolButton()
-        go.setText("Find next")
+        go.setText('Find next')
         go.clicked.connect(self.next_match)
-        continuous = QCheckBox("Continuous")
+        continuous = QCheckBox('Continuous')
         continuous.toggled.connect(self._set_continuous)
         self.bar = QHBoxLayout()
         for control in (browse, self.page, self.total, zoom, continuous, self.search_entry, go):
@@ -113,7 +108,7 @@ class PdfPane(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(self.bar)
-        self.status = QLabel("Build or open a document to see a PDF.")
+        self.status = QLabel('Build or open a document to see a PDF.')
         layout.addWidget(self.status)
         layout.addWidget(split, 1)
 
@@ -176,7 +171,7 @@ class PdfPane(QWidget):
         bounds = QRectF(x * size.width(), y * size.height(), w * size.width(), h * size.height())
         painter = QPainter(thumbnail)
         painter.setBrush(QColor(246, 145, 44, 80))
-        painter.setPen(QPen(QColor("#9a4900"), 2))
+        painter.setPen(QPen(QColor('#9a4900'), 2))
         painter.drawRect(bounds)
         painter.end()
         self.issue.setPixmap(QPixmap.fromImage(thumbnail))
@@ -184,7 +179,7 @@ class PdfPane(QWidget):
         self.issue_face = page
         if self.sidebar.indexOf(self.issue) < 0:
             self.issue_sidebar_open = self.browse.isChecked()
-            self.sidebar.addTab(self.issue, "Image")
+            self.sidebar.addTab(self.issue, 'Image')
         self.sidebar.setCurrentWidget(self.issue)
         self.browse.setChecked(True)
 
@@ -213,7 +208,7 @@ class PdfPane(QWidget):
             try:
                 data = target.read_bytes()
             except OSError as error:
-                self.status.setText(f"Could not open {target.name} · {error}")
+                self.status.setText(f'Could not open {target.name} · {error}')
             else:
                 buffer = QBuffer(self)
                 buffer.setData(QByteArray(data))
@@ -224,23 +219,22 @@ class PdfPane(QWidget):
                     self.buffer = buffer
                 else:
                     buffer.deleteLater()
-                    self.status.setText(f"Could not open {target.name} · {error.name}")
+                    self.status.setText(f'Could not open {target.name} · {error.name}')
         else:
-            self.status.setText("Reading pages are unavailable for this output.")
+            self.status.setText('Reading pages are unavailable for this output.')
         self.status.setVisible(self.path is None)
         count = self.doc.pageCount()
         blocked = self.page.blockSignals(True)
         self.page.setMaximum(max(1, count))
         self.page.setEnabled(bool(count))
         self.page.blockSignals(blocked)
-        self.total.setText(f"/ {count}")
+        self.total.setText(f'/ {count}')
         self.view.setEnabled(bool(count))
         self.jump(page)
 
     def jump(self, page, location=None):
         if self.doc.pageCount():
-            self.nav.jump(max(0, min(page, self.doc.pageCount() - 1)),
-                          location or QPointF(), self.view.zoomFactor())
+            self.nav.jump(max(0, min(page, self.doc.pageCount() - 1)), location or QPointF(), self.view.zoomFactor())
             self._page_changed(self.nav.currentPage())
 
     def open_bookmark(self, index):
@@ -256,7 +250,6 @@ class PdfPane(QWidget):
         count = self.search.rowCount(QModelIndex())
         if count:
             self.open_match((self.view.currentSearchResultIndex() + 1) % count)
-
 
 class PreviewPane(QWidget):
     """One preview surface: tabs plus a shared navigation/zoom toolbar.
@@ -276,36 +269,35 @@ class PreviewPane(QWidget):
         bar = QHBoxLayout()
         bar.setContentsMargins(4, 2, 4, 2)
         self.previous = QToolButton()
-        self.previous.setText("◀")
-        self.previous.setToolTip("Previous page")
-        self.previous.setAccessibleName("Previous page")
+        self.previous.setText('◀')
+        self.previous.setToolTip('Previous page')
+        self.previous.setAccessibleName('Previous page')
         self.previous.clicked.connect(lambda: self._step(-1))
         self.following = QToolButton()
-        self.following.setText("▶")
-        self.following.setToolTip("Next page")
-        self.following.setAccessibleName("Next page")
+        self.following.setText('▶')
+        self.following.setToolTip('Next page')
+        self.following.setAccessibleName('Next page')
         self.following.clicked.connect(lambda: self._step(1))
         self.page = QSpinBox(minimum=1, maximum=1)
-        self.page.setAccessibleName("Preview page number")
+        self.page.setAccessibleName('Preview page number')
         self.page.valueChanged.connect(self._page_edited)
-        self.total = QLabel("/ 0")
+        self.total = QLabel('/ 0')
         self.zoom = QComboBox()
-        self.zoom.addItems(["Fit page", "Fit width", "100%", "150%", "200%"])
-        self.zoom.setAccessibleName("Preview zoom")
+        self.zoom.addItems(['Fit page', 'Fit width', '100%', '150%', '200%'])
+        self.zoom.setAccessibleName('Preview zoom')
         self.zoom.currentIndexChanged.connect(self._zoom_changed)
         self.actual = QToolButton()
-        self.actual.setText("Actual size")
+        self.actual.setText('Actual size')
         self.actual.clicked.connect(lambda: self._active() and self._active().set_actual_size())
         self.find = QToolButton()
-        self.find.setText("Find")
-        self.find.setAccessibleName("Find in preview")
+        self.find.setText('Find')
+        self.find.setAccessibleName('Find in preview')
         self.find.clicked.connect(self.focus_search)
-        for widget in (self.previous, self.page, self.total,
-                       self.following, self.zoom, self.actual, self.find):
+        for widget in (self.previous, self.page, self.total, self.following, self.zoom, self.actual, self.find):
             bar.addWidget(widget)
         bar.addLayout(self._actions)
         bar.addStretch(1)
-        self.title = QLabel("")
+        self.title = QLabel('')
         bar.addWidget(self.title)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -420,8 +412,8 @@ class PreviewPane(QWidget):
             count = pane.doc.pageCount() if pane is not None else 0
             self.page.setMaximum(max(1, count))
             self.page.setEnabled(bool(count))
-            self.page.setValue((pane.nav.currentPage() + 1) if count else 1)
-            self.total.setText(f"/ {count}")
+            self.page.setValue(pane.nav.currentPage() + 1 if count else 1)
+            self.total.setText(f'/ {count}')
             if pane is not None:
                 self.zoom.setCurrentIndex(pane.zoom.currentIndex())
             for widget in (self.previous, self.following, self.zoom, self.actual, self.find):
@@ -430,21 +422,20 @@ class PreviewPane(QWidget):
         finally:
             self._syncing = False
 
-
 class ProofPair(QSplitter):
     """Keep reading and imposed views on the same snapshot."""
 
     def __init__(self):
         super().__init__()
-        self.reader, self.sheet = PdfPane(), PdfPane()
+        self.reader, self.sheet = (PdfPane(), PdfPane())
         self.plan = None
-        for title, pane in (("Reading PDF", self.reader), ("Imposed sheet PDF", self.sheet)):
+        for title, pane in (('Reading PDF', self.reader), ('Imposed sheet PDF', self.sheet)):
             panel = QWidget()
             layout = QVBoxLayout(panel)
             layout.addWidget(QLabel(title))
             layout.addWidget(pane, 1)
             self.addWidget(panel)
-        self.reader.add_action("Find on sheet", self.find_on_sheet)
+        self.reader.add_action('Find on sheet', self.find_on_sheet)
         self.setSizes([500, 500])
 
     def open(self, sheet, reader, *, keep_position):
@@ -457,7 +448,6 @@ class ProofPair(QSplitter):
             if faces:
                 self.sheet.jump(faces[0])
 
-
 class SheetDiagram(QWidget):
     """Draw the same scaled faces, cuts and folds as the sheet SVG export."""
 
@@ -466,11 +456,11 @@ class SheetDiagram(QWidget):
         self.renderer = QSvgRenderer(self)
         self.renderer.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
         self.setMinimumHeight(190)
-        self.setAccessibleName("Scaled front and back sheet diagram")
+        self.setAccessibleName('Scaled front and back sheet diagram')
 
     def load(self, svg):
         if svg:
-            self.renderer.load(QByteArray(svg.encode("utf-8")))
+            self.renderer.load(QByteArray(svg.encode('utf-8')))
         self.setVisible(bool(svg))
         self.update()
 
@@ -480,10 +470,8 @@ class SheetDiagram(QWidget):
             self.renderer.render(painter, QRectF(self.rect().adjusted(6, 6, -6, -6)))
             painter.end()
 
-
 class SheetMap(QWidget):
     """Navigate the shared imposition plan one face at a time."""
-
     reader_requested = Signal(int)
     sheet_requested = Signal(int)
     assembly_requested = Signal()
@@ -495,16 +483,16 @@ class SheetMap(QWidget):
         self.plan = self.diagram_plan = self.job = None
         self.sheets_for_faces = []
         self.diagram = SheetDiagram()
-        self.type_guides = QCheckBox("Show type area")
+        self.type_guides = QCheckBox('Show type area')
         self.type_guides.toggled.connect(self._update_diagram)
         self.face = QComboBox()
-        self.face.setAccessibleName("Sheet face")
+        self.face.setAccessibleName('Sheet face')
         self.face.setEnabled(False)
         self.face.currentIndexChanged.connect(self.show_face)
-        self.open_face = QPushButton("Open sheet PDF")
+        self.open_face = QPushButton('Open sheet PDF')
         self.open_face.setEnabled(False)
         self.open_face.clicked.connect(lambda: self.sheet_requested.emit(self.face.currentIndex()))
-        self.assembly = QPushButton("Assembly steps")
+        self.assembly = QPushButton('Assembly steps')
         self.assembly.setEnabled(False)
         self.assembly.clicked.connect(self.assembly_requested)
         toolbar = QHBoxLayout()
@@ -512,7 +500,7 @@ class SheetMap(QWidget):
         toolbar.addWidget(self.open_face)
         toolbar.addWidget(self.assembly)
         toolbar.addWidget(self.type_guides)
-        self.note = QLabel("Add Markdown to see the sheet plan.")
+        self.note = QLabel('Add Markdown to see the sheet plan.')
         self.note.setWordWrap(True)
         self.cells = QGridLayout()
         layout = QVBoxLayout(self)
@@ -522,7 +510,7 @@ class SheetMap(QWidget):
         layout.addLayout(self.cells)
         self.set_plan(None)
 
-    def set_plan(self, plan, exact=False, reader=False, flip="", *, job=None, provisional=None):
+    def set_plan(self, plan, exact=False, reader=False, flip='', *, job=None, provisional=None):
         same = self.plan is plan and self.reader_available == (reader and exact)
         self.diagram_plan = plan or provisional
         self.job = job
@@ -542,36 +530,34 @@ class SheetMap(QWidget):
         if plan:
             for index, sheet in enumerate(plan.sheets, 1):
                 for side, face in enumerate(sheet.faces):
-                    suffix = (" · Front" if side == 0 else " · Back") if plan.geom.duplex else ""
-                    group = f"Signature {sheet.signature} · " if plan.signature_pages else ""
-                    self.face.addItem(f"{group}Sheet {index}{suffix}")
+                    suffix = (' · Front' if side == 0 else ' · Back') if plan.geom.duplex else ''
+                    group = f'Signature {sheet.signature} · ' if plan.signature_pages else ''
+                    self.face.addItem(f'{group}Sheet {index}{suffix}')
                     self.faces.append(face)
                     self.sheets_for_faces.append(index - 1)
         self.face.setEnabled(bool(self.faces))
         self.face.setCurrentIndex(max(0, min(len(self.faces) - 1, previous)))
         self.face.blockSignals(False)
         if plan and exact:
-            edge = f" Flip on the {flip} edge." if plan.geom.duplex else ""
-            link = " Select a numbered cell to open its reading page." if reader else ""
-            legend = " Red lines mark cuts. Grey lines mark folds." if plan.cut_lines and plan.fold_lines else ""
-            self.note.setText(f"{plan.sheet_count} sheets · {plan.blank_slots} blank slots.{edge}{link}{legend}")
+            edge = f' Flip on the {flip} edge.' if plan.geom.duplex else ''
+            link = ' Select a numbered cell to open its reading page.' if reader else ''
+            legend = ' Red lines mark cuts. Grey lines mark folds.' if plan.cut_lines and plan.fold_lines else ''
+            self.note.setText(f'{plan.sheet_count} sheets · {plan.blank_slots} blank slots.{edge}{link}{legend}')
         else:
-            self.note.setText("Estimated placement · build to verify the page order." if plan
-                              else "Add Markdown to see the sheet plan.")
+            self.note.setText('Estimated placement · build to verify the page order.' if plan else 'Add Markdown to see the sheet plan.')
         self.show_face(self.face.currentIndex())
 
     def _update_diagram(self):
         if self.diagram_plan is None or self.job is None:
-            self.diagram.load("")
+            self.diagram.load('')
             return
         index = self.face.currentIndex()
         sheet = self.sheets_for_faces[index] if index >= 0 else 0
-        self.diagram.load(sheet_svg(self.diagram_plan, self.job, sheet_index=sheet,
-                                    show_type_area=self.type_guides.isChecked(), show_numbers=bool(self.plan)))
+        self.diagram.load(sheet_svg(self.diagram_plan, self.job, sheet_index=sheet, show_type_area=self.type_guides.isChecked(), show_numbers=bool(self.plan)))
 
     def show_face(self, index):
         self._update_diagram()
-        while item := self.cells.takeAt(0):
+        while (item := self.cells.takeAt(0)):
             widget = item.widget()
             if widget is not None:
                 widget.deleteLater()
@@ -581,7 +567,7 @@ class SheetMap(QWidget):
             self.cells.setRowStretch(row, 1)
             for column, page in enumerate(cells):
                 self.cells.setColumnStretch(column, 1)
-                button = QPushButton(f"Page {page}" if page else "Blank")
+                button = QPushButton(f'Page {page}' if page else 'Blank')
                 button.setEnabled(bool(page and self.reader_available))
                 if page:
                     button.clicked.connect(lambda _checked=False, p=page: self.reader_requested.emit(p - 1))

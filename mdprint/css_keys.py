@@ -7,4 +7,4 @@ from __future__ import annotations
 
 from .tokens import CSS_FIELD_VARS, CSS_VARIABLE_FIELDS
 
-__all__ = ["CSS_FIELD_VARS", "CSS_VARIABLE_FIELDS"]
+__all__ = ['CSS_FIELD_VARS', 'CSS_VARIABLE_FIELDS']

@@ -23,16 +23,8 @@ from dataclasses import dataclass
 @dataclass
 class Session:
     """A sitting: the values that are computed, not configured."""
-
-    #: how many logical pages the current document is assumed to have, for the imposition
-    #: preview and the plan.  Seeded at 8 so a fresh window shows a plausible grid, then
-    #: replaced by a count or a build result.
     preview_pages: int = 8
-    #: where `preview_pages` came from: "estimated", "typed by hand", "counted",
-    #: "from the build" — shown in the plan caption so a guess never looks like a fact
-    pages_source: str = "estimated"
-    #: what the last page count was based on (a settings fingerprint), so an unchanged job
-    #: is not counted twice
+    pages_source: str = 'estimated'
     pages_fingerprint: tuple | None = None
 
     def note_pages(self, pages: int, source: str) -> None:

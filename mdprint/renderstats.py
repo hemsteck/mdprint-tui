@@ -19,13 +19,12 @@ class RenderStats:
     images: int = 0
     tables: int = 0
     wide_tables: int = 0
-    span_widths: list[int] = field(default_factory=list)   # text columns each table spans
+    span_widths: list[int] = field(default_factory=list)
     tasks: int = 0
     chars: int = 0
     words: int = 0
-    # ---- markdown dialects (GitHub alerts, Obsidian callouts and syntax) --------------
-    dialect: str = "commonmark"                     # what the job rendered as
-    detected: str = "commonmark"                    # what the source looked like
+    dialect: str = 'commonmark'
+    detected: str = 'commonmark'
     callouts: int = 0
     callout_kinds: dict = field(default_factory=dict)
     highlights: int = 0
@@ -42,23 +41,21 @@ class RenderStats:
     markdown_warnings: list[str] = field(default_factory=list)
     embed_warnings: list[str] = field(default_factory=list)
     embed_stamps: dict = field(default_factory=dict)
-    # ---- caption numbers and the references to them -----------------------------------
-    caption_numbers: int = 0                        # captions that carried a number
-    references: int = 0                             # `@fig:x` / `@tbl:x` seen
-    references_found: int = 0                       # labelled captions a reference could reach
+    caption_numbers: int = 0
+    references: int = 0
+    references_found: int = 0
     reference_warnings: list[str] = field(default_factory=list)
-    #: `^^[…]` notes put in the margin
     sidenotes: int = 0
-    frontmatter_keys: list[str] = None  # type: ignore[assignment]
+    frontmatter_keys: list[str] = None
     frontmatter: dict = field(default_factory=dict)
-    outline: list = field(default_factory=list)     # [[level, title], …] for PDF bookmarks
+    outline: list = field(default_factory=list)
     outline_ids: list[str] = field(default_factory=list)
-    lang: str = "en"                                # BCP-47 tag of the rendered document
+    lang: str = 'en'
 
     def as_dict(self) -> dict:
         d = self.__dict__.copy()
-        d["frontmatter_keys"] = list(self.frontmatter_keys or [])
-        d["outline"] = [list(item) for item in self.outline]
-        d["frontmatter"] = dict(self.frontmatter)
-        d["span_widths"] = list(self.span_widths)
+        d['frontmatter_keys'] = list(self.frontmatter_keys or [])
+        d['outline'] = [list(item) for item in self.outline]
+        d['frontmatter'] = dict(self.frontmatter)
+        d['span_widths'] = list(self.span_widths)
         return d

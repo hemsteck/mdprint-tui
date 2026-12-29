@@ -20,66 +20,54 @@ def effective_vars(job: Job, style: Style, geom: Geometry) -> dict[str, str]:
     """
     return {name: value for name, value, _source in css_variables(job, style, geom)}
 
-
-def build_css(job: Job, style: Style, geom: Geometry, *,
-              include_base: bool | None = None) -> str:
+def build_css(job: Job, style: Style, geom: Geometry, *, include_base: bool | None=None) -> str:
     """Full stylesheet text for a job."""
     return assemble_stylesheet(*stylesheet_parts(job, style, geom, include_base=include_base))
 
-
 def assemble_stylesheet(foundation, engine) -> str:
-    parts = [text for _, text in foundation] + ["\n".join(text for _, text in engine)]
-    return "\n\n".join(p for p in parts if p.strip()) + "\n"
+    parts = [text for _, text in foundation] + ['\n'.join((text for _, text in engine))]
+    return '\n\n'.join((p for p in parts if p.strip())) + '\n'
 
-
-def stylesheet_parts(job: Job, style: Style, geom: Geometry, *, include_base: bool | None = None):
+def stylesheet_parts(job: Job, style: Style, geom: Geometry, *, include_base: bool | None=None):
     """Ordered, labeled stylesheet fragments shared by the renderer and CSS workspace."""
-    include_base = (not job.css.disable_base_css) if include_base is None else include_base
+    include_base = not job.css.disable_base_css if include_base is None else include_base
     foundation = []
     faces = _face_rules(job.css.font_dir)
     if faces:
-        foundation.append(("Font folder", "/* --- locally embedded font files (css.font_dir) --- */\n" + faces))
+        foundation.append(('Font folder', '/* --- locally embedded font files (css.font_dir) --- */\n' + faces))
     if include_base:
-        foundation.append(("Base stylesheet", "/* --- 00_base.css --- */\n"
-                           + strip_at_page(base_css_text(style.path.parent if style.path else None))))
+        foundation.append(('Base stylesheet', '/* --- 00_base.css --- */\n' + strip_at_page(base_css_text(style.path.parent if style.path else None))))
     if not job.css.disable_style_css:
-        foundation.append(("Selected style", f"/* --- style: {style.id} {style.name} --- */\n"
-                           + strip_at_page(style.text)))
+        foundation.append(('Selected style', f'/* --- style: {style.id} {style.name} --- */\n' + strip_at_page(style.text)))
     from .patterns import pattern_fragment
     pattern_label, pattern_css = pattern_fragment(job)
     if pattern_css:
-        foundation.append((pattern_label, "/* --- block patterns --- */\n" + pattern_css))
-
-    engine = [("Generated rules", text) for text in
-              (at_page_rule(geom), behaviour_rules(job), ENGINE_BEHAVIOUR.strip())]
-    if job.renderer == "vivliostyle":
+        foundation.append((pattern_label, '/* --- block patterns --- */\n' + pattern_css))
+    engine = [('Generated rules', text) for text in (at_page_rule(geom), behaviour_rules(job), ENGINE_BEHAVIOUR.strip())]
+    if job.renderer == 'vivliostyle':
         from ..flow import CSS
-
-        engine.append(("Generated rules", CSS.strip()))
+        engine.append(('Generated rules', CSS.strip()))
     overrides = _vars_block(override_vars(job, style, geom))
     if overrides:
-        engine.append(("Job settings", "/* --- job overrides (spec) --- */\n" + overrides))
+        engine.append(('Job settings', '/* --- job overrides (spec) --- */\n' + overrides))
     from ..typography import module_rules, typography_rules
     typography = typography_rules(job.content)
     if typography:
-        engine.append(("Typography", typography))
+        engine.append(('Typography', typography))
     for scope, text in job.css.module_css.items():
-        engine.append((f"Module · {scope}", module_rules(scope, text)))
+        engine.append((f'Module · {scope}', module_rules(scope, text)))
     if job.css.extra_css_file:
         p = Path(job.css.extra_css_file).expanduser()
         if not p.is_file():
-            raise FileNotFoundError(f"extra_css_file not found: {p}")
-        engine.append(("CSS file", f"/* --- extra_css_file: {p.name} --- */\n"
-                       + p.read_text(encoding="utf-8")))
+            raise FileNotFoundError(f'extra_css_file not found: {p}')
+        engine.append(('CSS file', f'/* --- extra_css_file: {p.name} --- */\n' + p.read_text(encoding='utf-8')))
     if job.css.extra_css.strip():
-        engine.append(("Inline CSS", "/* --- extra_css (user) --- */\n" + job.css.extra_css.strip()))
-    return foundation, engine
-
+        engine.append(('Inline CSS', '/* --- extra_css (user) --- */\n' + job.css.extra_css.strip()))
+    return (foundation, engine)
 
 def css_summary(job: Job, style: Style, geom: Geometry) -> list[tuple[str, str]]:
     """(variable, effective value) pairs for the GUI's live CSS inspector."""
     return [(name, value) for name, value, _source in css_variables(job, style, geom)]
-
 
 def css_variables(job: Job, style: Style, geom: Geometry) -> list[tuple[str, str, str]]:
     """(name, effective value, source) for every CSS variable that can apply.
@@ -100,10 +88,10 @@ def css_variables(job: Job, style: Style, geom: Geometry) -> list[tuple[str, str
     rows: list[tuple[str, str, str]] = []
     for name in sorted(set(defaults) | set(style_vars) | set(computed)):
         if name in computed:
-            value, source = computed[name], "setting"
+            value, source = (computed[name], 'setting')
         elif name in style_vars:
-            value, source = style_vars[name], "style"
+            value, source = (style_vars[name], 'style')
         else:
-            value, source = defaults[name], "default"
+            value, source = (defaults[name], 'default')
         rows.append((name, str(value), source))
     return rows

@@ -18,46 +18,18 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .dialects_obsidian import (
-    _block_of,
-    _esc,
-    _find,
-    _front_matter_body,
-    _relative,
-    _section_of,
-)
+from .dialects_obsidian import _block_of, _esc, _find, _front_matter_body, _relative, _section_of
 
-#: GitHub's five alerts; Obsidian borrowed the syntax and added its own names.
-GFM_ALERTS = ("note", "tip", "important", "warning", "caution")
-
-#: Callout name → style.  GitHub's names map to themselves; Obsidian's longer list folds
-#: onto the same handful of looks, and anything else gets the neutral look rather than a
-#: colour, so an invented `> [!banana]` still prints as a callout with its text intact.
-CALLOUT_STYLES = {
-    "note": "note", "info": "note", "todo": "note",
-    "tip": "tip", "hint": "tip", "success": "tip", "check": "tip", "done": "tip",
-    "important": "important", "abstract": "important", "summary": "important",
-    "tldr": "important",
-    "question": "question", "help": "question", "faq": "question",
-    "warning": "warning", "attention": "warning",
-    "caution": "caution", "danger": "caution", "error": "caution", "failure": "caution",
-    "fail": "caution", "missing": "caution", "bug": "caution",
-    "example": "example", "quote": "quote", "cite": "quote",
-}
-
-#: The looks the stylesheet actually defines (a callout style with no rule falls back).
-CALLOUT_LOOKS = ("note", "tip", "important", "question", "warning", "caution",
-                 "example", "quote")
-
-IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp", ".pdf", ".avif")
-AUDIO_EXT = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".opus")
-VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v")
+GFM_ALERTS = ('note', 'tip', 'important', 'warning', 'caution')
+CALLOUT_STYLES = {'note': 'note', 'info': 'note', 'todo': 'note', 'tip': 'tip', 'hint': 'tip', 'success': 'tip', 'check': 'tip', 'done': 'tip', 'important': 'important', 'abstract': 'important', 'summary': 'important', 'tldr': 'important', 'question': 'question', 'help': 'question', 'faq': 'question', 'warning': 'warning', 'attention': 'warning', 'caution': 'caution', 'danger': 'caution', 'error': 'caution', 'failure': 'caution', 'fail': 'caution', 'missing': 'caution', 'bug': 'caution', 'example': 'example', 'quote': 'quote', 'cite': 'quote'}
+CALLOUT_LOOKS = ('note', 'tip', 'important', 'question', 'warning', 'caution', 'example', 'quote')
+IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.bmp', '.pdf', '.avif')
+AUDIO_EXT = ('.mp3', '.wav', '.m4a', '.ogg', '.flac', '.aac', '.opus')
+VIDEO_EXT = ('.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v')
 EMBED_MAX_DEPTH = 3
-
-_FENCE = re.compile(r"^\s*(```+|~~~+)")
-_EMBED = re.compile(r"!\[\[([^\]|#]*)(?:#([^\]|]*))?(?:\|([^\]]*))?\]\]")
-_CALLOUT_HEAD = re.compile(r"^\s*\[!([A-Za-z][\w-]*)\]([-+]?)\s*(.*)$")
-
+_FENCE = re.compile('^\\s*(```+|~~~+)')
+_EMBED = re.compile('!\\[\\[([^\\]|#]*)(?:#([^\\]|]*))?(?:\\|([^\\]]*))?\\]\\]')
+_CALLOUT_HEAD = re.compile('^\\s*\\[!([A-Za-z][\\w-]*)\\]([-+]?)\\s*(.*)$')
 
 def detect_flavors(text: str) -> set[str]:
     """Which dialect the source is written in, from the constructs only it uses.
@@ -68,18 +40,14 @@ def detect_flavors(text: str) -> set[str]:
     """
     flavors: set[str] = set()
     body = _outside_fences(text)
-    if re.search(r"\[\[|%%|==[^=\s].*?==", body):
-        flavors.add("obsidian")
+    if re.search('\\[\\[|%%|==[^=\\s].*?==', body):
+        flavors.add('obsidian')
     from .emoji import SHORTCODES
-
-    inline_free = re.sub(r"`[^`]*`", "", body)
-    shortcode = any(name.lower() in SHORTCODES for name in
-                    re.findall(r":([a-z0-9_+\-]+):", inline_free, re.I))
-    if "obsidian" in flavors or re.search(r"^\s*>\s*\[!", body, re.M) \
-            or re.search(r"^\s*[-*+]\s*\[[ xX]\]", body, re.M) or "~~" in body or shortcode:
-        flavors.add("gfm")
+    inline_free = re.sub('`[^`]*`', '', body)
+    shortcode = any((name.lower() in SHORTCODES for name in re.findall(':([a-z0-9_+\\-]+):', inline_free, re.I)))
+    if 'obsidian' in flavors or re.search('^\\s*>\\s*\\[!', body, re.M) or re.search('^\\s*[-*+]\\s*\\[[ xX]\\]', body, re.M) or ('~~' in body) or shortcode:
+        flavors.add('gfm')
     return flavors
-
 
 def plan(flavor: str, text: str) -> dict:
     """Resolve the `markdown_flavor` setting against the source.
@@ -88,39 +56,30 @@ def plan(flavor: str, text: str) -> dict:
     (and `commonmark` forces *both* off, which is how you find out whether a construct came
     from the document or from the engine).
     """
-    if flavor == "auto":
+    if flavor == 'auto':
         detected = detect_flavors(text)
-        name = "obsidian" if "obsidian" in detected else ("gfm" if "gfm" in detected
-                                                         else "commonmark")
+        name = 'obsidian' if 'obsidian' in detected else 'gfm' if 'gfm' in detected else 'commonmark'
     else:
-        name = flavor if flavor in ("commonmark", "gfm", "obsidian", "both") else "auto"
+        name = flavor if flavor in ('commonmark', 'gfm', 'obsidian', 'both') else 'auto'
         detected = detect_flavors(text)
-    return {
-        "dialect": name,
-        "detected": "obsidian" if "obsidian" in detected else
-                    ("gfm" if "gfm" in detected else "commonmark"),
-        "gfm": name in ("gfm", "obsidian", "both"),
-        "obsidian": name in ("obsidian", "both"),
-    }
-
+    return {'dialect': name, 'detected': 'obsidian' if 'obsidian' in detected else 'gfm' if 'gfm' in detected else 'commonmark', 'gfm': name in ('gfm', 'obsidian', 'both'), 'obsidian': name in ('obsidian', 'both')}
 
 def _outside_fences(text: str) -> str:
     """The text with fenced code replaced by blank lines, so line numbers survive."""
-    out, fence = [], None
-    for line in text.split("\n"):
+    out, fence = ([], None)
+    for line in text.split('\n'):
         match = _FENCE.match(line)
         if fence is None and match:
             fence = match.group(1)[0]
-            out.append("")
+            out.append('')
             continue
         if fence is not None:
             if match and match.group(1)[0] == fence:
                 fence = None
-            out.append("")
+            out.append('')
             continue
         out.append(line)
-    return "\n".join(out)
-
+    return '\n'.join(out)
 
 def strip_comments(text: str, stats=None) -> str:
     """Remove `%%comments%%`, inline or spanning lines, but never inside a code fence.
@@ -132,7 +91,7 @@ def strip_comments(text: str, stats=None) -> str:
     fence: str | None = None
     inside = False
     removed = 0
-    for line in text.split("\n"):
+    for line in text.split('\n'):
         match = _FENCE.match(line)
         if match:
             marker = match.group(1)[0]
@@ -148,7 +107,7 @@ def strip_comments(text: str, stats=None) -> str:
         kept: list[str] = []
         cursor = 0
         while cursor < len(line):
-            marker = line.find("%%", cursor)
+            marker = line.find('%%', cursor)
             if marker < 0:
                 break
             if inside:
@@ -159,16 +118,14 @@ def strip_comments(text: str, stats=None) -> str:
             cursor = marker + 2
         if not inside:
             kept.append(line[cursor:])
-        out.append("".join(kept))
+        out.append(''.join(kept))
     if stats is not None:
         stats.comments += removed
-    return "\n".join(out)
-
+    return '\n'.join(out)
 
 def convert_checkboxes(text: str) -> str:
     """Obsidian's extra checkbox states ride along; the task renderer draws them."""
-    return re.sub(r"^(\s*[-*+]\s*)\[([ xX\-?/])\]", r"\1[\2]", text, flags=re.M)
-
+    return re.sub('^(\\s*[-*+]\\s*)\\[([ xX\\-?/])\\]', '\\1[\\2]', text, flags=re.M)
 
 def convert_inline_notes(text: str) -> str:
     """`^[note]` → `^^[note]` so the sidenote rule claims it as a margin note.
@@ -179,36 +136,33 @@ def convert_inline_notes(text: str) -> str:
     def transform(chunk: str) -> str:
         out: list[str] = []
         index = 0
-        fence = ""
+        fence = ''
         size = len(chunk)
         while index < size:
-            if chunk[index] == "`":
+            if chunk[index] == '`':
                 run = 1
-                while index + run < size and chunk[index + run] == "`":
+                while index + run < size and chunk[index + run] == '`':
                     run += 1
-                ticks = "`" * run
+                ticks = '`' * run
                 out.append(ticks)
                 index += run
                 if not fence:
                     fence = ticks
                 elif fence == ticks:
-                    fence = ""
+                    fence = ''
                 continue
-            if (not fence and chunk.startswith("^[", index) and index + 1 < size
-                    and (index == 0 or chunk[index - 1] != "^")):
-                if index != 0 and chunk[index - 1] == "\\":
+            if not fence and chunk.startswith('^[', index) and (index + 1 < size) and (index == 0 or chunk[index - 1] != '^'):
+                if index != 0 and chunk[index - 1] == '\\':
                     out.append(chunk[index])
                     index += 1
                     continue
-                out.append("^^[")
+                out.append('^^[')
                 index += 2
                 continue
             out.append(chunk[index])
             index += 1
-        return "".join(out)
-
+        return ''.join(out)
     return _transform_outside_fences(text, transform)
-
 
 def _transform_outside_fences(text: str, transform) -> str:
     """Apply `transform` to the parts of the text that are *not* inside a code fence.
@@ -220,13 +174,13 @@ def _transform_outside_fences(text: str, transform) -> str:
     out: list[str] = []
     buffer: list[str] = []
     fence: str | None = None
-    for line in text.split("\n"):
+    for line in text.split('\n'):
         match = _FENCE.match(line)
         if match:
             marker = match.group(1)[0]
             if fence is None:
                 if buffer:
-                    out.append(transform("\n".join(buffer)))
+                    out.append(transform('\n'.join(buffer)))
                     buffer = []
                 fence = marker
             elif fence == marker:
@@ -238,13 +192,10 @@ def _transform_outside_fences(text: str, transform) -> str:
         else:
             buffer.append(line)
     if buffer:
-        out.append(transform("\n".join(buffer)))
-    return "\n".join(out)
+        out.append(transform('\n'.join(buffer)))
+    return '\n'.join(out)
 
-
-def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
-                   depth: int = 0, seen: set[str] | None = None,
-                   attachments="link", media="link", comments=True) -> str:
+def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats, depth: int=0, seen: set[str] | None=None, attachments='link', media='link', comments=True) -> str:
     """`![[note]]`, `![[note#section]]`, `![[image.png|alt]]` → Markdown the engine knows.
 
     An image becomes a normal `![alt](path)`, so it goes through the same figure/caption
@@ -258,88 +209,77 @@ def resolve_embeds(text: str, *, base: Path, vault: Path | None, stats,
     seen = seen if seen is not None else set()
 
     def repl(match: re.Match) -> str:
-        target = (match.group(1) or "").strip()
-        section = (match.group(2) or "").strip()
-        alias = (match.group(3) or "").strip()
-        if not target and not section:
+        target = (match.group(1) or '').strip()
+        section = (match.group(2) or '').strip()
+        alias = (match.group(3) or '').strip()
+        if not target and (not section):
             return match.group(0)
         found = _find(target, base=base, vault=vault)
         if found is None:
-            stats.embed_warnings.append(f"embed not found: {target or section}")
-            return f"[embed: {target or section}]"
-        if found.suffix.lower() == ".pdf":
+            stats.embed_warnings.append(f'embed not found: {target or section}')
+            return f'[embed: {target or section}]'
+        if found.suffix.lower() == '.pdf':
             label = alias or found.stem
-            selector = ""
+            selector = ''
             if section:
                 heading = section.strip()
-                if heading.lower().startswith("page="):
-                    selector = "#" + heading
+                if heading.lower().startswith('page='):
+                    selector = '#' + heading
                 elif heading.isdigit():
-                    selector = f"#page={heading}"
+                    selector = f'#page={heading}'
             stats.embeds += 1
-            return f"![{label}](<{_relative(found)}{selector}>)"
+            return f'![{label}](<{_relative(found)}{selector}>)'
         if found.suffix.lower() in IMAGE_EXT:
-            # a plain Markdown image: the figure pass gives it the caption and the scaling
             label = alias or found.stem
             stats.embeds += 1
-            return f"![{label}]({_relative(found)})"
-        if found.suffix.lower() not in {".md", ".markdown", ".txt"}:
-            if attachments == "hide" or media == "hide":
-                return ""
-            if attachments == "source":
+            return f'![{label}]({_relative(found)})'
+        if found.suffix.lower() not in {'.md', '.markdown', '.txt'}:
+            if attachments == 'hide' or media == 'hide':
+                return ''
+            if attachments == 'source':
                 return match.group(0)
             stats.embeds += 1
-            label = (alias or found.name).replace("[", r"\[").replace("]", r"\]")
+            label = (alias or found.name).replace('[', '\\[').replace(']', '\\]')
             suffix = found.suffix.lower()
-            kind = ("Audio" if suffix in AUDIO_EXT else "Video" if suffix in VIDEO_EXT
-                    else "PDF" if suffix == ".pdf" else "File")
-            if media == "card":
+            kind = 'Audio' if suffix in AUDIO_EXT else 'Video' if suffix in VIDEO_EXT else 'PDF' if suffix == '.pdf' else 'File'
+            if media == 'card':
                 try:
                     size = found.stat().st_size
-                    size_text = f"{size / 1048576:.1f} MB" if size >= 1048576 else f"{size / 1024:.0f} KB"
+                    size_text = f'{size / 1048576:.1f} MB' if size >= 1048576 else f'{size / 1024:.0f} KB'
                 except OSError:
-                    size_text = ""
-                detail = f" · {size_text}" if size_text else ""
-                return ("\n\n:::media\n"
-                        f"**{kind}** · [{label}](<{_relative(found)}>){detail}\n"
-                        ":::\n\n")
-            return f"[{label}](<{_relative(found)}>)"
+                    size_text = ''
+                detail = f' · {size_text}' if size_text else ''
+                return f'\n\n:::media\n**{kind}** · [{label}](<{_relative(found)}>){detail}\n:::\n\n'
+            return f'[{label}](<{_relative(found)}>)'
         key = str(found)
         if key in seen:
-            stats.embed_warnings.append(f"embed cycle stopped at {found.name}")
-            return f"[embed: {target}]"
+            stats.embed_warnings.append(f'embed cycle stopped at {found.name}')
+            return f'[embed: {target}]'
         try:
             from .typesetting import file_stamp
-
             stats.embed_stamps.setdefault(key, file_stamp(found))
-            inner = found.read_text(encoding="utf-8", errors="replace")
+            inner = found.read_text(encoding='utf-8', errors='replace')
         except OSError as exc:
-            stats.embed_warnings.append(f"embed unreadable: {found.name} ({exc})")
-            return f"[embed: {target}]"
+            stats.embed_warnings.append(f'embed unreadable: {found.name} ({exc})')
+            return f'[embed: {target}]'
         inner = _front_matter_body(inner)
-        if section.startswith("^"):
+        if section.startswith('^'):
             block_body = _block_of(inner, section)
             if block_body is None:
-                stats.embed_warnings.append(f"block not found: {target}#{section}")
-                return f"[embed: {target}#{section}]"
+                stats.embed_warnings.append(f'block not found: {target}#{section}')
+                return f'[embed: {target}#{section}]'
             inner = block_body
         elif section:
             section_body = _section_of(inner, section)
             if section_body is None:
-                stats.embed_warnings.append(f"section not found: {target}#{section}")
-                return f"[embed: {target}#{section}]"
+                stats.embed_warnings.append(f'section not found: {target}#{section}')
+                return f'[embed: {target}#{section}]'
             inner = section_body
         if comments:
             inner = strip_comments(inner, stats)
-        # counted only once it really resolved: a found file whose section is missing is a
-        # warning, not an embed, and counting it would make the number mean nothing
         stats.embeds += 1
-        return resolve_embeds(inner, base=found.parent, vault=vault, stats=stats,
-                              depth=depth + 1, seen=seen | {key}, attachments=attachments, media=media,
-                              comments=comments)
-
+        return resolve_embeds(inner, base=found.parent, vault=vault, stats=stats, depth=depth + 1, seen=seen | {key}, attachments=attachments, media=media, comments=comments)
     return _transform_outside_fences(text, lambda chunk: _EMBED.sub(repl, chunk))
-
 
 def render_callouts(markup: str, stats) -> str:
     """`<blockquote>` whose first line is `[!note]` → a styled callout div.
@@ -357,11 +297,10 @@ def render_callouts(markup: str, stats) -> str:
         markup = styled
     return markup
 
-
 def _render_callouts_once(markup: str, stats) -> str:
-    out, index = [], 0
+    out, index = ([], 0)
     while True:
-        start = markup.find("<blockquote>", index)
+        start = markup.find('<blockquote>', index)
         if start < 0:
             out.append(markup[index:])
             break
@@ -369,38 +308,35 @@ def _render_callouts_once(markup: str, stats) -> str:
         if end < 0:
             out.append(markup[index:])
             break
-        inner = markup[start + len("<blockquote>"):end]
+        inner = markup[start + len('<blockquote>'):end]
         head = _callout_head(inner)
         if head is None:
-            out.append(markup[index:end + len("</blockquote>")])
+            out.append(markup[index:end + len('</blockquote>')])
         else:
             kind, body = head
             stats.callouts += 1
             stats.callout_kinds[kind] = stats.callout_kinds.get(kind, 0) + 1
             out.append(markup[index:start])
-            out.append(f'<blockquote class="mdp-callout mdp-callout-{kind}">\n'
-                       f"{body}</blockquote>")
-        index = end + len("</blockquote>")
-    return "".join(out)
-
+            out.append(f'<blockquote class="mdp-callout mdp-callout-{kind}">\n{body}</blockquote>')
+        index = end + len('</blockquote>')
+    return ''.join(out)
 
 def _matching_blockquote(markup: str, start: int) -> int:
     """Index of the `</blockquote>` that closes the one opening at `start`, or -1."""
-    depth, cursor = 0, start
+    depth, cursor = (0, start)
     while True:
-        open_at = markup.find("<blockquote", cursor)
-        close_at = markup.find("</blockquote>", cursor)
+        open_at = markup.find('<blockquote', cursor)
+        close_at = markup.find('</blockquote>', cursor)
         if close_at < 0:
             return -1
         if 0 <= open_at < close_at:
             depth += 1
-            cursor = open_at + len("<blockquote")
+            cursor = open_at + len('<blockquote')
             continue
         depth -= 1
         if depth <= 0:
             return close_at
-        cursor = close_at + len("</blockquote>")
-
+        cursor = close_at + len('</blockquote>')
 
 def _callout_head(inner: str) -> tuple[str, str] | None:
     """(style, body markup) if this blockquote starts with `[!name]`.
@@ -411,28 +347,27 @@ def _callout_head(inner: str) -> tuple[str, str] | None:
     and everything after the first paragraph is left alone.  (Getting this wrong is how the
     body of a title-less `> [!note]` ends up looking like a heading.)
     """
-    match = re.match(r"\s*<p>\s*\[!([A-Za-z][\w-]*)\]([-+]?)[ \t]*([^\n<]*)", inner)
+    match = re.match('\\s*<p>\\s*\\[!([A-Za-z][\\w-]*)\\]([-+]?)[ \\t]*([^\\n<]*)', inner)
     if not match:
         return None
     name = match.group(1).lower()
-    kind = CALLOUT_STYLES.get(name, "neutral")
+    kind = CALLOUT_STYLES.get(name, 'neutral')
     if kind not in CALLOUT_LOOKS:
-        kind = "neutral"
+        kind = 'neutral'
     title = match.group(3).strip()
     rest = inner[match.end():]
-    closing = rest.find("</p>")
+    closing = rest.find('</p>')
     if closing < 0:
-        return kind, (f'<p class="mdp-callout-title">{title}</p>' if title else "") + rest
-    body = rest[:closing].strip().lstrip("\n").strip()
-    tail = rest[closing + len("</p>"):].lstrip("\n")
+        return (kind, (f'<p class="mdp-callout-title">{title}</p>' if title else '') + rest)
+    body = rest[:closing].strip().lstrip('\n').strip()
+    tail = rest[closing + len('</p>'):].lstrip('\n')
     parts = []
     if title:
         parts.append(f'<p class="mdp-callout-title">{title}</p>\n')
     if body:
-        parts.append(f"<p>{body}</p>\n")
+        parts.append(f'<p>{body}</p>\n')
     parts.append(tail)
-    return kind, "".join(parts)
-
+    return (kind, ''.join(parts))
 
 def inline_plugin(parser, *, stats, wikilinks=True) -> None:
     """`==highlight==`, `#tag`, `[[wikilink]]`, `^blockref` as real parser tokens.
@@ -441,25 +376,24 @@ def inline_plugin(parser, *, stats, wikilinks=True) -> None:
     the way, so a `==` inside backticks stays literal.  Each token gets a render rule, so
     the emitted HTML never depends on the `html` option (which stays off on purpose).
     """
+
     def make_html_rule(name: str, pattern: re.Pattern, render, *, name_group=None):
-        rule_name = f"mdp_{name}"
+        rule_name = f'mdp_{name}'
 
         def rule(state, silent: bool):
             match = pattern.match(state.src, state.pos)
             if not match or match.end() == state.pos:
                 return False
             if not silent:
-                token = state.push(rule_name, "", 0)
+                token = state.push(rule_name, '', 0)
                 token.content = match.group(0)
-                token.meta = {key: value for key, value in match.groupdict().items()
-                              if value is not None}
+                token.meta = {key: value for key, value in match.groupdict().items() if value is not None}
             state.pos = match.end()
             return True
 
         def render_rule(self, tokens, idx, _options, _env):
             return render(tokens[idx].content, tokens[idx].meta or {})
-
-        parser.inline.ruler.before("link", rule_name, rule)
+        parser.inline.ruler.before('link', rule_name, rule)
         parser.add_render_rule(rule_name, render_rule)
 
     def highlight(text: str, _meta: dict) -> str:
@@ -474,21 +408,16 @@ def inline_plugin(parser, *, stats, wikilinks=True) -> None:
         if not wikilinks:
             return _esc(text)
         stats.wikilinks += 1
-        label = meta.get("alias") or meta.get("target") or ""
-        if meta.get("section"):
-            label = label or meta["section"]
-        stats.wikilink_targets.append(meta.get("target") or meta.get("section") or "")
+        label = meta.get('alias') or meta.get('target') or ''
+        if meta.get('section'):
+            label = label or meta['section']
+        stats.wikilink_targets.append(meta.get('target') or meta.get('section') or '')
         return f'<span class="mdp-wikilink">{_esc(label.strip())}</span>'
 
     def blockref(_text: str, _meta: dict) -> str:
         stats.blockrefs += 1
-        return ""          # a block id is scaffolding, not prose
-
-    make_html_rule("highlight", re.compile(r"==(?=\S)(.+?)(?<=\S)=="), highlight)
-    make_html_rule("tag", re.compile(r"(?<![\w#])#([A-Za-z][\w/-]*)"), tag)
-    make_html_rule("wikilink",
-                   re.compile(r"\[\[(?P<target>[^\]|#]*)(?:#(?P<section>[^\]|]+))?"
-                              r"(?:\|(?P<alias>[^\]]+))?\]\]"), wikilink)
-    make_html_rule("blockref", re.compile(r"\^([\w-]+)\s*"), blockref)
-
-
+        return ''
+    make_html_rule('highlight', re.compile('==(?=\\S)(.+?)(?<=\\S)=='), highlight)
+    make_html_rule('tag', re.compile('(?<![\\w#])#([A-Za-z][\\w/-]*)'), tag)
+    make_html_rule('wikilink', re.compile('\\[\\[(?P<target>[^\\]|#]*)(?:#(?P<section>[^\\]|]+))?(?:\\|(?P<alias>[^\\]]+))?\\]\\]'), wikilink)
+    make_html_rule('blockref', re.compile('\\^([\\w-]+)\\s*'), blockref)

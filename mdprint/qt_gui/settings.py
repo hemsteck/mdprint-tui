@@ -27,42 +27,18 @@ from .css_workspace import CssWorkspace
 from .density import current_metrics
 from .settings_presets_mixin import SettingsPanelMixin
 from .settings_widgets import CollapsibleSection, SettingRow
-from .sidebar_panels import ENGINE_ONLY_KEYS as ENGINE_ONLY_KEYS  # noqa: F401
-from .sidebar_panels import SIDEBAR_PANELS as SIDEBAR_PANELS  # noqa: F401
-from .sidebar_panels import SIDEBAR_TABS as SIDEBAR_TABS  # noqa: F401
-from .sidebar_panels import TAB_GROUP as TAB_GROUP  # noqa: F401
+from .sidebar_panels import ENGINE_ONLY_KEYS as ENGINE_ONLY_KEYS
+from .sidebar_panels import SIDEBAR_PANELS as SIDEBAR_PANELS
+from .sidebar_panels import SIDEBAR_TABS as SIDEBAR_TABS
+from .sidebar_panels import TAB_GROUP as TAB_GROUP
 from .sidebar_panels import SettingsSidebar, SidebarTabsProxy, tab_spec
 
-GROUPS = {"output": "Imposition", "format": "Style", "job": "Output"}
-#: Sidebar tabs and panel registry are re-exported from sidebar_panels for callers.
-
-
-COMMON = frozenset("""
-mode sheet.paper sheet.orientation sheet.pages_per_sheet sheet.duplex sheet.flip sheet.gap_mm
-sheet.trim_width_mm sheet.trim_height_mm sheet.fit
-sheet.guides sheet.bleed_mm sheet.crop_marks content.columns content.body_size_pt
-content.margin_mm css.style_id content.leading content.wide_table_flow sheet.page_numbers sheet.running_head
-output_dir renderer combine name_suffix sheet.reader_pdf
-""".split())
-MODE_SETTINGS = {
-    "booklet": {"sheet.signature_pages", "sheet.equal_signatures", "sheet.creep_mm",
-                "sheet.paper_thickness_mm"},
-    "labels": {"sheet.label_count", "sheet.label_start_slot", "sheet.label_fill", "sheet.cols", "sheet.rows"},
-    "nup": {"sheet.auto_rotate", "sheet.cols", "sheet.rows"},
-}
-MODE_LAYOUTS = {"pages": "a4-1sheet", "booklet": "a7-booklet-a4", "nup": "nup-4-handout",
-                "zine": "zine-a4", "pocketfold": "pocketfold-a4"}
-#: Output fields a mode switch keeps when the user set them explicitly.  The mode
-#: preset still owns the structural layout fields (orientation, pages per sheet,
-#: duplex, flip, guides), but must not silently discard the chosen stock and sheet
-#: finishing.
-MODE_PRESERVED = (
-    "sheet.paper", "sheet.gap_mm", "sheet.sheet_margin_mm", "sheet.trim_width_mm",
-    "sheet.trim_height_mm", "sheet.fit", "sheet.paper_thickness_mm", "sheet.bleed_mm",
-    "sheet.crop_marks", "sheet.marks", "sheet.watermark",
-)
-MODE = fields.Field("mode", "Layout mode", "enum", MODES, "How pages are placed on sheets.")
-
+GROUPS = {'output': 'Imposition', 'format': 'Style', 'job': 'Output'}
+COMMON = frozenset('\nmode sheet.paper sheet.orientation sheet.pages_per_sheet sheet.duplex sheet.flip sheet.gap_mm\nsheet.trim_width_mm sheet.trim_height_mm sheet.fit\nsheet.guides sheet.bleed_mm sheet.crop_marks content.columns content.body_size_pt\ncontent.margin_mm css.style_id content.leading content.wide_table_flow sheet.page_numbers sheet.running_head\noutput_dir renderer combine name_suffix sheet.reader_pdf\n'.split())
+MODE_SETTINGS = {'booklet': {'sheet.signature_pages', 'sheet.equal_signatures', 'sheet.creep_mm', 'sheet.paper_thickness_mm'}, 'labels': {'sheet.label_count', 'sheet.label_start_slot', 'sheet.label_fill', 'sheet.cols', 'sheet.rows'}, 'nup': {'sheet.auto_rotate', 'sheet.cols', 'sheet.rows'}}
+MODE_LAYOUTS = {'pages': 'a4-1sheet', 'booklet': 'a7-booklet-a4', 'nup': 'nup-4-handout', 'zine': 'zine-a4', 'pocketfold': 'pocketfold-a4'}
+MODE_PRESERVED = ('sheet.paper', 'sheet.gap_mm', 'sheet.sheet_margin_mm', 'sheet.trim_width_mm', 'sheet.trim_height_mm', 'sheet.fit', 'sheet.paper_thickness_mm', 'sheet.bleed_mm', 'sheet.crop_marks', 'sheet.marks', 'sheet.watermark')
+MODE = fields.Field('mode', 'Layout mode', 'enum', MODES, 'How pages are placed on sheets.')
 
 class SettingsPanel(SettingsPanelMixin, QWidget):
     job_changed = Signal()
@@ -76,7 +52,6 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         super().__init__()
         self._metrics = current_metrics()
         from ..document import JobDocument
-
         self.document = JobDocument(job)
         self.job = job
         self.locks = presets.load_locks()
@@ -85,7 +60,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         self.inherited = Job.from_dict(job.to_dict())
         self.applied = {}
         self.errors = {}
-        self.layout_error = ""
+        self.layout_error = ''
         self.rows = {}
         self.pickers = {}
         self.summaries = {}
@@ -97,11 +72,10 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         self.preset_bars = {}
         self._undo_stack = []
         self._redo_stack = []
-        self.layout_sidebar = SettingsSidebar(self, "layout", self)
-        self.design_sidebar = SettingsSidebar(self, "design", self)
-        self.vivliostyle_sidebar = SettingsSidebar(self, "vivliostyle", self)
-        self.sidebar_views = [self.layout_sidebar, self.design_sidebar,
-                              self.vivliostyle_sidebar]
+        self.layout_sidebar = SettingsSidebar(self, 'layout', self)
+        self.design_sidebar = SettingsSidebar(self, 'design', self)
+        self.vivliostyle_sidebar = SettingsSidebar(self, 'vivliostyle', self)
+        self.sidebar_views = [self.layout_sidebar, self.design_sidebar, self.vivliostyle_sidebar]
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(self.layout_sidebar)
@@ -123,8 +97,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         if group and group not in self.preset_bars:
             bar = QWidget()
             body = QVBoxLayout(bar)
-            body.setContentsMargins(m.preset_margin_h, m.preset_margin_v,
-                                    m.preset_margin_h, m.preset_margin_v)
+            body.setContentsMargins(m.preset_margin_h, m.preset_margin_v, m.preset_margin_h, m.preset_margin_v)
             view.preset_bar_layouts.append(body)
             self._preset_picker(body, group)
             view.preset_layout.addWidget(bar)
@@ -135,19 +108,18 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
             frame = QWidget()
             view.frames.append(frame)
             form = QVBoxLayout(frame)
-            form.setContentsMargins(m.frame_margin_h, m.frame_margin_top,
-                                    m.frame_margin_h, m.frame_margin_bottom)
+            form.setContentsMargins(m.frame_margin_h, m.frame_margin_top, m.frame_margin_h, m.frame_margin_bottom)
             form.setSpacing(m.frame_spacing)
             grouped: dict[str, list] = {}
-            if view.panel_name == "vivliostyle":
+            if view.panel_name == 'vivliostyle':
                 by_key = {field.key: field for field in fields.FIELDS}
                 ordered = [by_key[key] for key in ENGINE_ONLY_KEYS if key in by_key]
-                grouped["Engine and flow"] = ordered
+                grouped['Engine and flow'] = ordered
             else:
                 for field in (MODE, *fields.FIELDS):
                     if field.key in ENGINE_ONLY_KEYS:
                         continue
-                    if field.group not in groups or field.key == "sheet.pages_per_sheet_preview":
+                    if field.group not in groups or field.key == 'sheet.pages_per_sheet_preview':
                         continue
                     if sections and field.tab not in sections:
                         continue
@@ -169,9 +141,9 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
                     section.add_widget(row)
                     rows_in_section.append(row)
                 form.addWidget(section)
-                view.sections[(index, section_name or title)] = section
+                view.sections[index, section_name or title] = section
                 view.section_rows.append((section, rows_in_section))
-                self.sections[(view.panel_name, index, section_name or title)] = section
+                self.sections[view.panel_name, index, section_name or title] = section
                 self._section_rows.append((section, rows_in_section))
             form.addStretch(1)
             scroll = QScrollArea(widgetResizable=True)
@@ -189,15 +161,6 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
             view.set_advanced(advanced)
         self._filter()
 
-
-
-
-
-
-
-
-
-
     def focus_field(self, key):
         row = self.rows[key]
         self.layout_sidebar.search.clear()
@@ -209,9 +172,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         view = self._row_view.get(key, self.layout_sidebar)
         win = self.window()
         if win is not None and win is not self:
-            dock_name = {"layout": "settings_dock", "design": "design_dock",
-                         "vivliostyle": "vivliostyle_dock"}.get(view.panel_name,
-                                                                "settings_dock")
+            dock_name = {'layout': 'settings_dock', 'design': 'design_dock', 'vivliostyle': 'vivliostyle_dock'}.get(view.panel_name, 'settings_dock')
             dock = getattr(win, dock_name, None)
             if dock is not None:
                 if dock.isHidden():
@@ -225,11 +186,11 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
             scroll.ensureWidgetVisible(row)
         row.control.setFocus()
 
-    def show_layout_error(self, key="", message=""):
+    def show_layout_error(self, key='', message=''):
         previous = self.layout_error
         self.layout_error = key
         if previous and previous != key:
-            self.rows[previous].set_error(self.errors.get(previous, ""))
+            self.rows[previous].set_error(self.errors.get(previous, ''))
         if key:
             self.rows[key].set_error(self.errors.get(key, message))
         if previous != key:
@@ -237,7 +198,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
 
     def bind_job(self, job: Job):
         self.job = job
-        if hasattr(self, "document"):
+        if hasattr(self, 'document'):
             self.document.adopt(job)
         self.origin_trace = job.setting_sources
         self.inherited = Job.from_dict(job.to_dict())
@@ -251,22 +212,16 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         self._filter()
 
     def _capture_state(self):
-        state = self.document.capture_state({"applied": dict(self.applied),
-                                              "locks": set(self.locks)})
-        return {"job": state["job"], "applied": dict(state["extra"]["applied"]),
-                "locks": set(state["extra"]["locks"])}
+        state = self.document.capture_state({'applied': dict(self.applied), 'locks': set(self.locks)})
+        return {'job': state['job'], 'applied': dict(state['extra']['applied']), 'locks': set(state['extra']['locks'])}
 
     @staticmethod
     def _state_signature(state):
         from ..document import JobDocument
-
-        return JobDocument.state_signature({"job": state["job"],
-                                            "extra": {"applied": dict(state["applied"]),
-                                                      "locks": set(state["locks"])}})
+        return JobDocument.state_signature({'job': state['job'], 'extra': {'applied': dict(state['applied']), 'locks': set(state['locks'])}})
 
     def _document_state(self, state):
-        return {"job": state["job"], "extra": {"applied": dict(state["applied"]),
-                                                "locks": set(state["locks"])}}
+        return {'job': state['job'], 'extra': {'applied': dict(state['applied']), 'locks': set(state['locks'])}}
 
     def _push_history(self, before):
         if self._state_signature(before) == self._state_signature(self._capture_state()):
@@ -276,14 +231,14 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         self.history_changed.emit(self.can_undo(), self.can_redo())
 
     def _restore_state(self, state):
-        self.applied = dict(state["applied"])
-        self.locks = set(state["locks"])
+        self.applied = dict(state['applied'])
+        self.locks = set(state['locks'])
         try:
             presets.save_locks(self.locks)
         except OSError:
             pass
-        self.bind_job(Job.from_dict(state["job"].to_dict()))
-        if hasattr(self, "document"):
+        self.bind_job(Job.from_dict(state['job'].to_dict()))
+        if hasattr(self, 'document'):
             self.document.adopt(self.job)
 
     def can_undo(self) -> bool:
@@ -293,19 +248,17 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         return self.document.can_redo()
 
     def _history_extra(self):
-        return {"applied": dict(self.applied), "locks": set(self.locks)}
+        return {'applied': dict(self.applied), 'locks': set(self.locks)}
 
     def undo(self) -> bool:
         if not self.document.can_undo():
             return False
         self.document.adopt(self.job)
         extra = self.document.undo(self._history_extra())
-        state = {"job": Job.from_dict(self.document.job.to_dict()),
-                 "applied": dict(extra.get("applied", {})),
-                 "locks": set(extra.get("locks", set()))}
+        state = {'job': Job.from_dict(self.document.job.to_dict()), 'applied': dict(extra.get('applied', {})), 'locks': set(extra.get('locks', set()))}
         self._restore_state(state)
         self.history_changed.emit(self.can_undo(), self.can_redo())
-        self.title.emit("Undid last setting change")
+        self.title.emit('Undid last setting change')
         self.job_changed.emit()
         return True
 
@@ -314,12 +267,10 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
             return False
         self.document.adopt(self.job)
         extra = self.document.redo(self._history_extra())
-        state = {"job": Job.from_dict(self.document.job.to_dict()),
-                 "applied": dict(extra.get("applied", {})),
-                 "locks": set(extra.get("locks", set()))}
+        state = {'job': Job.from_dict(self.document.job.to_dict()), 'applied': dict(extra.get('applied', {})), 'locks': set(extra.get('locks', set()))}
         self._restore_state(state)
         self.history_changed.emit(self.can_undo(), self.can_redo())
-        self.title.emit("Redid setting change")
+        self.title.emit('Redid setting change')
         self.job_changed.emit()
         return True
 
@@ -328,13 +279,12 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         try:
             style = get_style(job.effective_style_id(), job.css.style_dir or None)
             geom = geometry.resolve(job, style)
-            values = {name: value for name, value, _source in
-                      cssbuild.css_variables(job, style, geom)}
+            values = {name: value for name, value, _source in cssbuild.css_variables(job, style, geom)}
         except (OSError, ValueError, KeyError):
             values = {}
         for row in self.rows.values():
             var = row.field.var
-            row.set_inherited(values.get(var, "") if var else "")
+            row.set_inherited(values.get(var, '') if var else '')
 
     def _show_renderer_notes(self):
         for key, row in self.rows.items():
@@ -342,7 +292,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
             row._refresh_tooltip(note)
 
     def _style_suggestions(self):
-        folder = self.job.css.style_dir or ""
+        folder = self.job.css.style_dir or ''
         if self.style_dir == folder:
             return
         self.style_dir = folder
@@ -350,7 +300,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
             choices = [style.id for style in load_styles(folder or None)]
         except (OSError, ValueError):
             choices = []
-        control = self.rows["css.style_id"].control
+        control = self.rows['css.style_id'].control
         if not isinstance(control, QLineEdit):
             return
         prior = control.completer()
@@ -364,11 +314,10 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
     def _edit(self, key, raw):
         row = self.rows[key]
         before = self._capture_state()
-        if key == "mode" and raw in MODE_LAYOUTS and not self.errors:
+        if key == 'mode' and raw in MODE_LAYOUTS and (not self.errors):
             previous = self.job
             preset_name = MODE_LAYOUTS[raw]
-            applied = presets.apply_to_job(previous, presets.get_preset(preset_name), "output",
-                                           locks=self.locks - {"mode"})
+            applied = presets.apply_to_job(previous, presets.get_preset(preset_name), 'output', locks=self.locks - {'mode'})
             kept = []
             for kept_key in MODE_PRESERVED:
                 if provenance.source(previous, kept_key) != provenance.EXPLICIT:
@@ -378,9 +327,9 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
                 fields.set_value(applied, kept_key, fields.get_value(previous, kept_key))
                 provenance.mark(applied, kept_key, provenance.EXPLICIT)
                 kept.append(kept_key)
-            self.applied["output"] = preset_name
+            self.applied['output'] = preset_name
             self.bind_job(applied)
-            note = f"Layout mode {raw}: applied {preset_name}"
+            note = f'Layout mode {raw}: applied {preset_name}'
             if kept:
                 note += f" (kept {', '.join(kept)})"
             self.title.emit(note)
@@ -395,25 +344,21 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         else:
             self.errors.pop(key, None)
             self.record_override(key, fields.get_value(self.job, key))
-            if key == "css.style_dir":
+            if key == 'css.style_dir':
                 self._style_suggestions()
-            if key == "renderer":
+            if key == 'renderer':
                 self._show_renderer_notes()
-            if key in {"content.scale_mode", "content.scale_override",
-                       "content.margin_mm", "content.margins_explicit"}:
+            if key in {'content.scale_mode', 'content.scale_override', 'content.margin_mm', 'content.margins_explicit'}:
                 self._sync_related(key)
-        row.set_error(self.errors.get(key, ""))
+        row.set_error(self.errors.get(key, ''))
         self._update_comparisons()
-        if key == "mode":
+        if key == 'mode':
             self._filter()
         self._push_history(before)
         self.job_changed.emit()
 
     def _sync_related(self, key):
-        peers = {"content.scale_mode": "content.scale_override",
-                 "content.scale_override": "content.scale_mode",
-                 "content.margin_mm": "content.margins_explicit",
-                 "content.margins_explicit": "content.margin_mm"}
+        peers = {'content.scale_mode': 'content.scale_override', 'content.scale_override': 'content.scale_mode', 'content.margin_mm': 'content.margins_explicit', 'content.margins_explicit': 'content.margin_mm'}
         peer = peers[key]
         if peer not in self.errors:
             self.rows[peer].set_value(fields.get_value(self.job, peer), peer in self.locks)
@@ -434,12 +379,12 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
     def _compare(self, group):
         recipe = self.pickers[group].currentData()
         if recipe is None:
-            self.summaries[group].setText("Choose a preset to compare.")
-            return self.job, []
+            self.summaries[group].setText('Choose a preset to compare.')
+            return (self.job, [])
         applied, changes = compose(self.job, recipe, group, self.locks)
-        blocked = sum(change.pinned for change in changes)
-        self.summaries[group].setText(f"{len(changes) - blocked} changes · {blocked} pinned")
-        return applied, changes
+        blocked = sum((change.pinned for change in changes))
+        self.summaries[group].setText(f'{len(changes) - blocked} changes · {blocked} pinned')
+        return (applied, changes)
 
     def _update_comparisons(self):
         for group in self.pickers:
@@ -450,18 +395,17 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
             return
         _, changes = self._compare(group)
         dialog = QDialog(self)
-        dialog.setWindowTitle("Compare preset")
+        dialog.setWindowTitle('Compare preset')
         dialog.resize(640, 380)
         table = QTableWidget(len(changes), 4)
-        table.setHorizontalHeaderLabels(["Setting", "Current", "Preset", "Action"])
+        table.setHorizontalHeaderLabels(['Setting', 'Current', 'Preset', 'Action'])
         table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         for index, change in enumerate(changes):
             field = fields.FIELDS_BY_KEY.get(change.key)
-            values = (field.label if field else change.key, change.before, change.after,
-                      "Keep pinned" if change.pinned else "Replace")
+            values = (field.label if field else change.key, change.before, change.after, 'Keep pinned' if change.pinned else 'Replace')
             for column, value in enumerate(values):
-                table.setItem(index, column, QTableWidgetItem("Default" if value in ("", None) else str(value)))
+                table.setItem(index, column, QTableWidgetItem('Default' if value in ('', None) else str(value)))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(dialog.reject)
         layout = QVBoxLayout(dialog)
@@ -477,7 +421,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         job, _ = compose(self.job, self.pickers[group].currentData(), group, self.locks, trace=trace)
         self.applied[group] = self.pickers[group].currentText()
         self.bind_job(job)
-        self.record_sources((self.applied[group], change) for change in trace)
+        self.record_sources(((self.applied[group], change) for change in trace))
         self._push_history(before)
         self.preset_applied.emit()
         self.job_changed.emit()
@@ -485,34 +429,34 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
     def _save(self, group):
         if self.errors:
             return
-        name, ok = QInputDialog.getText(self, f"Save {GROUPS[group].lower()} preset", "Name")
+        name, ok = QInputDialog.getText(self, f'Save {GROUPS[group].lower()} preset', 'Name')
         if not ok or not name.strip():
             return
         name = name.strip()
         if name in presets.all_presets():
             yes = QMessageBox.StandardButton.Yes
-            if QMessageBox.question(self, "Replace preset?", f"Save over “{name}”?") != yes:
+            if QMessageBox.question(self, 'Replace preset?', f'Save over “{name}”?') != yes:
                 return
         try:
             path = presets.save_preset(name, self.job, group)
         except (OSError, ValueError) as error:
-            QMessageBox.warning(self, "Could not save preset", str(error))
+            QMessageBox.warning(self, 'Could not save preset', str(error))
             return
         self.refresh_catalog()
         self.pickers[group].setCurrentText(name)
-        self.title.emit(f"Saved {name} · {Path(path).name}")
+        self.title.emit(f'Saved {name} · {Path(path).name}')
 
     def _explain(self, key):
-        if key == "mode":
-            QMessageBox.information(self, "Layout mode", f"{self.job.mode}\n\n{MODE.help}")
+        if key == 'mode':
+            QMessageBox.information(self, 'Layout mode', f'{self.job.mode}\n\n{MODE.help}')
             return
         current = fields.FIELDS_BY_KEY[key]
         try:
-            value, source, _ = explain(self.job, key, self.applied.get(current.group, ""))
+            value, source, _ = explain(self.job, key, self.applied.get(current.group, ''))
             trace = self.origin_trace.get(key, [])
             if trace:
-                source = "\n".join(trace)
-            details = f"{current.label} · {value}\n{source}\n\n{self.rows[key].toolTip()}"
+                source = '\n'.join(trace)
+            details = f'{current.label} · {value}\n{source}\n\n{self.rows[key].toolTip()}'
         except (OSError, ValueError, KeyError) as error:
             details = str(error)
         QMessageBox.information(self, current.label, details)
@@ -520,17 +464,17 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
     def record_override(self, key, value):
         lines = self.origin_trace.get(key)
         if lines:
-            if lines[-1].startswith("Job override · "):
+            if lines[-1].startswith('Job override · '):
                 lines.pop()
-            lines.append(f"Job override · {str(value)[:300]}")
+            lines.append(f'Job override · {str(value)[:300]}')
             del lines[:-32]
 
     def record_sources(self, trace):
         for name, change in trace:
-            action = "pinned · kept" if change.pinned else "unchanged" if change.before == change.after else "applied"
+            action = 'pinned · kept' if change.pinned else 'unchanged' if change.before == change.after else 'applied'
             value = change.before if change.pinned else change.after
             lines = self.origin_trace.setdefault(change.key, [])
-            lines.append(f"{name} · {action} · {str(value)[:300]}")
+            lines.append(f'{name} · {action} · {str(value)[:300]}')
             del lines[:-32]
 
     def _inherit(self, key):
@@ -553,21 +497,18 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
                 return
             edited = dialog.edited_job
             history_before = self._capture_state()
-            if dialog.pin_modules.isChecked() != ("css.module_css" in self.locks):
-                self._pin("css.module_css", dialog.pin_modules.isChecked())
+            if dialog.pin_modules.isChecked() != ('css.module_css' in self.locks):
+                self._pin('css.module_css', dialog.pin_modules.isChecked())
             if (edited.content, edited.css) == (self.job.content, self.job.css):
                 return
-            for key, before, after in (("content.variables", self.job.content.variables, edited.content.variables),
-                                       ("css.variables", self.job.css.variables, edited.css.variables),
-                                       ("css.extra_css", self.job.css.extra_css, edited.css.extra_css),
-                                       ("css.module_css", self.job.css.module_css, edited.css.module_css)):
+            for key, before, after in (('content.variables', self.job.content.variables, edited.content.variables), ('css.variables', self.job.css.variables, edited.css.variables), ('css.extra_css', self.job.css.extra_css, edited.css.extra_css), ('css.module_css', self.job.css.module_css, edited.css.module_css)):
                 if before != after:
                     self.record_override(key, after)
             self.job.content.variables = edited.content.variables
             self.job.css.variables = edited.css.variables
             self.job.css.extra_css = edited.css.extra_css
             self.job.css.module_css = edited.css.module_css
-            key = "css.extra_css"
+            key = 'css.extra_css'
             self.rows[key].set_value(edited.css.extra_css, key in self.locks)
             self._update_comparisons()
             self._push_history(history_before)

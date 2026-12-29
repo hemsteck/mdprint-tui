@@ -5,6 +5,14 @@ file keeps recent releases and the current renewal programme concise.
 
 ## Unreleased — codebase renewal (2026-12-29)
 
+- **Slice 7 — final prune, verification and report**: all 224 app modules
+  AST-compacted (47,572 → ~39,050 lines, max module 588); restored facade
+  imports and Pygments probe; bounded warm-browser socket/lifecycle waits;
+  compact audit report (49 lines); full verification across ruff, audit, docs
+  check, sample validation/build, CLI/settings/schema parity, startup suite and
+  batched test suite (1,525 tests across batches, 16 skipped); final budgets:
+  340 tracked files, 27 test modules / 14,932 lines, 16 docs ≤400 KB, 6 examples
+  / 13,959 B, 42 CLI commands (37 baseline + 5 new), zero tracked clutter.
 - **Slice 6 — test consolidation**: 138 modules (27,188 lines) consolidated
   into 26 behaviour suites + one mapping-ledger test (27 modules / 14,932
   lines); `tests/BASELINE-TEST-MAP.json` maps all 1,493 baseline discovered

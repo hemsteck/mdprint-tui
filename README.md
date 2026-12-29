@@ -30,9 +30,9 @@ a build never rewrites the Markdown input.
   problems, `diff` compares two PDFs.
 - **Print**: `print` builds and sends the imposed PDF to a printer at 100 %;
   `printlog` records runs.
-- **Desktop**: the Qt workbench offers a preview, layout/design sidebars, style
+- **Desktop**: the Qt workbench offers preview, layout/design sidebars, style
   and CSS workbench, StyleBot, measured table controls, sheet identification,
-  presets, history and live diagnostics. See [docs/STYLE-AND-CSS.md](docs/STYLE-AND-CSS.md).
+  presets, history and live diagnostics.
 - **Settings and presets**: `settings`, `explain`, `presets`, `preset-*`,
   `locks`, `templates`, `settings-export`/`settings-import`, `schema`.
 - **Sources and styles**: `styles`, `fonts`, `gallery`, `swatch`, `css`.
@@ -66,8 +66,7 @@ The `examples/` folder is deliberately compact (six Markdown files, under
 - `examples/markdown-fixture/companion.md` — transclusion companion
 
 Use `mdprint samples validate` to check budgets and `mdprint samples build` to
-build PDFs. Builds use the standard pipeline and honour the sample's job
-overrides.
+build PDFs.
 
 ## Project map
 
@@ -84,19 +83,15 @@ overrides.
 
 Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), then:
 
-- [docs/SETTINGS.md](docs/SETTINGS.md) — generated setting reference
-- [docs/SETTINGS-IO.md](docs/SETTINGS-IO.md) — job JSON, templates, presets
-- [docs/STYLE-AND-CSS.md](docs/STYLE-AND-CSS.md) — styles, CSS doctor, StyleBot
-- [docs/QUALITY.md](docs/QUALITY.md) — preflight, diagnostics, accessibility,
-  typing and packaging
-- [docs/folding.md](docs/folding.md) — fold maps and saddle-stitch signatures
-- [docs/CODEBASE-RENEWAL-PLAN.md](docs/CODEBASE-RENEWAL-PLAN.md) — renewal
-  slices, budgets and verification
-- [docs/HISTORY.md](docs/HISTORY.md) — delivered programmes and decisions
-- [docs/CODEBASE-AUDIT.md](docs/CODEBASE-AUDIT.md) — baseline file ledger and
-  slice evidence
-- [ROADMAP.md](ROADMAP.md) and [MISSING-FEATURES.md](MISSING-FEATURES.md) —
-  current direction and open gaps
+- [docs/SETTINGS.md](docs/SETTINGS.md)
+- [docs/SETTINGS-IO.md](docs/SETTINGS-IO.md)
+- [docs/STYLE-AND-CSS.md](docs/STYLE-AND-CSS.md)
+- [docs/QUALITY.md](docs/QUALITY.md)
+- [docs/folding.md](docs/folding.md)
+- [docs/CODEBASE-RENEWAL-PLAN.md](docs/CODEBASE-RENEWAL-PLAN.md)
+- [docs/HISTORY.md](docs/HISTORY.md)
+- [docs/CODEBASE-AUDIT.md](docs/CODEBASE-AUDIT.md)
+- [ROADMAP.md](ROADMAP.md) and [MISSING-FEATURES.md](MISSING-FEATURES.md)
 - [docs/MDPRINT-COMPLETE.md](docs/MDPRINT-COMPLETE.md) — generated combined
   reading order with clickable TOC
 
@@ -104,5 +99,4 @@ Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), then:
 
 Python 3.11+ (project venv is pinned), PyMuPDF, markdown-it-py with plugins,
 tinycss2, Pygments, latex2mathml; optional PySide6 for the desktop workbench and
-optional WeasyPrint/Vivliostyle/Chromium renderers. See `pyproject.toml` and
-`requirements.txt`. Portable packaging is built only when explicitly requested.
+optional WeasyPrint/Vivliostyle/Chromium renderers. See `pyproject.toml`.

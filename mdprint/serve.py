@@ -30,38 +30,35 @@ from .styles import get_style
 class JobServer:
     """The state a served job has: the job, the sitting, and the last build."""
 
-    def __init__(self, job, *, pages: int = 0, style_dir: str | None = None,
-                 printer: str | None = None, copies: int = 1):
+    def __init__(self, job, *, pages: int=0, style_dir: str | None=None, printer: str | None=None, copies: int=1):
         self.job = job
         self.session = Session()
-        self.style_dir = style_dir or job.css.style_dir or ""
+        self.style_dir = style_dir or job.css.style_dir or ''
         self.finished: Finished | None = None
         self.built_revision = None
-        self.last_error = ""
+        self.last_error = ''
         self.assumed_pages = pages
-        self.printer = printer                # honoured by GET /print (else the system default)
+        self.printer = printer
         self.copies = max(1, int(copies or 1))
         self.lock = threading.Lock()
         if pages:
-            self.session.note_pages(pages, "from the command line")
+            self.session.note_pages(pages, 'from the command line')
 
-    # ---- what the pages are ------------------------------------------------------------
     def style(self):
         return get_style(self.job.effective_style_id(), self.style_dir or None)
 
     def current_result(self):
-        if (self.finished and self.built_revision == revision(self.job, self.style_dir)
-                and self.finished.files_current()):
+        if self.finished and self.built_revision == revision(self.job, self.style_dir) and self.finished.files_current():
             return self.finished.result
         return None
 
     def pages_source(self, built: int, pages: int) -> str:
         """Where the page count came from — a plan built on a guess has to say so."""
         if built:
-            return "from the build"
+            return 'from the build'
         if self.assumed_pages:
-            return self.session.pages_source or "assumed from the command line"
-        return f"assumed ({pages}) — GET /build to find out for real"
+            return self.session.pages_source or 'assumed from the command line'
+        return f'assumed ({pages}) — GET /build to find out for real'
 
     def plan(self) -> dict:
         """The imposition plan, computed from geometry only — no render, so it is instant.
@@ -74,14 +71,8 @@ class JobServer:
         result = self.current_result()
         built = result.logical_pages if result else 0
         pages = built or self.assumed_pages or 8
-        return planinfo.plan_dict(
-            self.job, style, geom, pages,
-            pages_source=self.pages_source(built, pages),
-            built_pdf=Path(result.print_pdf).name if result else "",
-            error=self.last_error,
-        )
+        return planinfo.plan_dict(self.job, style, geom, pages, pages_source=self.pages_source(built, pages), built_pdf=Path(result.print_pdf).name if result else '', error=self.last_error)
 
-    # ---- actions -----------------------------------------------------------------------
     def apply(self, pairs: list[str]) -> list[str]:
         """`content.table_rules=cols` from the query string; raises ValueError on a bad one."""
         with self.lock:
@@ -96,47 +87,34 @@ class JobServer:
                 stamp = revision(self.job, self.style_dir)
                 style = self.style()
                 results = pipeline.build_job(Job.from_dict(self.job.to_dict()), style=style)
-            except Exception as exc:                      # noqa: BLE001 — the answer is the report
-                self.last_error = f"{type(exc).__name__}: {exc}"
-                return {"ok": False, "error": self.last_error}
-            self.last_error = ""
+            except Exception as exc:
+                self.last_error = f'{type(exc).__name__}: {exc}'
+                return {'ok': False, 'error': self.last_error}
+            self.last_error = ''
             result = next((item for item in results if item.print_pdf), None)
             if result is None:
-                return {"ok": False, "error": "no result"}
+                return {'ok': False, 'error': 'no result'}
             self.finished = Finished.capture(result)
             self.built_revision = stamp
-            return {
-                "ok": True,
-                "pdf": Path(result.print_pdf).name,
-                "logical_pages": result.logical_pages,
-                "sheets": result.sheets,
-                "seconds": round(result.seconds, 2),
-                "engine": result.engine,
-                "warnings": list(result.warnings),
-                "stats": {key: result.stats.get(key)
-                          for key in ("headings", "tables", "images", "dialect", "callouts",
-                                      "caption_numbers", "references", "reference_warnings",
-                                      "embed_warnings", "tasks")
-                          if result.stats.get(key)},
-            }
+            return {'ok': True, 'pdf': Path(result.print_pdf).name, 'logical_pages': result.logical_pages, 'sheets': result.sheets, 'seconds': round(result.seconds, 2), 'engine': result.engine, 'warnings': list(result.warnings), 'stats': {key: result.stats.get(key) for key in ('headings', 'tables', 'images', 'dialect', 'callouts', 'caption_numbers', 'references', 'reference_warnings', 'embed_warnings', 'tasks') if result.stats.get(key)}}
 
-    def preflight(self, profile_name: str = "office") -> tuple[int, dict]:
+    def preflight(self, profile_name: str='office') -> tuple[int, dict]:
         """Evaluate the last build's finished PDF against a named preflight policy."""
         from . import preflight as preflight_module
         try:
             chosen = preflight_module.profile(profile_name)
         except KeyError as error:
-            return 400, {"ok": False, "error": str(error)}
+            return (400, {'ok': False, 'error': str(error)})
         with self.lock:
             result = self.current_result()
             if result is None:
-                return 404, {"ok": False, "error": "nothing built yet — GET /build first"}
+                return (404, {'ok': False, 'error': 'nothing built yet — GET /build first'})
             report = result.proof_report
             if report is None:
-                return 404, {"ok": False, "error": "the build has no preflight report"}
+                return (404, {'ok': False, 'error': 'the build has no preflight report'})
             verdict = preflight_module.evaluate(report, chosen)
-            payload = {"ok": verdict.ok, "profile": verdict.as_dict()}
-            return (200 if verdict.ok else 409), payload
+            payload = {'ok': verdict.ok, 'profile': verdict.as_dict()}
+            return (200 if verdict.ok else 409, payload)
 
     def pdf_bytes(self) -> bytes | None:
         with self.lock:
@@ -148,7 +126,7 @@ class JobServer:
             except OSError:
                 return None
 
-    def print_now(self, *, dry_run: bool = False) -> tuple[int, dict]:
+    def print_now(self, *, dry_run: bool=False) -> tuple[int, dict]:
         """Send the last build's PDF to a printer.  Returns ``(http_status, payload)``.
 
         404 until something has been built (there is nothing to print), and the same print
@@ -157,153 +135,121 @@ class JobServer:
         """
         with self.lock:
             if self.finished is None:
-                return 404, {"ok": False,
-                             "error": "nothing built yet — GET /build first"}
+                return (404, {'ok': False, 'error': 'nothing built yet — GET /build first'})
             result = self.current_result()
             if result is None:
-                return 409, {"ok": False, "error": "the PDF is out of date — GET /build again"}
-            reports = printout.print_job_results(self.job, [result],
-                                                 printer=self.printer, copies=self.copies,
-                                                 dry_run=dry_run)
-            failed = [r for r in reports if not r["ok"]]
-            payload = {
-                "ok": not failed,
-                "printer": self.printer or "(system default)",
-                "pdf": Path(result.print_pdf).name,
-                "results": reports,
-            }
+                return (409, {'ok': False, 'error': 'the PDF is out of date — GET /build again'})
+            reports = printout.print_job_results(self.job, [result], printer=self.printer, copies=self.copies, dry_run=dry_run)
+            failed = [r for r in reports if not r['ok']]
+            payload = {'ok': not failed, 'printer': self.printer or '(system default)', 'pdf': Path(result.print_pdf).name, 'results': reports}
             if failed:
-                payload["error"] = failed[0]["message"]
-                return 500, payload
+                payload['error'] = failed[0]['message']
+                return (500, payload)
             first = reports[0] if reports else {}
-            payload["status"] = first.get("status", "")
-            payload["tool"] = first.get("tool", "")
-            return 200, payload
-
+            payload['status'] = first.get('status', '')
+            payload['tool'] = first.get('tool', '')
+            return (200, payload)
 
 def _text_page(server: JobServer) -> str:
     """The plan as something a 200-pixel-wide screen can read."""
     plan = server.plan()
-    lines = [f"mdprint — {plan['mode']} on {plan['paper']}",
-             "-" * 32,
-             f"file       {', '.join(plan['file']) or '(none)'}",
-             f"style      {plan['style']}",
-             f"columns    {plan['columns']}   {plan['per_sheet']} pages/sheet",
-             f"pages      {plan['logical_pages']}  ({plan['pages_source']})",
-             f"sheets     {plan['sheets']}   blanks {plan['blank_slots']}"]
-    if plan["built_pdf"]:
+    lines = [f"mdprint — {plan['mode']} on {plan['paper']}", '-' * 32, f"file       {', '.join(plan['file']) or '(none)'}", f"style      {plan['style']}", f"columns    {plan['columns']}   {plan['per_sheet']} pages/sheet", f"pages      {plan['logical_pages']}  ({plan['pages_source']})", f"sheets     {plan['sheets']}   blanks {plan['blank_slots']}"]
+    if plan['built_pdf']:
         lines.append(f"built      {plan['built_pdf']}")
-    if plan["error"]:
+    if plan['error']:
         lines.append(f"error      {plan['error']}")
-    for note in plan["warnings"][:3]:
-        lines.append(f"warning    {note}")
-    lines += ["", "GET /plan.json   the same as JSON",
-              "GET /preflight?profile=print-shop   check the last build's PDF",
-              "GET /build       build now, then report",
-              "GET /pdf         the PDF of the last build",
-              "GET /print       send that PDF to a printer (add ?dry=1 to preview)",
-              "GET /set?content.table_rules=cols&sheet.running_head={chapter}",
-              ""]
-    return "\n".join(lines)
-
+    for note in plan['warnings'][:3]:
+        lines.append(f'warning    {note}')
+    lines += ['', 'GET /plan.json   the same as JSON', "GET /preflight?profile=print-shop   check the last build's PDF", 'GET /build       build now, then report', 'GET /pdf         the PDF of the last build', 'GET /print       send that PDF to a printer (add ?dry=1 to preview)', 'GET /set?content.table_rules=cols&sheet.running_head={chapter}', '']
+    return '\n'.join(lines)
 
 class _Handler(BaseHTTPRequestHandler):
-    server_version = "mdprint"
-    protocol_version = "HTTP/1.1"
+    server_version = 'mdprint'
+    protocol_version = 'HTTP/1.1'
 
-    def log_message(self, fmt, *args):                  # quieter than the default
+    def log_message(self, fmt, *args):
         pass
 
-    # ---- helpers -----------------------------------------------------------------------
-    def _send(self, body: bytes, content_type: str, status: int = 200) -> None:
+    def _send(self, body: bytes, content_type: str, status: int=200) -> None:
         self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
-    def _json(self, payload, status: int = 200) -> None:
-        self._send(json.dumps(payload, indent=2, default=str).encode("utf-8"),
-                   "application/json; charset=utf-8", status)
+    def _json(self, payload, status: int=200) -> None:
+        self._send(json.dumps(payload, indent=2, default=str).encode('utf-8'), 'application/json; charset=utf-8', status)
 
-    def _text(self, text: str, status: int = 200) -> None:
-        self._send(text.encode("utf-8"), "text/plain; charset=utf-8", status)
+    def _text(self, text: str, status: int=200) -> None:
+        self._send(text.encode('utf-8'), 'text/plain; charset=utf-8', status)
 
     @property
     def jobs(self) -> JobServer:
-        return self.server.jobs          # type: ignore[attr-defined]
+        return self.server.jobs
 
-    # ---- routes ------------------------------------------------------------------------
-    def do_GET(self) -> None:                            # noqa: N802 — http.server's spelling
+    def do_GET(self) -> None:
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query, keep_blank_values=True)
-        route = parsed.path.rstrip("/") or "/"
-        if route == "/plan.json":
+        route = parsed.path.rstrip('/') or '/'
+        if route == '/plan.json':
             self._json(self.jobs.plan())
             return
-        if route == "/set":
-            pairs = [f"{key}={values[-1]}" for key, values in query.items()]
+        if route == '/set':
+            pairs = [f'{key}={values[-1]}' for key, values in query.items()]
             if not pairs:
-                self._text("nothing to set — use ?content.table_rules=cols", 400)
+                self._text('nothing to set — use ?content.table_rules=cols', 400)
                 return
             try:
                 applied = self.jobs.apply(pairs)
-            except ValueError as exc:                     # the field table's own message
+            except ValueError as exc:
                 self._text(str(exc), 400)
                 return
-            self._json({"ok": True, "applied": applied, "plan": self.jobs.plan()})
+            self._json({'ok': True, 'applied': applied, 'plan': self.jobs.plan()})
             return
-        if route == "/build":
+        if route == '/build':
             self._json(self.jobs.build())
             return
-        if route == "/preflight":
-            profile_name = str(query.get("profile", ["office"])[-1] or "office")
+        if route == '/preflight':
+            profile_name = str(query.get('profile', ['office'])[-1] or 'office')
             status, payload = self.jobs.preflight(profile_name)
             self._json(payload, status)
             return
-        if route == "/pdf":
+        if route == '/pdf':
             data = self.jobs.pdf_bytes()
             if data is None:
-                self._text("nothing built yet — GET /build first", 404)
+                self._text('nothing built yet — GET /build first', 404)
                 return
-            self._send(data, "application/pdf")
+            self._send(data, 'application/pdf')
             return
-        if route == "/print":
-            want_dry = str(query.get("dry", ["0"])[-1]).lower() in ("1", "true", "yes", "on")
+        if route == '/print':
+            want_dry = str(query.get('dry', ['0'])[-1]).lower() in ('1', 'true', 'yes', 'on')
             status, payload = self.jobs.print_now(dry_run=want_dry)
             self._json(payload, status)
             return
-        if route in ("/", "/text"):
+        if route in ('/', '/text'):
             self._text(_text_page(self.jobs))
             return
-        self._text("not found — try /, /plan.json, /set, /build, /preflight, /pdf, /print", 404)
+        self._text('not found — try /, /plan.json, /set, /build, /preflight, /pdf, /print', 404)
 
-
-def make_server(job, *, host: str = "127.0.0.1", port: int = 8765, pages: int = 0,
-                style_dir: str | None = None, printer: str | None = None,
-                copies: int = 1) -> tuple[ThreadingHTTPServer, JobServer]:
+def make_server(job, *, host: str='127.0.0.1', port: int=8765, pages: int=0, style_dir: str | None=None, printer: str | None=None, copies: int=1) -> tuple[ThreadingHTTPServer, JobServer]:
     """A server and its state, not yet started — the caller decides the thread."""
     jobs = JobServer(job, pages=pages, style_dir=style_dir, printer=printer, copies=copies)
     httpd = ThreadingHTTPServer((host, port), _Handler)
-    httpd.jobs = jobs                                     # type: ignore[attr-defined]
-    return httpd, jobs
+    httpd.jobs = jobs
+    return (httpd, jobs)
 
-
-def run(job, *, host: str = "127.0.0.1", port: int = 8765, pages: int = 0,
-        style_dir: str | None = None, printer: str | None = None, copies: int = 1,
-        announce=print) -> None:
+def run(job, *, host: str='127.0.0.1', port: int=8765, pages: int=0, style_dir: str | None=None, printer: str | None=None, copies: int=1, announce=print) -> None:
     """Serve until interrupted.  `announce` is how the address gets told to a human."""
-    httpd, jobs = make_server(job, host=host, port=port, pages=pages, style_dir=style_dir,
-                              printer=printer, copies=copies)
+    httpd, jobs = make_server(job, host=host, port=port, pages=pages, style_dir=style_dir, printer=printer, copies=copies)
     actual = httpd.server_address[1]
     announce(f"mdprint serve on http://{host}:{actual}/ — {jobs.plan()['file'] or 'no file'}")
-    if host not in ("127.0.0.1", "localhost"):
-        announce(f"  warning: bound to {host}, so anything on the network can reach it")
-    announce("  GET / (plan as text) · /plan.json · /set?… · /build · /pdf · /print")
+    if host not in ('127.0.0.1', 'localhost'):
+        announce(f'  warning: bound to {host}, so anything on the network can reach it')
+    announce('  GET / (plan as text) · /plan.json · /set?… · /build · /pdf · /print')
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        pass                     # Ctrl-C stops the server; that is the intended exit
+        pass
     finally:
         httpd.shutdown()
         httpd.server_close()

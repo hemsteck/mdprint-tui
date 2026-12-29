@@ -22,8 +22,7 @@ from .editor_session import EditorSession
 
 class ModulesPanel(QWidget):
     """Pick modular presets, toggle/reorder them, and preview the stack live."""
-
-    stack_applied = Signal(object, object)   # job, trace [(preset name, Change), ...]
+    stack_applied = Signal(object, object)
     edit_requested = Signal(str)
     message = Signal(str)
 
@@ -36,33 +35,33 @@ class ModulesPanel(QWidget):
         self._applying = False
         self.locks = ()
         self.choice = QComboBox()
-        self.choice.setAccessibleName("Available style modules")
-        self.add_button = QPushButton("Add module")
+        self.choice.setAccessibleName('Available style modules')
+        self.add_button = QPushButton('Add module')
         self.add_button.clicked.connect(self.add_module)
         self.stack = QListWidget()
-        self.stack.setAccessibleName("Style modules in application order")
-        self.stack.setToolTip("Tick a module to include it; order matters. Drag or use Up/Down to reorder.")
+        self.stack.setAccessibleName('Style modules in application order')
+        self.stack.setToolTip('Tick a module to include it; order matters. Drag or use Up/Down to reorder.')
         self.stack.setDragDropMode(self.stack.DragDropMode.InternalMove)
         self.stack.itemChanged.connect(self._item_changed)
         self.stack.currentRowChanged.connect(self._selection_changed)
-        self.up = QPushButton("Up")
+        self.up = QPushButton('Up')
         self.up.clicked.connect(lambda: self.move_selected(-1))
-        self.down = QPushButton("Down")
+        self.down = QPushButton('Down')
         self.down.clicked.connect(lambda: self.move_selected(1))
-        self.remove = QPushButton("Remove")
+        self.remove = QPushButton('Remove')
         self.remove.clicked.connect(self.remove_selected)
-        self.edit = QPushButton("Edit module…")
+        self.edit = QPushButton('Edit module…')
         self.edit.setToolTip("Review or change this module's settings in the modular style editor")
         self.edit.clicked.connect(self.edit_selected)
-        self.live = QCheckBox("Live preview (apply stack automatically)", checked=True)
-        self.live.setToolTip("Apply enabled modules in order and refresh the proof as the stack changes")
+        self.live = QCheckBox('Live preview (apply stack automatically)', checked=True)
+        self.live.setToolTip('Apply enabled modules in order and refresh the proof as the stack changes')
         self.live.toggled.connect(lambda _: self._maybe_apply())
-        self.apply_button = QPushButton("Apply stack")
+        self.apply_button = QPushButton('Apply stack')
         self.apply_button.clicked.connect(self.apply_stack)
-        self.status = QLabel("Add modular presets and tick the ones to apply. Order runs top to bottom.")
+        self.status = QLabel('Add modular presets and tick the ones to apply. Order runs top to bottom.')
         self.status.setWordWrap(True)
         add_row = QHBoxLayout()
-        add_row.addWidget(QLabel("Module"))
+        add_row.addWidget(QLabel('Module'))
         add_row.addWidget(self.choice, 1)
         add_row.addWidget(self.add_button)
         order_row = QHBoxLayout()
@@ -84,14 +83,13 @@ class ModulesPanel(QWidget):
 
     def refresh_presets(self):
         prior = self.choice.currentText()
-        modules = [(name, recipe) for name, recipe in presets.all_presets().items()
-                   if presets.style_module(recipe)]
+        modules = [(name, recipe) for name, recipe in presets.all_presets().items() if presets.style_module(recipe)]
         self.choice.blockSignals(True)
         self.choice.clear()
         for name, recipe in sorted(modules, key=lambda pair: pair[0].casefold()):
             scope = presets.style_module(recipe)
             label = STYLE_MODULES.get(scope, (scope, ()))[0]
-            self.choice.addItem(f"{name} · {label}", name)
+            self.choice.addItem(f'{name} · {label}', name)
         index = self.choice.findText(prior)
         if index >= 0:
             self.choice.setCurrentIndex(index)
@@ -101,7 +99,7 @@ class ModulesPanel(QWidget):
         self.session = session
         self._baseline_ready = False
 
-    def sync_job(self, job, locks=(), *, capture_base: bool = False):
+    def sync_job(self, job, locks=(), *, capture_base: bool=False):
         self._job = job
         self.locks = locks
         if capture_base or not self._baseline_ready or self.stack.count() == 0:
@@ -112,31 +110,28 @@ class ModulesPanel(QWidget):
     def capture_base(self, job):
         self._job = job
         self._base_job = Job.from_dict(job.to_dict())
-        self.session.capture_baseline({
-            "modules.enabled": tuple(self.enabled_modules()),
-            "modules.base": job.to_dict(),
-        }, prefix="modules.", reset_history=False)
+        self.session.capture_baseline({'modules.enabled': tuple(self.enabled_modules()), 'modules.base': job.to_dict()}, prefix='modules.', reset_history=False)
         self._baseline_ready = True
         self._update_status()
 
     def _scope_label(self, name: str) -> str:
         recipe = presets.all_presets().get(name)
-        scope = presets.style_module(recipe) if recipe is not None else ""
-        return STYLE_MODULES.get(scope, (scope or "style", ()))[0]
+        scope = presets.style_module(recipe) if recipe is not None else ''
+        return STYLE_MODULES.get(scope, (scope or 'style', ()))[0]
 
-    def add_module(self, name: str | None = None):
+    def add_module(self, name: str | None=None):
         name = name or self.choice.currentData()
         if not name:
             return
         recipe = presets.all_presets().get(name)
         if recipe is None or not presets.style_module(recipe):
-            self.status.setText(f"No modular preset named “{name}”.")
+            self.status.setText(f'No modular preset named “{name}”.')
             return
-        item = QListWidgetItem(f"{name} · {self._scope_label(name)}")
+        item = QListWidgetItem(f'{name} · {self._scope_label(name)}')
         item.setData(Qt.ItemDataRole.UserRole, name)
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(Qt.CheckState.Checked)
-        item.setToolTip("Tick to include this module; order runs top to bottom.")
+        item.setToolTip('Tick to include this module; order runs top to bottom.')
         with QSignalBlocker(self.stack):
             self.stack.addItem(item)
         self.stack.setCurrentItem(item)
@@ -179,21 +174,21 @@ class ModulesPanel(QWidget):
         row = self.stack.currentRow()
         if row >= 0:
             item = self.stack.item(row)
-            self.edit_requested.emit(str(item.data(Qt.ItemDataRole.UserRole) or ""))
+            self.edit_requested.emit(str(item.data(Qt.ItemDataRole.UserRole) or ''))
 
     def selected_module(self) -> str:
         row = self.stack.currentRow()
         if row < 0:
-            return ""
+            return ''
         item = self.stack.item(row)
-        return str(item.data(Qt.ItemDataRole.UserRole) or "") if item else ""
+        return str(item.data(Qt.ItemDataRole.UserRole) or '') if item else ''
 
     def enabled_modules(self) -> list[str]:
         names = []
         for row in range(self.stack.count()):
             item = self.stack.item(row)
             if item.checkState() == Qt.CheckState.Checked:
-                names.append(str(item.data(Qt.ItemDataRole.UserRole) or ""))
+                names.append(str(item.data(Qt.ItemDataRole.UserRole) or ''))
         return [name for name in names if name]
 
     def _maybe_apply(self):
@@ -203,12 +198,11 @@ class ModulesPanel(QWidget):
     def _update_status(self):
         names = self.enabled_modules()
         if not self.stack.count():
-            self.status.setText("Add modular presets and tick the ones to apply. Order runs top to bottom.")
+            self.status.setText('Add modular presets and tick the ones to apply. Order runs top to bottom.')
         elif names:
-            self.status.setText(f"{len(names)} of {self.stack.count()} module(s) enabled · "
-                                f"order: {' → '.join(names)}")
+            self.status.setText(f"{len(names)} of {self.stack.count()} module(s) enabled · order: {' → '.join(names)}")
         else:
-            self.status.setText("All modules are unticked; applying the stack restores the baseline settings.")
+            self.status.setText('All modules are unticked; applying the stack restores the baseline settings.')
 
     def compose(self, job, names: list[str], locks=()) -> tuple[Job, list]:
         """Compose *names* onto *job* in order; returns (new job, [(name, Change), ...])."""
@@ -219,18 +213,17 @@ class ModulesPanel(QWidget):
             if recipe is None or not presets.style_module(recipe):
                 continue
             target, changes = presets.compose_module(target, recipe, locks)
-            trace.extend((name, change) for change in changes)
-        return target, trace
+            trace.extend(((name, change) for change in changes))
+        return (target, trace)
 
     def restore_enabled(self, names):
         """Restore the check states from an EditorSession undo/redo snapshot."""
-        wanted = set(str(name) for name in (names or ()))
+        wanted = set((str(name) for name in names or ()))
         with QSignalBlocker(self.stack):
             for row in range(self.stack.count()):
                 item = self.stack.item(row)
-                name = str(item.data(Qt.ItemDataRole.UserRole) or "")
-                item.setCheckState(Qt.CheckState.Checked if name in wanted
-                                   else Qt.CheckState.Unchecked)
+                name = str(item.data(Qt.ItemDataRole.UserRole) or '')
+                item.setCheckState(Qt.CheckState.Checked if name in wanted else Qt.CheckState.Unchecked)
         self._update_status()
 
     def apply_stack(self):
@@ -245,11 +238,10 @@ class ModulesPanel(QWidget):
             target, trace = self.compose(base, names, self.locks)
         self._applying = True
         try:
-            with self.session.transaction("modules.apply"):
-                self.session.set("modules.enabled", tuple(names))
+            with self.session.transaction('modules.apply'):
+                self.session.set('modules.enabled', tuple(names))
             self.stack_applied.emit(target, trace)
         finally:
             self._applying = False
-        count = sum(1 for _name, change in trace if not change.pinned)
-        self.status.setText(f"Applied {len(names)} module(s) · {count} setting change(s)"
-                            if names else "Restored baseline settings (no modules enabled)")
+        count = sum((1 for _name, change in trace if not change.pinned))
+        self.status.setText(f'Applied {len(names)} module(s) · {count} setting change(s)' if names else 'Restored baseline settings (no modules enabled)')

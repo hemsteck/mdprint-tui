@@ -4,4 +4,4 @@ from .inspector import InspectorController
 from .preview import PreviewController
 from .style import StyleController
 
-__all__ = ["AppController", "InspectorController", "PreviewController", "StyleController"]
+__all__ = ['AppController', 'InspectorController', 'PreviewController', 'StyleController']

@@ -8,54 +8,20 @@ editing state, undo history and validation stay in ``SettingsPanel``.
 from __future__ import annotations
 
 from PySide6.QtCore import QSignalBlocker
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QHBoxLayout,
-    QLineEdit,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from .settings_widgets import CollapsibleSection, SettingsAccordion
 
-#: Engine/flow-exclusive settings live in the separate bottom Vivliostyle panel
-#: rather than in the Design sidebar.  Table width/span controls stay in Tables.
-ENGINE_ONLY_KEYS = (
-    "renderer",
-    "content.wide_table_flow",
-    "content.table_page_floats",
-    "content.column_rule",
-)
-
-#: Sidebar tabs in display order: title, field groups, field sections (empty = custom page).
-SIDEBAR_TABS = (
-    ("Imposition", ("output",), ("Sheet",)),
-    ("Output", ("job",), ("Output",)),
-    ("Type", ("format",), ("Body text", "Headings", "Paragraphs")),
-    ("Page", ("format",), ("Layout", "Scaling")),
-    ("Blocks", ("format",), ("Lists", "Code", "Tables", "Quotes & figures")),
-    ("Style", ("format",), ("Style", "Colour")),
-    ("Document", ("format",), ("Document", "CSS")),
-    ("Vivliostyle", ("engine",), ("Engine and flow",)),
-)
-
-#: Panel key, dock title, tab titles, preset group ("" = no preset bar).
-SIDEBAR_PANELS = (
-    ("layout", "Layout", ("Imposition", "Output"), "output"),
-    ("design", "Design", ("Type", "Page", "Blocks", "Style", "Document"), "format"),
-    ("vivliostyle", "Vivliostyle", ("Vivliostyle",), ""),
-)
-
-TAB_GROUP = {"Imposition": "output", "Output": "job"}
-
+ENGINE_ONLY_KEYS = ('renderer', 'content.wide_table_flow', 'content.table_page_floats', 'content.column_rule')
+SIDEBAR_TABS = (('Imposition', ('output',), ('Sheet',)), ('Output', ('job',), ('Output',)), ('Type', ('format',), ('Body text', 'Headings', 'Paragraphs')), ('Page', ('format',), ('Layout', 'Scaling')), ('Blocks', ('format',), ('Lists', 'Code', 'Tables', 'Quotes & figures')), ('Style', ('format',), ('Style', 'Colour')), ('Document', ('format',), ('Document', 'CSS')), ('Vivliostyle', ('engine',), ('Engine and flow',)))
+SIDEBAR_PANELS = (('layout', 'Layout', ('Imposition', 'Output'), 'output'), ('design', 'Design', ('Type', 'Page', 'Blocks', 'Style', 'Document'), 'format'), ('vivliostyle', 'Vivliostyle', ('Vivliostyle',), ''))
+TAB_GROUP = {'Imposition': 'output', 'Output': 'job'}
 
 def panel_spec(name: str):
     for spec in SIDEBAR_PANELS:
         if spec[0] == name:
             return spec
-    raise KeyError(f"Unknown sidebar panel: {name}")
-
+    raise KeyError(f'Unknown sidebar panel: {name}')
 
 def panel_for_tab(title: str):
     for spec in SIDEBAR_PANELS:
@@ -63,13 +29,11 @@ def panel_for_tab(title: str):
             return spec
     return None
 
-
 def tab_spec(title: str):
     for spec in SIDEBAR_TABS:
         if spec[0] == title:
             return spec
-    raise KeyError(f"Unknown sidebar tab: {title}")
-
+    raise KeyError(f'Unknown sidebar tab: {title}')
 
 class SidebarTabsProxy:
     """Compatibility view over both accordions for callers using ``settings.tabs``."""
@@ -84,12 +48,12 @@ class SidebarTabsProxy:
         for tabs in self._tabs:
             count = tabs.count()
             if index < count:
-                return tabs, index
+                return (tabs, index)
             index -= count
         raise IndexError(index)
 
     def count(self) -> int:
-        return sum(tabs.count() for tabs in self._tabs)
+        return sum((tabs.count() for tabs in self._tabs))
 
     def tabText(self, index: int) -> str:
         tabs, local = self._locate(index)
@@ -116,7 +80,6 @@ class SidebarTabsProxy:
         tabs, local = self._locate(index)
         return tabs.widget(local)
 
-
 class SettingsSidebar(QWidget):
     """One right-hand settings sidebar (search, presets, accordion pages)."""
 
@@ -136,14 +99,14 @@ class SettingsSidebar(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-        self.search = QLineEdit(placeholderText="Find a setting across all sections")
-        self.search.setAccessibleName("Find a setting")
+        self.search = QLineEdit(placeholderText='Find a setting across all sections')
+        self.search.setAccessibleName('Find a setting')
         self.search.setClearButtonEnabled(True)
         root.addWidget(self.search)
-        self.advanced = QCheckBox("Show all settings")
+        self.advanced = QCheckBox('Show all settings')
         self.advanced.setChecked(True)
-        self.release = QPushButton("Release all pins")
-        self.release.setToolTip("Unpin every setting so presets can update it again")
+        self.release = QPushButton('Release all pins')
+        self.release.setToolTip('Unpin every setting so presets can update it again')
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
         header.addWidget(self.advanced)
@@ -172,17 +135,11 @@ class SettingsSidebar(QWidget):
         for frame in self.frames:
             form = frame.layout()
             if form is not None:
-                form.setContentsMargins(metrics.frame_margin_h, metrics.frame_margin_top,
-                                        metrics.frame_margin_h, metrics.frame_margin_bottom)
+                form.setContentsMargins(metrics.frame_margin_h, metrics.frame_margin_top, metrics.frame_margin_h, metrics.frame_margin_bottom)
                 form.setSpacing(metrics.frame_spacing)
         for body in self.preset_bar_layouts:
-            body.setContentsMargins(metrics.preset_margin_h, metrics.preset_margin_v,
-                                    metrics.preset_margin_h, metrics.preset_margin_v)
+            body.setContentsMargins(metrics.preset_margin_h, metrics.preset_margin_v, metrics.preset_margin_h, metrics.preset_margin_v)
         for section in self.sections.values():
             section.apply_density(metrics)
         self.updateGeometry()
-
-
-__all__ = ["ENGINE_ONLY_KEYS", "SIDEBAR_PANELS", "SIDEBAR_TABS", "TAB_GROUP",
-           "SettingsSidebar", "SidebarTabsProxy", "panel_for_tab", "panel_spec",
-           "tab_spec"]
+__all__ = ['ENGINE_ONLY_KEYS', 'SIDEBAR_PANELS', 'SIDEBAR_TABS', 'TAB_GROUP', 'SettingsSidebar', 'SidebarTabsProxy', 'panel_for_tab', 'panel_spec', 'tab_spec']

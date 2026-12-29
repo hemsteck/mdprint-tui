@@ -21,20 +21,18 @@ from .common import (
 def _split_row(line: str) -> list[str]:
     """The cells of a table row, without the outer bars."""
     text = line.strip()
-    if text.startswith("|"):
+    if text.startswith('|'):
         text = text[1:]
-    if text.endswith("|"):
+    if text.endswith('|'):
         text = text[:-1]
-    return [cell.strip() for cell in text.split("|")]
-
+    return [cell.strip() for cell in text.split('|')]
 
 def _is_delimiter_row(line: str) -> bool:
     """`|---|:--:|` — the row that declares a table and its alignment."""
     body = line.strip()
-    if "|" not in body or not re.fullmatch(r"[\s|:\-+]+", body):
+    if '|' not in body or not re.fullmatch('[\\s|:\\-+]+', body):
         return False
-    return bool(re.search(r"-{2,}", body))
-
+    return bool(re.search('-{2,}', body))
 
 def _table_widths(source: str) -> list[list[int]]:
     """Per-table column hints, read from the source's own delimiter rows.
@@ -46,12 +44,11 @@ def _table_widths(source: str) -> list[list[int]]:
     lines = source.splitlines()
     widths: list[list[int]] = []
     for index, line in enumerate(lines[:-1]):
-        if "|" not in line or not _is_delimiter_row(lines[index + 1]):
+        if '|' not in line or not _is_delimiter_row(lines[index + 1]):
             continue
-        counts = [len(match) for match in re.findall(r"-+", lines[index + 1])]
+        counts = [len(match) for match in re.findall('-+', lines[index + 1])]
         widths.append(counts or [1])
     return widths
-
 
 def split_caption_label(text: str) -> tuple[str, str]:
     """`The flow {#fig:flow}` → ("The flow", "fig:flow").
@@ -59,11 +56,10 @@ def split_caption_label(text: str) -> tuple[str, str]:
     The label rides at the end of a caption rather than on the image, because a caption is
     where a `Table:`/`Figure:` line already says everything else about the object.
     """
-    match = _CAPTION_LABEL.search(text or "")
+    match = _CAPTION_LABEL.search(text or '')
     if not match:
-        return (text or "").strip(), ""
-    return text[:match.start()].strip(), match.group("label")
-
+        return ((text or '').strip(), '')
+    return (text[:match.start()].strip(), match.group('label'))
 
 def _captions_of(markup: str, job: Job, stats: RenderStats) -> str:
     """Number every caption, and resolve the references to them.
@@ -74,13 +70,13 @@ def _captions_of(markup: str, job: Job, stats: RenderStats) -> str:
     missing prints `?` and is reported: a wrong number that looks right is worse than a visible
     blank.
     """
-    mode = str(getattr(job.content, "caption_numbers", "off") or "off")
-    if mode not in ("document", "section") and "<span class=\"mdp-ref\"" not in markup:
+    mode = str(getattr(job.content, 'caption_numbers', 'off') or 'off')
+    if mode not in ('document', 'section') and '<span class="mdp-ref"' not in markup:
         return markup
     numbers: dict[str, str] = {}
     section_refs: dict[str, str] = {}
     sec_count = sub_count = 0
-    for heading in re.finditer(r"<h([23])[^>]*>(.*?)</h\1>", markup, re.S):
+    for heading in re.finditer('<h([23])[^>]*>(.*?)</h\\1>', markup, re.S):
         level = int(heading.group(1))
         raw = heading.group(2)
         label_match = _CAPTION_LABEL.search(raw)
@@ -90,79 +86,65 @@ def _captions_of(markup: str, job: Job, stats: RenderStats) -> str:
             number = str(sec_count)
         else:
             sub_count += 1
-            number = f"{sec_count}.{sub_count}"
+            number = f'{sec_count}.{sub_count}'
         if label_match:
-            section_refs[canonical_label(label_match.group("label"))] = f"Section {number}"
-    counters = {"figure": 0, "table": 0}
+            section_refs[canonical_label(label_match.group('label'))] = f'Section {number}'
+    counters = {'figure': 0, 'table': 0}
     section = [0]
-    html_words = {"figure": "Figure", "table": "Table"}
+    html_words = {'figure': 'Figure', 'table': 'Table'}
 
     def caption(kind: str, attrs: str, text: str) -> str:
-        label = ""
-        label_match = re.search(r'data-label="([^"]*)"', attrs)
+        label = ''
+        label_match = re.search('data-label="([^"]*)"', attrs)
         if label_match:
             label = label_match.group(1)
-            attrs = attrs.replace(label_match.group(0), "")
+            attrs = attrs.replace(label_match.group(0), '')
         counters[kind] += 1
-        number = (f"{max(1, section[0])}.{counters[kind]}" if mode == "section"
-                  else str(counters[kind]))
+        number = f'{max(1, section[0])}.{counters[kind]}' if mode == 'section' else str(counters[kind])
         if label:
-            numbers[canonical_label(label)] = f"{html_words[kind]} {number}"
-        numbered = "" if mode == "off" else (
-            f'<span class="mdp-caption-number">{html_words[kind]} {number}.</span> ')
-        if mode != "off":
-            # the caption line's own "Table:"/"Figure:" prefix would say it twice now that the
-            # number carries the word — with numbering off it is the only cue, so it stays
-            text = re.sub(r"^\s*(Table|Figure)\s*:\s*", "", text)
+            numbers[canonical_label(label)] = f'{html_words[kind]} {number}'
+        numbered = '' if mode == 'off' else f'<span class="mdp-caption-number">{html_words[kind]} {number}.</span> '
+        if mode != 'off':
+            text = re.sub('^\\s*(Table|Figure)\\s*:\\s*', '', text)
         stats.caption_numbers += 1
-        return f"<{TAGS[kind]}{attrs}>{numbered}{text}</{TAGS[kind]}>"
-
-    # a scanner, not three patterns: the counters have to advance in document order
-    walker = re.compile(r"(?P<h2><h2[\s>])"
-                        r"|(?P<fig><figcaption(?P<fattrs>[^>]*)>(?P<ftext>.*?)</figcaption>)"
-                        r"|(?P<tbl><caption class=\"mdp-table-caption\"(?P<tattrs>[^>]*)>"
-                        r"(?P<ttext>.*?)</caption>)", re.S)
+        return f'<{TAGS[kind]}{attrs}>{numbered}{text}</{TAGS[kind]}>'
+    walker = re.compile('(?P<h2><h2[\\s>])|(?P<fig><figcaption(?P<fattrs>[^>]*)>(?P<ftext>.*?)</figcaption>)|(?P<tbl><caption class=\\"mdp-table-caption\\"(?P<tattrs>[^>]*)>(?P<ttext>.*?)</caption>)', re.S)
     out: list[str] = []
     cursor = 0
     for match in walker.finditer(markup):
         out.append(markup[cursor:match.start()])
         cursor = match.end()
-        if match.group("h2"):
+        if match.group('h2'):
             section[0] += 1
             out.append(match.group(0))
-        elif match.group("fig") is not None:
-            out.append(caption("figure", match.group("fattrs") or "", match.group("ftext") or ""))
+        elif match.group('fig') is not None:
+            out.append(caption('figure', match.group('fattrs') or '', match.group('ftext') or ''))
         else:
-            out.append(caption("table", match.group("tattrs") or "", match.group("ttext") or ""))
+            out.append(caption('table', match.group('tattrs') or '', match.group('ttext') or ''))
     out.append(markup[cursor:])
-    numbered = "".join(out)
+    numbered = ''.join(out)
 
     def reference(match: re.Match) -> str:
         target = match.group(1)
         stats.references += 1
         if target in section_refs:
             return section_refs[target]
-        number = numbers.get(target, "")
-        if number and mode != "off":
+        number = numbers.get(target, '')
+        if number and mode != 'off':
             return number
         if number:
-            # the target exists but carries no printed number, because numbering is off
-            stats.reference_warnings.append(f"@{target}: caption numbers are off")
+            stats.reference_warnings.append(f'@{target}: caption numbers are off')
         else:
-            stats.reference_warnings.append(f"reference not found: @{target}")
-        return "?"
-
+            stats.reference_warnings.append(f'reference not found: @{target}')
+        return '?'
     stats.references_found = len(numbers) + len(section_refs)
-    return re.sub(r'<span class="mdp-ref" data-target="([^"]*)">\?</span>', reference, numbered)
-
+    return re.sub('<span class="mdp-ref" data-target="([^"]*)">\\?</span>', reference, numbered)
 
 def _is_image_only(line: str) -> bool:
     """A line whose whole content is one image (`![alt](url)`)."""
-    return bool(re.fullmatch(r"\s*!\[[^\]]*\]\([^)]*\)\s*", line or ""))
+    return bool(re.fullmatch('\\s*!\\[[^\\]]*\\]\\([^)]*\\)\\s*', line or ''))
 
-
-def _caption_lines(source: str, stats: RenderStats, *, include_tables=True,
-                   line_origins=None) -> tuple[str, dict[int, str], dict[int, str]]:
+def _caption_lines(source: str, stats: RenderStats, *, include_tables=True, line_origins=None) -> tuple[str, dict[int, str], dict[int, str]]:
     """Lift the caption lines out of the source: (source, table captions, figure captions).
 
     Two conventions, both pandoc's: `Table: …` directly *above* a table, `Figure: …` directly
@@ -177,130 +159,104 @@ def _caption_lines(source: str, stats: RenderStats, *, include_tables=True,
     its label would then resolve to `?`.  That half-rendered state is reported on the stats'
     reference-warning list rather than left silent.
     """
-    lines = source.split("\n")
+    lines = source.split('\n')
     table_captions: dict[int, str] = {}
     figure_captions: dict[int, str] = {}
     keep = [True] * len(lines)
     tables = figures = 0
     for index, line in enumerate(lines):
-        # a table's caption sits above its header row, whose next line is the delimiter row
-        if include_tables and index + 1 < len(lines) and "|" in line and _is_delimiter_row(lines[index + 1]):
+        if include_tables and index + 1 < len(lines) and ('|' in line) and _is_delimiter_row(lines[index + 1]):
             tables += 1
             if index and _CAPTION_LINE.match(lines[index - 1]):
-                table_captions[tables - 1] = \
-                    _CAPTION_LINE.match(lines[index - 1]).group(0).strip()
+                table_captions[tables - 1] = _CAPTION_LINE.match(lines[index - 1]).group(0).strip()
                 keep[index - 1] = False
             continue
         if _is_image_only(line):
             figures += 1
             if index + 1 < len(lines) and _FIGURE_LINE.match(lines[index + 1]):
-                figure_captions[figures - 1] = \
-                    _FIGURE_LINE.match(lines[index + 1]).group(1).strip()
+                figure_captions[figures - 1] = _FIGURE_LINE.match(lines[index + 1]).group(1).strip()
                 keep[index + 1] = False
             continue
-        # a `Figure:` line the image pass did not claim (keep still True) has no image above it
         match = _FIGURE_LINE.match(line)
         if match and keep[index]:
-            stats.reference_warnings.append(
-                f"Figure: line has no image above it: {match.group(1).strip()}")
+            stats.reference_warnings.append(f'Figure: line has no image above it: {match.group(1).strip()}')
     if line_origins is not None:
         line_origins[:] = [origin for origin, wanted in zip(line_origins, keep) if wanted]
-    return "\n".join(line for line, wanted in zip(lines, keep) if wanted), \
-        table_captions, figure_captions
+    return ('\n'.join((line for line, wanted in zip(lines, keep) if wanted)), table_captions, figure_captions)
 
-
-def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
-            widths: list[list[int]] | None = None,
-            captions: dict[int, str] | None = None) -> str:
+def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *, widths: list[list[int]] | None=None, captions: dict[int, str] | None=None) -> str:
     c = job.content
-    seen = {"n": 0}
+    seen = {'n': 0}
 
     def table_repl(m):
         block = m.group(0)
-        head = re.search(r"<tr>(.*?)</tr>", block, re.S)
-        ncols = len(re.findall(r"<th[\s>]", head.group(1))) if head else 0
+        head = re.search('<tr>(.*?)</tr>', block, re.S)
+        ncols = len(re.findall('<th[\\s>]', head.group(1))) if head else 0
         stats.tables += 1
-        index = seen["n"]
-        seen["n"] += 1
-        colgroup = ""
+        index = seen['n']
+        seen['n'] += 1
+        colgroup = ''
         counts = (widths or [])[index] if widths and index < len(widths) else []
-        caption = ""
+        caption = ''
         text = (captions or {}).get(index)
-        if text and str(c.table_caption) != "off":
-            # a label at the end of the caption rides along as data, so the numbering pass can
-            # build the reference map without re-reading the source
+        if text and str(c.table_caption) != 'off':
             text, label = split_caption_label(text)
-            below = str(c.table_caption) == "below"
-            klass = "mdp-table-caption mdp-caption-below" if below else "mdp-table-caption"
-            data = f' data-label="{label}"' if label else ""
+            below = str(c.table_caption) == 'below'
+            klass = 'mdp-table-caption mdp-caption-below' if below else 'mdp-table-caption'
+            data = f' data-label="{label}"' if label else ''
             caption = f'<caption class="{klass}"{data}>{_html.escape(text)}</caption>'
-        classes = ""
-        # Explicit table width: auto grades by table columns (below); column/half/full
-        # force a span independent of the table's column count.  A floated table always
-        # stays one column (column-span and float conflict in Chromium) and wins over
-        # the global table width strategy.
-        width_mode = str(getattr(c, "table_span", "auto") or "auto")
+        classes = ''
+        width_mode = str(getattr(c, 'table_span', 'auto') or 'auto')
         span = min(ncols, geom.content_columns) if ncols else 0
         effective_span = 1
-        if c.table_wrap in ("left", "right"):
+        if c.table_wrap in ('left', 'right'):
             classes = f' class="mdp-table-wrap-{c.table_wrap}"'
             effective_span = 1
-        elif width_mode in ("full", "half", "column"):
+        elif width_mode in ('full', 'half', 'column'):
             columns = geom.content_columns
-            if width_mode == "full":
+            if width_mode == 'full':
                 span = max(1, columns)
-            elif width_mode == "half":
+            elif width_mode == 'half':
                 span = max(1, (columns + 1) // 2)
             else:
                 span = 1
             effective_span = max(1, span)
             if span > 1 and columns > 1:
-                grade = f" mdp-span-{span}" if span < columns else ""
+                grade = f' mdp-span-{span}' if span < columns else ''
                 classes = f' class="mdp-span{grade} mdp-table-wide"'
                 stats.wide_tables += 1
                 stats.span_widths.append(span)
-        elif (job.renderer != "vivliostyle" and c.span_wide_tables and geom.content_columns > 1
-                and ncols >= max(2, c.span_min_table_cols)):
-            # the full width needs no width rule: `table{width:100%}` already spans it
-            grade = f" mdp-span-{span}" if span < geom.content_columns else ""
+        elif job.renderer != 'vivliostyle' and c.span_wide_tables and (geom.content_columns > 1) and (ncols >= max(2, c.span_min_table_cols)):
+            grade = f' mdp-span-{span}' if span < geom.content_columns else ''
             classes = f' class="mdp-span{grade} mdp-table-wide"'
             effective_span = max(1, span)
             stats.wide_tables += 1
             stats.span_widths.append(span)
-        elif (c.span_wide_tables and geom.content_columns > 1
-              and ncols >= max(2, c.span_min_table_cols)):
+        elif c.span_wide_tables and geom.content_columns > 1 and (ncols >= max(2, c.span_min_table_cols)):
             effective_span = max(1, min(ncols, geom.content_columns))
-        if c.table_layout == "auto":
+        if c.table_layout == 'auto':
             colgroup = auto_colgroup(block, job, geom, effective_span, counts)
         if not colgroup and counts and c.table_width_from_dashes:
-            # the dashes of the delimiter row as a proportion of the type width: a
-            # discoverable hint, and the only one plain Markdown gives you
             total = sum(counts) or 1
-            colgroup = "<colgroup>" + "".join(
-                f'<col style="width:{value / total * 100:.3f}%">' for value in counts
-            ) + "</colgroup>"
-        weights = (f' data-mdp-col-weights="{",".join(str(value) for value in counts)}"'
-                   if counts and c.table_width_from_dashes else "")
-        return f"<table{classes}{weights}>{colgroup}{caption}" + block[len("<table>"):]
-
-    markup = re.sub(r"<table>.*?</table>", table_repl, markup, flags=re.S)
+            colgroup = '<colgroup>' + ''.join((f'<col style="width:{value / total * 100:.3f}%">' for value in counts)) + '</colgroup>'
+        weights = f''' data-mdp-col-weights="{','.join((str(value) for value in counts))}"''' if counts and c.table_width_from_dashes else ''
+        return f'<table{classes}{weights}>{colgroup}{caption}' + block[len('<table>'):]
+    markup = re.sub('<table>.*?</table>', table_repl, markup, flags=re.S)
 
     def cell_repl(m):
-        attrs = m.group(1) or ""
+        attrs = m.group(1) or ''
         inner = m.group(2)
-        text = re.sub(r"<[^>]+>", "", inner).strip()
+        text = re.sub('<[^>]+>', '', inner).strip()
         if _NUMERIC.match(text):
-            cls = "mdp-num"
+            cls = 'mdp-num'
             if 'class="' in attrs:
                 attrs = attrs.replace('class="', f'class="{cls} ', 1)
             else:
                 attrs = f' class="{cls}"' + attrs
-        return f"<td{attrs}>{inner}</td>"
+        return f'<td{attrs}>{inner}</td>'
+    return re.sub('<td([^>]*)>(.*?)</td>', cell_repl, markup, flags=re.S)
 
-    return re.sub(r"<td([^>]*)>(.*?)</td>", cell_repl, markup, flags=re.S)
-
-
-def _clean_footnote_labels(markup: str, job: Job | None = None) -> str:
+def _clean_footnote_labels(markup: str, job: Job | None=None) -> str:
     """Show `[1]` for every reference to note 1 — or `1`, or `i`, as the job asks.
 
     The plugin puts the anchor id (`fnref1:1`) into the visible label as well, so a
@@ -312,50 +268,44 @@ def _clean_footnote_labels(markup: str, job: Job | None = None) -> str:
     document gets the same numbering through `--mdp-footnote-numbers`.
     """
     c = job.content if job is not None else None
-    marker = str(getattr(c, "footnote_marker", "bracket") or "bracket")
-    scheme = str(getattr(c, "footnote_numbers", "arabic") or "arabic")
+    marker = str(getattr(c, 'footnote_marker', 'bracket') or 'bracket')
+    scheme = str(getattr(c, 'footnote_numbers', 'arabic') or 'arabic')
 
     def repl(match: re.Match) -> str:
-        number = re.sub(r"\D", "", match.group("href")) or "1"
+        number = re.sub('\\D', '', match.group('href')) or '1'
         try:
             index = int(number)
         except ValueError:
             index = 1
-        if scheme == "alpha":
+        if scheme == 'alpha':
             number = _alpha(index)
-        elif scheme == "roman":
+        elif scheme == 'roman':
             number = _roman(index).lower()
-        label = number if marker == "super" else f"[{number}]"
+        label = number if marker == 'super' else f'[{number}]'
         return f"{match.group('pre')}{label}"
-
-    return re.sub(r'(?P<pre><sup class="footnote-ref"><a href="#(?P<href>fn[^"]+)"[^>]*>)'
-                  r"\[[^\]]*\]", repl, markup)
-
+    return re.sub('(?P<pre><sup class="footnote-ref"><a href="#(?P<href>fn[^"]+)"[^>]*>)\\[[^\\]]*\\]', repl, markup)
 
 def _alpha(number: int) -> str:
     """1 → a, 26 → z, 27 → aa (the spreadsheet convention)."""
-    letters = ""
+    letters = ''
     while number > 0:
         number, rest = divmod(number - 1, 26)
-        letters = chr(ord("a") + rest) + letters
-    return letters or "a"
-
+        letters = chr(ord('a') + rest) + letters
+    return letters or 'a'
 
 def _roman(number: int) -> str:
     """1 → I, 4 → IV, 1990 → MCMXC."""
     if number <= 0 or number > 3999:
         return str(number)
-    table = ((1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
-             (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"))
+    table = ((1000, 'M'), (900, 'CM'), (500, 'D'), (400, 'CD'), (100, 'C'), (90, 'XC'), (50, 'L'), (40, 'XL'), (10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I'))
     out = []
     for value, glyph in table:
         while number >= value:
             out.append(glyph)
             number -= value
-    return "".join(out)
+    return ''.join(out)
 
-
-def _figures(markup: str, job: Job, captions: dict[int, str] | None = None) -> str:
+def _figures(markup: str, job: Job, captions: dict[int, str] | None=None) -> str:
     """Turn an image with alt text into a captioned figure.
 
     The base stylesheet styles figure/figcaption but nothing ever emits them —
@@ -367,36 +317,32 @@ def _figures(markup: str, job: Job, captions: dict[int, str] | None = None) -> s
     """
     if not job.content.figure_captions:
         return markup
-    seen = {"n": 0}
+    seen = {'n': 0}
 
     def repl(m):
         whole = m.group(0)
-        tag = m.group("tag")
-        index = seen["n"]
-        seen["n"] += 1
-        alt = ""
-        m_alt = re.search(r'alt="([^"]*)"', tag)
+        tag = m.group('tag')
+        index = seen['n']
+        seen['n'] += 1
+        alt = ''
+        m_alt = re.search('alt="([^"]*)"', tag)
         if m_alt:
             alt = _html.unescape(m_alt.group(1))
-        m_title = re.search(r'title="([^"]*)"', tag)
+        m_title = re.search('title="([^"]*)"', tag)
         caption = _html.unescape(m_title.group(1)) if m_title and m_title.group(1) else alt
-        label = ""
+        label = ''
         line = (captions or {}).get(index)
         if line:
             caption, label = split_caption_label(line)
-        if not caption and not label:
+        if not caption and (not label):
             return whole
-        # a standalone image (only content of its paragraph) becomes a figure;
-        # an image inline in running text keeps the paragraph
-        pre, post = m.group("pre") or "", m.group("post") or ""
-        if re.fullmatch(r"\s*<p>\s*", pre) and re.fullmatch(r"\s*</p>", post):
-            data = f' data-label="{_html.escape(label)}"' if label else ""
-            return (f"<figure>{tag}<figcaption{data}>{caption}</figcaption></figure>")
+        pre, post = (m.group('pre') or '', m.group('post') or '')
+        if re.fullmatch('\\s*<p>\\s*', pre) and re.fullmatch('\\s*</p>', post):
+            data = f' data-label="{_html.escape(label)}"' if label else ''
+            return f'<figure>{tag}<figcaption{data}>{caption}</figcaption></figure>'
         return whole
-
-    pattern = r"(?P<pre><p>)?(?P<tag><img[^>]*>)(?P<post></p>)?"
+    pattern = '(?P<pre><p>)?(?P<tag><img[^>]*>)(?P<post></p>)?'
     return re.sub(pattern, repl, markup)
-
 
 def _drop_caps(markup: str, job: Job) -> str:
     """Put the drop-cap class on the first paragraph after a heading.
@@ -409,18 +355,12 @@ def _drop_caps(markup: str, job: Job) -> str:
         return markup
 
     def repl(m):
-        p_open = m.group("open")
-        return m.group("head") + p_open.replace(
-            "<p", '<p class="mdp-dropcap"', 1) + m.group("rest")
-
-    pattern = (r"(?P<head><h[12][^>]*>.*?</h[12]>\s*)"
-               r"(?P<open><p[ >][^>]*>)(?P<rest>.*?)(?=<h[12]|$)")
+        p_open = m.group('open')
+        return m.group('head') + p_open.replace('<p', '<p class="mdp-dropcap"', 1) + m.group('rest')
+    pattern = '(?P<head><h[12][^>]*>.*?</h[12]>\\s*)(?P<open><p[ >][^>]*>)(?P<rest>.*?)(?=<h[12]|$)'
     return re.sub(pattern, repl, markup, flags=re.S)
 
-
-def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
-                         toc_enabled: bool | None = None
-                         ) -> tuple[str, list[tuple[int, str, str]], str]:
+def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None=None, toc_enabled: bool | None=None) -> tuple[str, list[tuple[int, str, str]], str]:
     """Assign stable ids to h1..h3, collect them for the PDF outline, optionally build a TOC.
 
     ``toc_pages`` maps a heading ID to the page it lands on; while it is missing the
@@ -430,33 +370,29 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
     entries: list[tuple[int, str, str]] = []
     seen: set[str] = set()
     suffixes: dict[str, int] = {}
-    # `chapter_breaks` cannot be a CSS `break-before: page` on h1: every element lives
-    # inside `main`, which is a multicol container even at one column, and Chromium
-    # demotes a page break there to a *column* break.  The column-spanning break element
-    # (the same one the ```pagebreak fence emits) puts the break back into page context.
     break_before_h1 = bool(job.content.chapter_breaks)
-    divider_pages = bool(getattr(job.content, "chapter_dividers", False))
+    divider_pages = bool(getattr(job.content, 'chapter_dividers', False))
     seen_h1 = False
 
     def repl(m):
         nonlocal seen_h1
-        level, inner = int(m.group(1)), m.group(2)
+        level, inner = (int(m.group(1)), m.group(2))
         heading_label = _CAPTION_LABEL.search(inner)
         if heading_label:
             inner = inner[:heading_label.start()].rstrip()
-        label = re.sub(r"<[^>]+>", "", inner)
+        label = re.sub('<[^>]+>', '', inner)
         label = _html.unescape(label).strip()
         base = slug = slugify(label)
         next_suffix = suffixes.get(base, 1)
         while slug in seen:
-            slug = f"{base}-{next_suffix}"
+            slug = f'{base}-{next_suffix}'
             next_suffix += 1
         suffixes[base] = next_suffix
         seen.add(slug)
         entries.append((level, slug, label))
-        prefix = ""
-        suffix = ""
-        classes = ""
+        prefix = ''
+        suffix = ''
+        classes = ''
         if level == 1 and divider_pages:
             if seen_h1:
                 prefix = _BREAK
@@ -464,29 +400,25 @@ def _heading_ids_and_toc(markup: str, job: Job, toc_pages: dict | None = None,
             suffix = _BREAK
             seen_h1 = True
         elif level == 1 and break_before_h1:
-            if seen_h1:                  # the first chapter starts the document anyway
+            if seen_h1:
                 prefix = _BREAK
             seen_h1 = True
         return f'{prefix}<h{level} id="{slug}"{classes}>{inner}</h{level}>{suffix}'
-
-    markup = re.sub(r"<h([1-3])>(.*?)</h\1>", repl, markup, flags=re.S)
-    toc = ""
+    markup = re.sub('<h([1-3])>(.*?)</h\\1>', repl, markup, flags=re.S)
+    toc = ''
     want_toc = job.content.toc if toc_enabled is None else bool(toc_enabled)
     if want_toc and entries:
         numbered = bool(job.content.toc_page_numbers)
         items = []
         for level, slug, label in entries:
-            cls = f' class="mdp-toc-l{level}"' if level > 1 else ""
-            page = ""
+            cls = f' class="mdp-toc-l{level}"' if level > 1 else ''
+            page = ''
             if numbered:
-                value = "00" if toc_pages is None else toc_pages.get(slug, toc_pages.get(label, "??"))
+                value = '00' if toc_pages is None else toc_pages.get(slug, toc_pages.get(label, '??'))
                 page = f'<span class="mdp-toc-page">{value}</span>'
             items.append(f'<li{cls}><a href="#{slug}">{_html.escape(label)}</a>{page}</li>')
-        # the title is generated after the heading pass, so it never appears in the TOC
-        # or in the PDF outline — it is a label for the list, not a document heading
-        title = ""
-        if str(job.content.toc_title or "").strip():
-            title = ('<h2 class="mdp-toc-title">'
-                     + _html.escape(str(job.content.toc_title).strip()) + "</h2>")
-        toc = '<nav class="mdp-toc">' + title + "".join(items) + "</nav>"
-    return markup, entries, toc
+        title = ''
+        if str(job.content.toc_title or '').strip():
+            title = '<h2 class="mdp-toc-title">' + _html.escape(str(job.content.toc_title).strip()) + '</h2>'
+        toc = '<nav class="mdp-toc">' + title + ''.join(items) + '</nav>'
+    return (markup, entries, toc)

@@ -34,9 +34,8 @@ from ..spec import Job
 from ..styles import Style, get_style
 from ..typesetting import Document, local_resource_stamps, render_key, render_raw, source_paths
 
-COUNT_MAX_CHARS = 250_000
-RESULT_DIRNAME = "mdprint-out"
-_IMG_SRC = re.compile(r"<img\b[^>]*?\bsrc\s*=\s*[\"']([^\"']+)[\"']", re.I)
-_default_pages_per_sheet = default_pages_per_sheet   # backwards compatible alias
-
-__all__ = ['COUNT_MAX_CHARS', 'CancelledError', 'Document', 'Geometry', 'Job', 'PAGEBREAK_FENCE', 'Path', 'RESULT_DIRNAME', 'Style', '_IMG_SRC', '_default_pages_per_sheet', '_unique', 'annotations', 'cssbuild', 'dataclass', 'default_pages_per_sheet', 'defaultdict', 'deque', 'field', 'geometry', 'get_style', 'impose', 'job_delta', 'keep_previous_job', 'local_resource_stamps', 'merged_markdown', 'overlay', 'pdfops', 'preflight', 'printlog', 're', 'render', 'render_key', 'render_raw', 'settings_delta', 'source_map', 'source_paths', 'stable_key', 'sys', 'table_preflight', 'tablecaptions', 'tempfile', 'time']  # re-exported shared names
+COUNT_MAX_CHARS = 250000
+RESULT_DIRNAME = 'mdprint-out'
+_IMG_SRC = re.compile('<img\\b[^>]*?\\bsrc\\s*=\\s*[\\"\']([^\\"\']+)[\\"\']', re.I)
+_default_pages_per_sheet = default_pages_per_sheet
+__all__ = ['COUNT_MAX_CHARS', 'CancelledError', 'Document', 'Geometry', 'Job', 'PAGEBREAK_FENCE', 'Path', 'RESULT_DIRNAME', 'Style', '_IMG_SRC', '_default_pages_per_sheet', '_unique', 'annotations', 'cssbuild', 'dataclass', 'default_pages_per_sheet', 'defaultdict', 'deque', 'field', 'geometry', 'get_style', 'impose', 'job_delta', 'keep_previous_job', 'local_resource_stamps', 'merged_markdown', 'overlay', 'pdfops', 'preflight', 'printlog', 're', 'render', 'render_key', 'render_raw', 'settings_delta', 'source_map', 'source_paths', 'stable_key', 'sys', 'table_preflight', 'tablecaptions', 'tempfile', 'time']

@@ -26,27 +26,23 @@ from .units import PT_PER_MM
 
 def face_name(raw: str) -> str:
     """A font's base name without its per-document subset tag (`ABCDEF+Cambria` → `Cambria`)."""
-    text = (raw or "").strip().strip("/")
-    return _SUBSET.sub("", text).strip()
-
+    text = (raw or '').strip().strip('/')
+    return _SUBSET.sub('', text).strip()
 
 def _flat(name: str) -> str:
     """A face name reduced to lowercase letters and digits, for loose matching."""
-    return _ALNUM.sub("", (name or "").lower())
-
+    return _ALNUM.sub('', (name or '').lower())
 
 def stack_faces(css: str) -> list[str]:
     """The named faces of a CSS font stack (the generic families are not faces)."""
-    parts = [part.strip().strip("\"'") for part in (css or "").split(",")]
+    parts = [part.strip().strip('"\'') for part in (css or '').split(',')]
     return [p for p in parts if p and p.lower() not in GENERIC_FAMILIES]
-
 
 @dataclass(frozen=True)
 class Stack:
     """One font stack that was in play, and where it came from (`style role`)."""
-
-    label: str          # "05-journal-serif body text"
-    css: str            # '"Linux Libertine","Cambria",serif'
+    label: str
+    css: str
 
     def names(self, face: str) -> bool:
         """Does this stack ask for `face`?  Font names in a PDF are PostScript-ish
@@ -64,7 +60,6 @@ class Stack:
                 return True
         return False
 
-
 def stacks_from_vars(table: dict, style_id: str) -> list[Stack]:
     """The three font stacks of a style, as the *job* resolved them (`cssbuild.effective_vars`).
 
@@ -74,11 +69,10 @@ def stacks_from_vars(table: dict, style_id: str) -> list[Stack]:
     """
     out: list[Stack] = []
     for variable, role in ROLES:
-        css = str(table.get(variable, "") or "").strip()
+        css = str(table.get(variable, '') or '').strip()
         if css:
-            out.append(Stack(f"{style_id} {role}", css))
+            out.append(Stack(f'{style_id} {role}', css))
     return out
-
 
 def catalogue_stacks() -> list[Stack]:
     """Every stack of every catalogue style — the fallback when no job is at hand.
@@ -88,12 +82,10 @@ def catalogue_stacks() -> list[Stack]:
     are named, because from the PDF alone that is the honest answer.
     """
     from .styles import load_styles
-
     out: list[Stack] = []
     for style in load_styles():
         out.extend(stacks_from_vars(style.variables, style.id))
     return out
-
 
 def attribute(face: str, stacks: Sequence[Stack]) -> str:
     """The stacks that name *face*, as "a, b, c" — capped, because a common face such as a
@@ -103,13 +95,11 @@ def attribute(face: str, stacks: Sequence[Stack]) -> str:
         if item.names(face) and item.label not in labels:
             labels.append(item.label)
     if not labels:
-        return ""
+        return ''
     if len(labels) > 3:
-        return ", ".join(labels[:3]) + f" and {len(labels) - 3} more"
-    return ", ".join(labels)
+        return ', '.join(labels[:3]) + f' and {len(labels) - 3} more'
+    return ', '.join(labels)
 
-
-# --------------------------------------------------------------------------- measuring
 def dpi(pixels: int, points: float) -> float:
     """Effective resolution of `pixels` image pixels drawn across `points` PDF points.
 
@@ -120,8 +110,7 @@ def dpi(pixels: int, points: float) -> float:
         return 0.0
     return pixels * 72.0 / points
 
-
-def is_embedded(doc: fitz.Document, xref: int, kind: str = "") -> bool:
+def is_embedded(doc: fitz.Document, xref: int, kind: str='') -> bool:
     """Is the font program of this font inside the PDF?
 
     `extract_font` returns the embedded program; an empty buffer means there is none — which
@@ -129,26 +118,24 @@ def is_embedded(doc: fitz.Document, xref: int, kind: str = "") -> bool:
     glyph procedures are the content stream of the font itself, so it is always self-contained
     and MuPDF would report an empty buffer for it too.
     """
-    if kind == "Type3":
+    if kind == 'Type3':
         return True
     if not xref:
-        return False                       # a reference to a face the reader must supply
+        return False
     try:
         content = doc.extract_font(xref)[3]
     except READ_ERRORS:
-        return False                       # MuPDF cannot fetch it: assume it is not there
+        return False
     return bool(content)
-
 
 @dataclass(frozen=True)
 class Face:
     """One font as the finished PDF names it, with the pages it is used on."""
-
     name: str
-    kind: str                       # PDF font type: Type1, TrueType, Type0, Type3 …
+    kind: str
     embedded: bool
     pages: tuple[int, ...] = ()
-    asked_by: str = ""              # "05-journal-serif body text", "" when no stack names it
+    asked_by: str = ''
 
     @property
     def standard(self) -> bool:
@@ -158,19 +145,15 @@ class Face:
     @property
     def severity(self) -> str:
         if self.embedded:
-            return "ok"
-        return "warn" if self.standard else "defect"
+            return 'ok'
+        return 'warn' if self.standard else 'defect'
 
     def as_dict(self) -> dict:
-        return {"face": self.name, "type": self.kind, "embedded": self.embedded,
-                "standard": self.standard, "pages": list(self.pages),
-                "severity": self.severity, "asked_by": self.asked_by}
-
+        return {'face': self.name, 'type': self.kind, 'embedded': self.embedded, 'standard': self.standard, 'pages': list(self.pages), 'severity': self.severity, 'asked_by': self.asked_by}
 
 @dataclass(frozen=True)
 class Placement:
     """One image as it is drawn on one page — the size a RIP will use, not the file's."""
-
     page: int
     xref: int
     width_px: int
@@ -178,43 +161,37 @@ class Placement:
     w_mm: float
     h_mm: float
     dpi: float
-    region: tuple[float, float, float, float] | None = None  # Fractions of the visible face
+    region: tuple[float, float, float, float] | None = None
 
     @property
     def severity(self) -> str:
         if self.dpi < IMAGE_DPI_FAIL:
-            return "defect"
+            return 'defect'
         if self.dpi < IMAGE_DPI_WARN:
-            return "warn"
-        return "ok"
+            return 'warn'
+        return 'ok'
 
     def as_dict(self) -> dict:
-        return {"page": self.page, "xref": self.xref,
-                "width_px": self.width_px, "height_px": self.height_px,
-                "drawn_mm": [round(self.w_mm, 1), round(self.h_mm, 1)],
-                "dpi": self.dpi, "severity": self.severity}
-
+        return {'page': self.page, 'xref': self.xref, 'width_px': self.width_px, 'height_px': self.height_px, 'drawn_mm': [round(self.w_mm, 1), round(self.h_mm, 1)], 'dpi': self.dpi, 'severity': self.severity}
 
 @dataclass
 class Report:
     """Everything the finished PDF says about fonts and image resolution."""
-
     path: str
     pages: int = 0
     faces: list[Face] = field(default_factory=list)
     placements: list[Placement] = field(default_factory=list)
-    error: str = ""                 # PyMuPDF could not read the file: nothing is known
+    error: str = ''
     media_mm: list[tuple[float, float]] = field(default_factory=list)
     bleed_mm: float | None = None
     marks: bool | None = None
     content_issues: list[str] = field(default_factory=list)
 
-    # ---- findings ---------------------------------------------------------
     @property
     def missing(self) -> list[Face]:
         """Fonts with no embedded program, worst first (defects before warnings)."""
         rows = [f for f in self.faces if not f.embedded]
-        return sorted(rows, key=lambda f: (f.severity != "defect", f.name.lower()))
+        return sorted(rows, key=lambda f: (f.severity != 'defect', f.name.lower()))
 
     @property
     def soft(self) -> list[Placement]:
@@ -223,60 +200,39 @@ class Report:
 
     @property
     def defects(self) -> list[Face | Placement]:
-        return ([f for f in self.missing if f.severity == "defect"]
-                + [p for p in self.soft if p.severity == "defect"])
+        return [f for f in self.missing if f.severity == 'defect'] + [p for p in self.soft if p.severity == 'defect']
 
     @property
     def warnings(self) -> list[Face | Placement]:
-        return ([f for f in self.missing if f.severity == "warn"]
-                + [p for p in self.soft if p.severity == "warn"])
+        return [f for f in self.missing if f.severity == 'warn'] + [p for p in self.soft if p.severity == 'warn']
 
     @property
     def ok(self) -> bool:
         """True when the file can go to a print shop: readable, no hard defect."""
-        return not self.error and not self.defects
+        return not self.error and (not self.defects)
 
     def as_dict(self) -> dict:
-        embedded = sum(1 for f in self.faces if f.embedded)
-        return {
-            "path": self.path,
-            "pages": self.pages,
-            "ok": self.ok,
-            "error": self.error,
-            "summary": {
-                "fonts": len(self.faces), "embedded": embedded,
-                "not_embedded": len(self.faces) - embedded,
-                "images": len(self.placements),
-                "images_below_warning": len(self.soft),
-                "images_below_defect": sum(1 for p in self.soft
-                                           if p.severity == "defect"),
-                "defects": len(self.defects), "warnings": len(self.warnings),
-            },
-            "fonts": [f.as_dict() for f in self.faces],
-            "image_findings": [p.as_dict() for p in self.soft],
-        }
+        embedded = sum((1 for f in self.faces if f.embedded))
+        return {'path': self.path, 'pages': self.pages, 'ok': self.ok, 'error': self.error, 'summary': {'fonts': len(self.faces), 'embedded': embedded, 'not_embedded': len(self.faces) - embedded, 'images': len(self.placements), 'images_below_warning': len(self.soft), 'images_below_defect': sum((1 for p in self.soft if p.severity == 'defect')), 'defects': len(self.defects), 'warnings': len(self.warnings)}, 'fonts': [f.as_dict() for f in self.faces], 'image_findings': [p.as_dict() for p in self.soft]}
 
-
-# --------------------------------------------------------------------------- reading
 def _font_row(doc: fitz.Document, rows: dict, entry, page_no: int) -> None:
     """Fold one `page.get_fonts(full=True)` entry into the per-face table."""
     try:
         xref = int(entry[0] or 0)
-        kind = str(entry[2] or "")
-        name = face_name(str(entry[3] or ""))
+        kind = str(entry[2] or '')
+        name = face_name(str(entry[3] or ''))
     except (IndexError, TypeError, ValueError):
-        return                              # a malformed font entry is not worth an exception
+        return
     if not name:
-        name = "Type3 (unnamed)" if kind == "Type3" else f"unnamed {kind or 'font'}"
-    key = f"{kind}|{name.lower()}"
+        name = 'Type3 (unnamed)' if kind == 'Type3' else f"unnamed {kind or 'font'}"
+    key = f'{kind}|{name.lower()}'
     row = rows.get(key)
     if row is None:
-        row = {"name": name, "kind": kind, "embedded": None, "pages": set()}
+        row = {'name': name, 'kind': kind, 'embedded': None, 'pages': set()}
         rows[key] = row
-    row["pages"].add(page_no)
-    if row["embedded"] is None:
-        row["embedded"] = is_embedded(doc, xref, kind)
-
+    row['pages'].add(page_no)
+    if row['embedded'] is None:
+        row['embedded'] = is_embedded(doc, xref, kind)
 
 def _placement(table: dict, info: dict, page: fitz.Page) -> None:
     """Fold one `page.get_image_info()` entry into the per-(page, image) table.
@@ -285,35 +241,28 @@ def _placement(table: dict, info: dict, page: fitz.Page) -> None:
     worst placement, so the lowest dpi wins.  Images with no pixel size (a mask, a broken
     entry) are skipped: there is no resolution to compute for a thing with no pixels.
     """
-    width_px = int(info.get("width") or 0)
-    height_px = int(info.get("height") or 0)
-    bbox = tuple(info.get("bbox") or ())
+    width_px = int(info.get('width') or 0)
+    height_px = int(info.get('height') or 0)
+    bbox = tuple(info.get('bbox') or ())
     if width_px <= 0 or height_px <= 0 or len(bbox) < 4:
         return
-    transform = info.get("transform")
+    transform = info.get('transform')
     if transform:
         a, b, c, d, _, _ = transform
-        w_pt, h_pt = hypot(a, b), hypot(c, d)
+        w_pt, h_pt = (hypot(a, b), hypot(c, d))
     else:
-        w_pt, h_pt = abs(bbox[2] - bbox[0]), abs(bbox[3] - bbox[1])
+        w_pt, h_pt = (abs(bbox[2] - bbox[0]), abs(bbox[3] - bbox[1]))
     if w_pt <= 0 or h_pt <= 0:
         return
     value = round(min(dpi(width_px, w_pt), dpi(height_px, h_pt)), 1)
     visible = page.rect
-    bounds = (fitz.Rect(bbox) * page.rotation_matrix) & visible
-    region = None if bounds.is_empty else (
-        (bounds.x0 - visible.x0) / visible.width, (bounds.y0 - visible.y0) / visible.height,
-        bounds.width / visible.width, bounds.height / visible.height,
-    )
-    item = Placement(page=page.number + 1, xref=int(info.get("xref") or 0),
-                     width_px=width_px, height_px=height_px,
-                     w_mm=w_pt / PT_PER_MM, h_mm=h_pt / PT_PER_MM, dpi=value,
-                     region=region)
+    bounds = fitz.Rect(bbox) * page.rotation_matrix & visible
+    region = None if bounds.is_empty else ((bounds.x0 - visible.x0) / visible.width, (bounds.y0 - visible.y0) / visible.height, bounds.width / visible.width, bounds.height / visible.height)
+    item = Placement(page=page.number + 1, xref=int(info.get('xref') or 0), width_px=width_px, height_px=height_px, w_mm=w_pt / PT_PER_MM, h_mm=h_pt / PT_PER_MM, dpi=value, region=region)
     key = (item.page, item.xref or bbox)
     current = table.get(key)
     if current is None or item.dpi < current.dpi:
         table[key] = item
-
 
 def _collect(doc: fitz.Document, report: Report, stacks: Sequence[Stack]) -> None:
     report.pages = doc.page_count
@@ -326,9 +275,7 @@ def _collect(doc: fitz.Document, report: Report, stacks: Sequence[Stack]) -> Non
         try:
             trim = page.trimbox
             raw = page.mediabox
-            bleed = max(0.0, (
-                min(raw.x1 - raw.x0 - (trim.x1 - trim.x0),
-                    raw.y1 - raw.y0 - (trim.y1 - trim.y0)) / 2 / PT_PER_MM))
+            bleed = max(0.0, min(raw.x1 - raw.x0 - (trim.x1 - trim.x0), raw.y1 - raw.y0 - (trim.y1 - trim.y0)) / 2 / PT_PER_MM)
             report.bleed_mm = bleed if report.bleed_mm is None else min(report.bleed_mm, bleed)
         except Exception:
             pass
@@ -336,16 +283,10 @@ def _collect(doc: fitz.Document, report: Report, stacks: Sequence[Stack]) -> Non
             _font_row(doc, rows, entry, index + 1)
         for info in page.get_image_info(xrefs=True):
             _placement(placements, info, page)
-    report.faces = [
-        Face(name=str(row["name"]), kind=str(row["kind"]),
-             embedded=bool(row["embedded"]), pages=tuple(sorted(row["pages"])),
-             asked_by=attribute(str(row["name"]), stacks))
-        for row in sorted(rows.values(), key=lambda r: str(r["name"]).lower())
-    ]
+    report.faces = [Face(name=str(row['name']), kind=str(row['kind']), embedded=bool(row['embedded']), pages=tuple(sorted(row['pages'])), asked_by=attribute(str(row['name']), stacks)) for row in sorted(rows.values(), key=lambda r: str(r['name']).lower())]
     report.placements = sorted(placements.values(), key=lambda p: (p.page, p.dpi))
 
-
-def read(path: str | Path, *, stacks: Sequence[Stack] | None = None) -> Report:
+def read(path: str | Path, *, stacks: Sequence[Stack] | None=None) -> Report:
     """Read a finished PDF into a :class:`Report`.  Never raises for an unreadable file.
 
     An unreadable PDF comes back with ``error`` set and no findings; the CLI turns that into
@@ -355,125 +296,99 @@ def read(path: str | Path, *, stacks: Sequence[Stack] | None = None) -> Report:
     target = Path(path).expanduser()
     report = Report(path=str(target))
     if not target.is_file():
-        report.error = "file not found"
+        report.error = 'file not found'
         return report
     try:
         doc = fitz.open(str(target))
     except READ_ERRORS as exc:
-        report.error = f"PyMuPDF cannot open it ({exc})"
+        report.error = f'PyMuPDF cannot open it ({exc})'
         return report
     try:
         _collect(doc, report, catalogue_stacks() if stacks is None else stacks)
     except READ_ERRORS as exc:
-        # A page MuPDF cannot interpret says nothing about the rest of the file, so the
-        # partial findings are dropped rather than reported as if they were the whole answer.
-        report.faces, report.placements, report.media_mm = [], [], []
+        report.faces, report.placements, report.media_mm = ([], [], [])
         report.bleed_mm = None
-        report.error = f"PyMuPDF cannot read it ({exc})"
+        report.error = f'PyMuPDF cannot read it ({exc})'
     finally:
         doc.close()
     return report
 
-
-# --------------------------------------------------------------------------- reporting
 def _count(number: int, noun: str) -> str:
-    return f"{number} {noun}{'' if number == 1 else 's'}"
-
+    return f"{number} {noun}{('' if number == 1 else 's')}"
 
 def page_range(pages: tuple[int, ...]) -> str:
     """`1–3, 7` for the pages a font appears on."""
     if not pages:
-        return "no page"
+        return 'no page'
     runs: list[str] = []
     start = previous = pages[0]
     for page in pages[1:]:
         if page == previous + 1:
             previous = page
             continue
-        runs.append(f"{start}" if start == previous else f"{start}\u2013{previous}")
+        runs.append(f'{start}' if start == previous else f'{start}–{previous}')
         start = previous = page
-    runs.append(f"{start}" if start == previous else f"{start}\u2013{previous}")
-    return "page " + ", ".join(runs)
-
+    runs.append(f'{start}' if start == previous else f'{start}–{previous}')
+    return 'page ' + ', '.join(runs)
 
 def font_line(face: Face) -> str:
     """One line about a font that is not embedded."""
     if face.standard:
-        why = "a PDF standard face: every RIP has it, a PDF/X workflow does not accept it"
+        why = 'a PDF standard face: every RIP has it, a PDF/X workflow does not accept it'
     else:
-        why = "no font program in the file: the RIP substitutes and the page changes"
-    asked = f"asked for by {face.asked_by}" if face.asked_by else "no style stack asks for it"
-    return f"{face.name} ({face.kind or 'font'}), {page_range(face.pages)} — not embedded, " \
-           f"{why}; {asked}"
-
+        why = 'no font program in the file: the RIP substitutes and the page changes'
+    asked = f'asked for by {face.asked_by}' if face.asked_by else 'no style stack asks for it'
+    return f"{face.name} ({face.kind or 'font'}), {page_range(face.pages)} — not embedded, {why}; {asked}"
 
 def _number(value: float) -> str:
     """`13.1`, `10.6`, `150` — one decimal where it matters, none where it does not."""
-    return f"{value:.1f}".rstrip("0").rstrip(".")
+    return f'{value:.1f}'.rstrip('0').rstrip('.')
 
-
-def image_line(placement: Placement, *, warn: float = IMAGE_DPI_WARN,
-               fail: float = IMAGE_DPI_FAIL) -> str:
+def image_line(placement: Placement, *, warn: float=IMAGE_DPI_WARN, fail: float=IMAGE_DPI_FAIL) -> str:
     """One line about an image placed below the resolution line."""
-    line = f"page {placement.page} — {placement.width_px}\u00d7{placement.height_px} px drawn " \
-           f"at {placement.w_mm:.1f}\u00d7{placement.h_mm:.1f} mm = {_number(placement.dpi)} dpi"
+    line = f'page {placement.page} — {placement.width_px}×{placement.height_px} px drawn at {placement.w_mm:.1f}×{placement.h_mm:.1f} mm = {_number(placement.dpi)} dpi'
     if placement.dpi < fail:
-        return line + f" (below {fail:.0f} dpi)"
-    return line + f" (below {warn:.0f} dpi)"
-
+        return line + f' (below {fail:.0f} dpi)'
+    return line + f' (below {warn:.0f} dpi)'
 
 def report_text(report: Report) -> str:
     """The readable report: counts first, then one line per finding."""
     name = Path(report.path).name
     if report.error:
-        return f"mdprint preflight — {name}\ncannot be checked: {report.error}\n"
-    embedded = sum(1 for f in report.faces if f.embedded)
-    lines = [
-        f"mdprint preflight — {name}",
-        f"  {_count(report.pages, 'page')} · {_count(len(report.faces), 'font')} "
-        f"({embedded} embedded, {len(report.faces) - embedded} not embedded) · "
-        f"{_count(len(report.placements), 'image')} "
-        f"({len(report.soft)} below {IMAGE_DPI_WARN:.0f} dpi)",
-        "",
-    ]
+        return f'mdprint preflight — {name}\ncannot be checked: {report.error}\n'
+    embedded = sum((1 for f in report.faces if f.embedded))
+    lines = [f'mdprint preflight — {name}', f"  {_count(report.pages, 'page')} · {_count(len(report.faces), 'font')} ({embedded} embedded, {len(report.faces) - embedded} not embedded) · {_count(len(report.placements), 'image')} ({len(report.soft)} below {IMAGE_DPI_WARN:.0f} dpi)", '']
     if report.missing:
-        lines.append("Fonts not embedded:")
-        lines += [f"  {f.severity:<6}  {font_line(f)}" for f in report.missing]
-        lines.append("")
+        lines.append('Fonts not embedded:')
+        lines += [f'  {f.severity:<6}  {font_line(f)}' for f in report.missing]
+        lines.append('')
     if report.soft:
-        lines.append(f"Images below {IMAGE_DPI_WARN:.0f} dpi:")
-        lines += [f"  {p.severity:<6}  {image_line(p)}" for p in report.soft]
-        lines.append("")
-    if not report.missing and not report.soft:
-        lines.append("no findings — every font is embedded and every image is at least "
-                     f"{IMAGE_DPI_WARN:.0f} dpi")
-        return "\n".join(lines) + "\n"
-    lines.append(f"Result: {_count(len(report.defects), 'defect')}, "
-                 f"{_count(len(report.warnings), 'warning')}")
-    return "\n".join(lines) + "\n"
+        lines.append(f'Images below {IMAGE_DPI_WARN:.0f} dpi:')
+        lines += [f'  {p.severity:<6}  {image_line(p)}' for p in report.soft]
+        lines.append('')
+    if not report.missing and (not report.soft):
+        lines.append(f'no findings — every font is embedded and every image is at least {IMAGE_DPI_WARN:.0f} dpi')
+        return '\n'.join(lines) + '\n'
+    lines.append(f"Result: {_count(len(report.defects), 'defect')}, {_count(len(report.warnings), 'warning')}")
+    return '\n'.join(lines) + '\n'
 
-
-def build_warnings(report: Report, *, limit: int = BUILD_WARNING_MAX,
-                   profile_name: str | None = "office") -> list[str]:
+def build_warnings(report: Report, *, limit: int=BUILD_WARNING_MAX, profile_name: str | None='office') -> list[str]:
     """The findings as build warnings — [] for a clean PDF, so a clean build is unchanged.
 
     Defects come first, so the cap drops notes rather than the reason a print shop would
     reject the file.
     """
     if report.error:
-        return [f"preflight: the finished PDF could not be checked ({report.error}) — "
-                f"font embedding and image resolution are unverified"]
-    if profile_name and profile(profile_name).name != "office":
+        return [f'preflight: the finished PDF could not be checked ({report.error}) — font embedding and image resolution are unverified']
+    if profile_name and profile(profile_name).name != 'office':
         result = evaluate(report, profile_name)
-        lines = [f"preflight [{result.profile.name}]: {item.message}"
-                 for item in list(result.blocked) + list(result.warnings)][:limit]
+        lines = [f'preflight [{result.profile.name}]: {item.message}' for item in list(result.blocked) + list(result.warnings)][:limit]
         return lines
     findings: list[Face | Placement] = list(report.defects) + list(report.warnings)
     if not findings:
         return []
-    lines = ["preflight: " + (font_line(item) if isinstance(item, Face) else image_line(item))
-             for item in findings[:limit]]
+    lines = ['preflight: ' + (font_line(item) if isinstance(item, Face) else image_line(item)) for item in findings[:limit]]
     rest = len(findings) - limit
     if rest > 0:
-        lines.append(f"preflight: {rest} more finding(s) — `mdprint preflight` lists them all")
+        lines.append(f'preflight: {rest} more finding(s) — `mdprint preflight` lists them all')
     return lines

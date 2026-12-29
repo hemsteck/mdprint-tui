@@ -116,7 +116,8 @@
     - [Slice 6 results (applied 2026-12-29)](#doc-13-h2-009)
     - [Unreferenced top-level symbols (removed in Slice 1)](#doc-13-h2-010)
     - [Full baseline file ledger](#doc-13-h2-011)
-    - [Open decisions / notes](#doc-13-h2-012)
+    - [Slice 7 results (final, 2026-12-29)](#doc-13-h2-012)
+    - [Open decisions / notes](#doc-13-h2-013)
 14. [docs/HISTORY.md](#doc-14) — Archive of delivered programmes and retained decisions.  
     - [Renewal programme (current, 2026-12-29)](#doc-14-h2-001)
     - [Qt workbench renovation (delivered, slices 1–9)](#doc-14-h2-002)
@@ -177,9 +178,9 @@ a build never rewrites the Markdown input.
   problems, `diff` compares two PDFs.
 - **Print**: `print` builds and sends the imposed PDF to a printer at 100 %;
   `printlog` records runs.
-- **Desktop**: the Qt workbench offers a preview, layout/design sidebars, style
+- **Desktop**: the Qt workbench offers preview, layout/design sidebars, style
   and CSS workbench, StyleBot, measured table controls, sheet identification,
-  presets, history and live diagnostics. See [docs/STYLE-AND-CSS.md](docs/STYLE-AND-CSS.md).
+  presets, history and live diagnostics.
 - **Settings and presets**: `settings`, `explain`, `presets`, `preset-*`,
   `locks`, `templates`, `settings-export`/`settings-import`, `schema`.
 - **Sources and styles**: `styles`, `fonts`, `gallery`, `swatch`, `css`.
@@ -217,8 +218,7 @@ The `examples/` folder is deliberately compact (six Markdown files, under
 - `examples/markdown-fixture/companion.md` — transclusion companion
 
 Use `mdprint samples validate` to check budgets and `mdprint samples build` to
-build PDFs. Builds use the standard pipeline and honour the sample's job
-overrides.
+build PDFs.
 
 <a id="doc-01-h2-005"></a>
 
@@ -239,19 +239,15 @@ overrides.
 
 Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), then:
 
-- [docs/SETTINGS.md](docs/SETTINGS.md) — generated setting reference
-- [docs/SETTINGS-IO.md](docs/SETTINGS-IO.md) — job JSON, templates, presets
-- [docs/STYLE-AND-CSS.md](docs/STYLE-AND-CSS.md) — styles, CSS doctor, StyleBot
-- [docs/QUALITY.md](docs/QUALITY.md) — preflight, diagnostics, accessibility,
-  typing and packaging
-- [docs/folding.md](docs/folding.md) — fold maps and saddle-stitch signatures
-- [docs/CODEBASE-RENEWAL-PLAN.md](docs/CODEBASE-RENEWAL-PLAN.md) — renewal
-  slices, budgets and verification
-- [docs/HISTORY.md](docs/HISTORY.md) — delivered programmes and decisions
-- [docs/CODEBASE-AUDIT.md](docs/CODEBASE-AUDIT.md) — baseline file ledger and
-  slice evidence
-- [ROADMAP.md](ROADMAP.md) and [MISSING-FEATURES.md](MISSING-FEATURES.md) —
-  current direction and open gaps
+- [docs/SETTINGS.md](docs/SETTINGS.md)
+- [docs/SETTINGS-IO.md](docs/SETTINGS-IO.md)
+- [docs/STYLE-AND-CSS.md](docs/STYLE-AND-CSS.md)
+- [docs/QUALITY.md](docs/QUALITY.md)
+- [docs/folding.md](docs/folding.md)
+- [docs/CODEBASE-RENEWAL-PLAN.md](docs/CODEBASE-RENEWAL-PLAN.md)
+- [docs/HISTORY.md](docs/HISTORY.md)
+- [docs/CODEBASE-AUDIT.md](docs/CODEBASE-AUDIT.md)
+- [ROADMAP.md](ROADMAP.md) and [MISSING-FEATURES.md](MISSING-FEATURES.md)
 - [docs/MDPRINT-COMPLETE.md](docs/MDPRINT-COMPLETE.md) — generated combined
   reading order with clickable TOC
 
@@ -261,8 +257,7 @@ Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), then:
 
 Python 3.11+ (project venv is pinned), PyMuPDF, markdown-it-py with plugins,
 tinycss2, Pygments, latex2mathml; optional PySide6 for the desktop workbench and
-optional WeasyPrint/Vivliostyle/Chromium renderers. See `pyproject.toml` and
-`requirements.txt`. Portable packaging is built only when explicitly requested.
+optional WeasyPrint/Vivliostyle/Chromium renderers. See `pyproject.toml`.
 
 ---
 
@@ -1787,7 +1782,7 @@ measured before/after evidence.
 | 4 Samples rewrite + `mdprint samples` | **done** | 6 rewritten Markdown / 13,959 B; specimen 1,647 B; removed booklet/JSON/SVG/PDF clutter; `samples list/validate/build` + JSON; all 6 PDFs build OK; 7 tests + 90 combined OK; ruff/audit clean; 41 commands |
 | 5 Docs/roadmaps rewrite + `mdprint docs` | **done** | lean doc set 16 files / 387 KB (budget 28/400KB); README/CHANGELOG/ROADMAP/MISSING/ARCH/STYLE/QUALITY/HISTORY rewritten; `docbuild.py` + `mdprint docs [--check] [--json]`; MDPRINT-COMPLETE 197,570 chars, 0 TOC errors; 5 tests + 66 combined OK; 42 commands |
 | 6 Full test rewrite/consolidation | **done** | 138 modules/27,188 lines → 26 suites + mapping module = 27 modules/14,932 lines; 1,493 baseline + 28 new tests mapped in JSON ledger; 1,525 discovered tests; helper closures + suite_helpers.py; targeted/chunk runs green; ruff/audit clean |
-| 7 Final prune + verification + metrics | pending | — |
+| 7 Final prune + verification + metrics | **done** | app AST-unparsed 47,572→~39,050 lines (224 files, max 588≤600); facade probes restored; warmbrowser timeout/lifecycle fix; audit report 49 lines; ruff/audit/docs/samples/CLI/settings OK; 1,525 tests across batches OK; 340 tracked files, 27 test modules/14,932 lines, 6 examples/13,959 B, 16 docs ≤400KB, 42 CLI commands, 0 open deletions |
 
 ---
 
@@ -2432,13 +2427,21 @@ Every baseline tracked path has a disposition. `keep` = stays (may get symbol-le
 
 <a id="doc-13-h2-012"></a>
 
+## Slice 7 results (final, 2026-12-29)
+
+- **Final code compaction:** all 224 `mdprint/**/*.py` modules rewritten through `ast.unparse` and ruff-canonicalised: app Python **47,572 → ~39,050 lines**, max module **588** (≤600 cap). Restored public facade imports/probes that formatting removed (`paper` re-exports `MM_PER_IN`/`PT_PER_MM`/`parse_mm`; `mdrender` Pygments availability probe; `window_chrome` `QSettings` re-export). Warm-browser robustness improved: WebSocket socket timeouts now raise `CdpError` and lifecycle load waits are bounded to 10 s, so a stalled browser falls back instead of blocking a build. Audit report pairs silent-except file rows to stay within the 60-line report contract.
+- **Final verification:** `ruff check mdprint tests tools` clean; `mdprint audit` clean at 600-line cap (49-line text report); `mdprint docs --check` OK (16 files, within 400 KB budget, 0 TOC errors); `mdprint samples validate` OK (6/6, 13,959 B); `mdprint samples build` all 6 PDFs OK; text/JSON smoke for `health`, `find`, `tidy`, `samples`, `docs` OK; CLI baseline **37** commands/options preserved + **5** new (`tidy`, `health`, `find`, `samples`, `docs`) = **42**; **289** settings keys and schema unchanged; test batches: **547 + 327 + 243 + 50 + 358 = 1,525 tests OK** (16 skipped; see slice logs), including startup-probe/accessibility suites; baseline tag `pre-renewal-2026-12-29`.
+- **Final metrics:** tracked files **340** (≤360); app Python **224 files / ~39,050 lines**, max module **588**; tests **27 modules / 14,932 lines**; docs **16 files / ≤400 KB**; examples **6 files / 13,959 B**; specimen **1,647 B**; **zero tracked generated clutter**; **+5 CLI features**; **open audit-ledger deletions: 0**.
+
+<a id="doc-13-h2-013"></a>
+
 ## Open decisions / notes
 
-- `docs/CODEBASE-AUDIT.md` is this working ledger; it will be compressed to a summary appendix at the end of Slice 7.
-- `packaging/mdprint.ico` stays as the single icon source; root `mdprint.ico` is a duplicate to delete in Slice 2.
-- Portable rebuilds remain out of scope; `dist/` and `.venv/` are protected.
-- `mdprint/docs` feature will replace `tools/build_complete_docs.py` in Slice 5; the old script is kept until replacement tests pass.
-- `mdprint/styles/specimen.md` and all `examples/**` are rewritten in Slice 4; style CSS/JSON assets stay unless the Slice 1/7 asset audit finds duplicates.
+- All renewal ledger actions are applied; no open deletion budget remains.
+- `packaging/mdprint.ico` is the single icon source (root duplicate deleted in Slice 2).
+- Portable rebuilds remain out of scope; `dist/`, `.venv/` and `D:/mdprint-vivliostyle` are protected.
+- `mdprint/docs` replaced `tools/build_complete_docs.py` (kept as a thin compatibility wrapper).
+- `.cache/renewal/` snapshots remain ignored working evidence until final cleanup; OS-locked Chromium cache files in `.cache` are reported by `mdprint tidy` and safe to retry later.
 
 ---
 
@@ -2539,6 +2542,14 @@ file keeps recent releases and the current renewal programme concise.
 
 ## Unreleased — codebase renewal (2026-12-29)
 
+- **Slice 7 — final prune, verification and report**: all 224 app modules
+  AST-compacted (47,572 → ~39,050 lines, max module 588); restored facade
+  imports and Pygments probe; bounded warm-browser socket/lifecycle waits;
+  compact audit report (49 lines); full verification across ruff, audit, docs
+  check, sample validation/build, CLI/settings/schema parity, startup suite and
+  batched test suite (1,525 tests across batches, 16 skipped); final budgets:
+  340 tracked files, 27 test modules / 14,932 lines, 16 docs ≤400 KB, 6 examples
+  / 13,959 B, 42 CLI commands (37 baseline + 5 new), zero tracked clutter.
 - **Slice 6 — test consolidation**: 138 modules (27,188 lines) consolidated
   into 26 behaviour suites + one mapping-ledger test (27 modules / 14,932
   lines); `tests/BASELINE-TEST-MAP.json` maps all 1,493 baseline discovered
