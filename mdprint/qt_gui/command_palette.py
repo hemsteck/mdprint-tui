@@ -156,6 +156,11 @@ class CommandPalette(QDialog):
                 entries, 'panel:recent_changes', 'Open', 'Recently changed', 'Panel',
                 lambda: (host.recent_dock.show(), host.recent_dock.raise_()),
             )
+        if hasattr(host, 'theme_studio_dock'):
+            self._add_entry(
+                entries, 'panel:theme_studio', 'Open', 'Theme studio', 'Panel',
+                lambda: (host.theme_studio_dock.show(), host.theme_studio_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,

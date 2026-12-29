@@ -910,6 +910,87 @@ def _load_1():
             QApplication.processEvents()
             self.assertEqual(recent.entries, {})
             self.assertEqual(recent.table.rowCount(), 0)
+
+        def test_theme_studio_scale_palettes_accent_tokens_import_export_reset(self):
+            import json
+            from pathlib import Path
+
+            from PySide6.QtGui import QPalette
+            from PySide6.QtWidgets import QApplication
+
+            from mdprint.qt_gui import theme
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.theme_studio_action.text(), "Theme studio")
+            self.assertTrue(self.window.theme_studio_dock.isHidden())
+            self.window.theme_studio_action.trigger()
+            QApplication.processEvents()
+            self.assertFalse(self.window.theme_studio_dock.isHidden())
+            panel = self.window.theme_studio
+            self.assertEqual(panel.accessibleName(), "UI Scale and Theme Studio")
+            options = [panel.palette_combo.itemText(i) for i in range(panel.palette_combo.count())]
+            self.assertEqual(options, ["Light", "Dark", "High contrast", "Colour-blind (Okabe-Ito)"])
+            self.assertEqual((panel.scale_spin.minimum(), panel.scale_spin.maximum(), panel.scale_spin.value()), (75, 150, 100))
+            panel.scale_spin.setValue(125)
+            QApplication.processEvents()
+            self.assertEqual(QApplication.instance().property("mdprint_ui_scale"), 125)
+            self.assertEqual(str(self.window.preferences.value("ui_scale")), "125")
+            self.assertIn("font-size: 15px", QApplication.instance().styleSheet())
+            # High-contrast palette + colour-blind palette choices.
+            panel.palette_combo.setCurrentIndex(panel.palette_combo.findData("high_contrast"))
+            QApplication.processEvents()
+            self.assertEqual(QApplication.instance().property("mdprint_theme"), "high_contrast")
+            self.assertEqual(QApplication.instance().palette().color(QPalette.ColorRole.Window).name(), "#000000")
+            self.assertEqual(QApplication.instance().property("mdprint_accent"), "#00e5ff")
+            self.assertEqual(str(self.window.preferences.value("ui_theme")), "high_contrast")
+            panel.palette_combo.setCurrentIndex(panel.palette_combo.findData("color_blind"))
+            QApplication.processEvents()
+            self.assertEqual(QApplication.instance().property("mdprint_theme"), "color_blind")
+            self.assertEqual(QApplication.instance().property("mdprint_accent"), "#0072B2")
+            panel.palette_combo.setCurrentIndex(panel.palette_combo.findData("high_contrast"))
+            QApplication.processEvents()
+            # Accent picker value and live stylesheet preview.
+            panel.accent_edit.setText("#ff8800")
+            panel.accent_edit.editingFinished.emit()
+            QApplication.processEvents()
+            self.assertEqual(QApplication.instance().property("mdprint_accent"), "#ff8800")
+            self.assertIn("#ff8800", QApplication.instance().styleSheet())
+            self.assertEqual(str(self.window.preferences.value("ui_accent")), "#ff8800")
+            # Named theme token override.
+            for row in range(panel.tokens_table.rowCount()):
+                if panel.tokens_table.item(row, 0).text() == "bg":
+                    panel.tokens_table.item(row, 1).setText("#123456")
+            panel.apply_tokens_button.click()
+            QApplication.processEvents()
+            self.assertEqual(QApplication.instance().palette().color(QPalette.ColorRole.Window).name(), "#123456")
+            self.assertEqual(QApplication.instance().property("mdprint_tokens"), {"bg": "#123456"})
+            self.assertIn("bg=#123456", str(self.window.preferences.value("ui_tokens")))
+            # Export -> reset -> import round-trip.
+            path = Path(self.root) / "theme-profile.json"
+            self.assertEqual(self.window.export_theme(str(path)), str(path))
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["theme"], "high_contrast")
+            self.assertEqual(data["ui_scale"], 125)
+            self.assertEqual(data["accent"], "#ff8800")
+            self.assertEqual(data["tokens"], {"bg": "#123456"})
+            panel.reset_button.click()
+            QApplication.processEvents()
+            self.assertEqual(QApplication.instance().property("mdprint_theme"), "light")
+            self.assertEqual(QApplication.instance().property("mdprint_ui_scale"), 100)
+            self.assertEqual(QApplication.instance().property("mdprint_accent"), theme.DEFAULT_ACCENT)
+            self.assertEqual(QApplication.instance().property("mdprint_tokens"), {})
+            self.assertEqual(QApplication.instance().palette().color(QPalette.ColorRole.Window).name(), "#edf2f5")
+            self.assertEqual(self.window.import_theme(str(path)), 125)
+            QApplication.processEvents()
+            self.assertEqual(QApplication.instance().property("mdprint_theme"), "high_contrast")
+            self.assertEqual(QApplication.instance().property("mdprint_ui_scale"), 125)
+            self.assertEqual(QApplication.instance().property("mdprint_accent"), "#ff8800")
+            self.assertEqual(QApplication.instance().palette().color(QPalette.ColorRole.Window).name(), "#123456")
+            self.assertEqual(self.window.reset_theme_studio(), 100)
+            self.assertEqual(QApplication.instance().property("mdprint_ui_scale"), 100)
+            self.assertEqual(QApplication.instance().property("mdprint_theme"), "light")
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
