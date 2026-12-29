@@ -1353,6 +1353,78 @@ def _load_1():
             QApplication.processEvents()
             self.assertEqual(self.window.job.content.body_size_pt, 12.0)
             self.assertIn("Restored #1", machine.status.text())
+
+        def test_metric_dashboard_cards_live_sparklines_reorder_jump(self):
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.metric_dashboard_action.text(), "Metric dashboard")
+            self.assertTrue(self.window.metrics_dashboard_dock.isHidden())
+            self.window.metric_dashboard_action.trigger()
+            QApplication.processEvents()
+            self.assertFalse(self.window.metrics_dashboard_dock.isHidden())
+            dash = self.window.metric_dashboard
+            self.assertEqual(dash.accessibleName(), "Metric dashboard widgets")
+            self.assertTrue(dash.acceptDrops())
+            self.assertEqual(
+                list(dash.cards),
+                ["pages", "sheets", "ink_coverage", "build_time", "preflight_findings", "proof_diff"],
+            )
+            self.assertEqual(dash.metrics["pages"], 0)
+            self.assertEqual(dash.metrics["sheets"], 0)
+            self.assertGreater(dash.metrics["ink_coverage"], 0)
+            self.assertIsNone(dash.metrics["build_time"])
+            self.assertEqual(dash.metrics["preflight_findings"], 0)
+            self.assertEqual(dash.metrics["proof_diff"], 0)
+            self.assertEqual(dash.cards["build_time"].value_label.text(), "—")
+            self.assertEqual(dash.cards["proof_diff"].value_label.text(), "0%")
+            self.assertIn("Metric card Pages:", dash.cards["pages"].accessibleName())
+            ink_before = dash.metrics["ink_coverage"]
+            history_before = len(dash.histories["ink_coverage"])
+            self.assertTrue(dash.histories["ink_coverage"])
+            # Live update on job change with sparkline history growth.
+            self.window.contextual_action.trigger()
+            QApplication.processEvents()
+            panel = self.window.contextual_panel
+            panel.show_setting_context("content.body_size_pt")
+            panel.editors["content.body_size_pt"].setText("12")
+            QApplication.processEvents()
+            self.assertNotEqual(dash.metrics["ink_coverage"], ink_before)
+            self.assertEqual(len(dash.histories["ink_coverage"]), history_before + 1)
+            self.assertEqual(
+                dash.cards["ink_coverage"].value_label.text(),
+                f"{dash.metrics['ink_coverage']:.1f}%",
+            )
+            self.assertEqual(
+                dash.cards["ink_coverage"].sparkline.values[-1],
+                float(dash.metrics["ink_coverage"]),
+            )
+            # Rearrange cards and persist order.
+            self.assertTrue(dash.move_card("proof_diff", 0))
+            self.assertEqual(dash.order[0], "proof_diff")
+            self.assertEqual(str(self.window.preferences.value("metric_dashboard/order")).split(",")[0], "proof_diff")
+            row, column, _rows, _cols = dash.grid.getItemPosition(dash.grid.indexOf(dash.cards["proof_diff"]))
+            self.assertEqual((row, column), (0, 0))
+            self.assertTrue(dash.move_card("proof_diff", 2))
+            self.assertEqual(dash.order[2], "proof_diff")
+            # Clicking cards jumps to the related panel.
+            dash.cards["pages"].click()
+            QApplication.processEvents()
+            self.assertFalse(self.window.proof_dock.isHidden())
+            self.assertIn("Jumped · Pages", dash.status.text())
+            dash.cards["preflight_findings"].click()
+            QApplication.processEvents()
+            self.assertIs(self.window.preview.currentWidget(), self.window.preflight)
+            self.assertIn("Jumped · Preflight findings", dash.status.text())
+            dash.cards["build_time"].click()
+            QApplication.processEvents()
+            self.assertTrue(self.window.console_dock.isVisible())
+            dash.cards["ink_coverage"].click()
+            QApplication.processEvents()
+            self.assertTrue(self.window.style_settings_dock.isVisible())
+            self.assertIn("Jumped · Ink coverage", dash.status.text())
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():

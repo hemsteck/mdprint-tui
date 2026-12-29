@@ -1,4 +1,5 @@
 """Qt desktop workbench for planning, previewing, building and sending PDFs."""
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -38,6 +39,7 @@ from .inspect_dock import InspectDockMixin
 from .layout_lock import LayoutLockMixin
 from .live_square import LiveSquarePane
 from .live_type import LiveTypePane
+from .metric_dashboard import MetricDashboardMixin
 from .more_dock import ContextTabsMixin
 from .preflight_panel import PreflightPanel
 from .preview import PdfPane, PreviewPane, ProofPair, SheetMap
@@ -87,7 +89,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -250,6 +252,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self._init_activity_timeline()
         self._init_time_machine()
         self._init_workbench_ribbon()
+        self._init_metric_dashboard()
         self._init_drop_zones()
         self._init_resize_handles()
         self._sync_inputs()
@@ -338,6 +341,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self._report('Building PDF…')
         self.refresh()
         extras = self.save_extras.isChecked() or request.job.keep_html
+        self._metric_build_start = time.perf_counter()
         self.worker.start('build', request, lambda queued: self._build_outputs(queued, extras))
 
     def _build_outputs(self, request, extras):
@@ -360,6 +364,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
 
     @Slot(str, object, object, str)
     def _work_finished(self, action, request, payload, error):
+        if action == 'build':
+            started = getattr(self, '_metric_build_start', None)
+            if started is not None:
+                self.last_build_seconds = max(0.0, time.perf_counter() - started)
+                self._metric_build_start = None
         if action == 'candidate-review':
             self._show_proof_review(request, payload, error)
             return
@@ -478,6 +487,8 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
                 self._report(f'Print failed · {error}')
             else:
                 self._report(payload[0]['message'] if payload else 'No PDF sent')
+        if hasattr(self, 'metric_dashboard'):
+            self.metric_dashboard.refresh_metrics()
         self.refresh()
 
     def print_current(self):

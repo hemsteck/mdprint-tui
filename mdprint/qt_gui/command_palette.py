@@ -176,6 +176,11 @@ class CommandPalette(QDialog):
                 entries, 'panel:time_machine', 'Open', 'Time machine', 'Panel',
                 lambda: (host.time_machine_dock.show(), host.time_machine_dock.raise_()),
             )
+        if hasattr(host, 'metrics_dashboard_dock'):
+            self._add_entry(
+                entries, 'panel:metric_dashboard', 'Open', 'Metric dashboard', 'Panel',
+                lambda: (host.metrics_dashboard_dock.show(), host.metrics_dashboard_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,
