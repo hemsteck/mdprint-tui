@@ -843,8 +843,8 @@ def _load_1():
                 opened.append((dialog.source, not dialog.compare.isHidden())); return dialog.result()
             with patch.object(CssWorkspace, 'exec', new=capture_workspace):
                 window.open_css_workspace()
-            self.assertEqual(opened, [(canonical(self.source), True)]); self.assertGreaterEqual(window.preview.indexOf(window.live), 0)
-            self.assertEqual(window.preview.tabText(window.preview.indexOf(window.live)), 'Live type'); self.assertEqual(window.live.view.zoomFactor(), 1.0)
+            self.assertEqual(opened, [(canonical(self.source), True)]); self.assertIs(window.inspect_sidebar.live, window.live)
+            self.assertEqual(window.inspect_dock.windowTitle(), 'Inspect'); self.assertEqual(window.live.view.zoomFactor(), 1.0)
             self.assertIn('Live type sample', window.live.view.toPlainText())
             window.settings._edit('content.body_size_pt', '11.0'); self.app.processEvents()
             self.assertIn('font-size:11pt', window.live.view.toHtml())

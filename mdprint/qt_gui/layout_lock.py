@@ -59,7 +59,7 @@ class LayoutLockMixin:
             self.lock_layout_action.blockSignals(False)
 
     def _show_all_panels(self):
-        keys = ('documents', 'imposition', 'proof', 'settings', 'style_settings', 'blocks', 'document', 'style', 'gallery')
+        keys = ('documents', 'imposition', 'proof', 'settings', 'style_settings', 'blocks', 'document', 'style', 'gallery', 'inspect')
         for key in keys:
             dock = getattr(self, f'{key}_dock', None)
             if dock is not None:
@@ -67,7 +67,7 @@ class LayoutLockMixin:
         if hasattr(self, '_reveal_contextual'):
             self._reveal_contextual('modules')
             self._reveal_contextual('vivliostyle')
-        for name in ('show_documents', 'show_imposition', 'show_proof', 'show_settings', 'show_style', 'show_blocks', 'show_document', 'show_gallery'):
+        for name in ('show_documents', 'show_imposition', 'show_proof', 'show_settings', 'show_style', 'show_blocks', 'show_document', 'show_gallery', 'show_inspect'):
             action = getattr(self, name, None)
             if action is not None:
                 action.blockSignals(True)

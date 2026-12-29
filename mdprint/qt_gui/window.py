@@ -28,6 +28,7 @@ from .comparison import ProofComparison
 from .diagnostics_report import show_diagnostics_report
 from .file_tools import FileActionsMixin
 from .gallery_dock import GalleryDockMixin
+from .inspect_dock import InspectDockMixin
 from .layout_lock import LayoutLockMixin
 from .live_square import LiveSquarePane
 from .live_type import LiveTypePane
@@ -69,7 +70,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -172,17 +173,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMi
             self.preview.addTab(widget, title)
         self.proof_pair = ProofPair()
         self.pair_tab = self.preview.addTab(self.proof_pair, 'Reader & sheet')
-        self.live_tab = self.preview.addTab(self.live, 'Live type')
-        self.preview.hide_tab(self.live_tab)
         self.before_after = ProofComparison()
         self.before_tab = self.preview.addTab(self.before_after, 'Before / after')
         self.preview.hide_tab(self.before_tab)
-        self.square_tab = self.preview.addTab(self.live_square, 'Live square')
-        self.preview.hide_tab(self.square_tab)
         self.preview.add_inspect('Reader & sheet', self.proof_pair)
-        self.preview.add_inspect('Live type', self.live)
         self.preview.add_inspect('Before / after', self.before_after)
-        self.preview.add_inspect('Live square', self.live_square)
         self.proof_progress = QProgressBar(visible=False, textVisible=False, maximum=0)
         self.proof_progress.setAccessibleName('Rendering the reader and sheet proofs')
         self.proof_progress.setFixedHeight(5)
@@ -218,6 +213,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMi
         self._init_modules_dock()
         self._init_vivliostyle_dock()
         self._init_gallery_dock()
+        self._init_inspect_dock()
         self._init_more_dock()
         self._init_tab_order()
         self._init_layout_controls()
