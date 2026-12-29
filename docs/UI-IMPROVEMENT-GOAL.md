@@ -81,6 +81,15 @@ Telegram survey.
   default visible). Verified: ruff, audit, module-preset tests 4/4, style-UI 51
   tests, workspace 16 tests, sidebar window test green.
 
+- **Slice 4 (done):** creative workbench features delivered — **Style gallery**
+  thumbnails (icon-grid swatch previews) + **vibe filter/tag search** and a
+  Style-panel gallery button; **Layout preset cards** (8 painted previews) in
+  the Layout panel; **Before / after** proof-compare preview tab + toolbar
+  action wired to previous/current builds; **keyboard cheat-sheet** upgraded
+  with menu filter, action/shortcut counts and copy-to-clipboard. Verified:
+  ruff, audit, style-UI 51 tests, gallery/accessibility/sidebar/preview tests
+  green.
+
 ## Verification and constraints
 
 - Preserve all existing Qt surfaces, settings keys, job/preset/schema formats,

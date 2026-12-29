@@ -31,6 +31,24 @@ class SettingsPanelMixin:
             self.pickers[group].setCurrentIndex(index)
             self._apply(group)
 
+    def apply_layout_preset(self, name):
+        """Apply a preset card from the Layout panel using the matching picker."""
+        if self.errors:
+            return False
+        try:
+            preset = presets.get_preset(name)
+        except (KeyError, OSError, ValueError):
+            return False
+        kind = presets.kind_of(job=preset, name=name)
+        group = 'output' if kind == 'output' else 'format'
+        combo = self.pickers.get(group)
+        index = combo.findText(name) if combo is not None else -1
+        if index < 0:
+            return False
+        combo.setCurrentIndex(index)
+        self._apply(group)
+        return True
+
     def release_all_pins(self):
         count = len(self.locks)
         self.locks.clear()

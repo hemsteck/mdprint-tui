@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QInputDialog as QInputDialog
 from .. import pipeline, printout
 from ..desktop_state import revision, stamps_current
 from . import calibration
+from .comparison import ProofComparison
 from .diagnostics_report import show_diagnostics_report
 from .file_tools import FileActionsMixin
 from .preflight_panel import PreflightPanel
@@ -130,6 +131,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         self.settings.job_changed.connect(self.refresh)
         self.settings.title.connect(self._report)
         self.settings.ai_style_requested.connect(self.create_ai_style)
+        self.settings.style_gallery_requested.connect(self.choose_style)
         self.items = QListWidget()
         self.items.setAccessibleName('Markdown documents')
         self.items.currentRowChanged.connect(lambda _: self.refresh())
@@ -159,6 +161,9 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         self.proof_pair = ProofPair()
         self.pair_tab = self.preview.addTab(self.proof_pair, 'Reader & sheet')
         self.live_tab = self.preview.addTab(self.live, 'Live type (1:1)')
+        self.before_after = ProofComparison()
+        self.before_tab = self.preview.addTab(self.before_after, 'Before / after')
+        self.preview.add_action('Before / after', lambda: self.preview.setCurrentWidget(self.before_after))
         self.proof_progress = QProgressBar(visible=False, textVisible=False, maximum=0)
         self.proof_progress.setAccessibleName('Rendering the reader and sheet proofs')
         self.proof_progress.setFixedHeight(5)

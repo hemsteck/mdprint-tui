@@ -303,6 +303,16 @@ class ProofWorkMixin:
         self.sheet.open(sheet, keep_position=keep)
         self.reader.open(reader, keep_position=keep)
         self.live.open(reader or sheet, keep_position=keep)
+        previous = self.previous.get(source)
+        previous_pdf = previous.result.print_pdf if previous is not None else None
+        page = self.sheet.nav.currentPage() if hasattr(self.sheet, 'nav') else 0
+        if sheet:
+            if previous_pdf and Path(previous_pdf).is_file() and Path(previous_pdf).resolve() != Path(sheet).resolve():
+                self.before_after.open(previous_pdf, sheet, ('Before · previous build', 'After · current build'), page=page)
+            else:
+                self.before_after.open(None, sheet, ('Before · build again to compare', 'After · current build'), page=page)
+        else:
+            self.before_after.close_documents()
         if not reader:
             self.reader_geometry = None
         if self.job.renderer == 'vivliostyle' or self.proof_pair.sheet.path:

@@ -320,6 +320,7 @@ class PreviewPane(QWidget):
     def add_action(self, label, callback):
         button = QToolButton()
         button.setText(label)
+        button.setAccessibleName(label)
         button.clicked.connect(callback)
         self._actions.addWidget(button)
 

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
     QDialog,
     QHBoxLayout,
     QHeaderView,
@@ -62,6 +64,13 @@ class ShortcutDialog(QDialog):
         self.filter = QLineEdit(placeholderText='Filter actions or shortcuts')
         self.filter.setAccessibleName('Filter keyboard shortcuts')
         self.filter.textChanged.connect(self._filter)
+        self.menu_filter = QComboBox()
+        self.menu_filter.setAccessibleName('Filter keyboard shortcuts by menu')
+        menus = sorted({entry.get('menu', '') for entry in self.entries if entry.get('menu')})
+        self.menu_filter.addItem('All menus')
+        for menu in menus:
+            self.menu_filter.addItem(menu)
+        self.menu_filter.currentTextChanged.connect(self._filter)
         self.table = QTableWidget(0, 3)
         self.table.setAccessibleName('Keyboard shortcut list')
         self.table.setHorizontalHeaderLabels(['Action', 'Shortcut', 'Menu'])
@@ -77,16 +86,26 @@ class ShortcutDialog(QDialog):
             self.warning.setText('No duplicate shortcuts found.')
         self.run_button = QPushButton('Run selected', enabled=False)
         self.run_button.clicked.connect(self._run)
+        self.copy_button = QPushButton('Copy cheat-sheet')
+        self.copy_button.setAccessibleName('Copy keyboard shortcut cheat-sheet')
+        self.copy_button.clicked.connect(self.copy_sheet)
+        self.count_label = QLabel()
+        self.count_label.setAccessibleName('Shortcut count')
         self.close_button = QPushButton('Close')
         self.close_button.clicked.connect(self.accept)
         self.table.itemSelectionChanged.connect(self._selection)
+        filters = QHBoxLayout()
+        filters.addWidget(self.filter, 1)
+        filters.addWidget(self.menu_filter)
         footer = QHBoxLayout()
         footer.addWidget(self.run_button)
+        footer.addWidget(self.copy_button)
+        footer.addWidget(self.count_label)
         footer.addStretch(1)
         footer.addWidget(self.close_button)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel('Every menu action with its keyboard shortcut:'))
-        layout.addWidget(self.filter)
+        layout.addLayout(filters)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.warning)
         layout.addLayout(footer)
@@ -94,7 +113,8 @@ class ShortcutDialog(QDialog):
 
     def _populate(self):
         needle = self.filter.text().strip().lower()
-        rows = [entry for entry in self.entries if not needle or needle in entry['label'].lower() or needle in entry['shortcut'].lower() or (needle in entry['menu'].lower())]
+        menu = self.menu_filter.currentText()
+        rows = [entry for entry in self.entries if (not needle or needle in entry['label'].lower() or needle in entry['shortcut'].lower() or (needle in entry['menu'].lower())) and (menu == 'All menus' or entry.get('menu') == menu)]
         self.table.setRowCount(len(rows))
         self._rows = rows
         for index, entry in enumerate(rows):
@@ -103,6 +123,23 @@ class ShortcutDialog(QDialog):
                 self.table.setItem(index, column, QTableWidgetItem(str(value)))
         self.table.resizeRowsToContents()
         self.row_count_label = len(rows)
+        with_shortcuts = sum((1 for entry in rows if entry.get('shortcut')))
+        self.count_label.setText(f'{len(rows)} actions · {with_shortcuts} with shortcuts')
+
+    def cheat_sheet_text(self) -> str:
+        lines = ['mdprint keyboard cheat-sheet', '']
+        for entry in getattr(self, '_rows', []):
+            shortcut = entry.get('shortcut') or '—'
+            lines.append(f"{shortcut:<16} {entry.get('label', '')} ({entry.get('menu', '')})")
+        return '\n'.join(lines) + '\n'
+
+    def copy_sheet(self) -> str:
+        text = self.cheat_sheet_text()
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(text)
+        self.count_label.setText(f'Copied {len(getattr(self, "_rows", []))} shortcuts to clipboard.')
+        return text
 
     def _filter(self, *_):
         self._populate()

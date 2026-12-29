@@ -395,6 +395,11 @@ def _load_3():
             try:
                 self.assertIsInstance(gallery.tabs, QTabWidget); labels = [gallery.tabs.tabText(i) for i in range(gallery.tabs.count())]
                 self.assertEqual(labels, ['Styles', 'Specimens']); gallery.tabs.setCurrentIndex(1)
+                self.assertGreaterEqual(gallery.items.count(), 1); self.assertFalse(gallery.items.item(0).icon().isNull())
+                self.assertEqual(gallery.vibe.count(), 9); self.assertGreaterEqual(gallery.vibe.findText('Editorial'), 0)
+                gallery.vibe.setCurrentText('Editorial'); self.assertGreaterEqual(gallery.items.count(), 0)
+                gallery.vibe.setCurrentText('All vibes'); gallery.search.setText('swiss'); self.assertGreaterEqual(gallery.items.count(), 0)
+                gallery.tabs.setCurrentIndex(1)
                 self.app.processEvents(); self.assertIsNotNone(gallery.specimens.job)
                 self.assertTrue(gallery.specimens.cards.count() == 8); gallery.specimens.close_gallery()
                 gallery.specimens.wait(1)

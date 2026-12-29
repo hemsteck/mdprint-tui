@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLineEdit,
     QMessageBox,
+    QPushButton,
     QScrollArea,
     QTableWidget,
     QTableWidgetItem,
@@ -46,6 +47,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
     catalog_changed = Signal()
     ai_style_requested = Signal()
     preset_applied = Signal()
+    style_gallery_requested = Signal()
     history_changed = Signal(bool, bool)
 
     def __init__(self, job):
@@ -115,6 +117,19 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
             self.mode_cards.mode_requested.connect(self.apply_mode)
             view.mode_cards = self.mode_cards
             view.preset_layout.addWidget(self.mode_cards)
+        if view.panel_name == 'layout':
+            from .layout_cards import LayoutPresetCards
+            self.layout_cards = LayoutPresetCards(self)
+            self.layout_cards.preset_requested.connect(self.apply_layout_preset)
+            view.layout_cards = self.layout_cards
+            view.preset_layout.addWidget(self.layout_cards)
+        if view.panel_name == 'style':
+            self.style_gallery_button = QPushButton('Style gallery…')
+            self.style_gallery_button.setAccessibleName('Open style gallery')
+            self.style_gallery_button.setToolTip('Browse styles with thumbnails and vibe/tag search')
+            self.style_gallery_button.clicked.connect(self.style_gallery_requested.emit)
+            view.style_gallery_button = self.style_gallery_button
+            view.preset_layout.addWidget(self.style_gallery_button)
         for index, title in enumerate(view.tab_titles):
             _title, groups, sections = tab_spec(title)
             frame = QWidget()

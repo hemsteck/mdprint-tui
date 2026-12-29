@@ -1,6 +1,6 @@
 """Style catalogue and font choice tools for Qt."""
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -20,8 +20,25 @@ from PySide6.QtWidgets import (
 
 from .. import fonts
 from ..styles import load_styles
+from .gallery_thumbs import style_thumbnail
 from .preview import PdfPane
 from .specimen_gallery import SpecimenGallery
+
+VIBES: dict[str, tuple[str, ...]] = {
+    'calm': ('minimal', 'quiet', 'clean', 'calm', 'subtle', 'soft'),
+    'bold': ('bold', 'brutal', 'contrast', 'poster', 'display', 'heavy'),
+    'dense': ('dense', 'compact', 'technical', 'manual', 'reference', 'grid'),
+    'airy': ('airy', 'open', 'spacious', 'light', 'minimal', 'calm'),
+    'editorial': ('editorial', 'magazine', 'book', 'serif', 'classic', 'journal'),
+    'technical': ('technical', 'manual', 'mono', 'code', 'grid', 'reference'),
+    'warm': ('warm', 'earthy', 'paper', 'vintage', 'retro', 'cream'),
+    'modern': ('modern', 'sans', 'swiss', 'clean', 'minimal', 'contemporary'),
+}
+
+
+def style_vibes(style) -> list[str]:
+    haystack = ' '.join((style.id, style.name, style.family, style.description, style.face, *style.tags)).casefold()
+    return [vibe for vibe, terms in VIBES.items() if any(term in haystack for term in terms)]
 
 
 class CatalogueDialog(QDialog):
@@ -69,6 +86,21 @@ class StyleGallery(CatalogueDialog):
         styles_layout = QVBoxLayout(styles_page)
         styles_layout.setContentsMargins(0, 0, 0, 0)
         styles_layout.addWidget(self.search)
+        self.vibe = QComboBox()
+        self.vibe.setAccessibleName('Style vibe filter')
+        self.vibe.addItem('All vibes')
+        for vibe in VIBES:
+            self.vibe.addItem(vibe.capitalize())
+        self.vibe.currentTextChanged.connect(self._filter)
+        styles_layout.addWidget(self.vibe)
+        self.items.setAccessibleName('Style gallery thumbnails')
+        self.items.setViewMode(QListWidget.ViewMode.IconMode)
+        self.items.setIconSize(QSize(150, 100))
+        self.items.setGridSize(QSize(188, 166))
+        self.items.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.items.setMovement(QListWidget.Movement.Static)
+        self.items.setWordWrap(True)
+        self.items.setSpacing(6)
         splitter = QSplitter()
         splitter.addWidget(self.items)
         splitter.addWidget(self.proof)
@@ -95,6 +127,7 @@ class StyleGallery(CatalogueDialog):
         self.timer.timeout.connect(self.request_preview)
         self.automatic.toggled.connect(self._selection)
         self.styles = load_styles(job.css.style_dir or None)
+        self.thumbnails = {style.id: QIcon(style_thumbnail(style)) for style in self.styles}
         self.search.textChanged.connect(self._filter)
         self._filter('')
 
@@ -104,19 +137,27 @@ class StyleGallery(CatalogueDialog):
             self.specimens.set_job(self.job, style)
             self.specimens.paint()
 
-    def _filter(self, value):
+    def _filter(self, value=''):
+        value = str(value or '')
+        vibe = self.vibe.currentText().casefold()
         self.items.clear()
         for style in self.styles:
-            searchable = ' '.join((style.id, style.name, style.family, *style.tags)).casefold()
+            vibes = style_vibes(style)
+            if vibe != 'all vibes' and vibe not in vibes:
+                continue
+            searchable = ' '.join((style.id, style.name, style.family, style.description, style.face, *style.tags, *vibes)).casefold()
             if all((word in searchable for word in value.casefold().split())):
                 self.add(f'{style.name} · {style.family}', style)
+                item = self.items.item(self.items.count() - 1)
+                item.setIcon(self.thumbnails.get(style.id, QIcon()))
+                item.setToolTip(f'{style.description}\nTags: {", ".join(style.tags) or "none"}\nVibe: {", ".join(vibes) or "neutral"}')
         self.items.setCurrentRow(0)
         self._selection()
 
     def _selection(self, *_):
         super()._selection()
         style = self.selected()
-        self.detail.setText(f'{style.description}\n{style.face} · {style.default_columns} columns' if style else '')
+        self.detail.setText(f'{style.description}\n{style.face} · {style.default_columns} columns · tags: {", ".join(style.tags) or "none"}' if style else '')
         if hasattr(self, 'specimens'):
             self.specimens.set_job(self.job, style)
         self.timer.stop()

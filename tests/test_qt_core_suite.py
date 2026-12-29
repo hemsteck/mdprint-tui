@@ -841,6 +841,8 @@ def _load_1():
                 window.open_css_workspace()
             self.assertEqual(opened, [(canonical(self.source), True)]); self.assertGreaterEqual(window.preview.indexOf(window.live), 0)
             self.assertEqual(window.preview.tabText(window.preview.indexOf(window.live)), 'Live type (1:1)'); self.assertGreaterEqual(window.live.view.zoomFactor(), 1.0)
+            self.assertGreaterEqual(window.preview.indexOf(window.before_after), 0); self.assertEqual(window.preview.tabText(window.preview.indexOf(window.before_after)), 'Before / after')
+            self.assertEqual(len(window.before_after.panes), 2)
             window.settings.search.setText('heading'); self.assertIn('(', window.settings.tabs.tabText(titles.index('Type')))
             window.settings.search.clear()
         def test_release_all_pins_and_inherited_value_placeholders(self):
