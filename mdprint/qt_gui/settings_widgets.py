@@ -54,7 +54,6 @@ class SettingRow(QWidget):
         self.pin.setToolTip("Pin this value — presets will not overwrite it")
         self.pin.setAccessibleName(f"Pin {field.label}")
         self.pin.toggled.connect(lambda checked: self.pin_changed.emit(field.key, checked))
-        self.pin.setVisible(field.group != "job")
         path = None
         self.control: QCheckBox | QLineEdit | QComboBox | QPlainTextEdit
         self.slider = None
@@ -121,6 +120,10 @@ class SettingRow(QWidget):
         layout.addWidget(self.error, 1, 1, 1, 2)
         layout.setColumnStretch(1, 1)
         field_name.setBuddy(self.control)
+        # Set visibility only after the pin has been parented by the layout: calling
+        # setVisible(True) on a parentless widget briefly shows it as its own top-level
+        # window (one flash per setting row during startup).
+        self.pin.setVisible(field.group != "job")
 
     def _menu(self, pos):
         menu = (self.control.createStandardContextMenu()

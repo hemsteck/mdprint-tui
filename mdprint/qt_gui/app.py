@@ -51,6 +51,7 @@ def run(inputs=None, job_path=None, style_dir=None, theme_name=None):
     if style_dir:
         job.css.style_dir = style_dir
     app = QApplication(["mdprint"])
+    app.setApplicationName("mdprint")
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("icon-256.png"))))
     preferences = QSettings("mdprint", "Qt desktop")
     if theme_name:
