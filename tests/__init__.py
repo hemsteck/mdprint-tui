@@ -49,6 +49,16 @@ def _run_with_watchdog(self, result=None):
     finally:
         watchdog.cancel()
         watchdog.join()
+        if self.__class__.__module__ in {'tests.test_style_ui_suite', 'tests.test_qt_core_suite'} and 'PySide6.QtWidgets' in sys.modules:
+            from PySide6.QtCore import QEvent
+            from PySide6.QtWidgets import QApplication
+            _app = QApplication.instance()
+            if _app is not None:
+                for _widget in _app.topLevelWidgets():
+                    _widget.close()
+                    _widget.deleteLater()
+                _app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                _app.processEvents()
 
 
 _unittest.TestCase.run = _run_with_watchdog

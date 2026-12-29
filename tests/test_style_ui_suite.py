@@ -209,8 +209,10 @@ def _load_2():
             self.window.auto.setChecked(False); self.window.add_paths([self.source])
             self.app.processEvents()
         def close_window(self):
+            from PySide6.QtCore import QEvent
             self.window.worker.shutdown(); self.app.processEvents()
             self.window.close(); self.window.deleteLater()
+            self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
             self.app.processEvents()
         def test_bottom_dock_has_four_tabs_and_quick_controls(self):
             from PySide6.QtCore import Qt
