@@ -59,7 +59,7 @@ class InspectDockMixin:
                 menu.addAction(self.show_inspect)
                 break
         try:
-            self.resizeDocks([getattr(self, 'documents_dock', None), getattr(self, 'imposition_dock', None), self.settings_dock, getattr(self, 'blocks_dock', None), getattr(self, 'style_settings_dock', None), box], [185, 205, 255, 215, 235, 205], Qt.Orientation.Horizontal)
+            self.resizeDocks([getattr(self, 'documents_dock', None), getattr(self, 'imposition_dock', None), self.settings_dock, getattr(self, 'blocks_dock', None), getattr(self, 'style_settings_dock', None), box], [175, 195, 245, 205, 225, 195], Qt.Orientation.Horizontal)
         except (AttributeError, RuntimeError):
             pass
         for dock in getattr(self, 'workspace_docks', {}).values():

@@ -275,8 +275,10 @@ class TabExtrasMixin:
                 if not crowded:
                     button.hide()
                     continue
+                if button.parentWidget() is not bar:
+                    button.setParent(bar)
                 button.setGeometry(
-                    max(0, geo.right() - 28), geo.top() + 1, 26, min(24, max(16, geo.height() - 2))
+                    max(0, bar.width() - 28), 1, 26, min(24, max(16, bar.height() - 2))
                 )
                 button.show()
                 button.raise_()

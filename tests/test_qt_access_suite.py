@@ -599,6 +599,7 @@ def _load_3():
             self.assertEqual(window.dockWidgetArea(window.settings_dock), Qt.DockWidgetArea.RightDockWidgetArea)
             self.assertEqual(window.dockWidgetArea(window.imposition_dock), Qt.DockWidgetArea.LeftDockWidgetArea)
             self.assertEqual(window.dockWidgetArea(window.style_dock), Qt.DockWidgetArea.BottomDockWidgetArea)
+            window.settings_dock.raise_(); window.style_dock.raise_(); self.app.processEvents()
             self.assertEqual(window.dockWidgetArea(window.vivliostyle_dock), Qt.DockWidgetArea.RightDockWidgetArea)
             self.assertEqual(window.style_dock.allowedAreas(), Qt.DockWidgetArea.AllDockWidgetAreas)
             self.assertTrue(window.style_dock.features() & window.style_dock.DockWidgetFeature.DockWidgetMovable)
