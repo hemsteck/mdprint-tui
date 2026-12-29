@@ -171,6 +171,11 @@ class CommandPalette(QDialog):
                 entries, 'panel:activity_timeline', 'Open', 'Activity timeline', 'Panel',
                 lambda: (host.activity_timeline_dock.show(), host.activity_timeline_dock.raise_()),
             )
+        if hasattr(host, 'time_machine_dock'):
+            self._add_entry(
+                entries, 'panel:time_machine', 'Open', 'Time machine', 'Panel',
+                lambda: (host.time_machine_dock.show(), host.time_machine_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,

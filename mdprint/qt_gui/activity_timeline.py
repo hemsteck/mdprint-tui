@@ -6,6 +6,7 @@ import copy
 from datetime import datetime
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
@@ -197,6 +198,8 @@ class ActivityTimelineMixin:
         self._activity_redo_stack = []
         self._timeline_suppress = True
         self._last_activity_snapshot = self._capture_activity_snapshot()
+        self._activity_baseline_snapshot = self._last_activity_snapshot
+        self._activity_baseline_thumb = self._activity_thumbnail()
         self.activity_timeline_panel = ActivityTimelinePanel(self)
         self.activity_timeline = self.activity_timeline_panel
         box = QDockWidget("Activity timeline", self)
@@ -232,6 +235,24 @@ class ActivityTimelineMixin:
         if settings is not None and hasattr(settings, "setting_changed"):
             settings.setting_changed.connect(self._record_setting_activity)
         self._timeline_suppress = False
+
+    def _activity_thumbnail(self):
+        pix = self.grab() if self.isVisible() and self.width() > 0 else QPixmap()
+        if not pix.isNull():
+            return pix.scaled(120, 72, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        placeholder = QPixmap(120, 72)
+        placeholder.fill(QColor('#1d3340'))
+        painter = QPainter(placeholder)
+        try:
+            painter.setPen(QColor('#d8e8e4'))
+            painter.drawText(
+                placeholder.rect().adjusted(4, 4, -4, -4),
+                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                f'{len(getattr(self, "_activity_events", [])) + 1} · state',
+            )
+        finally:
+            painter.end()
+        return placeholder
 
     def _capture_activity_snapshot(self):
         app = QApplication.instance()
@@ -282,10 +303,16 @@ class ActivityTimelineMixin:
             "after": after,
             "before_snapshot": getattr(self, "_last_activity_snapshot", None),
             "after_snapshot": after_snapshot,
+            "thumb": self._activity_thumbnail() if hasattr(self, "_activity_thumbnail") else None,
         }
         self._activity_next_id += 1
         self._last_activity_snapshot = after_snapshot
+        self._activity_events.append(event)
+        if len(self._activity_events) > 80:
+            self._activity_events = self._activity_events[-80:]
         self.activity_timeline_panel.add_event(event)
+        if hasattr(self, "time_machine_panel"):
+            self.time_machine_panel.refresh()
         return event
 
     def jump_activity_snapshot(self, snapshot):

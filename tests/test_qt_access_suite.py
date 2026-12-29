@@ -1274,6 +1274,85 @@ def _load_1():
             )
             self.assertNotIn("Print menu", self.window.workbench_ribbon.menu_buttons)
             dialog.hide()
+
+        def test_time_machine_scrubber_filmstrip_preview_restore_branches(self):
+            from PySide6.QtCore import Qt
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.time_machine_action.text(), "Time machine scrubber")
+            self.assertTrue(self.window.time_machine_dock.isHidden())
+            self.window.time_machine_action.trigger()
+            QApplication.processEvents()
+            self.assertFalse(self.window.time_machine_dock.isHidden())
+            self.assertEqual(self.window.dockWidgetArea(self.window.time_machine_dock), Qt.DockWidgetArea.BottomDockWidgetArea)
+            machine = self.window.time_machine
+            self.assertEqual(machine.accessibleName(), "Time machine scrubber")
+            self.assertEqual(machine.filmstrip.count(), 1)
+            self.assertEqual(machine.time_slider.maximum(), 0)
+            self.assertEqual(machine.filmstrip.accessibleName(), "Time machine filmstrip thumbnails")
+            self.window.contextual_action.trigger()
+            QApplication.processEvents()
+            panel = self.window.contextual_panel
+            original = self.window.job.content.body_size_pt
+            panel.show_setting_context("content.body_size_pt")
+            panel.editors["content.body_size_pt"].setText("12")
+            QApplication.processEvents()
+            self.assertEqual(machine.filmstrip.count(), 2)
+            self.assertEqual(machine.time_slider.maximum(), 1)
+            self.assertEqual(machine.time_slider.minimum(), 0)
+            event = self.window._activity_events[-1]
+            self.assertIsNotNone(event.get("thumb"))
+            self.assertFalse(event["thumb"].isNull())
+            self.assertFalse(machine.filmstrip.item(1).icon().isNull())
+            # Hover preview updates caption/pixmap without restoring.
+            preview = machine.preview_at(0)
+            QApplication.processEvents()
+            self.assertIsNotNone(preview)
+            self.assertIn("Hover preview", machine.preview_caption.text())
+            self.assertIn("Original", machine.preview_caption.text())
+            self.assertIn("release to restore", machine.status.text())
+            self.assertEqual(self.window.job.content.body_size_pt, 12.0)
+            self.assertFalse(machine.preview_label.pixmap().isNull())
+            # Release/restore moves through snapshots.
+            self.assertTrue(machine.restore_at(0))
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.content.body_size_pt, original)
+            self.assertIn("Restored #0", machine.status.text())
+            self.assertTrue(machine.restore_at(1))
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.content.body_size_pt, 12.0)
+            panel.editors["content.body_size_pt"].setText("14")
+            QApplication.processEvents()
+            self.assertEqual(machine.filmstrip.count(), 3)
+            # Named snapshot / branch saved at a scrubber position.
+            self.assertEqual(machine.save_snapshot("Warm", 2), "Warm")
+            self.assertIn("Warm", machine.branches)
+            self.assertEqual(machine.branch_combo.currentText(), "Warm")
+            self.assertTrue(machine.restore_at(0))
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.content.body_size_pt, original)
+            self.assertTrue(machine.restore_branch("Warm"))
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.content.body_size_pt, 14.0)
+            self.assertIn("Restored branch 'Warm'", machine.status.text())
+            # Save/delete through the panel controls.
+            machine.snapshot_name_edit.setText("Named")
+            machine.save_snapshot_button.click()
+            QApplication.processEvents()
+            self.assertIn("Named", machine.branches)
+            self.assertEqual(machine.branch_combo.currentText(), "Named")
+            machine.delete_branch_button.click()
+            QApplication.processEvents()
+            self.assertNotIn("Named", machine.branches)
+            # Slider release restores the selected snapshot.
+            machine.time_slider.setValue(1)
+            machine.time_slider.sliderReleased.emit()
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.content.body_size_pt, 12.0)
+            self.assertIn("Restored #1", machine.status.text())
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
