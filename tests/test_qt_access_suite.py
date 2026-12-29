@@ -438,6 +438,65 @@ def _load_1():
             QApplication.processEvents()
             self.assertFalse(overlay.active)
             self.assertTrue(overlay.isHidden())
+
+        def test_sidebar_column_controls_presets_fit_and_persistence(self):
+            from PySide6.QtCore import QSettings
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertGreaterEqual(self.window.sidebar_column_count("left"), 2)
+            self.assertGreaterEqual(self.window.sidebar_column_count("right"), 3)
+            menu = self.window.sidebar_menu("right")
+            top_labels = [action.text() for action in menu.actions()]
+            self.assertIn("Columns", top_labels)
+            self.assertIn("Width preset", top_labels)
+            self.assertIn("Fit columns", top_labels)
+            self.assertIn("Remember widths", top_labels)
+            columns_menu = menu.actions()[0].menu()
+            self.assertEqual([action.text() for action in columns_menu.actions()], ["1 column", "2 columns", "3 columns"])
+            preset_menu = menu.actions()[1].menu()
+            self.assertEqual([action.text() for action in preset_menu.actions()], ["Narrow", "Balanced", "Wide"])
+            self.assertEqual(self.window.set_sidebar_columns("right", 2), 2)
+            self.assertEqual(self.window.sidebar_column_count("right"), 2)
+            self.assertEqual(str(self.window.preferences.value("sidebars/right/columns")), "2")
+            self.assertEqual(self.window.apply_sidebar_width_preset("right", "wide"), "wide")
+            self.assertEqual(str(self.window.preferences.value("sidebars/right/preset")), "wide")
+            anchors = self.window._sidebar_anchors("right")
+            self.assertEqual(len(anchors), 2)
+            self.assertTrue(any(anchor.width() >= 250 for anchor in anchors))
+            fit_width = self.window.fit_sidebar_columns("right")
+            self.assertGreater(fit_width, 100)
+            self.window.remember_sidebar_widths("right")
+            self.assertTrue(str(self.window.preferences.value("sidebars/widths", "")).strip())
+            self.assertEqual(self.window.set_sidebar_columns("right", 1), 1)
+            self.assertEqual(self.window.sidebar_column_count("right"), 1)
+            self.assertEqual(self.window.set_sidebar_columns("right", 3), 3)
+            self.assertEqual(self.window.sidebar_column_count("right"), 3)
+            # Persist column count and widths into a fresh window.
+            prefs = self.window.preferences
+            prefs.setValue("sidebars/right/columns", 2)
+            prefs.setValue("sidebars/right/preset", "wide")
+            for key in ("workspace_autosave/state", "workspace_autosave/clean"):
+                prefs.remove(key)
+            prefs.sync()
+            second = MainWindow(presets.default_job())
+            self.addCleanup(second.deleteLater)
+            second.resize(1600, 900)
+            second.show()
+            from PySide6.QtTest import QTest
+            QTest.qWait(30)
+            QApplication.processEvents()
+            try:
+                self.assertEqual(second._sidebar_columns_pref.get("right"), 2)
+                self.assertEqual(second._sidebar_presets.get("right"), "wide")
+                self.assertTrue(str(second.preferences.value("sidebars/widths", "")).strip())
+            finally:
+                second.close()
+            for key in ("sidebars/right/columns", "sidebars/right/preset", "sidebars/widths", "sidebars/left/columns"):
+                prefs.remove(key)
+            prefs.sync()
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
