@@ -28,6 +28,7 @@ from .comparison import ProofComparison
 from .diagnostics_report import show_diagnostics_report
 from .file_tools import FileActionsMixin
 from .gallery_dock import GalleryDockMixin
+from .layout_lock import LayoutLockMixin
 from .live_type import LiveTypePane
 from .more_dock import ContextTabsMixin
 from .preflight_panel import PreflightPanel
@@ -36,6 +37,7 @@ from .print_dialog import PrintConfirmation
 from .proof_work import EXCLUSIVE_WORK, ProofWorkMixin
 from .settings import SettingsPanel
 from .style_dock import StyleDockMixin
+from .tab_order import TabOrderMixin
 from .vivliostyle_panel import VivliostyleDockMixin
 from .window_chrome import (
     _find_on_sheet,
@@ -65,7 +67,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -205,6 +207,8 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMi
         self._init_vivliostyle_dock()
         self._init_gallery_dock()
         self._init_more_dock()
+        self._init_tab_order()
+        self._init_layout_controls()
         self._sync_inputs()
         restored = restore_autosave(self)
         if restored is not None:
