@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import QSize
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QMenu,
+    QSizePolicy,
     QSpinBox,
     QToolButton,
     QWidget,
@@ -99,10 +101,15 @@ class WorkbenchRibbon(QWidget):
         self._updating = False
         self.setObjectName("workbenchRibbon")
         self.setAccessibleName("Customizable Workbench action ribbon")
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(0)
         self.layout_row = QHBoxLayout(self)
         self.layout_row.setContentsMargins(2, 0, 2, 0)
         self.layout_row.setSpacing(2)
         self.load_for_workspace()
+
+    def minimumSizeHint(self):
+        return QSize(0, 24)
 
     def _profile_key(self, workspace=None):
         name = str(
