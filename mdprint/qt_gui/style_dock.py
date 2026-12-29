@@ -358,9 +358,13 @@ class StyleDockMixin:
         self.settings.job_changed.emit()
         if reset:
             self._report(f'StyleBot: reset block {selector}')
+            if hasattr(self, 'record_activity'):
+                self.record_activity('stylebot', f'StyleBot · {selector}', 'reset block')
         else:
             count = len([value for value in (values or {}).values() if str(value).strip()])
             self._report(f'StyleBot: {count} declaration(s) applied to {selector}')
+            if hasattr(self, 'record_activity'):
+                self.record_activity('stylebot', f'StyleBot · {selector}', f'{count} declaration(s)')
 
     def _stylebot_applied(self, selector: str, values):
         self._stylebot_apply(selector, values)
@@ -377,6 +381,8 @@ class StyleDockMixin:
         self.settings.record_override('css.extra_css', text)
         self.settings._push_history(before)
         self.settings.job_changed.emit()
+        if hasattr(self, 'record_activity'):
+            self.record_activity('css', 'Inline CSS', f'{len(str(text or ""))} char(s)')
 
     def _style_module_applied(self, job, trace):
         if self.settings.errors:
@@ -391,6 +397,8 @@ class StyleDockMixin:
         self.refresh()
         count = sum((1 for _name, change in trace or [] if not change.pinned))
         self._report(f'Applied module stack · {count} setting change(s)')
+        if hasattr(self, 'record_activity'):
+            self.record_activity('module', 'Style modules', f'{count} setting change(s)')
 
     def _style_ai_applied(self, job):
         before = self.settings._capture_state()

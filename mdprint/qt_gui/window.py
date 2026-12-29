@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QInputDialog as QInputDialog
 from .. import pipeline, printout
 from ..desktop_state import revision, stamps_current
 from . import calibration
+from .activity_timeline import ActivityTimelineMixin
 from .command_palette import CommandPaletteMixin
 from .comparison import ProofComparison
 from .contextual_properties import ContextualPropertiesMixin
@@ -84,7 +85,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, ActivityTimelineMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -244,6 +245,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self._init_theme_studio()
         self._init_tab_stacks()
         self._init_sidebar_peek()
+        self._init_activity_timeline()
         self._init_drop_zones()
         self._init_resize_handles()
         self._sync_inputs()

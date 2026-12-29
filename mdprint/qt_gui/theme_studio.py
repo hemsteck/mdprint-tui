@@ -328,6 +328,10 @@ class ThemeStudioMixin:
             )
         if save and hasattr(self, "_report"):
             self._report(f"Theme studio · {new_scale}% · {new_theme}")
+        if save and hasattr(self, "record_activity"):
+            self.record_activity(
+                "theme", f"Theme {new_theme.replace('_', ' ')}", f"scale {new_scale}% · accent {new_accent}"
+            )
         return new_scale
 
     def export_theme(self, path):

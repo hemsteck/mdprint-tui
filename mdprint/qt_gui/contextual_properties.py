@@ -373,10 +373,12 @@ class ContextualPropertiesPanel(QWidget):
             else None
         )
         variables = self.host.job.css.variables
+        previous = str(variables.get(name, "") or "")
         if str(value).strip():
             variables[name] = str(value).strip()
         else:
             variables.pop(name, None)
+        current = str(variables.get(name, "") or "")
         if settings is not None:
             if before is not None and hasattr(settings, "_push_history"):
                 settings._push_history(before)
@@ -385,6 +387,10 @@ class ContextualPropertiesPanel(QWidget):
         self.detail_label.setText(f"Job CSS variable override · {variables.get(name, '(not set)')}")
         self.status.setText(f"Applied CSS variable · {name}")
         self.refresh_from_job()
+        if hasattr(self.host, "record_activity"):
+            self.host.record_activity(
+                "css", f"CSS variable {name}", f"{previous or '(empty)'} → {current or '(removed)'}"
+            )
 
     def _jump_css(self):
         if not hasattr(self.host, "show_extra_panel"):
