@@ -95,6 +95,46 @@ def _load_1():
             self.assertFalse(self.window.show_extra_panel('outline').isHidden())
             actions = [action for action in self.window.findChildren(QAction) if action.text() in {title for _, title in self.window.EXTRA_TITLES}]
             self.assertEqual(len(actions), 13)
+
+        def test_variant1_total_cockpit_layout_stacks_rails_and_dedicates_css_workspace(self):
+            from PySide6.QtWidgets import QApplication
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.apply_variant_layout('v1'), 'v1')
+            self.assertEqual(self.window.active_variant, 'v1')
+            QApplication.processEvents()
+            docks = self.window.workspace_docks
+            self.assertEqual(self.window.variant1_action.text(), 'Variant 1 · Total Cockpit 4K')
+            with self.assertRaises(ValueError):
+                self.window.apply_variant_layout('missing')
+            documents, outline = docks['documents'], docks['outline']
+            imposition, findings = docks['imposition'], docks['findings']
+            css, settings, history = docks['css_workspace'], docks['settings'], docks['history']
+            blocks, swatches = docks['blocks'], docks['swatches']
+            style, inspect, notes = docks['style'], docks['inspect'], docks['notes']
+            self.assertEqual(documents.geometry().x(), outline.geometry().x())
+            self.assertGreater(outline.geometry().y(), documents.geometry().y())
+            self.assertEqual(imposition.geometry().x(), findings.geometry().x())
+            self.assertGreater(findings.geometry().y(), imposition.geometry().y())
+            self.assertEqual(settings.geometry().x(), history.geometry().x())
+            self.assertGreater(history.geometry().y(), settings.geometry().y())
+            self.assertEqual(blocks.geometry().x(), swatches.geometry().x())
+            self.assertGreater(swatches.geometry().y(), blocks.geometry().y())
+            self.assertEqual(inspect.geometry().x(), notes.geometry().x())
+            self.assertGreater(notes.geometry().y(), inspect.geometry().y())
+            for dock in (css, settings, blocks, style, inspect):
+                self.assertTrue(dock.isVisible(), dock.objectName())
+            self.assertLess(css.geometry().x(), settings.geometry().x())
+            self.assertLess(settings.geometry().x(), blocks.geometry().x())
+            self.assertLess(blocks.geometry().x(), style.geometry().x())
+            self.assertLess(style.geometry().x(), inspect.geometry().x())
+            self.assertNotIn(css, self.window.tabifiedDockWidgets(settings))
+            self.assertGreaterEqual(style.geometry().height(), css.geometry().height() - 6)
+            for key in ('outline', 'findings', 'history', 'swatches', 'notes', 'patterns', 'fonts', 'presets', 'calculator', 'print_queue', 'diagnostics', 'ai_prompts'):
+                self.assertFalse(self.window.extra_docks[key].isHidden(), key)
+            self.assertIn(self.window.extra_docks['patterns'], self.window.tabifiedDockWidgets(blocks))
+            self.assertIn(self.window.extra_docks['fonts'], self.window.tabifiedDockWidgets(swatches))
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
