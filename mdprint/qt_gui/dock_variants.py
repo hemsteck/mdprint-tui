@@ -208,6 +208,8 @@ class DockVariantsMixin:
             self._report("Workspace variant: Variant 1 · Total Cockpit 4K.")
         if hasattr(self, "_sync_workspace_combo"):
             self._sync_workspace_combo("Variant 1 · Total Cockpit 4K")
+        if hasattr(self, "_autosave_workspace"):
+            self._autosave_workspace()
         return "v1"
 
     def _relax_variant_widths(self):
@@ -364,6 +366,8 @@ class DockVariantsMixin:
             self._report("Workspace variant: Variant 2 · Command Center Matrix.")
         if hasattr(self, "_sync_workspace_combo"):
             self._sync_workspace_combo("Variant 2 · Command Center Matrix")
+        if hasattr(self, "_autosave_workspace"):
+            self._autosave_workspace()
         return "v2"
 
     def apply_variant5_layout(self):
@@ -521,6 +525,8 @@ class DockVariantsMixin:
             self._report("Workspace variant: Variant 5 · Dense Asset Atlas.")
         if hasattr(self, "_sync_workspace_combo"):
             self._sync_workspace_combo("Variant 5 · Dense Asset Atlas")
+        if hasattr(self, "_autosave_workspace"):
+            self._autosave_workspace()
         return "v5"
 
 

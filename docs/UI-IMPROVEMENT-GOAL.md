@@ -102,50 +102,10 @@ Telegram survey.
 
 ## Follow-up — dense grid, live type and adaptive grouping
 
-- **Grid:** proof preview is the central pane; left has full-height **Documents
-  | Imposition** sidebars; right inner is one tab group (**Layout | Blocks |
-  Document | Modules | Vivliostyle**), right outer is a full-height **Style**
-  sidebar; bottom workflow strip tabs **Styling workbench · Style gallery ·
-  Modules · Console** with workbench doc summary/build status; gallery has
-  thumbnails, vibe/tag search and Apply; grip-dot separators come from styled
-  `QMainWindow::separator`/`QSplitter::handle` rules.
-- **Proof tabs:** primary Sheet PDF / Reading PDF / Sheet map / Preflight; Live
-  type, Before / after and Live square sit under the compact **Inspect** menu.
-- **Chrome:** slim dock title bars, icon-only float/close, workbench drag grip;
-  Vivliostyle auto-shows for its renderer.
-- **Context tabs:** right inner always shows Layout / Blocks / Document; Modules
-  and Vivliostyle hide behind **More** until used by the job or revealed; View
-  actions and auto-show stay in sync.
-- **Handles, lock, tabs:** grip dots; double-click equalizes, Shift-click
-  collapses/restores a sidebar, drag shows a px tooltip; View → Lock layout
-  persists; Show all panels shows each dock once; tab pins/order persist;
-  slider edits commit after 400 ms.
-- **Outer split:** full-height Style sidebar stacks **Typography** (Type, body,
-  headings, paragraphs, colour) above **Style** (catalogue, gallery, CSS).
-- **Dragging & bars:** every dock is movable/floatable/closable everywhere;
-  workbench has Quick edits / CSS / Gallery / Modules strip and movable tabs;
-  top toolbar groups File / Build / View / Style / Density plus Presets.
-- **Workspaces:** default Standard (all information), Proof and Print check;
-  legacy layouts migrate; save/restore/manage stays in View.
-- **Options:** all 289 fields expose in panels, including Sheet identification
-  and Preview page count.
-- **Live square:** direct-CSS 168 px square sample re-coloured from `--mdp-*`
-  variables without layout processing.
-- **Live type:** small fixed-sample `LiveTypePane` re-renders directly from
-  style variables and content fields on job changes — no layout/pagination
-  pass; block picking continues on the Reading PDF.
-- **Grouping:** sidebars never become tabs. Multi-section sidebar content uses
-  `SectionTabsHost`: accordion section groups become a tab group when width
-  <1050 px or dock height <540 px and restore accordions when wide; search
-  hides empty tabs.
-- **Density & migration:** ultra-compact 9 px / 12 px, label 96 px, pin 12 px,
-  slider 48 px, style dock 105 px; comfortable 12 px / 18 px. Prefs
-  `layout_version < 5` and workspace `layout_version < 4` skip `restoreState`
-  and land on the grid; new saves write 5/4.
-- Verified: ruff, audit, core 53 OK, access 23 + style-UI 51 OK, workspace 16
-  OK, styles/startup 47 OK; fresh screenshot confirms grid, gallery dock,
-  adaptive tabs, resizing handles and command strip.
-
+- Proof central; left Documents | Imposition; right inner Layout / Blocks / Document (+ contextual Modules/Vivliostyle via More); right outer Style and Inspect full-height; bottom Workbench · Gallery · Modules · Console strip with drag grip and document/build status.
+- Proof tabs: Sheet PDF · Reading PDF · Sheet map · Preflight; Inspect menu holds Live type, Before / after and Live square (direct CSS, 168 px).
+- All docks movable/floatable/closable; grip-dot separators (double-click equalizes, Shift-click collapses, width tooltip); Lock layout, Show all panels, tab pins/order, 400 ms slider debounce, Typography above Style.
+- Sidebar sections become tabs only when tight (<1050 px wide or <540 px high) and restore accordions when wide. Density: ultra-compact 9/12 px and comfortable 12/18 px. Layout versions: prefs 5, workspace 4; legacy layouts migrate.
 ## Verification and constraints
 
 - Preserve all existing Qt surfaces, settings keys, job/preset/schema formats,
@@ -156,3 +116,14 @@ Telegram survey.
 - Gate: `ruff check mdprint tests`, `mdprint audit`, offscreen Qt suites
   including workspace/accessibility/startup, startup probe plus screenshot for
   visual changes, `mdprint docs --check`; commit and push each coherent slice.
+
+## UI v3 — rework to packed workspace variants
+
+- **Slice 1:** 13 first-class auxiliary docks: CSS Workspace (Variables · Inline CSS · StyleBot), Outline & Pages, Preflight & Findings, Build History, Swatches & CSS Variables, Notes & Annotations, AI Prompts & Generations, Patterns, Fonts & Assets, Presets Library, Paper & Sheet Calculator, Print & Output Queue, Diagnostics & Help. View → Panels toggles each; Show all reveals them.
+- **Slice 2–4:** selectable layouts in View → Workspace variants:
+  - **Variant 1 · Total Cockpit 4K** — full-height rails with stacked helpers, proof central, CSS Workspace dedicated.
+  - **Variant 2 · Command Center Matrix** — proof centre block; CSS Workspace/History, Layout/Swatches, Blocks/Gallery, Style, Inspect/Notes columns.
+  - **Variant 5 · Dense Asset Atlas** — proof anchor; CSS Workspace full-height tile; Style/Gallery, Blocks/Inspect, Modules/History+Notes columns.
+- **Slice 5:** Workbench control centre in bottom strip: Workspace selector (Standard/Proof/Print check + V1/V2/V5), All, Lock, CSS, Save, Layouts; applied variants autosave and persist `workspace_variant`.
+- **Specs:** `specs/ui-variants-v1-v2-v5.md` maps the reference SVGs/PNGs (`out/fully-packed/`, `out/ux-templates/`) to dock slots; verified geometry at 1600×900 is recorded there.
+- **Verified:** ruff, audit, offscreen access/workspace/style-UI checks, docs check, one-window startup probe; screenshots `out/slice2-v1.png`, `out/slice3-v2.png`, `out/slice4-v5.png`.

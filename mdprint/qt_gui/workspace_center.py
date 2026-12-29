@@ -76,6 +76,8 @@ class WorkspaceCenterMixin:
             self.lock_layout_action.toggled.connect(self._sync_center_lock)
             self._sync_center_lock(self.lock_layout_action.isChecked())
         saved = str(self.preferences.value("workspace_variant", "") or "")
+        if saved in VARIANT_ITEMS:
+            self.active_variant = VARIANT_ITEMS[saved]
         self._sync_workspace_combo(saved if saved in WORKSPACE_ITEMS else "Standard")
 
     def _center_button(self, label, tooltip, callback):

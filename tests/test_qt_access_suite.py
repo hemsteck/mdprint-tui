@@ -257,6 +257,64 @@ def _load_1():
             self.assertFalse(self.window.extra_docks["css_workspace"].isHidden())
             self.window.ws_all_button.click()
             self.assertTrue(all(not dock.isHidden() for dock in self.window.extra_docks.values()))
+
+        def test_variant_layout_persists_search_focus_and_resize(self):
+            from PySide6.QtWidgets import QApplication
+
+            from mdprint.qt_gui import workspace_layouts as ui
+            from mdprint.qt_gui.window import MainWindow
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.select_workspace("Variant 5 · Dense Asset Atlas"), "v5")
+            QApplication.processEvents()
+            self.assertIsNotNone(self.window.preferences.value("workspace_autosave/state"))
+            self.assertEqual(self.window.active_variant, "v5")
+            # Save a named workspace from the variant and restore it from another variant.
+            saved_name = ui.save_current(self.window, "V5 atlas snapshot", self.window.preferences)
+            self.assertEqual(saved_name, "V5 atlas snapshot")
+            self.window.apply_variant_layout("v2")
+            QApplication.processEvents()
+            ui.restore(self.window, saved_name, self.window.preferences)
+            QApplication.processEvents()
+            self.assertTrue(self.window.workspace_docks["css_workspace"].isVisible())
+            # Outline panel search filters headings and exposes page jump data.
+            md = Path(self.temp.name) / "outline.md"
+            md.write_text("# Alpha\n## Beta\n# Gamma\n", encoding="utf-8")
+            outline = self.window.extra_panels["outline"]
+            outline.refresh(type("J", (), {"inputs": [str(md)]})())
+            self.assertEqual(outline.items.count(), 3)
+            outline.search.setText("beta")
+            QApplication.processEvents()
+            self.assertEqual([outline.items.item(i).isHidden() for i in range(3)], [True, False, True])
+            outline.search.setText("")
+            # CSS Workspace opens, switches tabs and applies inline CSS.
+            self.window.show_extra_panel("css_workspace")
+            css_panel = self.window.extra_panels["css_workspace"]
+            css_panel.tabs.setCurrentIndex(1)
+            css_panel.inline.setPlainText("p { color: #654321; }")
+            css_panel.apply_inline.click()
+            self.assertEqual(self.window.job.css.extra_css, "p { color: #654321; }")
+            self.assertEqual(css_panel.tabs.currentIndex(), 1)
+            # Layout reflows at a smaller window size without collapsing dedicated columns.
+            self.window.resize(1280, 760)
+            self.window.select_workspace("Variant 2 · Command Center Matrix")
+            QApplication.processEvents()
+            self.assertGreater(self.window.workspace_docks["css_workspace"].width(), 0)
+            self.assertGreater(self.window.workspace_docks["proof"].width(), 0)
+            # A fresh window restores the autosaved variant layout and selector state.
+            second = MainWindow(presets.default_job())
+            self.addCleanup(second.deleteLater)
+            second.resize(1600, 900)
+            second.show()
+            QApplication.processEvents()
+            try:
+                self.assertEqual(second.active_variant, self.window.active_variant)
+                self.assertEqual(second.workspace_combo.currentText(), "Variant 2 · Command Center Matrix")
+                self.assertTrue(second.workspace_docks["css_workspace"].isVisible())
+            finally:
+                second.close()
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
