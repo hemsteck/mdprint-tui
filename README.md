@@ -1,5 +1,9 @@
 # mdprint — Markdown to print-ready PDFs (GUI + CLI)
 
+**Read in one place:** [`docs/MDPRINT-COMPLETE.md`](docs/MDPRINT-COMPLETE.md) embeds all
+hand-written project and root Markdown docs in an intelligent reading order with a
+clickable, section-level table of contents (`tools/build_complete_docs.py` regenerates it).
+
 Turn one Markdown file into whatever the printer needs: a folded booklet, a dense
 multi-column DIN A4 sheet, an N-up handout, a one-sheet zine (that is the PocketMod
 imposition) or a Pocketfold gate fold.

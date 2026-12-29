@@ -63,11 +63,12 @@ with ordered plan [docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md](UI-MODULAR-TABLES
 compact UI density/style cleanup, Layout + Design right sidebars, measured table
 column sizing and refined width/span controls, a Vivliostyle flow panel in a
 split bottom bar, and an off/compact/verbose sheet identification overlay (verbose
-default) stamped on imposed sheets. Slices 1–4 are done and pushed; slice 5 is
-implemented pending verification/commit. Added criteria 7–9 cover mdprint skill
-cleanup, an mdprint Markdown reading order/TOC, and CSS grouping with expanded
-defaults plus StyleBot-like interactive block styling. New UI modules stay in
-`qt_gui/`; the table column solver and sheet-identity formatter stay Qt-free.
+default) stamped on imposed sheets. All slices delivered: slices 1–5 in the
+workbench/engine, criteria 7–9 (mdprint skill cleanup, combined MD reading order
+with TOC, CSS grouping/expanded defaults + StyleBot block editor), and slice 6
+verification (1481 tests in four green batches, ruff/audit clean). New UI modules
+stay in `qt_gui/`; the table column solver, sheet-identity formatter and StyleBot
+core stay Qt-free.
 
 | Module | Current ownership |
 | --- | --- |

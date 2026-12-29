@@ -4,6 +4,20 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Complete reading order + doc index tool (goal slice 8 / criterion 8)**:
+  `tools/build_complete_docs.py` deterministically builds
+  `docs/MDPRINT-COMPLETE.md` — 32 hand-written project/root docs in curated
+  reading order, nested clickable section TOC (282 unique anchors), source links
+  and per-document summaries; excludes archives, third-party, examples/demo
+  fixtures, packaging and generated output. README and the mdprint skill link to it.
+- **Skills cleanup for the mdprint ecosystem (goal slice 7 / criterion 7)**:
+  reviewed and updated `mdprint-print-pipeline` (SKILL.md + qt-workbench,
+  qt-workspace, tables-and-layout, finishing-options, styling-workbench),
+  `chatmd`, `pdf` (+ markdown-print reference), `dense-markdown-print` (removed
+  duplicated intro + legacy handoff) and `printable-form-generation` (fixed dead
+  skill reference, linked mdprint); backups kept under
+  `HERMES_HOME/backups/skill-*-20261229-050200`; `check_skill.py`/`check_drift.py`
+  validated the mdprint package.
 - **CSS grouping, expanded defaults and StyleBot block editor (goal slice 9)**:
   CSS workbench variables now carry a **Group** column and style-group filter in
   addition to source filtering; every settings section in all sidebars and every
@@ -16,7 +30,7 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
   stable selectors via the draft HTML, and Apply/Reset push undo history. Tests
   `tests/test_stylebot.py`; related style/sidebar/accessibility suites 78 OK;
   ruff/audit clean.
-- **Sheet identification overlay (goal slice 5, verification pending)**: new
+- **Sheet identification overlay (goal slice 5)**: new
   `sheet.sheet_identify` setting (`off` / `compact` / `verbose`, default
   **verbose** for new jobs), new Qt-free `mdprint/sheet_identity.py`, selectable
   overlay text in bottom sheet margin on imposed PDFs (render and 1-up copy paths,

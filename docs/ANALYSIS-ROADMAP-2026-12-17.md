@@ -4,7 +4,7 @@ Historical notes for the fetched snapshot. See the [current roadmap](../ROADMAP.
 
 > Active goal for the renderer outcomes below: [docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md](../docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md) + [ordered plan](../docs/VIVLIOSTYLE-PRODUCTION-PLAN.md).
 >
-> Active UI goal (2026-12-29, rewritten): [docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md](../docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md) + [ordered plan](../docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md) — slices 1–4 done (modular sidebars, compact density, measured table columns, Vivliostyle bottom panel); slice 5 sheet ID overlay implemented; criteria 7–9: skill cleanup, MD reading order/TOC, CSS grouping/expanded defaults + StyleBot block editor.
+> Active UI goal (2026-12-29, delivered): [docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md](../docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md) + [ordered plan](../docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md) — slices 1–5 and 7–9 delivered (modular sidebars, compact density, measured table columns, Vivliostyle bottom panel, sheet ID overlay, cleaned skills, MD reading order/TOC, CSS grouping + StyleBot); slice 6 verification complete (1481 tests OK).
 
 Local state when fetched: `master` at `05fb7b5` (our desktop fixes), `origin/main` at
 `d1ba97d`, **3 commits ahead**. `git fetch --all --tags --prune` brought in:

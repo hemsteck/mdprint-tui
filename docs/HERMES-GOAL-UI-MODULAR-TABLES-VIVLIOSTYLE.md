@@ -94,38 +94,48 @@ and agent skills current and easy to enter.
    PDF stamp in both render and 1-up copy paths, matching SVG sheet-map preview,
    reproducible timestamps, golden tests explicitly `off`, control-sheet check
    explicitly `off`, regenerated `docs/SETTINGS.md`.
-   **Status: implemented and targeted tests green (42 tests: `test_check` +
-   `test_sheet_identity`); uncommitted at rewrite time; full-suite verification and
-   commit pending.**
+   **Status: done (slice 5, `2566aa2`; tests `test_sheet_identity` + `test_check`
+   42 OK; full-suite batches green).**
 6. **Verification, parity and compatibility** — new tests per slice, token counts
    and docs regenerated, ruff/audit, full offscreen suite in manageable batches,
    startup window probe, desktop screenshot check, commit/push each slice; no
    portable rebuild.
-   **Status: slices 1–4 verified and pushed; slice 5 targeted green, full suite
-   pending. Chunk 1 (425 tests) had three control-sheet failures caused by the new
-   default verbose stamp; fixed by forcing `sheet_identify="off"` inside `check.run`
-   and re-verified with `tests.test_check` + `tests.test_sheet_identity` (42 OK).
-   Remaining suite chunks still to run.**
+   **Status: done (slice 6).** `ruff check mdprint tests` clean; `mdprint audit`
+   clean; full offscreen suite in four alphabetical batches: 425 + 343 + 337 + 376
+   = **1481 tests OK** (16 skipped); startup probe exactly one `mdprint` window;
+   screenshots checked; slices 1–5, 8, 9 pushed.
 7. **Skills cleanup and optimisation (criterion 7)** — audit
    `mdprint-print-pipeline` plus related mdprint skills (`chatmd`,
    `dense-markdown-print`, `pdf`, `printable-form-generation`), remove
    stale/wrong guidance (for example the old startup flash cause), encode current
    UI/table/overlay workflows and verification commands, remove overlap and
    redundancy, keep procedures workflow-first and class-level.
-   **Status: scope confirmed (2026-12-29); implementation pending.**
+   **Status: done (2026-12-29):** backups under
+   `HERMES_HOME/backups/skill-*-20261229-050200`; updated `mdprint-print-pipeline`
+   (SKILL.md rails/docs table + qt-workbench, qt-workspace, tables-and-layout,
+   finishing-options, styling-workbench references), `chatmd`, `pdf` +
+   `references/markdown-print.md`, `dense-markdown-print` (removed duplicated
+   intro, added mdprint handoff), `printable-form-generation`; `check_skill.py`
+   and `check_drift.py` validated the mdprint package.
 8. **mdprint reading order with TOC (criterion 8)** — create one combined
    `docs/MDPRINT-COMPLETE.md` embedding hand-written project and root Markdown
    docs (excluding archives, third-party and generated test fixtures) in an
    intelligent reading order under a detailed clickable TOC, then open it.
-   **Status: deliverable and file set confirmed (2026-12-29); implementation
-   pending.**
+   **Status: done (slice 8):** `tools/build_complete_docs.py` generates
+   `docs/MDPRINT-COMPLETE.md` (32 documents, 8,915 lines, 282 unique anchors,
+   nested clickable section-level TOC); links added from README and the mdprint
+   skill; file opened with the desktop default handler.
 9. **CSS options grouping + expanded defaults + StyleBot-like block editor
    (criterion 9)** — improve CSS option grouping; start every settings section in
    all sidebars and every CSS workbench group expanded by default; extend the CSS
    workbench / Live type preview with a hover/click block picker and StyleBot
    controls for padding, margin, border, background, typography and width,
    writing block overrides/CSS extras with reset/undo and compatible job/CSS
-   formats. **Status: scope confirmed (2026-12-29); implementation pending.**
+   formats. **Status: done (slice 9, `4b21183`):** `mdprint/stylebot.py`,
+   `qt_gui/stylebot_panel.py`, CSS workbench Group column/filter + StyleBot tab,
+   Live type `PdfBlockPicker`, undoable apply/reset in `StyleDockMixin`;
+   `tests/test_stylebot.py` (12 tests) and related suites 78 OK; full suite
+   1481 OK; ruff/audit clean.
 
 ## Constraints
 
@@ -169,11 +179,11 @@ From `C:/Users/Administrator/Documents/mdprint-tui`:
 | 2 Layout / Design sidebars | done, pushed `36b5a3a` | `tests/test_sidebar_panels.py`; workspace/autosave tests |
 | 3 Measured auto columns + span controls | done, pushed `fc3fc48` | `tests/test_table_columns.py` + printed PDF extent |
 | 4 Vivliostyle bottom panel + split bar | done, pushed `c191292` | `tests/test_vivliostyle_panel.py`; sidebar/workspace suites |
-| 5 Sheet identification overlay | implemented, uncommitted | `sheet_identity.py`; `test_check` + `test_sheet_identity` 42 OK; golden explicit `off`; SETTINGS regenerated |
-| 6 Full verification / parity | in progress | chunk 1: 425 tests, 3 fixed failures; remaining batches pending; ruff/audit clean |
-| 7 Skills cleanup | scope confirmed; pending implementation | `mdprint-print-pipeline`, `chatmd`, `dense-markdown-print`, `pdf`, `printable-form-generation` |
-| 8 MD reading order + TOC | deliverable/file set confirmed; pending implementation | combined `docs/MDPRINT-COMPLETE.md`; hand-written project/root docs; open after build |
-| 9 CSS grouping + expanded defaults + StyleBot | scope confirmed; pending implementation | CSS workbench/Live type picker + StyleBot controls; all sidebar settings sections and CSS groups expanded by default |
+| 5 Sheet identification overlay | done, pushed `2566aa2` | `sheet_identity.py`; 42 targeted tests; full suite green; golden/control-sheet explicit `off`; SETTINGS regenerated |
+| 6 Full verification / parity | done | ruff + audit clean; 1481 tests OK in 4 batches (16 skipped); one-window startup probe; screenshots checked |
+| 7 Skills cleanup | done (scope confirmed) | `mdprint-print-pipeline`, `chatmd`, `dense-markdown-print`, `pdf`, `printable-form-generation`; backups; `check_skill.py` OK |
+| 8 MD reading order + TOC | done | `docs/MDPRINT-COMPLETE.md` (32 docs, nested TOC, 282 anchors); generator + README link; opened |
+| 9 CSS grouping + expanded defaults + StyleBot | done, pushed `4b21183` | `stylebot.py` + `stylebot_panel.py`; 12 tests; 78 related OK; Group filter + picker + undo; full suite green |
 
 ## Delivery rhythm
 

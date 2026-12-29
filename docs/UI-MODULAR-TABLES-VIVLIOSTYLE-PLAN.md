@@ -9,25 +9,25 @@ tests/verification, docs update, commit and push to `origin/main`.
 
 ## Current state
 
-- **Done and pushed:** slice 1 (`be956b7`), slice 2 (`36b5a3a`), slice 3
-  (`fc3fc48`), slice 4 (`c191292`).
-- **Slice 5 (sheet identification overlay): implemented in the working tree,
-  uncommitted.** `mdprint/sheet_identity.py`, `sheet.sheet_identify` (default
-  `verbose`, token count 289), PDF stamp in render + copy paths, SVG sheet-map
-  preview parity, validation, golden PDFs explicit `off`, control-sheet checks
-  explicit `off`, `docs/SETTINGS.md` regenerated. `tests.test_check` +
-  `tests.test_sheet_identity` = **42 tests OK**. Full-suite batch 1 had exposed
-  three check failures caused by the default stamp; fix applied and re-verified.
-- **Slice 6 (verification): in progress.** Full suite must be run in alphabetical
-  module batches (133 modules; one process exceeds the shell timeout). Batch 1
-  (modules 1–33) ran 425 tests; only the three check failures were found, now
-  fixed. Batches 2–4 and the final commit/push remain.
-- **Criteria 7–9:** scope questions answered 2026-12-29; no implementation yet:
-  skills cleanup covers `mdprint-print-pipeline` + `chatmd`,
-  `dense-markdown-print`, `pdf`, `printable-form-generation`; reading order is a
-  combined `docs/MDPRINT-COMPLETE.md` of hand-written project/root docs with TOC;
-  StyleBot lives in the CSS workbench/Live type preview with hover/click picking,
-  and every sidebar settings section + CSS workbench group starts expanded.
+- **Done and pushed:** slices 1 (`be956b7`), 2 (`36b5a3a`), 3 (`fc3fc48`),
+  4 (`c191292`), 5 (`2566aa2`), 9 (`4b21183`); slice 8 delivered in the combined
+  reading-order doc, slice 7 delivered in the mdprint skill packages (outside the
+  repo), slice 6 final verification/gates complete.
+- **Slice 5 (sheet identification overlay): done** — `mdprint/sheet_identity.py`,
+  `sheet.sheet_identify` (default `verbose`, token count 289), PDF stamp in render
+  + copy paths, SVG sheet-map preview parity, validation, golden PDFs and
+  control-sheet checks explicit `off`, `docs/SETTINGS.md` regenerated.
+  `tests.test_check` + `tests.test_sheet_identity` = **42 tests OK**.
+- **Slice 6 (verification): done** — `ruff check mdprint tests` clean;
+  `mdprint audit` clean; four alphabetical full-suite batches **425 + 343 + 337 +
+  376 = 1481 tests OK** (16 skipped); startup probe exactly one `mdprint` window;
+  screenshots checked; every slice committed and pushed.
+- **Criteria 7–9: done** — skills cleaned with backups; combined
+  `docs/MDPRINT-COMPLETE.md` (32 docs, nested TOC) generated and opened; CSS
+  Group column/filter + StyleBot tab + Live type block picker implemented and
+  tested (`tests/test_stylebot.py`, 12 tests; related 78 OK).
+- **Portable builds:** not rebuilt (standing instruction); `dist/` remains the
+  pre-slice portable snapshot.
 
 ## Slices
 
@@ -37,11 +37,11 @@ tests/verification, docs update, commit and push to `origin/main`.
 | 2 | Layout + Design right sidebars | Registry-driven right docks Layout (Imposition, Output) and Design (Type, Page, Blocks, Style, Document); preset bars, shared search/focus routing, View toggles, workspace/autosave | `qt_gui/sidebar_panels.py`, `settings.py`, `window_chrome.py`, `workspace_layouts.py`, `responsive_layout.py` | `test_sidebar_panels.py`, workspace tests, probe | **done** `36b5a3a` |
 | 3 | Measured auto columns + table/span controls | Qt-free column solver (min/max, balanced slack, dash weights, overflow), min/max fields, measured `auto` colgroups, explicit float/table-width precedence, shared by measure/flow | `table_columns.py`, `mdpasses/tables.py`, `flow.py`, `measure.py`, `spec.py`, `fields.py`, `setting_info.py` | Solver unit tests, markup precedence, printed PDF extent test | **done** `fc3fc48` |
 | 4 | Vivliostyle bottom panel + split bottom bar | Engine-only rows + Block Layout/flow/support buttons in bottom dock beside Styling workbench; table width/span remain in Tables with renderer notes; `vivliostyle_visible` persisted | `qt_gui/vivliostyle_panel.py`, `sidebar_panels.py`, `settings.py`, `window.py`, `workspace_layouts.py`, `setting_info.py` | Panel/action tests, routing, split/toggle/autosave, probe + screenshot | **done** `c191292` |
-| 5 | Sheet identification overlay | `sheet.sheet_identify` `off/compact/verbose` default `verbose`; date/time + title + sheet N/M + pages + mode/style/renderer/duplex; bottom safe-margin placement; PDF + SVG preview; reproducible date; goldens explicit `off` | `sheet_identity.py`, `impose/rendering.py`, `pipeline/stages.py`, `svgexport.py`, `spec.py`, `fields.py`, `validation.py`, `check.py`, tests | `test_sheet_identity.py` (12 tests), `test_check` + targeted suites; PDF text extraction; preview parity | **implemented, uncommitted** |
-| 6 | Verification and cross-surface parity | ruff, audit, all 133 test modules in batches, startup probe, screenshot, docs/SETTINGS regen, commit/push each slice; no portable rebuild | all touched modules/tests/docs | commands and measured totals in goal doc | **in progress** (slice 5 commit + full batches) |
-| 7 | Skills review/cleanup/optimisation | Audit and rewrite/simplify/optimise `mdprint-print-pipeline`, `chatmd`, `dense-markdown-print`, `pdf`, `printable-form-generation`; fix stale guidance, add current workflows/commands, prune overlap | those five skills | `skill_view` review notes, `skill_manage` patches, validation; no stale flash/table/overlay guidance | **pending — scope confirmed** |
-| 8 | mdprint reading order with TOC | Create combined `docs/MDPRINT-COMPLETE.md` embedding hand-written project/root docs in intelligent order under detailed clickable TOC; exclude archives/third-party/generated fixtures; open it | new combined doc, links | Document opens/renders; every selected file embedded once in order; TOC links match sections | **pending — scope confirmed** |
-| 9 | CSS options, expanded groups, StyleBot block editor | Improve CSS options/grouping; every sidebar settings section and every CSS workbench group expanded by default; CSS workbench/Live type hover-click block picker with StyleBot padding/margin/border/background/type/width controls writing overrides/CSS extras + reset/undo | `qt_gui/css_workbench.py`, `style_dock.py`, preview picking, `cssbuild`, `fields.py`, `spec.py`, tests | Expanded-default tests, block picker select/apply/reset/undo tests, live/preview check; existing job/CSS formats preserved | **pending — scope confirmed** |
+| 5 | Sheet identification overlay | `sheet.sheet_identify` `off/compact/verbose` default `verbose`; date/time + title + sheet N/M + pages + mode/style/renderer/duplex; bottom safe-margin placement; PDF + SVG preview; reproducible date; goldens explicit `off` | `sheet_identity.py`, `impose/rendering.py`, `pipeline/stages.py`, `svgexport.py`, `spec.py`, `fields.py`, `validation.py`, `check.py`, tests | `test_sheet_identity.py` (12 tests), `test_check` + targeted suites; PDF text extraction; preview parity | **done** `2566aa2` |
+| 6 | Verification and cross-surface parity | ruff, audit, all 133 test modules in batches, startup probe, screenshot, docs/SETTINGS regen, commit/push each slice; no portable rebuild | all touched modules/tests/docs | 1481 tests OK in 4 batches; one startup window; screenshots; audit clean | **done** |
+| 7 | Skills review/cleanup/optimisation | Audit and rewrite/simplify/optimise `mdprint-print-pipeline`, `chatmd`, `dense-markdown-print`, `pdf`, `printable-form-generation`; fix stale guidance, add current workflows/commands, prune overlap | those five skills | `skill_view` review notes, direct package edits after backups, `check_skill.py` OK, `check_drift.py` clean | **done** |
+| 8 | mdprint reading order with TOC | Create combined `docs/MDPRINT-COMPLETE.md` embedding hand-written project/root docs in intelligent order under detailed clickable TOC; exclude archives/third-party/generated fixtures; open it | new combined doc, generator, README link | 32 docs, 8915 lines, 282 unique anchors, nested TOC links resolve; opened | **done** |
+| 9 | CSS options, expanded groups, StyleBot block editor | Improve CSS options/grouping; every sidebar settings section and every CSS workbench group expanded by default; CSS workbench/Live type hover-click block picker with StyleBot padding/margin/border/background/type/width controls writing overrides/CSS extras + reset/undo | `stylebot.py`, `qt_gui/stylebot_panel.py`, `css_workbench.py`, `style_dock.py`, tests | `tests/test_stylebot.py` (12), related 78 OK, full suite 1481 OK, screenshot; formats preserved | **done** `4b21183` |
 
 ## Slice 5 design — sheet identification overlay
 
