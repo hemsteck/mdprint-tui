@@ -106,11 +106,14 @@ class ContextTabsMixin:
             if dock is None:
                 continue
             visible = bool(in_use or self._context_revealed.get(key, False))
+            was_hidden = dock.isHidden()
             if visible:
                 any_visible = True
             else:
                 hidden_any = True
             dock.setVisible(visible)
+            if visible and was_hidden and in_use:
+                dock.raise_()
             if action is not None:
                 action.blockSignals(True)
                 action.setChecked(visible)

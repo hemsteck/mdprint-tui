@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QDockWidget,
     QFrame,
     QHBoxLayout,
+    QLabel,
     QScrollArea,
     QSizePolicy,
     QTabWidget,
@@ -74,6 +75,11 @@ class StyleWorkbench(QDockWidget):
         strip_layout = QHBoxLayout(strip)
         strip_layout.setContentsMargins(2, 1, 2, 1)
         strip_layout.setSpacing(2)
+        self.drag_grip = QLabel('⋮⋮')
+        self.drag_grip.setObjectName('dockDragGrip')
+        self.drag_grip.setAccessibleName('Workbench drag grip')
+        self.drag_grip.setToolTip('Drag dock tabs to reorder or move them between areas')
+        strip_layout.addWidget(self.drag_grip)
         for label, signal in (('Quick edits', None), ('CSS', None), ('Gallery', self.gallery_requested), ('Modules', self.modules_requested)):
             tool = QToolButton()
             tool.setText(label)

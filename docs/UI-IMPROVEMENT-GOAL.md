@@ -112,6 +112,8 @@ Telegram survey.
 - **Proof tabs:** primary tabs are Sheet PDF / Reading PDF / Sheet map /
   Preflight; Live type and Before / after sit behind the compact **Inspect**
   menu on the same preview toolbar.
+- **Chrome:** slim dock title bars, icon-only float/close buttons, workbench
+  drag grip; Vivliostyle auto-shows when its renderer is selected.
 - **Context tabs:** right inner always shows Layout / Blocks / Document;
   Modules and Vivliostyle hide behind a **More** tab until used by the job
   (enabled module stack or Vivliostyle renderer) or revealed from More; View

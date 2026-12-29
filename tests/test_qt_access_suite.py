@@ -415,6 +415,16 @@ def _load_3():
             self.assertIs(window.preview.currentWidget(), window.before_after)
             window.preview.setCurrentWidget(window.sheet); self.app.processEvents()
             self.assertIs(window.preview.currentWidget(), window.sheet)
+        def test_compact_dock_chrome_drag_grip_and_renderer_auto_tab(self):
+            from mdprint.qt_gui.theme import apply_theme
+            apply_theme(self.app, 'light', 'compact'); window = self._window(); self.app.processEvents()
+            css = self.app.styleSheet(); self.assertIn('QDockWidget::title', css); self.assertIn('QDockWidget::close-button', css)
+            self.assertEqual(window.style_dock.drag_grip.text(), '⋮⋮'); self.assertEqual(window.style_dock.drag_grip.accessibleName(), 'Workbench drag grip')
+            self.assertTrue(window.vivliostyle_dock.isHidden())
+            window.job.renderer = 'vivliostyle'; window._update_context_tabs(); self.app.processEvents()
+            self.assertFalse(window.vivliostyle_dock.isHidden()); self.assertTrue(window.show_vivliostyle.isChecked())
+            window.job.renderer = 'auto'; window._update_context_tabs(); self.app.processEvents()
+            self.assertTrue(window.vivliostyle_dock.isHidden()); self.assertFalse(window.show_vivliostyle.isChecked())
         def test_search_focus_routes_to_owner_dock_and_tab(self):
             window = self._window(); window.show_style.setChecked(False)
             self.app.processEvents(); self.assertTrue(window.style_settings_dock.isHidden())
