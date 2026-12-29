@@ -113,6 +113,10 @@ Telegram survey.
   Modules and Vivliostyle hide behind a **More** tab until used by the job
   (enabled module stack or Vivliostyle renderer) or revealed from More; View
   actions and auto-show stay in sync.
+- **Handles, lock, tabs:** separators show grip dots; double-click equalizes,
+  Shift-click collapses/restores a sidebar, drag shows a px tooltip; View →
+  Lock layout persists `layout_locked`; Show all panels reveals every dock
+  once; tab pins/order persist per strip; slider edits commit after 400 ms.
 - **Outer split:** full-height right Style sidebar stacks **Typography**
   (Type/body/headings/paragraphs/colour) above **Style** (catalogue, gallery
   and CSS shortcuts) as two visible scroll groups via `StyleSplitTabs`.

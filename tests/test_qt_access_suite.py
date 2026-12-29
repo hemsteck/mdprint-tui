@@ -371,6 +371,34 @@ def _load_3():
             self.assertEqual(window.job.mode, 'booklet'); self.assertEqual(window.job.sheet.paper, 'A5')
             self.assertTrue(cards.buttons['booklet'].isChecked()); self.assertIn('a7-booklet-a4', messages[-1])
             self.assertIn('kept sheet.paper', messages[-1])
+        def test_resize_handles_grips_shift_collapse_and_double_click_reset(self):
+            from PySide6.QtCore import QPoint, Qt
+            from PySide6.QtTest import QTest
+
+            from mdprint.qt_gui.theme import apply_theme
+            apply_theme(self.app, 'light', 'compact'); window = self._window(); self.app.processEvents()
+            docs_geo = window.documents_dock.geometry(); imp_geo = window.imposition_dock.geometry()
+            point = QPoint(docs_geo.right() + 1 + max(0, (imp_geo.left() - docs_geo.right() - 2) // 2), docs_geo.center().y())
+            sep = window.separator_at(point); self.assertIsNotNone(sep); self.assertEqual(sep['orientation'], 'vertical')
+            self.assertGreaterEqual(sep['gap'], 2)
+            before = docs_geo.width()
+            restored = []
+            original_update = window._shift_separator
+            def track(descriptor):
+                original_update(descriptor); restored.append(True)
+            window._shift_separator = track
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, point); self.app.processEvents()
+            self.assertTrue(restored); self.assertLessEqual(window.documents_dock.width(), 70)
+            docs_geo = window.documents_dock.geometry(); imp_geo = window.imposition_dock.geometry()
+            point = QPoint(docs_geo.right() + 1, docs_geo.center().y())
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, point); self.app.processEvents()
+            self.assertGreaterEqual(window.documents_dock.width(), before - 12)
+            docs_geo = window.documents_dock.geometry(); imp_geo = window.imposition_dock.geometry()
+            point = QPoint(docs_geo.right() + 1 + max(0, (imp_geo.left() - docs_geo.right() - 2) // 2), docs_geo.center().y())
+            QTest.mouseDClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point); self.app.processEvents()
+            self.assertLessEqual(abs(window.documents_dock.width() - window.imposition_dock.width()), 8)
+            self.assertIsNotNone(window.separator_at(QPoint(window.documents_dock.geometry().right() + 1, window.documents_dock.geometry().center().y())))
+            window.grab()
         def test_search_focus_routes_to_owner_dock_and_tab(self):
             window = self._window(); window.show_style.setChecked(False)
             self.app.processEvents(); self.assertTrue(window.style_settings_dock.isHidden())
