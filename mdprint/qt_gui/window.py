@@ -59,6 +59,7 @@ from .window_chrome import (
     show_shortcuts,
 )
 from .work import Finished, ProofCache, Request, Worker, canonical, draft, full_proof
+from .workspace_center import WorkspaceCenterMixin
 from .workspace_layouts import (
     _autosave_workspace,
     _quick_workspace,
@@ -72,7 +73,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, DockVariantsMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, DockVariantsMixin, WorkspaceCenterMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -221,6 +222,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self._init_tab_order()
         self._init_layout_controls()
         self._init_dock_variants()
+        self._init_workspace_center()
         self._init_resize_handles()
         self._sync_inputs()
         from .workspace_layouts import ensure_defaults

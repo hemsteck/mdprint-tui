@@ -217,6 +217,46 @@ def _load_1():
                 self.assertFalse(self.window.extra_docks[key].isHidden(), key)
             self.assertEqual(self.window.apply_variant_layout("v2"), "v2")
             self.assertEqual(self.window.apply_variant_layout("v1"), "v1")
+
+        def test_workbench_workspace_selector_and_control_center(self):
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            combo = self.window.workspace_combo
+            self.assertEqual(combo.accessibleName(), "Workspace layout")
+            self.assertEqual(
+                [combo.itemText(i) for i in range(combo.count())],
+                ["Standard", "Proof", "Print check", "Variant 1 · Total Cockpit 4K", "Variant 2 · Command Center Matrix", "Variant 5 · Dense Asset Atlas"],
+            )
+            self.assertEqual(self.window.workbench_controls.objectName(), "workbenchControls")
+            self.assertEqual(self.window.workbench_controls.accessibleName(), "Workbench control center")
+            self.assertTrue(self.window.style_dock.isAncestorOf(self.window.workbench_controls))
+            self.assertTrue(self.window.ws_all_button.accessibleName())
+            self.assertTrue(self.window.ws_lock_button.accessibleName())
+            self.assertTrue(self.window.ws_css_button.accessibleName())
+            self.assertEqual(self.window.select_workspace("Variant 2 · Command Center Matrix"), "v2")
+            QApplication.processEvents()
+            self.assertEqual(self.window.active_variant, "v2")
+            self.assertEqual(combo.currentText(), "Variant 2 · Command Center Matrix")
+            self.assertEqual(self.window.preferences.value("workspace_variant"), "Variant 2 · Command Center Matrix")
+            self.assertEqual(self.window.select_workspace("Variant 5 · Dense Asset Atlas"), "v5")
+            self.assertEqual(combo.currentText(), "Variant 5 · Dense Asset Atlas")
+            self.assertEqual(self.window.select_workspace("Standard"), "Standard")
+            self.assertIsNone(self.window.active_variant)
+            self.assertEqual(combo.currentText(), "Standard")
+            self.assertEqual(self.window.preferences.value("workspace_variant"), "")
+            self.window.ws_lock_button.click()
+            self.assertTrue(self.window.layout_locked)
+            self.assertTrue(self.window.lock_layout_action.isChecked())
+            self.window.ws_lock_button.click()
+            self.assertFalse(self.window.layout_locked)
+            self.window.extra_docks["css_workspace"].hide()
+            self.window.ws_css_button.click()
+            self.assertFalse(self.window.extra_docks["css_workspace"].isHidden())
+            self.window.ws_all_button.click()
+            self.assertTrue(all(not dock.isHidden() for dock in self.window.extra_docks.values()))
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
