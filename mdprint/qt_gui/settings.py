@@ -30,6 +30,7 @@ from ..validation import parse_entry
 from .css_workspace import CssWorkspace
 from .density import current_metrics
 from .settings_widgets import CollapsibleSection, SettingRow
+from .sidebar_panels import ENGINE_ONLY_KEYS as ENGINE_ONLY_KEYS  # noqa: F401
 from .sidebar_panels import SIDEBAR_PANELS as SIDEBAR_PANELS  # noqa: F401
 from .sidebar_panels import SIDEBAR_TABS as SIDEBAR_TABS  # noqa: F401
 from .sidebar_panels import TAB_GROUP as TAB_GROUP  # noqa: F401
@@ -101,7 +102,9 @@ class SettingsPanel(QWidget):
         self._redo_stack = []
         self.layout_sidebar = SettingsSidebar(self, "layout", self)
         self.design_sidebar = SettingsSidebar(self, "design", self)
-        self.sidebar_views = [self.layout_sidebar, self.design_sidebar]
+        self.vivliostyle_sidebar = SettingsSidebar(self, "vivliostyle", self)
+        self.sidebar_views = [self.layout_sidebar, self.design_sidebar,
+                              self.vivliostyle_sidebar]
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(self.layout_sidebar)
@@ -112,6 +115,7 @@ class SettingsPanel(QWidget):
         self.tabs = SidebarTabsProxy([view.tabs for view in self.sidebar_views])
         self.layout_tabs = self.layout_sidebar.tabs
         self.design_tabs = self.design_sidebar.tabs
+        self.vivliostyle_tabs = self.vivliostyle_sidebar.tabs
         self.refresh_catalog()
         self.bind_job(job)
 
@@ -119,7 +123,7 @@ class SettingsPanel(QWidget):
         """Create one panel's preset bar, accordion tabs and shared rows."""
         m = self._metrics
         group = view.preset_group
-        if group not in self.preset_bars:
+        if group and group not in self.preset_bars:
             bar = QWidget()
             body = QVBoxLayout(bar)
             body.setContentsMargins(m.preset_margin_h, m.preset_margin_v,
@@ -138,12 +142,19 @@ class SettingsPanel(QWidget):
                                     m.frame_margin_h, m.frame_margin_bottom)
             form.setSpacing(m.frame_spacing)
             grouped: dict[str, list] = {}
-            for field in (MODE, *fields.FIELDS):
-                if field.group not in groups or field.key == "sheet.pages_per_sheet_preview":
-                    continue
-                if sections and field.tab not in sections:
-                    continue
-                grouped.setdefault(field.tab, []).append(field)
+            if view.panel_name == "vivliostyle":
+                by_key = {field.key: field for field in fields.FIELDS}
+                ordered = [by_key[key] for key in ENGINE_ONLY_KEYS if key in by_key]
+                grouped["Engine and flow"] = ordered
+            else:
+                for field in (MODE, *fields.FIELDS):
+                    if field.key in ENGINE_ONLY_KEYS:
+                        continue
+                    if field.group not in groups or field.key == "sheet.pages_per_sheet_preview":
+                        continue
+                    if sections and field.tab not in sections:
+                        continue
+                    grouped.setdefault(field.tab, []).append(field)
             for section_name, section_fields in grouped.items():
                 section = CollapsibleSection(section_name or title, expanded=True)
                 rows_in_section = []
@@ -336,7 +347,9 @@ class SettingsPanel(QWidget):
         view = self._row_view.get(key, self.layout_sidebar)
         win = self.window()
         if win is not None and win is not self:
-            dock_name = "settings_dock" if view.panel_name == "layout" else "design_dock"
+            dock_name = {"layout": "settings_dock", "design": "design_dock",
+                         "vivliostyle": "vivliostyle_dock"}.get(view.panel_name,
+                                                                "settings_dock")
             dock = getattr(win, dock_name, None)
             if dock is not None:
                 if dock.isHidden():

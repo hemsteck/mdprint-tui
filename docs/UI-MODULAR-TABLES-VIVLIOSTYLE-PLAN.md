@@ -19,6 +19,11 @@ toggles, `design_visible` workspace/autosave, responsive four-dock sizing;
 `auto` colgroups, refined table-width/float precedence, shared flow/measure use;
 `tests/test_table_columns.py` with printed-PDF extent check green; `SETTINGS.md`
 regenerated.
+**Slice 4 done** (2026-12-29) — `qt_gui/vivliostyle_panel.py` bottom panel beside
+the Styling workbench (split horizontally), engine-only fields moved from Design,
+Block Layout / flow / support actions, table width/span controls with renderer
+notes, `vivliostyle_visible` workspace/autosave and View toggle; all green and one
+startup window.
 
 Implementation order: **1 → 2 → 3 → 4 → 5**, with slice 6 continuous.
 

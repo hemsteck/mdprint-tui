@@ -365,6 +365,9 @@ def _set_ui_density(self, name: str) -> None:
         self.settings.apply_density(m)
     if hasattr(self, "style_dock") and hasattr(self.style_dock, "apply_density"):
         self.style_dock.apply_density(m)
+    if (hasattr(self, "vivliostyle_dock")
+            and hasattr(self.vivliostyle_dock, "apply_density")):
+        self.vivliostyle_dock.apply_density(m)
     self.preferences.setValue("ui_density", self.density_name)
     self.preferences.sync()
     self._report(f"UI density: {self.density_name.title()}")

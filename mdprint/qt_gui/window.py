@@ -32,6 +32,7 @@ from .print_dialog import PrintConfirmation
 from .proof_work import EXCLUSIVE_WORK, ProofWorkMixin
 from .settings import SettingsPanel
 from .style_dock import StyleDockMixin
+from .vivliostyle_panel import VivliostyleDockMixin
 from .window_chrome import (
     _find_on_sheet,
     _layout,
@@ -78,7 +79,7 @@ BUILD_STAGES = {
 BUILD_STEPS = 5
 
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -208,6 +209,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         apply_responsive(self, self.width())
         self._menu()
         self._init_style_dock()
+        self._init_vivliostyle_dock()
         self._sync_inputs()
         restored = restore_autosave(self)
         if restored is not None:

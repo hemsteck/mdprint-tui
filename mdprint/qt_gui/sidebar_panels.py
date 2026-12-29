@@ -19,6 +19,15 @@ from PySide6.QtWidgets import (
 
 from .settings_widgets import CollapsibleSection, SettingsAccordion
 
+#: Engine/flow-exclusive settings live in the separate bottom Vivliostyle panel
+#: rather than in the Design sidebar.  Table width/span controls stay in Tables.
+ENGINE_ONLY_KEYS = (
+    "renderer",
+    "content.wide_table_flow",
+    "content.table_page_floats",
+    "content.column_rule",
+)
+
 #: Sidebar tabs in display order: title, field groups, field sections (empty = custom page).
 SIDEBAR_TABS = (
     ("Imposition", ("output",), ("Sheet",)),
@@ -28,12 +37,14 @@ SIDEBAR_TABS = (
     ("Blocks", ("format",), ("Lists", "Code", "Tables", "Quotes & figures")),
     ("Style", ("format",), ("Style", "Colour")),
     ("Document", ("format",), ("Document", "CSS")),
+    ("Vivliostyle", ("engine",), ("Engine and flow",)),
 )
 
-#: Panel key, dock title, tab titles, preset group.
+#: Panel key, dock title, tab titles, preset group ("" = no preset bar).
 SIDEBAR_PANELS = (
     ("layout", "Layout", ("Imposition", "Output"), "output"),
     ("design", "Design", ("Type", "Page", "Blocks", "Style", "Document"), "format"),
+    ("vivliostyle", "Vivliostyle", ("Vivliostyle",), ""),
 )
 
 TAB_GROUP = {"Imposition": "output", "Output": "job"}
@@ -172,5 +183,6 @@ class SettingsSidebar(QWidget):
         self.updateGeometry()
 
 
-__all__ = ["SIDEBAR_PANELS", "SIDEBAR_TABS", "TAB_GROUP", "SettingsSidebar",
-           "SidebarTabsProxy", "panel_for_tab", "panel_spec", "tab_spec"]
+__all__ = ["ENGINE_ONLY_KEYS", "SIDEBAR_PANELS", "SIDEBAR_TABS", "TAB_GROUP",
+           "SettingsSidebar", "SidebarTabsProxy", "panel_for_tab", "panel_spec",
+           "tab_spec"]

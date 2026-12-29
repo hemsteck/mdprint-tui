@@ -6,6 +6,8 @@ The workbench defaults to **compact UI density** (12 px base font, tighter setti
 
 Table **Column sizing = auto** uses measured content-proportional columns from `mdprint/table_columns.py` (per-column min/max bounds, balanced slack, optional delimiter-dash weights); **Min/Max column width (mm)** set the bounds. Table width precedence: per-block options / explicit **Table width** override automatic wide-table grading, the span threshold applies only to auto grading, and **Wrap text around tables** floats stay one column and win over the table width strategy.
 
+The bottom dock area is split horizontally: the **Styling workbench** and the new **Vivliostyle** panel are siblings (`View → Vivliostyle` toggles it). The Vivliostyle panel hosts the engine/flow-only settings (PDF renderer, wide-table flow, short-table page floats, column rule) plus **Block layout…**, **Compare table flow…**, **Inspect text flow…** and **Renderer support…** actions. Table width/span controls stay in the Design → Blocks → Tables section with renderer notes pointing to Vivliostyle when the flow planner is needed; workspace layouts and autosave persist `vivliostyle_visible`.
+
 ## Choose and edit a style
 
 - Browse the grouped **Layout** and **Design** right sidebars or search by setting name (search synchronises across both sidebars and focus opens the owning dock/tab). The style gallery renders the current document or a sample, and the font picker lists available families. **Live type (1:1)** displays the current reading proof at actual size.

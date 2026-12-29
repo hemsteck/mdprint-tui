@@ -1466,7 +1466,7 @@ class TestQtWorkbench(unittest.TestCase):
         window = self.window
         titles = [window.settings.tabs.tabText(i) for i in range(window.settings.tabs.count())]
         self.assertEqual(titles, ["Imposition", "Output", "Type", "Page", "Blocks",
-                                  "Style", "Document"])
+                                  "Style", "Document", "Vivliostyle"])
         self.assertFalse(hasattr(window.settings, "variables_panel"))
         self.assertFalse(hasattr(window, "preset_lists"))
         opened = []

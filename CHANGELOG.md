@@ -4,6 +4,19 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **New bottom Vivliostyle panel + split bottom bar (goal slice 4)**:
+  `qt_gui/vivliostyle_panel.py` adds `VivliostylePanel(QDockWidget)` beside the
+  Styling workbench in the bottom dock area (`splitDockWidget(style_dock,
+  vivliostyle_dock, Horizontal)`), with shared editing rows for the engine-only
+  fields (`renderer`, `content.wide_table_flow`, `content.table_page_floats`,
+  `content.column_rule`) plus actions for Block Layout, wide-table flow comparison,
+  text-flow inspection and renderer/PDF-font support. Engine fields were removed
+  from the Design/Layout sidebars while keeping shared search, focus routing,
+  validation, pins and undo; table width/span controls stay in Tables with
+  Vivliostyle renderer notes. View → Vivliostyle toggles the dock; workspace layouts
+  and crash autosave persist `vivliostyle_visible`. Tests
+  `tests/test_vivliostyle_panel.py` + sidebar/workspace/accessibility suites green;
+  startup probe still shows one `mdprint` window; screenshot checked.
 - **Measured auto table columns + refined table/span controls (goal slice 3)**:
   new Qt-free `mdprint/table_columns.py` solves content-proportional column widths
   from font metrics with per-column minimum/preferred bounds, balanced slack (extra

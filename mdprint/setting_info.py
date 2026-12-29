@@ -14,6 +14,12 @@ def renderer_note(renderer, key):
         return "Vivliostyle can float a compact, captioned table that spans multiple columns."
     if renderer == "vivliostyle" and key == "content.column_rule":
         return "Vivliostyle draws rules between prose columns. Table bands use their own layout."
+    if key in {"content.table_span", "content.span_wide_tables",
+               "content.span_min_table_cols", "content.table_wrap"}:
+        if renderer != "vivliostyle":
+            return ("Multi-column table spans and wrap flow use the Vivliostyle planner; "
+                    "choose Vivliostyle in the Vivliostyle panel for full span control.")
+        return "Vivliostyle plans table width, spans and wrap flow across columns."
     return ""
 
 

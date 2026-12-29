@@ -196,3 +196,13 @@ lives in `docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md`.
   enforced and documented. Chromium printed-PDF column-extent test passes;
   `tests/test_table_columns.py` + related suites 256 tests OK; SETTINGS.md
   regenerated.
+- **Slice 4 — bottom Vivliostyle panel + split bottom bar (done 2026-12-29):**
+  `qt_gui/vivliostyle_panel.py` (`VivliostylePanel`, `VivliostyleDockMixin`);
+  engine-only rows (`renderer`, `content.wide_table_flow`,
+  `content.table_page_floats`, `content.column_rule`) moved out of Design/Layout
+  into the bottom panel beside the Styling workbench, with Block Layout / table
+  flow / text flow / renderer support actions; table width/span controls stay in
+  Tables with renderer notes; `vivliostyle_visible` persisted in workspace layouts
+  and autosave; View toggle. Tests `tests/test_vivliostyle_panel.py`,
+  `tests/test_sidebar_panels.py` and related Qt/workspace suites green; startup
+  probe one `mdprint` window; bottom split screenshot checked.

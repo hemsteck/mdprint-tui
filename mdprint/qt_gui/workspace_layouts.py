@@ -52,7 +52,9 @@ def capture(window) -> dict:
             "preview_tab": preview_tab,
             "documents_visible": _visible(window, "documents_dock", "documents_panel"),
             "settings_visible": _visible(window, "settings_dock", "settings"),
-            "design_visible": _visible(window, "design_dock", "design_settings")}
+            "design_visible": _visible(window, "design_dock", "design_settings"),
+            "vivliostyle_visible": _visible(window, "vivliostyle_dock",
+                                             "vivliostyle_settings")}
 
 
 def encode_window(window) -> str:
@@ -61,7 +63,8 @@ def encode_window(window) -> str:
                              preview=state["preview"], preview_tab=state["preview_tab"],
                              documents_visible=state["documents_visible"],
                              settings_visible=state["settings_visible"],
-                             design_visible=state["design_visible"])
+                             design_visible=state["design_visible"],
+                             vivliostyle_visible=state["vivliostyle_visible"])
 
 
 def apply_state(window, state: dict) -> None:
@@ -78,6 +81,10 @@ def apply_state(window, state: dict) -> None:
     design = getattr(window, "design_dock", None) or getattr(window, "design_settings", None)
     if design is not None and "design_visible" in state:
         design.setVisible(bool(state["design_visible"]))
+    vivliostyle = (getattr(window, "vivliostyle_dock", None)
+                   or getattr(window, "vivliostyle_settings", None))
+    if vivliostyle is not None and "vivliostyle_visible" in state:
+        vivliostyle.setVisible(bool(state["vivliostyle_visible"]))
     preview = getattr(window, "preview", None)
     if preview is not None and hasattr(preview, "setCurrentIndex"):
         index = int(state.get("preview", 0) or 0)
