@@ -4,7 +4,7 @@ This catalog expands the [delivery roadmap](ROADMAP.md). It covers gaps identifi
 
 > Active goal: [docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md](docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md) + [ordered plan](docs/VIVLIOSTYLE-PRODUCTION-PLAN.md) — Vivliostyle production hardening (bookmarks/outline, last-fragment measurement + retry, gap-fix before/after, partial-gap closures).
 >
-> Active UI goal (2026-12-29): [docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md](docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md) + [ordered plan](docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md) — Layout/Design sidebars, compact density, measured table columns, refined table/span controls, split Vivliostyle bottom panel, and sheet ID overlay (verbose default).
+> Active UI goal (2026-12-29, rewritten): [docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md](docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md) + [ordered plan](docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md) — slices 1–4 done (Layout/Design sidebars, compact density, measured table columns + refined span controls, split Vivliostyle bottom panel); slice 5 sheet ID overlay implemented (verification pending); criteria 7–9 added: mdprint skill cleanup, Markdown reading order with TOC, and CSS grouping/expanded defaults + StyleBot block editor.
 
 The design target is dense, legible Markdown on as few physical sheets as practical, with source order and content preserved. Style and its modules own logical layout, type, and CSS. Imposition owns stock, folding, duplex, and marks. Recipes reference both. Changes should keep Qt, saved jobs, and CLI automation aligned.
 

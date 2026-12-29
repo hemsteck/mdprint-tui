@@ -17,11 +17,12 @@ testable queue. Update this file when an item lands or moves.
 > (native PDF bookmarks/outline, real last-fragment measurement + bounded retry,
 > gap-fix before/after measurement, and the partial-gap closures).
 >
-> **Third active goal (2026-12-29):** modular UI, measured tables, Vivliostyle
-> bottom panel and sheet identification — `docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md`
-> + `docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md` (Layout/Design sidebars, compact
-> density and style cleanup, measured auto table columns, refined table/span
-> controls, split bottom Vivliostyle panel, verbose sheet ID overlay).
+> **Third active goal (2026-12-29, rewritten):** modular UI, measured tables, Vivliostyle
+> bottom panel, sheet identification, skill cleanup, MD reading order and CSS/StyleBot —
+> `docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md` + `docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md`
+> (slices 1–4 done; slice 5 sheet ID overlay implemented pending verification/commit;
+> criteria 7–9 pending: mdprint skill cleanup, mdprint Markdown reading order with TOC,
+> CSS grouping/expanded defaults + interactive StyleBot block editor).
 
 ## Baseline recorded 2026-12-24 (HEAD `78a4f45`, before this goal's slices)
 
