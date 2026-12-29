@@ -197,7 +197,10 @@ def _load_2():
             with patch.dict(os.environ, QT_QPA_PLATFORM='offscreen'):
                 cls.app = QApplication.instance() or QApplication(['mdprint-style-dock-test'])
         def setUp(self):
+            from PySide6.QtCore import QSettings
+
             from mdprint.qt_gui.window import MainWindow
+            prefs = QSettings('mdprint', 'Qt desktop'); prefs.clear(); prefs.sync()
             directory = tempfile.TemporaryDirectory(); self.addCleanup(directory.cleanup)
             self.root = Path(directory.name); env = patch.dict(os.environ, MDPRINT_LOCKS=str(self.root / 'locks.json'), MDPRINT_PRESETS=str(self.root / 'presets.json'), MDPRINT_FONTS=str(self.root / 'fonts.json'))
             env.start(); self.addCleanup(env.stop)
