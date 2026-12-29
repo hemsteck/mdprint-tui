@@ -21,7 +21,7 @@ class MappingLedgerTest(unittest.TestCase):
         self.assertEqual(data["mapped_total"], len(mapping))
         self.assertEqual(data["suite_modules"], 26)
         self.assertEqual(data["old_modules"], 138)
-        self.assertEqual(data["new_tests_since_baseline"], 28)
+        self.assertEqual(data["new_tests_since_baseline"], 32)
         self.assertEqual(len(set(mapping.values())), len(mapping))
         for old, new in mapping.items():
             self.assertTrue(old.startswith("tests.test_"), old)
@@ -40,7 +40,7 @@ class MappingLedgerTest(unittest.TestCase):
         mapping = self._ledger()["mapping"]
         missing = sorted(set(mapping.values()) - discovered)
         self.assertEqual(missing, [])
-        self.assertEqual(len(discovered), 1521)
+        self.assertEqual(len(discovered), 1525)
 
     def test_new_command_behaviours_are_covered(self):
         mapping = self._ledger()["mapping"]

@@ -28,7 +28,8 @@ MODULE_ATTR = '_style_module'
 GROUP_ATTR = '_preset_group'
 ID_ATTR = '_preset_id'
 IDENTITIES_KEY = 'preset_ids'
-_BUILTIN_MODULES = {'Ruled tables': ('tables', {'table_rules': 'all', 'table_banding': 'shade'}), 'Compact tables': ('tables', {'table_scale': 0.9, 'cell_pad_mm': 0.4}), 'Wrapped code': ('code', {'code_wrap': True, 'code_line_numbers': False}), 'Keep blocks together': ('blocks', {'keep_figures_together': True, 'keep_quotes_together': True, 'keep_lists_together': True})}
+from ..module_presets import BUILTIN_MODULES as _BUILTIN_MODULES
+
 LAST_SKIPPED: list[tuple[str, str]] = []
 
 def store_path() -> Path:

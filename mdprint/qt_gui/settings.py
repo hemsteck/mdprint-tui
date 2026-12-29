@@ -72,10 +72,11 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         self.preset_bars = {}
         self._undo_stack = []
         self._redo_stack = []
+        self.imposition_sidebar = SettingsSidebar(self, 'imposition', self)
         self.layout_sidebar = SettingsSidebar(self, 'layout', self)
         self.design_sidebar = SettingsSidebar(self, 'design', self)
         self.vivliostyle_sidebar = SettingsSidebar(self, 'vivliostyle', self)
-        self.sidebar_views = [self.layout_sidebar, self.design_sidebar, self.vivliostyle_sidebar]
+        self.sidebar_views = [self.imposition_sidebar, self.layout_sidebar, self.design_sidebar, self.vivliostyle_sidebar]
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(self.layout_sidebar)
@@ -84,6 +85,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         self.search = self.layout_sidebar.search
         self.advanced = self.layout_sidebar.advanced
         self.tabs = SidebarTabsProxy([view.tabs for view in self.sidebar_views])
+        self.imposition_tabs = self.imposition_sidebar.tabs
         self.layout_tabs = self.layout_sidebar.tabs
         self.design_tabs = self.design_sidebar.tabs
         self.vivliostyle_tabs = self.vivliostyle_sidebar.tabs
@@ -103,6 +105,12 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
             view.preset_layout.addWidget(bar)
             view.preset_bars[group] = bar
             self.preset_bars[group] = bar
+        if view.panel_name == 'imposition':
+            from .mode_cards import ModeCards
+            self.mode_cards = ModeCards(self)
+            self.mode_cards.mode_requested.connect(self.apply_mode)
+            view.mode_cards = self.mode_cards
+            view.preset_layout.addWidget(self.mode_cards)
         for index, title in enumerate(view.tab_titles):
             _title, groups, sections = tab_spec(title)
             frame = QWidget()
@@ -172,7 +180,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         view = self._row_view.get(key, self.layout_sidebar)
         win = self.window()
         if win is not None and win is not self:
-            dock_name = {'layout': 'settings_dock', 'design': 'design_dock', 'vivliostyle': 'vivliostyle_dock'}.get(view.panel_name, 'settings_dock')
+            dock_name = {'imposition': 'imposition_dock', 'layout': 'settings_dock', 'design': 'design_dock', 'vivliostyle': 'vivliostyle_dock'}.get(view.panel_name, 'settings_dock')
             dock = getattr(win, dock_name, None)
             if dock is not None:
                 if dock.isHidden():
@@ -206,6 +214,8 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         self._style_suggestions()
         for key, row in self.rows.items():
             row.set_value(fields.get_value(job, key), key in self.locks)
+        if hasattr(self, 'mode_cards'):
+            self.mode_cards.set_mode(job.mode)
         self._show_inherited(job)
         self._show_renderer_notes()
         self._update_comparisons()
@@ -311,31 +321,39 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         if prior is not None:
             prior.deleteLater()
 
+    def apply_mode(self, mode):
+        """Switch imposition mode from a quick card, preserving explicit sheet setup."""
+        if mode not in MODE_LAYOUTS:
+            return False
+        before = self._capture_state()
+        previous = self.job
+        preset_name = MODE_LAYOUTS[mode]
+        applied = presets.apply_to_job(previous, presets.get_preset(preset_name), 'output', locks=self.locks - {'mode'})
+        kept = []
+        for kept_key in MODE_PRESERVED:
+            if provenance.source(previous, kept_key) != provenance.EXPLICIT:
+                continue
+            if fields.get_value(previous, kept_key) == fields.get_value(applied, kept_key):
+                continue
+            fields.set_value(applied, kept_key, fields.get_value(previous, kept_key))
+            provenance.mark(applied, kept_key, provenance.EXPLICIT)
+            kept.append(kept_key)
+        self.applied['output'] = preset_name
+        self.bind_job(applied)
+        note = f'Layout mode {mode}: applied {preset_name}'
+        if kept:
+            note += f" (kept {', '.join(kept)})"
+        self.title.emit(note)
+        self._push_history(before)
+        self.job_changed.emit()
+        return True
+
     def _edit(self, key, raw):
         row = self.rows[key]
-        before = self._capture_state()
         if key == 'mode' and raw in MODE_LAYOUTS and (not self.errors):
-            previous = self.job
-            preset_name = MODE_LAYOUTS[raw]
-            applied = presets.apply_to_job(previous, presets.get_preset(preset_name), 'output', locks=self.locks - {'mode'})
-            kept = []
-            for kept_key in MODE_PRESERVED:
-                if provenance.source(previous, kept_key) != provenance.EXPLICIT:
-                    continue
-                if fields.get_value(previous, kept_key) == fields.get_value(applied, kept_key):
-                    continue
-                fields.set_value(applied, kept_key, fields.get_value(previous, kept_key))
-                provenance.mark(applied, kept_key, provenance.EXPLICIT)
-                kept.append(kept_key)
-            self.applied['output'] = preset_name
-            self.bind_job(applied)
-            note = f'Layout mode {raw}: applied {preset_name}'
-            if kept:
-                note += f" (kept {', '.join(kept)})"
-            self.title.emit(note)
-            self._push_history(before)
-            self.job_changed.emit()
+            self.apply_mode(raw)
             return
+        before = self._capture_state()
         try:
             value = parse_entry(row.field, raw)
             fields.set_value(self.job, key, value)

@@ -4,7 +4,7 @@
  "baseline_discovered": 1493,
  "baseline_full_run_count": 1481,
  "mapped_total": 1521,
- "new_tests_since_baseline": 28,
+ "new_tests_since_baseline": 32,
  "old_modules": 138,
  "suite_modules": 26,
  "suites": {

@@ -14,7 +14,7 @@ from .settings_widgets import CollapsibleSection, SettingsAccordion
 
 ENGINE_ONLY_KEYS = ('renderer', 'content.wide_table_flow', 'content.table_page_floats', 'content.column_rule')
 SIDEBAR_TABS = (('Imposition', ('output',), ('Sheet',)), ('Output', ('job',), ('Output',)), ('Type', ('format',), ('Body text', 'Headings', 'Paragraphs')), ('Page', ('format',), ('Layout', 'Scaling')), ('Blocks', ('format',), ('Lists', 'Code', 'Tables', 'Quotes & figures')), ('Style', ('format',), ('Style', 'Colour')), ('Document', ('format',), ('Document', 'CSS')), ('Vivliostyle', ('engine',), ('Engine and flow',)))
-SIDEBAR_PANELS = (('layout', 'Layout', ('Imposition', 'Output'), 'output'), ('design', 'Design', ('Type', 'Page', 'Blocks', 'Style', 'Document'), 'format'), ('vivliostyle', 'Vivliostyle', ('Vivliostyle',), ''))
+SIDEBAR_PANELS = (('imposition', 'Imposition', ('Imposition',), 'output'), ('layout', 'Layout', ('Output',), ''), ('design', 'Design', ('Type', 'Page', 'Blocks', 'Style', 'Document'), 'format'), ('vivliostyle', 'Vivliostyle', ('Vivliostyle',), ''))
 TAB_GROUP = {'Imposition': 'output', 'Output': 'job'}
 
 def panel_spec(name: str):

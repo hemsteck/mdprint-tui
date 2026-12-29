@@ -116,6 +116,32 @@ class StyleWorkbench(QDockWidget):
 class StyleDockMixin:
     """Wire the styling workbench into MainWindow without growing window.py."""
 
+    def _init_modules_dock(self):
+        """Host the style-module stack as its own right-hand dock ("Modules").
+
+        The panel instance is the one ``style_dock.modules`` already points at; it is
+        only moved out of the styling workbench's tab strip, so state and signals stay
+        wired. The dock tabs in beside Design and gets a View-menu toggle.
+        """
+        panel = self.style_dock.modules
+        index = self.style_dock.tabs.indexOf(panel)
+        if index >= 0:
+            self.style_dock.tabs.removeTab(index)
+        box = QDockWidget('Modules', self)
+        box.setObjectName('modules_dock')
+        box.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
+        box.setWidget(panel)
+        self.modules_dock = box
+        if hasattr(self, 'workspace_docks'):
+            self.workspace_docks['modules'] = box
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, box)
+        from PySide6.QtWidgets import QMenu
+        for menu in self.menuBar().findChildren(QMenu):
+            if menu.title().replace('&', '').strip().lower() == 'view':
+                menu.addAction(box.toggleViewAction())
+                break
+        return box
+
     def _init_style_dock(self):
         self.style_dock = StyleWorkbench(self)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.style_dock)

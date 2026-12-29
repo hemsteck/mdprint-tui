@@ -720,3 +720,50 @@ def _load_7():
             self.assertIn('needs a subcommand', out)
     return [PresetDiffTest]
 expose(globals(), _load_7())
+
+
+def _load_8():
+    from mdprint import module_presets, presets
+    from mdprint.fields import FIELDS
+    from mdprint.preset_scope import STYLE_MODULES, module_keys
+    by_key = {field.key: field for field in FIELDS}
+    class BuiltinModulePresetTest(unittest.TestCase):
+        def test_catalogue_is_substantial_and_covers_every_scope(self):
+            self.assertGreaterEqual(len(module_presets.BUILTIN_MODULES), 30)
+            scopes = {scope for scope, _ in module_presets.BUILTIN_MODULES.values()}
+            self.assertEqual(scopes, set(STYLE_MODULES))
+        def test_every_entry_is_inside_its_scope_and_has_valid_values(self):
+            for name, (scope, settings) in module_presets.BUILTIN_MODULES.items():
+                with self.subTest(preset=name):
+                    self.assertIn(scope, STYLE_MODULES)
+                    self.assertTrue(settings, 'a module preset must set something')
+                    allowed = module_keys(scope)
+                    for key, value in settings.items():
+                        full = key if '.' in key else f'content.{key}'
+                        self.assertIn(full, allowed, f'{key} is outside the {scope} scope')
+                        field = by_key.get(full)
+                        self.assertIsNotNone(field, f'no field row for {full}')
+                        if field.kind == 'enum':
+                            self.assertIn(value, field.choices, f'{full}={value!r}')
+                        elif field.kind == 'bool':
+                            self.assertIsInstance(value, bool)
+                        elif field.kind == 'slider':
+                            self.assertGreaterEqual(value, field.lo, full)
+                            self.assertLessEqual(value, field.hi, full)
+                        elif field.kind == 'color':
+                            self.assertRegex(value, r'^[0-9a-fA-F]{6}$', full)
+        def test_builtin_presets_decode_as_style_modules(self):
+            builtins = presets.builtin_presets()
+            for name, (scope, _settings) in module_presets.BUILTIN_MODULES.items():
+                with self.subTest(preset=name):
+                    self.assertIn(name, builtins)
+                    self.assertEqual(presets.style_module(builtins[name]), scope)
+                    self.assertTrue(presets.is_builtin(name))
+        def test_names_are_unique_and_human_readable(self):
+            names = list(module_presets.BUILTIN_MODULES)
+            self.assertEqual(len(names), len(set(names)))
+            for name in names:
+                self.assertTrue(name.strip() and name == name.strip(), name)
+                self.assertNotIn('/', name)
+    return [BuiltinModulePresetTest]
+expose(globals(), _load_8())

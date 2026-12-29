@@ -45,11 +45,11 @@ def capture(window) -> dict:
     if preview is not None and hasattr(preview, 'tabText') and hasattr(preview, 'count'):
         if 0 <= preview_index < preview.count():
             preview_tab = str(preview.tabText(preview_index) or '')
-    return {'geometry': geometry, 'panels': panels, 'preview': preview_index, 'preview_tab': preview_tab, 'documents_visible': _visible(window, 'documents_dock', 'documents_panel'), 'settings_visible': _visible(window, 'settings_dock', 'settings'), 'design_visible': _visible(window, 'design_dock', 'design_settings'), 'vivliostyle_visible': _visible(window, 'vivliostyle_dock', 'vivliostyle_settings')}
+    return {'geometry': geometry, 'panels': panels, 'preview': preview_index, 'preview_tab': preview_tab, 'documents_visible': _visible(window, 'documents_dock', 'documents_panel'), 'imposition_visible': _visible(window, 'imposition_dock', 'imposition_settings'), 'settings_visible': _visible(window, 'settings_dock', 'settings'), 'design_visible': _visible(window, 'design_dock', 'design_settings'), 'vivliostyle_visible': _visible(window, 'vivliostyle_dock', 'vivliostyle_settings')}
 
 def encode_window(window) -> str:
     state = capture(window)
-    return core.encode_state(geometry=state['geometry'], panels=state['panels'], preview=state['preview'], preview_tab=state['preview_tab'], documents_visible=state['documents_visible'], settings_visible=state['settings_visible'], design_visible=state['design_visible'], vivliostyle_visible=state['vivliostyle_visible'])
+    return core.encode_state(geometry=state['geometry'], panels=state['panels'], preview=state['preview'], preview_tab=state['preview_tab'], documents_visible=state['documents_visible'], imposition_visible=state['imposition_visible'], settings_visible=state['settings_visible'], design_visible=state['design_visible'], vivliostyle_visible=state['vivliostyle_visible'])
 
 def apply_state(window, state: dict) -> None:
     if state.get('geometry'):
@@ -59,6 +59,9 @@ def apply_state(window, state: dict) -> None:
     documents = getattr(window, 'documents_dock', None) or getattr(window, 'documents_panel', None)
     if documents is not None and 'documents_visible' in state:
         documents.setVisible(bool(state['documents_visible']))
+    imposition = getattr(window, 'imposition_dock', None)
+    if imposition is not None and 'imposition_visible' in state:
+        imposition.setVisible(bool(state['imposition_visible']))
     settings = getattr(window, 'settings_dock', None) or getattr(window, 'settings', None)
     if settings is not None and 'settings_visible' in state:
         settings.setVisible(bool(state['settings_visible']))

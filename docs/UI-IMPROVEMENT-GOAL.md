@@ -55,6 +55,15 @@ Telegram survey.
 6. **Slice 5 — verify & ship:** ruff, audit, offscreen Qt suites, startup probe
    exactly one window, screenshots, docs check; commit and push each slice.
 
+## Delivery log
+
+- **Slice 1 (done):** Imposition moved into its own **left dock** below
+  Documents; one-click **Booklet / N-up / Zine / Pocketfold** mode cards added
+  with explicit-sheet preservation; View menu toggle, focus routing, workspace
+  layout/autosave keys (`imposition_visible`, default true for old layouts),
+  accessibility names and Qt tests updated. Verified: ruff, audit, Qt access /
+  workspace / core / style-UI suites, startup probe 3/3 green.
+
 ## Verification and constraints
 
 - Preserve all existing Qt surfaces, settings keys, job/preset/schema formats,

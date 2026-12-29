@@ -123,6 +123,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         self.reader_geometry = None
         job.inputs = [canonical(item) for item in job.inputs]
         self.settings = SettingsPanel(job)
+        self.imposition_settings = self.settings.imposition_sidebar
         self.design_settings = self.settings.design_sidebar
         self.settings.job_changed.connect(self.refresh)
         self.settings.title.connect(self._report)
@@ -188,6 +189,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         apply_responsive(self, self.width())
         self._menu()
         self._init_style_dock()
+        self._init_modules_dock()
         self._init_vivliostyle_dock()
         self._sync_inputs()
         restored = restore_autosave(self)
