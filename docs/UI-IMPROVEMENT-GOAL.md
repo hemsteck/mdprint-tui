@@ -90,6 +90,16 @@ Telegram survey.
   ruff, audit, style-UI 51 tests, gallery/accessibility/sidebar/preview tests
   green.
 
+- **Slice 5 (done):** verification and visual proof — responsive width tuning
+  (single right dock stack; narrow mode collapses documents + imposition),
+  legacy saved dock layouts and legacy prefs panels skip `restoreState` and
+  migrate to `layout_version 2`, Modules dock no longer stretches the right
+  stack; verified ruff clean, audit clean, docs check OK, Qt core 53 tests OK,
+  access/workspace/startup/style-UI 93 tests OK, styles/style-UI 95 tests OK,
+  module presets 4/4 OK; fresh app screenshot confirms Imposition left dock,
+  Layout/Style/Blocks/Document/Modules right tabs, layout cards, styling
+  workbench and Vivliostyle dock.
+
 ## Verification and constraints
 
 - Preserve all existing Qt surfaces, settings keys, job/preset/schema formats,

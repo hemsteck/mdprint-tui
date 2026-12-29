@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QDockWidget, QTabWidget
+from PySide6.QtWidgets import QDockWidget, QSizePolicy, QTabWidget
 
 from .. import fields, presets, stylebot
 from .ai_panel import AIProposalsPanel
@@ -125,6 +125,8 @@ class StyleDockMixin:
         and signals stay wired to the shared workbench session.
         """
         panel = self.style_dock.modules
+        panel.setMinimumWidth(0)
+        panel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         index = self.style_dock.tabs.indexOf(panel)
         if index >= 0:
             self.style_dock.tabs.removeTab(index)
@@ -139,6 +141,7 @@ class StyleDockMixin:
         group = getattr(self, 'settings_dock', None)
         if group is not None:
             self.tabifyDockWidget(group, box)
+            group.raise_()
         from PySide6.QtWidgets import QMenu
         self.show_modules = box.toggleViewAction()
         self.show_modules.setText('Modules')

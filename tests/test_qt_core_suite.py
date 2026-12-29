@@ -736,6 +736,8 @@ def _load_1():
             self.assertEqual(window.map.face.count(), 0); window.resize(920, 660)
             window.show(); self.app.processEvents()
             window.sheet.browse.setChecked(True); self.app.processEvents()
+            self.assertEqual(window.sheet.split.orientation(), Qt.Orientation.Horizontal); self.assertGreater(window.sheet.view.viewport().width(), 200)
+            window.resize(760, 660); self.app.processEvents(); window.sheet.browse.setChecked(True); self.app.processEvents()
             self.assertEqual(window.sheet.split.orientation(), Qt.Orientation.Vertical); self.assertGreater(window.sheet.view.viewport().width(), 200)
             window._toggle_proof_focus(); self.assertTrue(window.settings.isHidden())
             self.assertTrue(window.documents_panel.isHidden())

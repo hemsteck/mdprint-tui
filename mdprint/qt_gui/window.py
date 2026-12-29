@@ -208,9 +208,10 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
             geometry = self.preferences.value('geometry')
             if geometry:
                 self.restoreGeometry(geometry)
-            layout = self.preferences.value('panels')
-            if layout:
-                self.panels.restoreState(layout)
+            if int(self.preferences.value('layout_version', 0, type=int) or 0) >= 2:
+                layout = self.preferences.value('panels')
+                if layout:
+                    self.panels.restoreState(layout)
         from .responsive_layout import apply_compact
         apply_compact(self, bool(self.preferences.value('compact_layout', False, type=bool)))
         self.preferences.setValue('workspace_autosave/clean', False)
@@ -483,6 +484,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         save_autosave(self, clean=True)
         self.preferences.setValue('geometry', self.saveGeometry())
         self.preferences.setValue('panels', self.panels.saveState())
+        self.preferences.setValue('layout_version', 2)
         self.worker.shutdown()
         self.sheet.open(None)
         self.reader.open(None)

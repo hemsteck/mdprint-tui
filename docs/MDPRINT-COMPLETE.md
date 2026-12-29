@@ -78,7 +78,7 @@
 
 9. [ROADMAP.md](#doc-09) — Delivered capability summary, queued follow-ups, open gaps and limits.  
     - [Delivered](#doc-09-h2-001)
-    - [Active goal — UI improvement](#doc-09-h2-002)
+    - [UI improvement (delivered 2026-12-29)](#doc-09-h2-002)
     - [Queued product follow-ups](#doc-09-h2-003)
     - [Open gaps and limits](#doc-09-h2-004)
     - [Constraints for new work](#doc-09-h2-005)
@@ -1391,13 +1391,13 @@ and what remains queued. Historical programmes and release notes live in
 
 <a id="doc-09-h2-002"></a>
 
-## Active goal — UI improvement
+## UI improvement (delivered 2026-12-29)
 
-- Move **Imposition** to a second left dock with one-click mode cards, split
-  **Layout / Style / Blocks / Document** into four right panels, add
-  style-gallery/tag search, layout preset cards, before/after compare,
-  drag-tab docking, shortcut cheat-sheet and a first-class **Modules** panel
-  with many more presets. Answers and slices:
+- **Imposition** lives in its own left dock with one-click Booklet / N-up /
+  Zine / Pocketfold cards; right settings split into **Layout / Style / Blocks /
+  Document** tabs plus first-class **Modules** panel with 83 built-in presets;
+  style gallery thumbnails + vibe/tag search, layout preset cards, before/after
+  proof compare, drag-tab docking and shortcut cheat-sheet delivered. Details:
   [docs/UI-IMPROVEMENT-GOAL.md](docs/UI-IMPROVEMENT-GOAL.md).
 
 <a id="doc-09-h2-003"></a>

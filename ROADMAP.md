@@ -21,13 +21,13 @@ and what remains queued. Historical programmes and release notes live in
   test consolidation and mapping ledger; final AST compaction, verification and
   measured report. Evidence: [docs/CODEBASE-AUDIT.md](docs/CODEBASE-AUDIT.md).
 
-## Active goal — UI improvement
+## UI improvement (delivered 2026-12-29)
 
-- Move **Imposition** to a second left dock with one-click mode cards, split
-  **Layout / Style / Blocks / Document** into four right panels, add
-  style-gallery/tag search, layout preset cards, before/after compare,
-  drag-tab docking, shortcut cheat-sheet and a first-class **Modules** panel
-  with many more presets. Answers and slices:
+- **Imposition** lives in its own left dock with one-click Booklet / N-up /
+  Zine / Pocketfold cards; right settings split into **Layout / Style / Blocks /
+  Document** tabs plus first-class **Modules** panel with 83 built-in presets;
+  style gallery thumbnails + vibe/tag search, layout preset cards, before/after
+  proof compare, drag-tab docking and shortcut cheat-sheet delivered. Details:
   [docs/UI-IMPROVEMENT-GOAL.md](docs/UI-IMPROVEMENT-GOAL.md).
 
 ## Queued product follow-ups
