@@ -763,6 +763,82 @@ def _load_1():
             self.assertIn("Picked heading text", panel.detail_label.text())
             panel.clear_context()
             self.assertEqual(panel.context_kind, "none")
+
+        def test_contextual_properties_pinning_batch_preview_and_undo(self):
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.window.contextual_action.trigger()
+            QApplication.processEvents()
+            panel = self.window.contextual_panel
+            quick = panel.quick_tray
+            # Pin a setting field; it appears in the Quick tray and edits live.
+            panel.show_setting_context("content.body_size_pt")
+            panel.pin_button.setChecked(True)
+            QApplication.processEvents()
+            self.assertIn("setting:content.body_size_pt", quick.tokens())
+            self.assertIn("setting:content.body_size_pt", quick.editors)
+            self.assertIn("setting:content.body_size_pt", str(self.window.preferences.value("contextual/pinned")))
+            quick.editors["setting:content.body_size_pt"].setText("11")
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.content.body_size_pt, 11.0)
+            # Pin a CSS variable.
+            self.window.job.css.variables["--mdp-ink"] = "#112233"
+            self.window.extra_panels["css_workspace"].refresh(self.window.job)
+            panel.show_css_context("--mdp-ink")
+            panel.pin_button.setChecked(True)
+            QApplication.processEvents()
+            self.assertIn("variable:--mdp-ink", quick.tokens())
+            self.assertIn("variable:--mdp-ink", quick.editors)
+            # Pin a block field from the block context and edit it through the Quick tray.
+            panel.show_block_context("h2", "Heading 2")
+            self.assertEqual(len(panel.block_pin_buttons), 24)
+            panel.block_pin_buttons["margin-top"].setChecked(True)
+            QApplication.processEvents()
+            token = "block|h2|margin-top"
+            self.assertIn(token, quick.tokens())
+            block_editor = quick.editors[token]
+            block_editor.setText("5mm")
+            block_editor.editingFinished.emit()
+            QApplication.processEvents()
+            self.assertIn("margin-top: 5mm", self.window.job.css.extra_css)
+            # Unpin restores the Quick tray.
+            panel.show_setting_context("content.body_size_pt")
+            panel.pin_button.setChecked(False)
+            QApplication.processEvents()
+            self.assertNotIn("setting:content.body_size_pt", quick.tokens())
+            panel.clear_context()
+            # Multi-select two CSS variables, preview the affected count and apply one shared value.
+            self.window.job.css.variables["--mdp-accent"] = "#000000"
+            self.window.extra_panels["css_workspace"].refresh(self.window.job)
+            panel.show_css_context("--mdp-ink")
+            panel.batch_add_button.click()
+            panel.show_css_context("--mdp-accent")
+            panel.batch_add_button.click()
+            QApplication.processEvents()
+            self.assertEqual(
+                panel.batch.targets,
+                ["variable:--mdp-ink", "variable:--mdp-accent"],
+            )
+            panel.batch.list.selectAll()
+            panel.batch.value.setText("#abcdef")
+            QApplication.processEvents()
+            preview = panel.batch.update_preview()
+            self.assertEqual(preview["count"], 2)
+            self.assertEqual(preview["errors"], [])
+            self.assertIn("Affected: 2", panel.batch.preview_label.text())
+            self.assertIn("#112233 → #abcdef", panel.batch.preview_label.text())
+            applied = panel.batch.apply()
+            self.assertEqual(applied, 2)
+            self.assertEqual(self.window.job.css.variables["--mdp-ink"], "#abcdef")
+            self.assertEqual(self.window.job.css.variables["--mdp-accent"], "#abcdef")
+            self.assertTrue(panel.batch.undo())
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.css.variables["--mdp-ink"], "#112233")
+            self.assertEqual(self.window.job.css.variables["--mdp-accent"], "#000000")
+            self.assertIn("Undid batch", panel.status.text())
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():

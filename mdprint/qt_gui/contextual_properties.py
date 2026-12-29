@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDockWidget,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import fields, stylebot
+from .properties_batch import BatchPanel, QuickTray
 
 
 class ContextualPropertiesPanel(QWidget):
@@ -38,6 +40,7 @@ class ContextualPropertiesPanel(QWidget):
         self.context_detail = ""
         self.editors = {}
         self.block_editors = {}
+        self.block_pin_buttons = {}
         self.variable_editor = None
         self._updating = False
         self.setObjectName("contextualPropertiesPanel")
@@ -57,6 +60,21 @@ class ContextualPropertiesPanel(QWidget):
         root.addWidget(self.kind_label)
         root.addWidget(self.title_label)
         root.addWidget(self.detail_label)
+        action_row = QHBoxLayout()
+        action_row.setSpacing(3)
+        self.pin_button = QPushButton("Pin field")
+        self.pin_button.setCheckable(True)
+        self.pin_button.setAccessibleName("Pin current field to Quick tray")
+        self.pin_button.toggled.connect(self._toggle_pin)
+        self.batch_add_button = QPushButton("Add to batch")
+        self.batch_add_button.setAccessibleName("Add current properties to batch")
+        self.batch_add_button.clicked.connect(lambda: self.batch.add_current())
+        action_row.addWidget(self.pin_button)
+        action_row.addWidget(self.batch_add_button)
+        root.addLayout(action_row)
+        self.quick_tray = QuickTray(self)
+        self.batch = BatchPanel(self)
+        root.addWidget(self.quick_tray)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.fields_host = QWidget()
@@ -95,6 +113,7 @@ class ContextualPropertiesPanel(QWidget):
         self.fields_layout.addStretch(1)
         self.scroll.setWidget(self.fields_host)
         root.addWidget(self.scroll, 1)
+        root.addWidget(self.batch)
         buttons = QVBoxLayout()
         buttons.setSpacing(3)
         self.jump_css_button = QPushButton("Jump to CSS Workspace")
@@ -117,6 +136,7 @@ class ContextualPropertiesPanel(QWidget):
             self.form.removeRow(0)
         self.editors = {}
         self.block_editors = {}
+        self.block_pin_buttons = {}
         self.variable_editor = None
         self.block_actions.setVisible(False)
 
@@ -161,6 +181,7 @@ class ContextualPropertiesPanel(QWidget):
         self.block_actions.setVisible(False)
         self.refresh_from_job()
         self.status.setText(f"Quick edit · {key}")
+        self._sync_pin_button()
         return True
 
     def follow_setting(self, key):
@@ -238,7 +259,22 @@ class ContextualPropertiesPanel(QWidget):
                 editor.setAccessibleName(f"Contextual block {label}")
                 editor.editingFinished.connect(self._apply_block)
                 self.block_editors[name] = editor
-                self._add_editor_row(label, editor)
+                holder = QWidget()
+                row_layout = QHBoxLayout(holder)
+                row_layout.setContentsMargins(0, 0, 0, 0)
+                row_layout.setSpacing(2)
+                pin = QPushButton("📌")
+                pin.setCheckable(True)
+                pin.setFixedWidth(26)
+                pin.setToolTip(f"Pin block field {label} to Quick tray")
+                pin.setAccessibleName(f"Pin block field {label}")
+                pin.toggled.connect(
+                    lambda checked, prop=name: self._toggle_block_field_pin(prop, checked)
+                )
+                self.block_pin_buttons[name] = pin
+                row_layout.addWidget(editor, 1)
+                row_layout.addWidget(pin)
+                self._add_editor_row(label, holder)
         self._updating = False
         detail = description or selector or "No block selected yet"
         self._set_header("block", selector or "Proof block", detail)
@@ -250,6 +286,8 @@ class ContextualPropertiesPanel(QWidget):
             if selector
             else "Pick a block in the Reading PDF."
         )
+        self._sync_pin_button()
+        self._sync_block_pin_buttons()
         return True
 
     def _block_selector_changed(self):
@@ -322,6 +360,7 @@ class ContextualPropertiesPanel(QWidget):
         self.block_actions.setVisible(False)
         self.refresh_from_job()
         self.status.setText(f"Quick edit CSS variable · {name}")
+        self._sync_pin_button()
         return True
 
     def _apply_variable(self, name, value):
@@ -383,6 +422,81 @@ class ContextualPropertiesPanel(QWidget):
             f"Job overrides: {len(variables)} CSS variable(s) · inline CSS {len(extra)} char(s)"
         )
 
+    def current_pin_token(self):
+        if self.context_kind == "setting" and self.context_key:
+            return f"setting:{self.context_key}"
+        if self.context_kind == "css_variable" and self.context_key:
+            return f"variable:{self.context_key}"
+        return ""
+
+    def current_batch_tokens(self):
+        if self.context_kind == "setting" and self.context_key:
+            return [f"setting:{self.context_key}"]
+        if self.context_kind == "css_variable" and self.context_key:
+            return [f"variable:{self.context_key}"]
+        if self.context_kind == "block" and self.context_key:
+            return [
+                f"block|{self.context_key}|{name}"
+                for name, editor in self.block_editors.items()
+                if editor.text().strip()
+            ]
+        return []
+
+    def _toggle_pin(self, checked):
+        token = self.current_pin_token()
+        if not token:
+            self._sync_pin_button()
+            return
+        self.quick_tray.set_pin(token, bool(checked))
+        self._sync_pin_button()
+        self.status.setText(f"Pinned · {token}" if checked else f"Unpinned · {token}")
+
+    def _sync_pin_button(self):
+        if not hasattr(self, "pin_button"):
+            return
+        token = self.current_pin_token()
+        pinned = bool(token and self.quick_tray.is_pinned(token))
+        self.pin_button.blockSignals(True)
+        self.pin_button.setEnabled(bool(token))
+        self.pin_button.setChecked(pinned)
+        self.pin_button.setText("Pinned ✓" if pinned else "Pin field")
+        self.pin_button.blockSignals(False)
+
+    def _sync_block_pin_buttons(self):
+        selector = self.context_key if self.context_kind == "block" else ""
+        for name, button in self.block_pin_buttons.items():
+            token = f"block|{selector}|{name}" if selector else ""
+            pinned = bool(token and self.quick_tray.is_pinned(token))
+            button.blockSignals(True)
+            button.setEnabled(bool(token))
+            button.setChecked(pinned)
+            button.blockSignals(False)
+
+    def _toggle_block_field_pin(self, prop, checked):
+        if self.context_kind != "block" or not self.context_key:
+            self._sync_block_pin_buttons()
+            return
+        token = f"block|{self.context_key}|{prop}"
+        self.quick_tray.set_pin(token, bool(checked))
+        self._sync_block_pin_buttons()
+        self.status.setText(
+            f"Pinned block field · {token}" if checked else f"Unpinned block field · {token}"
+        )
+
+    def _apply_quick_block(self, selector, prop, value):
+        try:
+            values = stylebot.read_block(self.host.job.css.extra_css, selector)
+        except (ValueError, KeyError):
+            values = {}
+        if str(value).strip():
+            values[prop] = str(value).strip()
+        else:
+            values.pop(prop, None)
+        if hasattr(self.host, "_stylebot_apply"):
+            self.host._stylebot_apply(selector, values)
+            self.status.setText(f"Applied quick block field · {selector} {prop}")
+            self.refresh_from_job()
+
     def clear_context(self):
         self._clear_form()
         self._set_header(
@@ -391,6 +505,7 @@ class ContextualPropertiesPanel(QWidget):
         self.context_key = ""
         self.status.setText("Context cleared.")
         self.refresh_from_job()
+        self._sync_pin_button()
 
 
 class ContextualPropertiesMixin:
