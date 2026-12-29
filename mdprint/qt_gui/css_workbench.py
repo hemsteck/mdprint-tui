@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import cssbuild, geometry, preset_scope, presets, units
+from ..style_registry import GROUPS, group_for_variable, group_label
 from ..styles import get_style
 from .css_inspection import (
     inspect_variables,
@@ -35,6 +36,7 @@ from .css_inspection import (
 )
 from .editor_session import EditorSession, format_saved_tooltip
 from .quick_style import parse_color
+from .stylebot_panel import StyleBotPanel
 
 
 def _number(text: str) -> float | None:
@@ -54,8 +56,11 @@ class CssWorkbenchPanel(QWidget):
     preset_requested = Signal(str)
     preset_saved = Signal(str)
     message = Signal(str)
+    stylebot_applied = Signal(str, object)
+    stylebot_reset = Signal(str)
+    pick_requested = Signal(bool)
 
-    COLUMNS = ("Variable", "Setting", "Value", "Source")
+    COLUMNS = ("Variable", "Setting", "Value", "Source", "Group")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -78,10 +83,18 @@ class CssWorkbenchPanel(QWidget):
         self.source_filter.setAccessibleName("Variable source filter")
         self.source_filter.addItem("All sources")
         self.source_filter.currentIndexChanged.connect(lambda _: self.filter_rows())
+        self.group_filter = QComboBox()
+        self.group_filter.setAccessibleName("Variable group filter")
+        self.group_filter.addItem("All groups")
+        for group in GROUPS:
+            self.group_filter.addItem(group.label)
+        self.group_filter.currentIndexChanged.connect(lambda _: self.filter_rows())
         self.count = QLabel()
         filter_row = QHBoxLayout()
         filter_row.addWidget(QLabel("Source"))
         filter_row.addWidget(self.source_filter, 1)
+        filter_row.addWidget(QLabel("Group"))
+        filter_row.addWidget(self.group_filter, 1)
         filter_row.addWidget(self.count)
         self.table = QTableWidget(0, len(self.COLUMNS))
         self.table.setAccessibleName("CSS variables")
@@ -118,6 +131,12 @@ class CssWorkbenchPanel(QWidget):
         inline_row.addWidget(self.inline_status, 1)
         inline_layout.addLayout(inline_row)
         self.inner.addTab(inline, "Inline CSS")
+        self.stylebot = StyleBotPanel()
+        self.stylebot.rule_applied.connect(self.stylebot_applied.emit)
+        self.stylebot.rule_reset.connect(self.stylebot_reset.emit)
+        self.stylebot.pick_toggled.connect(self.pick_requested.emit)
+        self.stylebot.message.connect(self.message.emit)
+        self.inner.addTab(self.stylebot, "StyleBot")
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         preset_row = QHBoxLayout()
@@ -370,7 +389,9 @@ class CssWorkbenchPanel(QWidget):
         for row, (name, (value, layer, _important)) in enumerate(sorted(self.rows.items())):
             shown = overrides.get(name, value)
             source = "Job override" if name in overrides else layer
-            for column, cell in enumerate((name, labels.get(name) or variable_label(name), shown, source)):
+            group = group_label(group_for_variable(name)) or "Custom"
+            for column, cell in enumerate((name, labels.get(name) or variable_label(name),
+                                           shown, source, group)):
                 self.table.setItem(row, column, QTableWidgetItem(cell))
         layers = sorted({layer for _value, layer, _important in self.rows.values()})
         current = self.source_filter.currentText()
@@ -390,17 +411,21 @@ class CssWorkbenchPanel(QWidget):
         self.inline.setPlainText(job.css.extra_css or "")
         self.inline.blockSignals(False)
         self.inline_status.setText("Matches the saved job CSS")
+        self.stylebot.sync(job)
         self.refresh_presets()
 
     def filter_rows(self):
         text = self.search.text().casefold()
         source = self.source_filter.currentText()
+        group = self.group_filter.currentText()
         visible = 0
         for row in range(self.table.rowCount()):
             values = " ".join(self.table.item(row, col).text() for col in range(len(self.COLUMNS)))
             hidden = text not in values.casefold()
             if not hidden and source != "All sources":
                 hidden = self.table.item(row, 3).text() != source
+            if not hidden and group != "All groups":
+                hidden = self.table.item(row, 4).text() != group
             self.table.setRowHidden(row, hidden)
             visible += not hidden
         if self.rows:

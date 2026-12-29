@@ -8,6 +8,8 @@ Table **Column sizing = auto** uses measured content-proportional columns from `
 
 The bottom dock area is split horizontally: the **Styling workbench** and the new **Vivliostyle** panel are siblings (`View → Vivliostyle` toggles it). The Vivliostyle panel hosts the engine/flow-only settings (PDF renderer, wide-table flow, short-table page floats, column rule) plus **Block layout…**, **Compare table flow…**, **Inspect text flow…** and **Renderer support…** actions. Table width/span controls stay in the Design → Blocks → Tables section with renderer notes pointing to Vivliostyle when the flow planner is needed; workspace layouts and autosave persist `vivliostyle_visible`.
 
+The CSS workbench **Variables** tab adds a **Group** column and style-group filter beside source filtering; every settings section in all sidebars and every CSS variable group starts expanded. The **StyleBot** tab edits one selector's marked `/* mdprint-stylebot: … */` block in Inline CSS (spacing, border/background, size, typography): pick a block in **Live type (1:1)** to hover-outline and click it, map it to the draft HTML selector, then Apply or Reset (undoable). StyleBot writes only `job.css.extra_css` with marked blocks, preserving existing job/CSS formats.
+
 ## Choose and edit a style
 
 - Browse the grouped **Layout** and **Design** right sidebars or search by setting name (search synchronises across both sidebars and focus opens the owning dock/tab). The style gallery renders the current document or a sample, and the font picker lists available families. **Live type (1:1)** displays the current reading proof at actual size.

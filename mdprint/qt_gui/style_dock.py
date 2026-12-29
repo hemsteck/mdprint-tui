@@ -4,13 +4,14 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QDockWidget, QTabWidget
 
-from .. import fields, presets
+from .. import fields, presets, stylebot
 from .ai_panel import AIProposalsPanel
 from .css_workbench import CssWorkbenchPanel
 from .density import current_metrics
 from .editor_session import EditorSession
 from .modules_panel import ModulesPanel
 from .quick_style import QuickStylePanel
+from .stylebot_panel import PdfBlockPicker, resolve_block_selector
 
 
 class StyleWorkbench(QDockWidget):
@@ -26,6 +27,9 @@ class StyleWorkbench(QDockWidget):
     edit_module = Signal(str)
     message = Signal(str)
     restore_requested = Signal(str, object)
+    stylebot_applied = Signal(str, object)
+    stylebot_reset = Signal(str)
+    pick_requested = Signal(bool)
 
     def __init__(self, parent=None):
         super().__init__("Styling workbench", parent)
@@ -58,6 +62,9 @@ class StyleWorkbench(QDockWidget):
         self.css.preset_requested.connect(self.css_preset_requested.emit)
         self.css.preset_saved.connect(self.preset_saved.emit)
         self.css.message.connect(self.message.emit)
+        self.css.stylebot_applied.connect(self.stylebot_applied.emit)
+        self.css.stylebot_reset.connect(self.stylebot_reset.emit)
+        self.css.pick_requested.connect(self.pick_requested.emit)
         self.modules.stack_applied.connect(self.module_job.emit)
         self.modules.edit_requested.connect(self.edit_module.emit)
         self.modules.message.connect(self.message.emit)
@@ -127,6 +134,11 @@ class StyleDockMixin:
         self.style_dock.edit_module.connect(self._style_edit_module)
         self.style_dock.restore_requested.connect(self._style_restore_value)
         self.style_dock.message.connect(self._report)
+        self.style_dock.stylebot_applied.connect(self._stylebot_applied)
+        self.style_dock.stylebot_reset.connect(self._stylebot_reset)
+        self.style_dock.pick_requested.connect(self._style_pick_requested)
+        self.live_block_picker = PdfBlockPicker(self.live, self)
+        self.live_block_picker.block_picked.connect(self._live_block_picked)
         self.settings.job_changed.connect(self._style_job_changed)
         if hasattr(self.settings, "preset_applied"):
             self.settings.preset_applied.connect(self._style_preset_applied)
@@ -192,6 +204,62 @@ class StyleDockMixin:
     def _style_job_changed(self):
         if hasattr(self, "style_dock"):
             self.style_dock.sync_job(self.job, locks=getattr(self.settings, "locks", ()))
+
+    def _style_pick_requested(self, enabled: bool):
+        if enabled and hasattr(self, "preview") and hasattr(self, "live"):
+            self.preview.setCurrentWidget(self.live)
+        if hasattr(self, "live_block_picker"):
+            self.live_block_picker.set_enabled(bool(enabled))
+        self._report("Pick a block in Live type (1:1)" if enabled
+                     else "Stopped block picking")
+
+    def _live_block_picked(self, block):
+        source = self.source() if hasattr(self, "source") else ""
+        if not source and getattr(self.job, "inputs", None):
+            source = self.job.inputs[0]
+        if not source:
+            self._report("Add Markdown and refresh the proof before picking a block.")
+            return
+        selector = resolve_block_selector(self.job, source, block)
+        panel = self.style_dock.css.stylebot
+        if not selector:
+            panel.select_block("", getattr(block, "description", ""))
+            self._report("Could not match that block to the draft HTML; pick inside a text "
+                         "block or type a CSS selector in StyleBot.")
+            return
+        panel.select_block(selector, getattr(block, "description", ""))
+        self.style_dock.tabs.setCurrentWidget(self.style_dock.css)
+        self.style_dock.css.inner.setCurrentWidget(panel)
+        self._report(f"Block selected · {selector}")
+
+    def _stylebot_apply(self, selector: str, values, *, reset: bool = False):
+        before = self.settings._capture_state()
+        try:
+            if reset:
+                css = stylebot.remove_block(self.job.css.extra_css, selector)
+                self.job.css.extra_css = css
+            else:
+                css = stylebot.apply_to_job(self.job, selector, values)
+        except (ValueError, KeyError) as error:
+            self._report(f"StyleBot: {error}")
+            return
+        row = self.settings.rows.get("css.extra_css")
+        if row is not None:
+            row.set_value(css, "css.extra_css" in self.settings.locks)
+        self.settings.record_override("css.extra_css", css)
+        self.settings._push_history(before)
+        self.settings.job_changed.emit()
+        if reset:
+            self._report(f"StyleBot: reset block {selector}")
+        else:
+            count = len([value for value in (values or {}).values() if str(value).strip()])
+            self._report(f"StyleBot: {count} declaration(s) applied to {selector}")
+
+    def _stylebot_applied(self, selector: str, values):
+        self._stylebot_apply(selector, values)
+
+    def _stylebot_reset(self, selector: str):
+        self._stylebot_apply(selector, {}, reset=True)
 
     def _style_inline_changed(self, text: str):
         before = self.settings._capture_state()

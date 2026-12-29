@@ -4,6 +4,18 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **CSS grouping, expanded defaults and StyleBot block editor (goal slice 9)**:
+  CSS workbench variables now carry a **Group** column and style-group filter in
+  addition to source filtering; every settings section in all sidebars and every
+  CSS workbench variable group starts expanded. New Qt-free `mdprint/stylebot.py`
+  validates grouped spacing/border/background/size/typography properties and
+  writes marked `/* mdprint-stylebot: selector */` blocks into `job.css.extra_css`
+  (replace/reset without touching other CSS). New `qt_gui/stylebot_panel.py` adds
+  a **StyleBot** tab in the CSS workbench with 24 controls and a **Pick block in
+  Live type** mode: hover outlines and clicks over the Live type PDF map to a
+  stable selectors via the draft HTML, and Apply/Reset push undo history. Tests
+  `tests/test_stylebot.py`; related style/sidebar/accessibility suites 78 OK;
+  ruff/audit clean.
 - **Sheet identification overlay (goal slice 5, verification pending)**: new
   `sheet.sheet_identify` setting (`off` / `compact` / `verbose`, default
   **verbose** for new jobs), new Qt-free `mdprint/sheet_identity.py`, selectable
