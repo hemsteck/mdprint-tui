@@ -1,6 +1,7 @@
 # Goal — Dense tables + continued-table gap filling (P1-1)
 
-**Status:** active goal, created 2026-12-29 from the roadmap choice **1**
+**Status:** queued behind the codebase renewal goal (created 2026-12-29 from the
+roadmap choice **1**; resumes after `HERMES-GOAL-CODEBASE-RENEWAL` completes)
 (`docs/PRIORITY-BACKLOG.md` P1-1; `MISSING-FEATURES.md` 1.1, 1.7, 1.8, 1.9).
 **Plan:** [`docs/DENSE-TABLES-CONTINUATION-PLAN.md`](DENSE-TABLES-CONTINUATION-PLAN.md).
 
