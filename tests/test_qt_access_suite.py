@@ -549,6 +549,38 @@ def _load_1():
             QApplication.processEvents()
             self.assertIn("Variant 2", palette2.results.item(0).text())
             palette2.reject()
+
+        def test_tab_density_compact_comfortable_large_independent_from_row_density(self):
+            from PySide6.QtWidgets import QApplication
+
+            from mdprint.qt_gui import theme
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.tab_size(), "comfortable")
+            self.assertEqual([a.text() for a in self.window.tab_size_menu.actions()], ["Compact", "Comfortable", "Large"])
+            heights = {}
+            for name in ("compact", "comfortable", "large"):
+                self.assertEqual(self.window.set_tab_size(name), name)
+                QApplication.processEvents()
+                self.assertEqual(str(self.window.preferences.value("tab_size")), name)
+                self.assertEqual(QApplication.instance().property("mdprint_tab_size"), name)
+                self.assertEqual(self.window.tab_size_actions[name].isChecked(), True)
+                sheet = QApplication.instance().styleSheet()
+                self.assertIn("QTabBar::tab", sheet)
+                heights[name] = self.window.style_dock.tabs.tabBar().sizeHint().height()
+                self.assertEqual(
+                    self.window.preview.tabs.tabBar().sizeHint().height(),
+                    self.window.style_dock.tabs.tabBar().sizeHint().height(),
+                )
+            self.assertLess(heights["compact"], heights["comfortable"])
+            self.assertLess(heights["comfortable"], heights["large"])
+            self.window.set_tab_size("large")
+            theme.set_density("compact", QApplication.instance())
+            self.assertEqual(QApplication.instance().property("mdprint_tab_size"), "large")
+            self.assertIn("font-size: 15px", QApplication.instance().styleSheet())
+            self.window.set_tab_size("comfortable")
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
