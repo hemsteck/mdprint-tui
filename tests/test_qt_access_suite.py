@@ -632,6 +632,54 @@ def _load_1():
             QApplication.processEvents()
             self.assertEqual(self.window.active_variant, "v2")
             self.window.hide_workspace_hud()
+
+        def test_dock_minimap_model_live_preview_and_double_click_standard(self):
+            from PySide6.QtCore import QPoint, Qt
+            from PySide6.QtTest import QTest
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.select_workspace("Variant 2 · Command Center Matrix"), "v2")
+            QApplication.processEvents()
+            self.window.hide_workspace_hud()
+            overlay = self.window.drop_overlay
+            self.window.show_drop_areas(self.window.mapToGlobal(self.window.rect().center()), source="Notes")
+            QApplication.processEvents()
+            self.assertTrue(overlay.active)
+            minimap = overlay.minimap_rect()
+            self.assertFalse(minimap.isEmpty())
+            self.assertTrue(overlay.rect().contains(minimap))
+            self.assertIn("double-click resets to Standard", overlay.minimap_help)
+            model = overlay.minimap_model()
+            self.assertEqual(model["title"], overlay.minimap_help)
+            self.assertGreaterEqual(len(model["columns"]), 3)
+            blocks = [block for column in model["columns"] for block in column["blocks"]]
+            self.assertGreaterEqual(len(blocks), 5)
+            self.assertEqual(len(model["tree"]), len(model["columns"]))
+            self.assertTrue(all(isinstance(line, str) and line for line in model["tree"]))
+            self.assertFalse(model["proposed"].isEmpty())
+            self.assertTrue(overlay.rect().contains(model["proposed"]))
+            # Live move updates proposed slot + mode + ratio.
+            left = overlay.mapToGlobal(QPoint(int(overlay.width() * 0.03), overlay.height() // 2))
+            overlay.move_drag(left, Qt.KeyboardModifier.ShiftModifier)
+            QApplication.processEvents()
+            moved = overlay.minimap_model()
+            self.assertEqual(moved["mode"], "new_column")
+            self.assertEqual(moved["ratio"], 0.25)
+            self.assertNotEqual(moved["proposed"], model["proposed"])
+            # Double-click on the minimap resets to Standard.
+            center = overlay.mapTo(self.window, minimap.center())
+            QTest.mouseDClick(self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center)
+            QApplication.processEvents()
+            QApplication.processEvents()
+            self.assertEqual(self.window.workspace_combo.currentText(), "Standard")
+            self.assertIsNone(self.window.active_variant)
+            self.assertFalse(overlay.active)
+            self.assertTrue(overlay.isHidden())
+            self.assertTrue(self.window.reset_workspace_from_minimap())
+            self.window.hide_workspace_hud()
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
