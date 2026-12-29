@@ -251,7 +251,7 @@ measured before/after evidence.
 | Slice | Status | Evidence |
 | --- | --- | --- |
 | 0 Safety tag + audit ledger | **done** | tag `pre-renewal-2026-12-29`; `.cache/renewal/{metrics,cli-snapshot,settings-keys,schema}.json`; `docs/CODEBASE-AUDIT.md` covers all 458 baseline files (239 keep, 174 rewrite, 24 merge, 9 delete, 12 split); 11 unreferenced top-level symbol candidates; 37 CLI commands/289 settings snapshotted |
-| 1 Dead-code/dependency prune + module diet | pending | — |
+| 1 Dead-code/dependency prune + module diet | **done** | removed 11 unreferenced symbols; 12 modules split into 14 helper modules, max app module 600; audit cap 600 clean; audit 14.3→1.8s; CLI 37/289/schema identical; full suite 1,481 OK (16 skipped), ~265s |
 | 2 Clutter sweep + `mdprint tidy` | pending | — |
 | 3 `mdprint health` + `mdprint find` | pending | — |
 | 4 Samples rewrite + `mdprint samples` | pending | — |

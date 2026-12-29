@@ -39,18 +39,6 @@ BLEED_MAX_MM = 10.0
 CREEP_MAX_MM = 5.0
 
 
-def _f(value, default=None):
-    if value is None or value == "":
-        return default
-    return float(value)
-
-
-def _i(value, default=None):
-    if value is None or value == "":
-        return default
-    return int(float(value))
-
-
 @dataclass(slots=True)
 class ContentSpec:
     """Typography and column behaviour of the *logical* page."""
@@ -608,13 +596,5 @@ _register("a4-3column", Job(content=ContentSpec(columns=3, body_size_pt=6.0)), k
 _register("a4-2column", Job(content=ContentSpec(columns=2, body_size_pt=7.5)), kind="format")
 
 
-def preset_names() -> list[str]:
-    return sorted(MODE_PRESETS)
 
-
-def preset(name: str) -> Job:
-    if name not in MODE_PRESETS:
-        raise KeyError(f"unknown preset {name!r}: {', '.join(preset_names())}")
-    job = Job.from_dict(MODE_PRESETS[name].to_dict())
-    job.__dict__["_preset_kind"] = PRESET_KIND[name]
-    return job
+from .spec_presets import preset as preset

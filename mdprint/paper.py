@@ -61,35 +61,5 @@ def paper(name: str) -> Paper:
     return PAPERS[key]
 
 
-def mm_to_pt(mm: float) -> float:
-    return float(mm) * PT_PER_MM
-
-
-def pt_to_mm(pt: float) -> float:
-    return float(pt) / PT_PER_MM
-
-
 #: ``parse_mm`` lives in ``mdprint.units`` (one unit table for the whole program) and is
 #: re-exported above so existing ``from .paper import parse_mm`` callers keep working.
-
-
-def grid_fit(page_w_mm: float, page_h_mm: float, sheet_w_mm: float, sheet_h_mm: float,
-             gap_mm: float = 0.0, allow_rotate: bool = False) -> tuple[int, int, bool]:
-    """Deprecated: the grid search lives in :func:`mdprint.geometry.split_grid`.
-
-    Kept as a thin wrapper because a caller outside the package may still import it;
-    it is not used by mdprint itself (``geometry._fit_grid``/``split_grid`` owns the
-    grid choice and scores candidate cells against the ISO aspect).
-    """
-    def fit(pw, ph):
-        cols = int((sheet_w_mm + gap_mm) // (pw + gap_mm))
-        rows = int((sheet_h_mm + gap_mm) // (ph + gap_mm))
-        return max(cols, 0), max(rows, 0)
-
-    c0, r0 = fit(page_w_mm, page_h_mm)
-    best = (c0, r0, False)
-    if allow_rotate:
-        c1, r1 = fit(page_h_mm, page_w_mm)
-        if c1 * r1 > c0 * r0:
-            best = (c1, r1, True)
-    return best

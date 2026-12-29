@@ -13,11 +13,36 @@ import os
 import re
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
 from functools import lru_cache
-from pathlib import Path
 
-from . import ai_providers, fields, preset_scope, presets
+from . import ai_providers, fields, presets
+from .ai_modules import (
+    FORBIDDEN_KEYS as FORBIDDEN_KEYS,
+)
+from .ai_modules import (
+    AIResponseError as AIResponseError,
+)
+from .ai_modules import (
+    AIUnavailable as AIUnavailable,
+)
+from .ai_modules import (
+    apply_ai_module_settings as apply_ai_module_settings,
+)
+from .ai_modules import (
+    build_module_prompt as build_module_prompt,
+)
+from .ai_modules import (
+    generate_module_candidates as generate_module_candidates,
+)
+from .ai_modules import (
+    generate_module_preset as generate_module_preset,
+)
+from .ai_modules import (
+    module_catalogue_text as module_catalogue_text,
+)
+from .ai_modules import (
+    module_system_prompt as module_system_prompt,
+)
 from .spec import Job
 from .validation import parse_entry
 
@@ -27,10 +52,6 @@ DEFAULT_OLLAMA_MODEL = "llama3.2"
 DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 
 #: Settings the AI must never rewrite: they select files, styles or modules.
-FORBIDDEN_KEYS = {
-    "css.style_id", "css.style_dir", "css.extra_css_file", "css.module_css",
-    "css.variables", "content.variables", "name_suffix", "output_dir", "mode",
-}
 
 SYSTEM_PROMPT = """You are a print typography and CSS art director for mdprint.
 Turn a plain-language look description into concrete mdprint settings for a reusable
@@ -52,163 +73,20 @@ Rules:
 - Keep text legible for print and respect slider ranges in the catalogue."""
 
 
-def module_system_prompt(module: str) -> str:
-    """System prompt for a scoped style-module proposal (tables/code/blocks/type/page)."""
-    label = preset_scope.STYLE_MODULES.get(module, (module, ()))[0]
-    return (
-        "You are a print typography and CSS art director for mdprint.\n"
-        f"Create a reusable **{label} style module** only (scope: {module}).\n"
-        "Return ONLY one JSON object, no markdown fence or commentary, with this shape:\n"
-        "{\n  \"name\": \"short module preset name (max 48 characters)\",\n"
-        "  \"description\": \"one-sentence description\",\n"
-        "  \"rationale\": \"brief explanation of the visual decisions\",\n"
-        "  \"settings\": {\"field.key\": value}\n}\n"
-        "Rules:\n"
-        "- Use ONLY keys listed in MODULE SETTINGS; out-of-scope keys are ignored.\n"
-        "- Use booleans, numbers without units and exact enum choices from the catalogue.\n"
-        "- Choose 4 to 20 settings that make a coherent module other styles can compose.\n"
-        "- Do not include full-document identity, page size/imposition or arbitrary CSS."
-    )
 
 
-def module_catalogue_text(module: str) -> str:
-    if module not in preset_scope.STYLE_MODULES:
-        raise ValueError(f"Unknown style module {module!r}")
-    allowed = preset_scope.module_keys(module)
-    lines = []
-    for field in fields.FIELDS:
-        if field.key not in allowed or field.group != "format" or field.key in FORBIDDEN_KEYS:
-            continue
-        if field.key.startswith("css.var."):
-            continue
-        detail = f"{field.key} | {field.label} | {field.kind}"
-        if field.kind == "enum":
-            detail += f" [{', '.join(str(choice) for choice in field.choices)}]"
-        elif field.kind == "slider":
-            detail += f" [{field.lo:g}..{field.hi:g}, step {field.step:g}]"
-        default = fields.spec_default(field.key)
-        if default not in ("", "False"):
-            detail += f" | default {default}"
-        help_text = " ".join(str(field.help or "").split())
-        if help_text:
-            detail += f" | {help_text[:110]}"
-        lines.append(detail)
-    return "\n".join(lines)
 
 
-def build_module_prompt(module: str, description: str, base_job: Job | None = None) -> str:
-    if module not in preset_scope.STYLE_MODULES:
-        raise ValueError(f"Unknown style module {module!r}")
-    base_job = base_job or presets.default_job()
-    allowed = preset_scope.module_keys(module)
-    current = current_style_settings(base_job)
-    current_block = "\n".join(f"{key} = {value}" for key, value in sorted(current.items())
-                              if key in allowed)
-    label = preset_scope.STYLE_MODULES[module][0]
-    return (
-        f"Module scope: {module} ({label})\n"
-        f"Look description: {description.strip()}\n\n"
-        "CURRENT MODULE SETTINGS (preserve unless the brief asks to change them):\n"
-        f"{current_block or '(defaults)'}\n\n"
-        "MODULE SETTINGS (key | label | kind [choices/range] | default | help):\n"
-        f"{module_catalogue_text(module)}\n\n"
-        "Return the JSON object now."
-    )
 
 
-def apply_ai_module_settings(base_job: Job, module: str, raw_settings: dict) -> tuple[Job, dict, list[str]]:
-    """Apply AI values restricted to one style-module scope."""
-    if module not in preset_scope.STYLE_MODULES:
-        raise ValueError(f"Unknown style module {module!r}")
-    allowed = preset_scope.module_keys(module)
-    if not isinstance(raw_settings, dict):
-        raise AIResponseError("The AI response has no settings object.")
-    filtered: dict[str, object] = {}
-    warnings: list[str] = []
-    for raw_key, raw_value in raw_settings.items():
-        key = _normalise_key(raw_key)
-        if key not in allowed:
-            warnings.append(f"Out-of-scope setting ignored for {module}: {raw_key}")
-            continue
-        filtered[key] = raw_value
-    job, applied, more = apply_ai_settings(base_job or presets.default_job(), filtered)
-    warnings.extend(more)
-    if not applied:
-        raise AIResponseError(f"The AI reply contained no usable {module} module settings.")
-    job.__dict__["_preset_fields"] = frozenset(applied)
-    return job, applied, warnings
 
 
-def generate_module_preset(module: str, description: str, *, base_job: Job | None = None,
-                           base_url: str = "", model: str = "", api_key: str = "",
-                           opener=None, timeout: int = 90) -> dict:
-    """Generate an AI style-module proposal scoped to tables/code/blocks/type/page."""
-    if module not in preset_scope.STYLE_MODULES:
-        raise ValueError(f"Unknown style module {module!r}")
-    description = str(description or "").strip()
-    if len(description) < 3:
-        raise ValueError("Describe the module look you want in a few words.")
-    base_job = base_job or presets.default_job()
-    config = ai_config(base_url=base_url, model=model, api_key=api_key)
-    payload = {
-        "model": config["model"],
-        "messages": [
-            {"role": "system", "content": module_system_prompt(module)},
-            {"role": "user", "content": build_module_prompt(module, description, base_job)},
-        ],
-        "temperature": 0.4,
-        "response_format": {"type": "json_object"},
-    }
-    data = _post_json(config["endpoint"], payload, config["api_key"], opener=opener, timeout=timeout)
-    parsed = _parse_json_object(_message_text(data))
-    raw_settings = parsed.get("settings")
-    if raw_settings is None and isinstance(parsed.get("values"), dict):
-        raw_settings = parsed["values"]
-    job, applied, warnings = apply_ai_module_settings(base_job, module, raw_settings or {})
-    name = " ".join(str(parsed.get("name") or f"AI {module} module").split())[:60]
-    return {
-        "name": name or f"AI {module} module",
-        "description": str(parsed.get("description") or description).strip(),
-        "rationale": str(parsed.get("rationale") or "").strip(),
-        "request": description,
-        "module": module,
-        "settings": applied,
-        "warnings": warnings,
-        "job": job,
-        "model": config["model"],
-        "base_url": config["base_url"],
-    }
 
 
-def generate_module_candidates(module: str, description: str,
-                               count: int = 3, *, base_job: Job | None = None,
-                               base_url: str = "", model: str = "", api_key: str = "",
-                               opener=None, timeout: int = 90) -> list[dict]:
-    if module not in preset_scope.STYLE_MODULES:
-        raise ValueError(f"Unknown style module {module!r}")
-    count = max(CANDIDATE_COUNT, min(int(count), MAX_CANDIDATES))
-    original = str(description or "").strip()
-    candidates = []
-    for index in range(count):
-        brief = original
-        if index > 0:
-            brief = (f"{original}\nFor this alternative #{index + 1}, choose a clearly "
-                     "different direction within this module scope while matching the brief.")
-        result = generate_module_preset(module, brief, base_job=base_job, base_url=base_url,
-                                        model=model, api_key=api_key, opener=opener,
-                                        timeout=timeout)
-        result["request"] = original
-        result["candidate"] = index + 1
-        candidates.append(result)
-    return candidates
 
 
-class AIUnavailable(RuntimeError):
-    """No usable AI endpoint is configured or reachable."""
 
 
-class AIResponseError(RuntimeError):
-    """The AI endpoint replied, but not with usable style settings."""
 
 
 def ai_config(base_url: str = "", model: str = "", api_key: str = "") -> dict:
@@ -622,6 +500,42 @@ def refine_style_preset(previous: dict, feedback: str, *, base_job: Job | None =
     }
 
 
+from .ai_history import (
+    CANDIDATE_COUNT as CANDIDATE_COUNT,
+)
+from .ai_history import (
+    HISTORY_LIMIT as HISTORY_LIMIT,
+)
+from .ai_history import (
+    MAX_CANDIDATES as MAX_CANDIDATES,
+)
+from .ai_history import (
+    _history_entry as _history_entry,
+)
+from .ai_history import (
+    comparison_rows as comparison_rows,
+)
+from .ai_history import (
+    describe_candidates as describe_candidates,
+)
+from .ai_history import (
+    describe_result as describe_result,
+)
+from .ai_history import (
+    generate_style_candidates as generate_style_candidates,
+)
+from .ai_history import (
+    history_path as history_path,
+)
+from .ai_history import (
+    load_history as load_history,
+)
+from .ai_history import (
+    record_history as record_history,
+)
+from .ai_history import (
+    restore_history_entry as restore_history_entry,
+)
 from .ai_prompts import (
     PROMPT_PRESETS as PROMPT_PRESETS,
 )
@@ -646,171 +560,3 @@ from .ai_prompts import (
 from .ai_prompts import (
     save_custom_preset as save_custom_preset,
 )
-
-HISTORY_LIMIT = 20
-
-
-def history_path() -> Path:
-    """Where AI style generation history is stored (never contains API keys)."""
-    env = os.environ.get("MDPRINT_AI_HISTORY")
-    if env:
-        return Path(env).expanduser()
-    return presets.store_path().parent / "ai-style-history.json"
-
-
-def _history_entry(result: dict) -> dict:
-    return {
-        "timestamp": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-        "name": str(result.get("name") or "AI style"),
-        "description": str(result.get("description") or ""),
-        "rationale": str(result.get("rationale") or ""),
-        "request": str(result.get("request") or ""),
-        "settings": dict(result.get("settings") or {}),
-        "module": str(result.get("module") or ""),
-        "warnings": list(result.get("warnings") or []),
-        "model": str(result.get("model") or ""),
-        "base_url": str(result.get("base_url") or ""),
-        "candidate": result.get("candidate"),
-        "feedback": str(result.get("feedback") or ""),
-        "revision": int(result.get("revision", 0) or 0),
-    }
-
-
-def load_history(path: str | Path | None = None) -> list[dict]:
-    """Saved generations, newest first.  Unreadable files read as empty."""
-    target = Path(path).expanduser() if path else history_path()
-    if not target.is_file():
-        return []
-    try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    items = raw.get("entries") if isinstance(raw, dict) else raw
-    if not isinstance(items, list):
-        return []
-    return [dict(item) for item in items if isinstance(item, dict)][:HISTORY_LIMIT]
-
-
-def record_history(result: dict, path: str | Path | None = None) -> dict:
-    """Prepend a generated result to the bounded history file and return the entry."""
-    target = Path(path).expanduser() if path else history_path()
-    entry = _history_entry(result)
-    entries = [entry, *load_history(target)][:HISTORY_LIMIT]
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps({"version": 1, "entries": entries}, indent=2,
-                                 ensure_ascii=False) + "\n", encoding="utf-8")
-    return entry
-
-
-def restore_history_entry(entry: dict) -> dict:
-    """Turn a history entry back into a generation result with a Job to save/refine."""
-    settings = dict(entry.get("settings") or {})
-    module = str(entry.get("module") or "")
-    if module:
-        job, applied, warnings = apply_ai_module_settings(presets.default_job(), module, settings)
-    else:
-        job, applied, warnings = apply_ai_settings(presets.default_job(), settings)
-    return {
-        "name": str(entry.get("name") or "AI style"),
-        "description": str(entry.get("description") or ""),
-        "rationale": str(entry.get("rationale") or ""),
-        "request": str(entry.get("request") or ""),
-        "feedback": str(entry.get("feedback") or ""),
-        "revision": int(entry.get("revision", 0) or 0),
-        "settings": applied,
-        "warnings": [*(entry.get("warnings") or []), *warnings],
-        "job": job,
-        "module": module,
-        "model": str(entry.get("model") or ""),
-        "base_url": str(entry.get("base_url") or ""),
-    }
-
-
-MAX_CANDIDATES = 4
-
-
-CANDIDATE_COUNT = 3
-
-
-def generate_style_candidates(description: str, count: int = CANDIDATE_COUNT, *,
-                              base_job: Job | None = None, base_url: str = "",
-                              model: str = "", api_key: str = "",
-                              opener=None, timeout: int = 90) -> list[dict]:
-    """Generate distinct style proposals for one look brief (three by default)."""
-    count = max(CANDIDATE_COUNT, min(int(count), MAX_CANDIDATES))
-    original = str(description or "").strip()
-    candidates = []
-    for index in range(count):
-        brief = original
-        if index > 0:
-            brief = (f"{original}\nFor this alternative #{index + 1}, choose a clearly "
-                     "different typographic and layout direction while still matching the brief.")
-        result = generate_style_preset(
-            brief, base_job=base_job, base_url=base_url, model=model,
-            api_key=api_key, opener=opener, timeout=timeout)
-        result["request"] = original
-        result["candidate"] = index + 1
-        candidates.append(result)
-    return candidates
-
-
-def comparison_rows(candidates: list[dict]) -> list[dict]:
-    """Setting-by-setting comparison table for two or more generated candidates."""
-    keys = sorted({key for candidate in candidates
-                   for key in (candidate.get("settings") or {})})
-    rows = []
-    for key in keys:
-        field = fields.FIELDS_BY_KEY.get(key)
-        label = field.label if field else key
-        values = []
-        for candidate in candidates:
-            value = (candidate.get("settings") or {}).get(key)
-            values.append(str(value) if value is not None else "—")
-        rows.append({"key": key, "label": label, "values": values,
-                     "differs": len(set(values)) > 1})
-    return rows
-
-
-def describe_candidates(candidates: list[dict]) -> str:
-    """Side-by-side text comparison of candidate proposals."""
-    lines = []
-    for index, candidate in enumerate(candidates, start=1):
-        lines.append(f"Candidate {index}: {candidate.get('name', 'AI style')} — "
-                     f"{candidate.get('description', '')}".rstrip(" —"))
-        if candidate.get("rationale"):
-            lines.append(f"  Why: {candidate['rationale']}")
-    rows = comparison_rows(candidates)
-    if rows:
-        lines.append("")
-        lines.append("Comparison (values marked * differ):")
-        for row in rows:
-            marker = "*" if row["differs"] else " "
-            values = " | ".join(f"{index + 1}: {value}"
-                                for index, value in enumerate(row["values"]))
-            lines.append(f"  {marker} {row['label']} ({row['key']}): {values}")
-    return "\n".join(lines)
-
-
-def describe_result(result: dict) -> str:
-    """Human-readable preview of an AI-generated style before saving."""
-    lines = [f"Name: {result.get('name', '')}", f"Description: {result.get('description', '')}"]
-    if result.get("module"):
-        label = preset_scope.STYLE_MODULES.get(result["module"], (result["module"], ()))[0]
-        lines.append(f"Module: {label} ({result['module']})")
-    if result.get("feedback"):
-        lines.append(f"Refinement {result.get('revision', 1)}: {result['feedback']}")
-    if result.get("rationale"):
-        lines.append(f"Why: {result['rationale']}")
-    settings = result.get("settings", {})
-    lines.append(f"\n{len(settings)} style settings:")
-    for key in sorted(settings):
-        field = fields.FIELDS_BY_KEY.get(key)
-        label = field.label if field else key
-        lines.append(f"  {label} ({key}) = {settings[key]}")
-    warnings = result.get("warnings") or []
-    if warnings:
-        lines.append("\nNotes:")
-        lines.extend(f"  - {warning}" for warning in warnings)
-    if result.get("model"):
-        lines.append(f"\nModel: {result['model']}")
-    return "\n".join(lines)

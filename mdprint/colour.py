@@ -143,10 +143,6 @@ def normalise_colour(text: str | None) -> str:
     return format_colour(rgb) if rgb is not None else ""
 
 
-def is_valid_colour(text: str | None) -> bool:
-    return parse_colour(text) is not None
-
-
 def validate_colour(text: str | None, *, label: str = "Colour") -> str | None:
     """Human-readable inline validation message, or None when valid/empty."""
     raw = str(text or "").strip()

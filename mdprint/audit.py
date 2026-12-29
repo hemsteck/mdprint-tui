@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 
 #: the largest a module may grow before it costs more than it earns
-BIG_MODULE_LINES = 900
+BIG_MODULE_LINES = 600
 #: the silent-except budget: the count is ratcheted down, never raised to fit new code.
 #: After the 1.22 silent-except sweep every `pass`-bodied `except` carries a one-line comment
 #: saying why swallowing is safe, so this measure counts only *unexplained* passes; the budget
@@ -144,10 +144,15 @@ def spec_table_drift() -> dict:
     return {"count": len(items), "items": items, "ok": not items}
 
 
-def _read_hits(leaf: str, sources: dict[Path, str]) -> int:
-    pattern = re.compile(rf"\b{re.escape(leaf)}\b")
-    return sum(len(pattern.findall(text)) for path, text in sources.items()
-               if path.name not in ("spec.py", "fields.py"))
+def _word_counts(sources: dict[Path, str]) -> dict[str, int]:
+    """One token pass over the sources: same answer as 289 ``\\bkey\\b`` scans, far faster."""
+    counts: dict[str, int] = {}
+    for path, text in sources.items():
+        if path.name in ("spec.py", "fields.py"):
+            continue
+        for token in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text):
+            counts[token] = counts.get(token, 0) + 1
+    return counts
 
 
 def unread_settings() -> dict:
@@ -158,13 +163,13 @@ def unread_settings() -> dict:
     it is exempt.
     """
     from . import fields as F
-    sources = _sources()
+    counts = _word_counts(_sources())
     items = []
     for field in F.FIELDS:
         if field.key in F.VIRTUAL_KEYS:
             continue
         leaf = field.key.rpartition(".")[2]
-        if _read_hits(leaf, sources) == 0:
+        if counts.get(leaf, 0) == 0:
             items.append(field.key)
     return {"count": len(items), "items": items, "ok": not items}
 
@@ -283,7 +288,7 @@ def text_report(data: dict) -> str:
         out.append(f"  {s['explained']} explained pass site(s) remain — each carries a '#' reason")
 
     b = data["big_modules"]
-    out.append(f"\nbig modules: {len(b['modules'])} over {b['threshold']} lines — {WHY['big_modules']}")
+    out.append(f"big modules: {len(b['modules'])} over {b['threshold']} lines — {WHY['big_modules']}")
     for row in b["modules"]:
         out.append(f"  {row['path']} {row['lines']}")
 

@@ -53,13 +53,6 @@ def record_write(job, key: str, raw) -> None:
             mark(job, target, EXPLICIT)
 
 
-def copy_from(target, source_job) -> None:
-    """Copy provenance when a job is cloned for a worker or capture."""
-    table = _table(source_job)
-    if table:
-        target.field_provenance = dict(table)
-
-
 def source(job, key: str) -> str:
     """Return ``explicit`` / ``preset`` / ``default`` for *key*.
 

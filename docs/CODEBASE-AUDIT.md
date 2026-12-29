@@ -22,7 +22,30 @@ Every baseline tracked path has a disposition. `keep` = stays (may get symbol-le
 - Tracked generated clutter deletions: 4 `out-booklet/sheet*.png`, root duplicate `mdprint.ico`, 4 numbered `sample_nup_*_{job_2,job_3,Montage_2,Montage_3}` fixtures.
 - Test modules: all 136 are marked `rewrite` for Slice 6 consolidation; baseline test names map to rewritten suites in the Slice 6 mapping ledger (this audit ledger is updated with counts).
 
-## Unreferenced top-level symbols (Slice 1 prune candidates)
+## Slice 1 results (applied 2026-12-29)
+
+- **Dead-code prune:** removed all 11 unreferenced top-level symbols (no repo/test/doc callers, evidenced by AST/token scan + `git grep`): `is_valid_colour`, `fields_of_group`, `group_of`, `list_tree`, `mm_to_pt`, `pt_to_mm`, `grid_fit`, `geometry_lines`, `copy_from`, `spec._f`, `spec._i`. No CLI, Qt, setting, JSON or documented feature was removed.
+- **Dependency audit:** every declared runtime/optional dependency is imported (`markdown_it`, `mdit_py_plugins`, `pymupdf`, `pygments`, `tinycss2`, `latex2mathml`, `weasyprint` optional, Qt optional); no dependency rows removed. `requirements.txt`/`pyproject.toml` unchanged.
+- **Module diet (12 oversized modules → ≤600 lines via facades/mixins; 14 new cohesive helper modules):**
+  - `fields.py` 777 → 199 + `fields_table.py` 592
+  - `spec.py` 608 → 599 + `spec_presets.py` 16
+  - `cli.py` 686 → 150 + `cli_parser.py` 560
+  - `cli_commands.py` 811 → 347 + `cli_reports.py` 283 + `cli_presets.py` 257
+  - `dialects.py` 607 → 487 + `dialects_obsidian.py` 129
+  - `github_import.py` 813 → 597 + `github_filters.py` 247
+  - `preflight.py` 801 → 413 + `preflight_pdf.py` 479
+  - `presets/__init__.py` 629 → 497 + `presets/transfer.py` 185
+  - `ai_styles.py` 816 → 562 + `ai_history.py` 182 + `ai_modules.py` 173
+  - `qt_gui/css_variables_view.py` 674 → 477 + `qt_gui/css_variable_grid.py` 221
+  - `qt_gui/github_import.py` 695 → 552 + `qt_gui/github_filter_mixin.py` 162
+  - `qt_gui/settings.py` 714 → 576 + `qt_gui/settings_presets_mixin.py` 157
+- **Audit cap tightened:** `audit.BIG_MODULE_LINES` 900 → 600; `mdprint audit` clean with **0 over 600**. Also replaced 289 per-field regex scans with one token pass: `mdprint audit` 14.3 s → **1.8 s**; report stayed 60 lines.
+- **Lost/restored compatibility during splits (fixed before commit):** re-exported `VariableGrid`/`_variable_group` from `css_variables_view`; re-exported `columns_text`/`kind_text` from `presets`; re-exported GitHub filter helpers/constants/exceptions from `github_import`; kept `cmd_gui` in `cli.py` (Qt lazy import stays in the launcher allowed by architecture layering); moved AI module functions call through `ai_styles` attributes so existing `patch.object(ai_styles, ...)` tests/behaviour still intercept; `cli.build_parser` re-export preserved. No user-facing feature lost.
+- **Snapshot parity:** CLI 37/37 commands, options and help hashes identical; 289 settings keys identical; schema 110,373 bytes identical.
+- **Verification:** `ruff check mdprint tests` clean; `mdprint audit` clean (600 cap); full offscreen suite **425 + 343 + 337 + 376 = 1,481 tests OK** (16 skipped) in ~265 s (baseline ~440 s); architecture/audit/CLI/preset/settings/Qt targeted suites green.
+- **Metrics delta:** app files 204 → 218 (+14), app lines 45,827 → 46,241 (+414 facade/import overhead; final ≤40,000 budget still open for later prune/rewrite); tracked files 458 → 472 (new modules not yet offset by Slice 2 clutter deletions).
+
+## Unreferenced top-level symbols (removed in Slice 1)
 
 - `mdprint/colour.py`: `is_valid_colour`
 - `mdprint/fields.py`: `fields_of_group`, `group_of`
