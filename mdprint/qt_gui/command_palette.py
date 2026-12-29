@@ -161,6 +161,11 @@ class CommandPalette(QDialog):
                 entries, 'panel:theme_studio', 'Open', 'Theme studio', 'Panel',
                 lambda: (host.theme_studio_dock.show(), host.theme_studio_dock.raise_()),
             )
+        if hasattr(host, 'tab_stacks_dock'):
+            self._add_entry(
+                entries, 'panel:tab_stacks', 'Open', 'Tab stacks', 'Panel',
+                lambda: (host.tab_stacks_dock.show(), host.tab_stacks_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,

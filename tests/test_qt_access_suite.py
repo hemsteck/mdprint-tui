@@ -991,6 +991,61 @@ def _load_1():
             self.assertEqual(self.window.reset_theme_studio(), 100)
             self.assertEqual(QApplication.instance().property("mdprint_ui_scale"), 100)
             self.assertEqual(QApplication.instance().property("mdprint_theme"), "light")
+
+        def test_tab_stacks_named_collapsible_drag_between_columns(self):
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.tab_stacks_action.text(), "Tab stacks")
+            self.assertTrue(self.window.tab_stacks_dock.isHidden())
+            self.window.tab_stacks_action.trigger()
+            QApplication.processEvents()
+            self.assertFalse(self.window.tab_stacks_dock.isHidden())
+            panel = self.window.tab_stacks
+            self.assertEqual(panel.accessibleName(), "Tab stacks per sidebar column")
+            stacks = panel.stacks
+            self.assertTrue(any(stack["side"] == "left" for stack in stacks))
+            self.assertTrue(any(stack["side"] == "right" for stack in stacks))
+            self.assertTrue(any(stack["side"] == "bottom" for stack in stacks))
+            right = [stack for stack in stacks if stack["side"] == "right"]
+            self.assertGreaterEqual(len(right), 2)
+            src = next(stack for stack in right if len(stack["keys"]) >= 2)
+            tgt = next(stack for stack in right if stack["id"] != src["id"])
+            key = src["keys"][-1]
+            anchor = tgt["keys"][0]
+            box = panel.stack_boxes[src["id"]]
+            self.assertTrue(box.list.dragEnabled())
+            self.assertTrue(box.list.acceptDrops())
+            self.assertEqual(box.list.dragDropMode().name, "DragDrop")
+            self.assertEqual(box.list.defaultDropAction().name, "MoveAction")
+            # Rename stack and persist.
+            box.name_edit.setText("Style group")
+            box.name_edit.editingFinished.emit()
+            QApplication.processEvents()
+            self.assertEqual(panel.stack(src["id"])["name"], "Style group")
+            self.assertIn("Style group", str(self.window.preferences.value("tab_stacks/names")))
+            # Collapse / expand stack.
+            box.collapse_button.click()
+            QApplication.processEvents()
+            self.assertTrue(panel.stack(src["id"])["collapsed"])
+            self.assertTrue(box.list.isHidden())
+            self.assertIn(src["id"], str(self.window.preferences.value("tab_stacks/collapsed")))
+            box.collapse_button.click()
+            QApplication.processEvents()
+            self.assertFalse(panel.stack(src["id"])["collapsed"])
+            self.assertFalse(box.list.isHidden())
+            # Drag a tab from one column stack to another and move the real dock.
+            moved = panel.move_tabs(src["id"], tgt["id"], [key])
+            self.assertEqual(moved, 1)
+            self.assertNotIn(key, panel.stack(src["id"])["keys"])
+            self.assertIn(key, panel.stack(tgt["id"])["keys"])
+            self.assertEqual(panel.move_tabs(src["id"], tgt["id"], [key]), 0)
+            dock = self.window.dock_for_key(key)
+            anchor_dock = self.window.dock_for_key(anchor)
+            self.assertIn(dock, self.window.tabifiedDockWidgets(anchor_dock))
+            self.assertIn("Moved 1 tab", panel.status.text())
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
