@@ -47,8 +47,9 @@ select = ["E", "F", "W", "I"]
 ignore = ["E501", "E402"]
 
 [tool.ruff.lint.per-file-ignores]
-# tests import symbols purely as an import guard
-"tests/*" = ["F401"]
+# tests import symbols purely as an import guard; compact behaviour suites use
+# semicolon pairs for short simple statements to stay within the line budget
+"tests/*" = ["F401", "F841", "E702"]
 
 [tool.mypy]
 # Deliberately NOT --strict yet: the codebase predates type checking and many

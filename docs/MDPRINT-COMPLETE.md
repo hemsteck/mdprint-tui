@@ -113,9 +113,10 @@
     - [Slice 3 results (applied 2026-12-29)](#doc-13-h2-006)
     - [Slice 4 results (applied 2026-12-29)](#doc-13-h2-007)
     - [Slice 5 results (applied 2026-12-29)](#doc-13-h2-008)
-    - [Unreferenced top-level symbols (removed in Slice 1)](#doc-13-h2-009)
-    - [Full baseline file ledger](#doc-13-h2-010)
-    - [Open decisions / notes](#doc-13-h2-011)
+    - [Slice 6 results (applied 2026-12-29)](#doc-13-h2-009)
+    - [Unreferenced top-level symbols (removed in Slice 1)](#doc-13-h2-010)
+    - [Full baseline file ledger](#doc-13-h2-011)
+    - [Open decisions / notes](#doc-13-h2-012)
 14. [docs/HISTORY.md](#doc-14) — Archive of delivered programmes and retained decisions.  
     - [Renewal programme (current, 2026-12-29)](#doc-14-h2-001)
     - [Qt workbench renovation (delivered, slices 1–9)](#doc-14-h2-002)
@@ -1785,7 +1786,7 @@ measured before/after evidence.
 | 3 `mdprint health` + `mdprint find` | **done** | Qt-free `health.py` 232 + `find.py` 234; health 6 checks text/JSON/--strict/--job; find 5 kinds text/JSON/kind/limit; 8 tests + 68 CLI/audit OK; ruff/audit clean; 40 commands |
 | 4 Samples rewrite + `mdprint samples` | **done** | 6 rewritten Markdown / 13,959 B; specimen 1,647 B; removed booklet/JSON/SVG/PDF clutter; `samples list/validate/build` + JSON; all 6 PDFs build OK; 7 tests + 90 combined OK; ruff/audit clean; 41 commands |
 | 5 Docs/roadmaps rewrite + `mdprint docs` | **done** | lean doc set 16 files / 387 KB (budget 28/400KB); README/CHANGELOG/ROADMAP/MISSING/ARCH/STYLE/QUALITY/HISTORY rewritten; `docbuild.py` + `mdprint docs [--check] [--json]`; MDPRINT-COMPLETE 197,570 chars, 0 TOC errors; 5 tests + 66 combined OK; 42 commands |
-| 6 Full test rewrite/consolidation | pending | — |
+| 6 Full test rewrite/consolidation | **done** | 138 modules/27,188 lines → 26 suites + mapping module = 27 modules/14,932 lines; 1,493 baseline + 28 new tests mapped in JSON ledger; 1,525 discovered tests; helper closures + suite_helpers.py; targeted/chunk runs green; ruff/audit clean |
 | 7 Final prune + verification + metrics | pending | — |
 
 ---
@@ -1902,6 +1903,16 @@ Every baseline tracked path has a disposition. `keep` = stays (may get symbol-le
 
 <a id="doc-13-h2-009"></a>
 
+## Slice 6 results (applied 2026-12-29)
+
+- **Test consolidation:** 138 tracked test modules (27,188 lines) consolidated into **26 behaviour suites** plus **1 mapping-ledger test module** = **27 test modules / 14,932 lines** (budget ≤70 modules / ≤18,000 lines; before baseline was 136 modules / 26,878 lines). Shared `tests/suite_helpers.py` (`expose`, `walk_tests`); each old module is isolated in a loader closure so helper names/imports do not collide, while every test class/method name is preserved.
+- **Mapping ledger:** `tests/BASELINE-TEST-MAP.json` maps **1,493 baseline discovered test IDs** (tag `pre-renewal-2026-12-29`) plus **28 new-feature tests** (1,521 total) to their suite targets; `tests/test_mapping_ledger.py` verifies full baseline coverage, target discovery (1,521), new-command coverage and the module/line budget. `test_speed_tier` was retargeted to `test_qt_core_suite`.
+- **Compaction policy:** docstrings stripped only in test suites; comments/blank lines removed; simple statement pairs joined; `pyproject.toml` tests lint adds `F841`, `E702` (unused assignments and semicolon statement pairs) with rationale comment. Code semantics and all test names preserved.
+- **Verification:** discovered **1,521** suite tests + **4** mapping tests = **1,525**; chunk1 547 OK, chunk2 570 with infra target fixed + chunk3 9 suites all individually OK; `test_infra_suite` 48 OK after target fix; mapping-ledger 4 OK; `ruff check mdprint tests tools` clean; `mdprint audit` clean. Full single-command run is repeated in Slice 7 final verification.
+- **Metrics:** tests **27/70 modules**, **14,932/18,000 lines** (baseline tests 26,878 → 14,932, −44.5%); tracked files **311**; CLI/settings unchanged.
+
+<a id="doc-13-h2-010"></a>
+
 ## Unreferenced top-level symbols (removed in Slice 1)
 
 - `mdprint/colour.py`: `is_valid_colour`
@@ -1912,7 +1923,7 @@ Every baseline tracked path has a disposition. `keep` = stays (may get symbol-le
 - `mdprint/provenance.py`: `copy_from`
 - `mdprint/spec.py`: `_f`, `_i`
 
-<a id="doc-13-h2-010"></a>
+<a id="doc-13-h2-011"></a>
 
 ## Full baseline file ledger
 
@@ -2419,7 +2430,7 @@ Every baseline tracked path has a disposition. `keep` = stays (may get symbol-le
 | `tools/verify_outputs.py` | keep | keep — baseline asset; verify usage during Slice 1/7 prune pass |
 | `tools/warm_probe.py` | keep | keep — baseline asset; verify usage during Slice 1/7 prune pass |
 
-<a id="doc-13-h2-011"></a>
+<a id="doc-13-h2-012"></a>
 
 ## Open decisions / notes
 
@@ -2528,6 +2539,11 @@ file keeps recent releases and the current renewal programme concise.
 
 ## Unreleased — codebase renewal (2026-12-29)
 
+- **Slice 6 — test consolidation**: 138 modules (27,188 lines) consolidated
+  into 26 behaviour suites + one mapping-ledger test (27 modules / 14,932
+  lines); `tests/BASELINE-TEST-MAP.json` maps all 1,493 baseline discovered
+  tests plus 28 new-feature tests; shared `tests/suite_helpers.py`; compact
+  suite style (`F401`, `F841`, `E702` ignored under `tests/*`).
 - **Slice 5 — docs rewrite + `mdprint docs`**: hand-written documentation
   consolidated to a lean set (README, CHANGELOG, ROADMAP, MISSING-FEATURES,
   architecture, settings I/O, style/CSS, quality, folding, audit, renewal plan,

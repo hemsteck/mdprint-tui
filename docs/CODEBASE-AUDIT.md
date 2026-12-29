@@ -86,6 +86,14 @@ Every baseline tracked path has a disposition. `keep` = stays (may get symbol-le
 - **Tests:** new `tests/test_docs_command.py` **5 tests OK**; combined `test_docs_command + test_audit + test_cli + test_cli_precedence` **66 tests OK**; ruff/audit clean. CLI now **42 commands** (37 baseline + tidy/health/find/samples/docs); settings/schema unchanged.
 - **Metrics:** tracked files increase by net new modules/tests but docs-only Markdown budget is **16/28 files, 387,179/409,600 bytes**; combined doc 197.6 KB.
 
+## Slice 6 results (applied 2026-12-29)
+
+- **Test consolidation:** 138 tracked test modules (27,188 lines) consolidated into **26 behaviour suites** plus **1 mapping-ledger test module** = **27 test modules / 14,932 lines** (budget ≤70 modules / ≤18,000 lines; before baseline was 136 modules / 26,878 lines). Shared `tests/suite_helpers.py` (`expose`, `walk_tests`); each old module is isolated in a loader closure so helper names/imports do not collide, while every test class/method name is preserved.
+- **Mapping ledger:** `tests/BASELINE-TEST-MAP.json` maps **1,493 baseline discovered test IDs** (tag `pre-renewal-2026-12-29`) plus **28 new-feature tests** (1,521 total) to their suite targets; `tests/test_mapping_ledger.py` verifies full baseline coverage, target discovery (1,521), new-command coverage and the module/line budget. `test_speed_tier` was retargeted to `test_qt_core_suite`.
+- **Compaction policy:** docstrings stripped only in test suites; comments/blank lines removed; simple statement pairs joined; `pyproject.toml` tests lint adds `F841`, `E702` (unused assignments and semicolon statement pairs) with rationale comment. Code semantics and all test names preserved.
+- **Verification:** discovered **1,521** suite tests + **4** mapping tests = **1,525**; chunk1 547 OK, chunk2 570 with infra target fixed + chunk3 9 suites all individually OK; `test_infra_suite` 48 OK after target fix; mapping-ledger 4 OK; `ruff check mdprint tests tools` clean; `mdprint audit` clean. Full single-command run is repeated in Slice 7 final verification.
+- **Metrics:** tests **27/70 modules**, **14,932/18,000 lines** (baseline tests 26,878 → 14,932, −44.5%); tracked files **311**; CLI/settings unchanged.
+
 ## Unreferenced top-level symbols (removed in Slice 1)
 
 - `mdprint/colour.py`: `is_valid_colour`

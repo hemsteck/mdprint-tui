@@ -1,0 +1,420 @@
+"""Consolidated behaviour suite: qt_access (5 original module(s)).
+Sources: test_qt_accessibility.py, test_qt_responsive_accessibility.py, test_sidebar_panels.py, test_diagnostics_report_qt.py, test_vivliostyle_panel.py.
+"""
+from __future__ import annotations
+
+import unittest
+
+from tests.suite_helpers import expose
+
+
+def _load_1():
+    import os
+    import tempfile
+    from pathlib import Path
+    from unittest import mock
+
+    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QWidget
+
+    from mdprint import presets
+    from mdprint.qt_gui.accessibility import AccessibilityDialog, accessibility_findings
+    from mdprint.qt_gui.shortcuts import ShortcutDialog, action_entries, shortcut_conflicts
+    from mdprint.qt_gui.window import MainWindow
+    class QtAccessibilityTest(unittest.TestCase):
+        @classmethod
+        def setUpClass(cls):
+            from PySide6.QtCore import QSettings
+            cls.app = QApplication.instance() or QApplication([]); cls.storage = tempfile.TemporaryDirectory()
+            cls.addClassCleanup(cls.storage.cleanup); QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+            QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, cls.storage.name)
+        def setUp(self):
+            self.temp = tempfile.TemporaryDirectory(); self.root = Path(self.temp.name)
+            self.env = mock.patch.dict(os.environ, {'MDPRINT_PRESETS': str(self.root / 'presets.json'), 'MDPRINT_LOCKS': str(self.root / 'locks.json'), 'MDPRINT_ACTIVITY': str(self.root / 'activity.jsonl'), 'MDPRINT_PREFS': str(self.root / 'prefs.json')}); self.env.start()
+            self.window = MainWindow(presets.default_job()); self.addCleanup(self.window.deleteLater)
+            self.addCleanup(self.env.stop); self.addCleanup(self.temp.cleanup)
+        def test_main_window_interactive_widgets_all_have_names(self):
+            findings = accessibility_findings(self.window); self.assertEqual(findings, [], findings)
+        def test_accessibility_findings_detect_missing_name_and_dialog_lists_it(self):
+            box = QWidget(); edit = QLineEdit(box)
+            edit.setAccessibleName(''); labelled = QLineEdit(box)
+            labelled.setAccessibleName('Named field'); button = QPushButton('Visible button', box)
+            findings = accessibility_findings(box); self.assertEqual(len(findings), 1)
+            self.assertEqual(findings[0]['class'], 'QLineEdit'); dialog = AccessibilityDialog(box)
+            self.assertEqual(len(dialog.findings), 1); self.assertEqual(dialog.lines.count(), 1)
+            self.assertIn('accessible name', dialog.lines.item(0).text()); self.assertEqual(dialog.close_button.text(), 'Close')
+            self.assertTrue(button.text()); box.deleteLater()
+        def test_shortcut_entries_find_undo_redo_and_no_conflicts(self):
+            entries = action_entries(self.window); labels = {entry['label']: entry for entry in entries}
+            self.assertIn('Undo', labels); self.assertEqual(labels['Undo']['shortcut'], 'Ctrl+Z')
+            self.assertEqual(labels['Redo']['shortcut'], 'Ctrl+Y'); self.assertIn('Keyboard shortcuts…', labels)
+            self.assertEqual(shortcut_conflicts(entries), {})
+        def test_shortcut_dialog_filters_selects_and_runs_action(self):
+            fired = []; action = QAction('Run smoke', self.window)
+            action.setShortcut('Ctrl+Alt+T'); action.triggered.connect(lambda: fired.append('ran'))
+            entries = [{'menu': 'Test', 'label': 'Run smoke', 'shortcut': 'Ctrl+Alt+T', 'enabled': True, 'checkable': False, 'action': action}, {'menu': 'Test', 'label': 'Other action', 'shortcut': '', 'enabled': True, 'checkable': False, 'action': action}]; self.assertEqual(shortcut_conflicts(entries), {})
+            dialog = ShortcutDialog(entries); self.assertEqual(dialog.table.rowCount(), 2)
+            dialog.filter.setText('smoke'); self.assertEqual(dialog.table.rowCount(), 1)
+            dialog.table.selectRow(0); self.assertTrue(dialog.run_button.isEnabled())
+            dialog.run_button.click(); self.assertEqual(fired, ['ran'])
+            self.assertEqual(dialog.warning.text(), 'No duplicate shortcuts found.')
+        def test_shortcut_conflicts_are_reported_in_dialog(self):
+            action = QAction('A', self.window); entries = [{'menu': 'M', 'label': 'First', 'shortcut': 'Ctrl+K', 'enabled': True, 'checkable': False, 'action': action}, {'menu': 'M', 'label': 'Second', 'shortcut': 'Ctrl+K', 'enabled': True, 'checkable': False, 'action': action}]
+            conflicts = shortcut_conflicts(entries); self.assertEqual(list(conflicts), ['Ctrl+K'])
+            dialog = ShortcutDialog(entries); self.assertIn('Shortcut conflicts', dialog.warning.text())
+            self.assertIn('First', dialog.warning.text())
+        def test_window_opens_shortcuts_and_accessibility_dialogs(self):
+            seen = []
+            def inspect(dialog):
+                seen.append((dialog.table.rowCount(), dialog.warning.text())); return 0
+            with mock.patch.object(ShortcutDialog, 'exec', new=inspect):
+                self.window.show_shortcuts()
+            self.assertEqual(len(seen), 1); self.assertGreater(seen[0][0], 20)
+            self.assertEqual(seen[0][1], 'No duplicate shortcuts found.'); shown = []
+            def inspect_access(dialog):
+                shown.append((dialog.windowTitle(), len(dialog.findings))); return 0
+            with mock.patch.object(AccessibilityDialog, 'exec', new=inspect_access):
+                self.window.show_accessibility()
+            self.assertEqual(shown, [('Accessibility check', 0)], shown)
+    return [QtAccessibilityTest]
+expose(globals(), _load_1())
+def _load_2():
+    import importlib.util
+    import os
+    from unittest.mock import patch
+    def have_qt():
+        try:
+            return importlib.util.find_spec('PySide6.QtWidgets') is not None
+        except ModuleNotFoundError:
+            return False
+    @unittest.skipUnless(have_qt(), 'install mdprint[qt] for responsive layout tests')
+    class ResponsiveAndFocusTest(unittest.TestCase):
+        @classmethod
+        def setUpClass(cls):
+            from PySide6.QtWidgets import QApplication
+            with patch.dict(os.environ, QT_QPA_PLATFORM='offscreen'):
+                cls.app = QApplication.instance() or QApplication(['mdprint-responsive-test'])
+        def _window(self):
+            from PySide6.QtCore import Qt
+            from PySide6.QtWidgets import QLabel, QMainWindow, QSplitter, QWidget
+            window = QMainWindow(); window.resize(1300, 700)
+            splitter = window.panels = QSplitter(Qt.Orientation.Horizontal); window.documents_panel = QLabel('Documents')
+            window.settings = QLabel('Settings'); splitter.addWidget(window.documents_panel)
+            splitter.addWidget(QLabel('Center')); splitter.addWidget(window.settings)
+            window.setCentralWidget(splitter); window.show()
+            return window
+        def test_narrow_window_hides_documents_and_widening_restores_it(self):
+            from mdprint.qt_gui.responsive_layout import apply_responsive
+            window = self._window(); self.addCleanup(window.deleteLater)
+            self.assertEqual(apply_responsive(window, 800), 'narrow'); self.assertFalse(window.documents_panel.isVisible())
+            self.assertTrue(window.settings.isVisible()); self.assertEqual(apply_responsive(window, 1400), 'wide')
+            self.assertTrue(window.documents_panel.isVisible()); window.documents_panel.setVisible(False)
+            apply_responsive(window, 800); apply_responsive(window, 1400)
+            self.assertFalse(window.documents_panel.isVisible())
+        def test_focus_order_lists_tab_chain_and_finds_unreachable_control(self):
+            from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
+
+            from mdprint.qt_gui.accessibility import focus_order, focus_order_findings
+            root = QWidget(); self.addCleanup(root.deleteLater)
+            layout = QVBoxLayout(root); first = QPushButton('First')
+            second = QLineEdit(); second.setAccessibleName('Second field')
+            unreachable = QPushButton('Unreachable'); unreachable.setFocusPolicy(__import__('PySide6.QtCore', fromlist=['Qt']).Qt.FocusPolicy.NoFocus)
+            layout.addWidget(first); layout.addWidget(second)
+            layout.addWidget(unreachable); root.show()
+            rows = focus_order(root); names = [row['name'] for row in rows]
+            self.assertIn('First', names); self.assertIn('Second field', names)
+            self.assertEqual(focus_order_findings(root), [])
+        def test_workspace_layout_round_trips_panel_visibility(self):
+            import tempfile
+            from pathlib import Path
+
+            from PySide6.QtCore import QSettings
+
+            from mdprint.qt_gui import workspace_layouts as ui
+            with tempfile.TemporaryDirectory() as tmp:
+                prefs = QSettings(str(Path(tmp) / 'prefs.ini'), QSettings.Format.IniFormat); window = self._window()
+                self.addCleanup(window.deleteLater); window.settings.setVisible(False)
+                ui.save_current(window, 'Compact', prefs); window.settings.setVisible(True)
+                ui.restore(window, 'Compact', prefs); self.assertFalse(window.settings.isVisible())
+                self.assertTrue(window.documents_panel.isVisible())
+    return [ResponsiveAndFocusTest]
+expose(globals(), _load_2())
+def _load_3():
+    import importlib.util
+    import os
+    import shutil
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+    def have_qt():
+        try:
+            return importlib.util.find_spec('PySide6.QtWidgets') is not None
+        except ModuleNotFoundError:
+            return False
+    class SidebarRegistryTest(unittest.TestCase):
+        def test_registry_splits_tabs_into_layout_and_design(self):
+            from mdprint.qt_gui.sidebar_panels import (
+                SIDEBAR_PANELS,
+                SIDEBAR_TABS,
+                panel_for_tab,
+                tab_spec,
+            )
+            self.assertEqual([p[0] for p in SIDEBAR_PANELS], ['layout', 'design', 'vivliostyle']); layout = next((p for p in SIDEBAR_PANELS if p[0] == 'layout'))
+            design = next((p for p in SIDEBAR_PANELS if p[0] == 'design')); engine = next((p for p in SIDEBAR_PANELS if p[0] == 'vivliostyle'))
+            self.assertEqual(layout[2], ('Imposition', 'Output')); self.assertEqual(design[2], ('Type', 'Page', 'Blocks', 'Style', 'Document'))
+            self.assertEqual(engine[2], ('Vivliostyle',)); self.assertEqual(layout[3], 'output')
+            self.assertEqual(design[3], 'format'); self.assertEqual(engine[3], '')
+            self.assertEqual(panel_for_tab('Type')[0], 'design'); self.assertEqual(panel_for_tab('Output')[0], 'layout')
+            self.assertEqual(panel_for_tab('Vivliostyle')[0], 'vivliostyle'); self.assertIsNone(panel_for_tab('Missing'))
+            self.assertEqual(tuple((t[0] for t in SIDEBAR_TABS)), ('Imposition', 'Output', 'Type', 'Page', 'Blocks', 'Style', 'Document', 'Vivliostyle')); self.assertEqual(tab_spec('Type')[1], ('format',))
+    @unittest.skipUnless(have_qt(), 'install mdprint[qt] for sidebar tests')
+    class SidebarPanelTest(unittest.TestCase):
+        @classmethod
+        def setUpClass(cls):
+            from PySide6.QtWidgets import QApplication
+            with patch.dict(os.environ, QT_QPA_PLATFORM='offscreen'):
+                cls.app = QApplication.instance() or QApplication(['mdprint-sidebar-tests'])
+        def test_panel_rows_search_sync_and_preset_bar_ownership(self):
+            from mdprint import presets
+            from mdprint.qt_gui.settings import SettingsPanel
+            from mdprint.qt_gui.theme import apply_theme
+            apply_theme(self.app, 'light', 'compact'); panel = SettingsPanel(presets.default_job())
+            self.addCleanup(panel.deleteLater); self.assertEqual([panel.layout_tabs.tabText(i) for i in range(panel.layout_tabs.count())], ['Imposition', 'Output'])
+            self.assertEqual([panel.design_tabs.tabText(i) for i in range(panel.design_tabs.count())], ['Type', 'Page', 'Blocks', 'Style', 'Document']); self.assertEqual(list(panel.layout_sidebar.preset_bars), ['output'])
+            self.assertEqual(list(panel.design_sidebar.preset_bars), ['format']); self.assertEqual(list(panel.vivliostyle_sidebar.preset_bars), [])
+            self.assertEqual(list(panel.pickers), ['output', 'format']); self.assertEqual(panel.tabs.count(), 8)
+            self.assertEqual(panel.tabs.tabText(2), 'Type'); self.assertEqual(panel.tabs.tabText(7), 'Vivliostyle')
+            self.assertEqual([panel.vivliostyle_tabs.tabText(i) for i in range(panel.vivliostyle_tabs.count())], ['Vivliostyle']); panel.design_sidebar.search.setText('heading')
+            self.assertEqual(panel.search.text(), 'heading'); self.assertEqual(panel.vivliostyle_sidebar.search.text(), 'heading')
+            labels = [panel.design_tabs.tabText(i) for i in range(panel.design_tabs.count())]; self.assertIn('(', next((label for label in labels if label.startswith('Type'))))
+            panel.design_sidebar.search.clear(); self.assertEqual(panel.search.text(), '')
+            self.assertEqual(panel.vivliostyle_sidebar.search.text(), ''); self.assertEqual(panel.design_tabs.tabText(0), 'Type')
+            panel.search.setText('paper'); self.assertEqual(panel.design_sidebar.search.text(), 'paper')
+            self.assertEqual(panel.vivliostyle_sidebar.search.text(), 'paper'); self.assertIn('(', panel.layout_tabs.tabText(0))
+            panel.search.clear()
+            from mdprint.qt_gui.sidebar_panels import ENGINE_ONLY_KEYS
+            for key in ENGINE_ONLY_KEYS:
+                self.assertIs(panel._row_view[key], panel.vivliostyle_sidebar, key)
+            self.assertIs(panel._row_view['sheet.paper'], panel.layout_sidebar); self.assertIs(panel._row_view['content.body_size_pt'], panel.design_sidebar)
+            self.assertIs(panel._row_view['mode'], panel.layout_sidebar)
+            for key in ('content.table_span', 'content.span_wide_tables', 'content.span_min_table_cols', 'content.table_wrap'):
+                self.assertIs(panel._row_view[key], panel.design_sidebar, key)
+    @unittest.skipUnless(have_qt(), 'install mdprint[qt] for sidebar window tests')
+    class SidebarWindowTest(unittest.TestCase):
+        @classmethod
+        def setUpClass(cls):
+            from PySide6.QtWidgets import QApplication
+            with patch.dict(os.environ, QT_QPA_PLATFORM='offscreen'):
+                cls.app = QApplication.instance() or QApplication(['mdprint-sidebar-window-tests'])
+        def setUp(self):
+            from PySide6.QtCore import QSettings
+            self.root = Path(tempfile.mkdtemp()); self.addCleanup(lambda: shutil.rmtree(self.root, ignore_errors=True))
+            prefs_file = self.root / 'qt-prefs.ini'
+            class LocalSettings:
+                Format = QSettings.Format; Scope = QSettings.Scope
+                @staticmethod
+                def defaultFormat():
+                    return QSettings.defaultFormat()
+                def __new__(cls, *_args, **_kwargs):
+                    return QSettings(str(prefs_file), QSettings.Format.IniFormat)
+            self.settings_patch = patch('mdprint.qt_gui.window.QSettings', new=LocalSettings); self.settings_patch.start()
+            self.addCleanup(self.settings_patch.stop); self.env = patch.dict(os.environ, {'MDPRINT_PRESETS': str(self.root / 'presets.json'), 'MDPRINT_LOCKS': str(self.root / 'locks.json'), 'MDPRINT_ACTIVITY': str(self.root / 'activity.jsonl'), 'MDPRINT_PREFS': str(self.root / 'prefs.json')})
+            self.env.start(); self.addCleanup(self.env.stop)
+        def _window(self):
+            from mdprint import presets
+            from mdprint.qt_gui.window import MainWindow
+            window = MainWindow(presets.default_job()); window.resize(1500, 900)
+            window.show(); self.app.processEvents()
+            self.addCleanup(window.deleteLater); self.addCleanup(window.close)
+            return window
+        def test_two_right_docks_and_view_toggles(self):
+            from mdprint.qt_gui.density import metrics
+            from mdprint.qt_gui.theme import apply_theme
+            apply_theme(self.app, 'light', 'compact'); window = self._window()
+            self.assertEqual(window.settings_dock.windowTitle(), 'Layout'); self.assertEqual(window.design_dock.windowTitle(), 'Design')
+            self.assertEqual(window.vivliostyle_dock.windowTitle(), 'Vivliostyle'); self.assertEqual(window.vivliostyle_dock.objectName(), 'vivliostyle_dock')
+            self.assertIn('design', window.workspace_docks); self.assertIn('vivliostyle', window.workspace_docks)
+            self.assertTrue(window.settings_dock.isVisible()); self.assertTrue(window.design_dock.isVisible())
+            self.assertTrue(window.vivliostyle_dock.isVisible()); self.assertTrue(window.show_settings.isChecked())
+            self.assertTrue(window.show_design.isChecked()); self.assertTrue(window.show_vivliostyle.isChecked())
+            from PySide6.QtCore import Qt
+            self.assertEqual(window.dockWidgetArea(window.style_dock), Qt.DockWidgetArea.BottomDockWidgetArea); self.assertEqual(window.dockWidgetArea(window.vivliostyle_dock), Qt.DockWidgetArea.BottomDockWidgetArea)
+            window.show_vivliostyle.setChecked(False); self.app.processEvents()
+            self.assertTrue(window.vivliostyle_dock.isHidden()); window.show_vivliostyle.setChecked(True)
+            self.app.processEvents(); self.assertTrue(window.vivliostyle_dock.isVisible())
+            self.assertEqual([button.text() for button in window.vivliostyle_dock.buttons()], ['Block layout…', 'Compare table flow…', 'Inspect text flow…', 'Renderer support…']); window.show_design.setChecked(False)
+            self.app.processEvents(); self.assertTrue(window.design_dock.isHidden())
+            window.show_settings.setChecked(False); self.app.processEvents()
+            self.assertTrue(window.settings_dock.isHidden()); window.show_design.setChecked(True)
+            window.show_settings.setChecked(True); self.app.processEvents()
+            self.assertTrue(window.design_dock.isVisible()); self.assertTrue(window.settings_dock.isVisible())
+            self.assertEqual(window.settings.rows['content.body_size_pt'].pin.width(), metrics('compact').pin_size)
+        def test_search_focus_routes_to_owner_dock_and_tab(self):
+            window = self._window(); window.show_design.setChecked(False)
+            self.app.processEvents(); self.assertTrue(window.design_dock.isHidden())
+            window.settings.focus_field('content.body_size_pt'); self.app.processEvents()
+            self.assertFalse(window.design_dock.isHidden()); self.assertEqual(window.settings.design_tabs.currentIndex(), 0)
+            self.assertEqual(window.settings.design_tabs.tabText(0), 'Type'); window.show_settings.setChecked(False)
+            self.app.processEvents(); window.settings.focus_field('sheet.paper')
+            self.app.processEvents(); self.assertFalse(window.settings_dock.isHidden())
+            self.assertEqual(window.settings.layout_tabs.currentIndex(), 0); self.assertEqual(window.settings.layout_tabs.tabText(0), 'Imposition')
+            window.show_vivliostyle.setChecked(False); self.app.processEvents()
+            self.assertTrue(window.vivliostyle_dock.isHidden()); window.settings.focus_field('content.wide_table_flow')
+            self.app.processEvents(); self.assertFalse(window.vivliostyle_dock.isHidden())
+            self.assertEqual(window.settings.vivliostyle_tabs.currentIndex(), 0); self.assertEqual(window.settings.vivliostyle_tabs.tabText(0), 'Vivliostyle')
+            self.assertIs(window.settings._row_view['content.wide_table_flow'], window.vivliostyle_sidebar)
+        def test_design_dock_visibility_persists_in_workspace_layout_and_autosave(self):
+            from mdprint.qt_gui import workspace_layouts as ui
+            window = self._window(); window.show_design.setChecked(False)
+            self.app.processEvents(); self.assertTrue(window.design_dock.isHidden())
+            self.assertEqual(ui.save_current(window, 'NoDesign'), 'NoDesign'); window.show_design.setChecked(True)
+            self.app.processEvents(); self.assertTrue(window.design_dock.isVisible())
+            state = ui.restore(window, 'NoDesign'); self.app.processEvents()
+            self.assertFalse(state['design_visible']); self.assertTrue(state['vivliostyle_visible'])
+            self.assertTrue(window.design_dock.isHidden()); window.show_design.setChecked(True)
+            self.app.processEvents(); window.show_design.setChecked(False)
+            self.app.processEvents(); window._autosave_workspace()
+            window.show_design.setChecked(True); self.app.processEvents()
+            self.assertTrue(window.design_dock.isVisible()); info = ui.restore_autosave(window)
+            self.app.processEvents(); self.assertIsNotNone(info)
+            self.assertFalse(info['state']['design_visible']); self.assertTrue(window.design_dock.isHidden())
+        def test_vivliostyle_panel_visibility_persists_and_focus_shows_it(self):
+            from mdprint.qt_gui import workspace_layouts as ui
+            window = self._window(); self.assertEqual(window.vivliostyle_dock.windowTitle(), 'Vivliostyle')
+            window.show_vivliostyle.setChecked(False); self.app.processEvents()
+            self.assertTrue(window.vivliostyle_dock.isHidden()); self.assertEqual(ui.save_current(window, 'NoViv'), 'NoViv')
+            window.show_vivliostyle.setChecked(True); self.app.processEvents()
+            state = ui.restore(window, 'NoViv'); self.app.processEvents()
+            self.assertFalse(state['vivliostyle_visible']); self.assertTrue(window.vivliostyle_dock.isHidden())
+            window.settings.focus_field('renderer'); self.app.processEvents()
+            self.assertFalse(window.vivliostyle_dock.isHidden()); self.assertEqual(window.settings.vivliostyle_tabs.currentIndex(), 0)
+            window.show_vivliostyle.setChecked(False); self.app.processEvents()
+            window._autosave_workspace(); window.show_vivliostyle.setChecked(True)
+            self.app.processEvents(); info = ui.restore_autosave(window)
+            self.app.processEvents(); self.assertIsNotNone(info)
+            self.assertFalse(info['state']['vivliostyle_visible']); self.assertTrue(window.vivliostyle_dock.isHidden())
+    return [SidebarRegistryTest, SidebarPanelTest, SidebarWindowTest]
+expose(globals(), _load_3())
+def _load_4():
+    import json
+    import os
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from mdprint import diagnostics, presets
+    def have_qt():
+        try:
+            from PySide6.QtWidgets import QApplication
+            return True
+        except Exception:
+            return False
+    @unittest.skipUnless(have_qt(), 'install mdprint[qt] for diagnostics dialog tests')
+    class DiagnosticsReportDialogTest(unittest.TestCase):
+        @classmethod
+        def setUpClass(cls):
+            from PySide6.QtWidgets import QApplication
+            with patch.dict(os.environ, QT_QPA_PLATFORM='offscreen'):
+                cls.app = QApplication.instance() or QApplication(['mdprint-diag-dialog-test'])
+        def test_preview_copy_save_and_include_job_toggle(self):
+            from mdprint.qt_gui.diagnostics_report import DiagnosticsReportDialog
+            def fake_report(job=None, **kwargs):
+                report = {'mdprint': '1.0', 'python': '3.14', 'renderers': {'browser': 'chrome.exe'}}
+                if job is not None:
+                    report['job'] = {'mode': 'booklet', 'paper': 'A4', 'renderer': 'auto', 'inputs': 1, 'issues': []}
+                return report
+            with tempfile.TemporaryDirectory() as tmp, patch.object(diagnostics, 'build_report', side_effect=fake_report):
+                job = presets.default_job(); dialog = DiagnosticsReportDialog(job)
+                self.addCleanup(dialog.deleteLater); self.assertTrue(dialog.redact.isChecked())
+                self.assertTrue(dialog.include_job.isChecked()); text = dialog.refresh()
+                self.assertIn('mdprint diagnostics', text); self.assertIn('job', text)
+                dialog.include_job.setChecked(False); self.assertNotIn('  job\n', dialog.preview.toPlainText())
+                dialog.as_json.setChecked(True); blob = json.loads(dialog.preview.toPlainText())
+                self.assertIn('renderers', blob); self.assertNotIn('job', blob)
+                dialog.as_json.setChecked(False); dialog.terms.setText('Secret Printer')
+                dialog.terms.editingFinished.emit(); dialog.include_cache.setChecked(False)
+                copied = dialog.copy_report(); self.assertEqual(self.app.clipboard().text(), copied)
+                self.assertIn('copied to the clipboard', dialog.status.text()); target = dialog.save_report(Path(tmp) / 'diag.txt')
+                self.assertEqual(target, Path(tmp) / 'diag.txt'); self.assertEqual(target.read_text(encoding='utf-8'), copied)
+                self.assertIn('Saved diagnostics report', dialog.status.text())
+        def test_printer_name_is_redacted_in_preview(self):
+            from mdprint.qt_gui.diagnostics_report import DiagnosticsReportDialog
+            report = {'mdprint': '1.0', 'renderers': {'browser': 'Secret Printer path'}}
+            with patch.object(diagnostics, 'build_report', return_value=report) as build:
+                dialog = DiagnosticsReportDialog(None); self.addCleanup(dialog.deleteLater)
+                dialog.terms.setText('Secret Printer'); dialog.redact.setChecked(True)
+                dialog.refresh()
+            kwargs = build.call_args.kwargs; self.assertTrue(kwargs['redact'])
+            self.assertIn('Secret Printer', kwargs['extra_terms']); self.assertIn('Secret Printer', dialog.preview.toPlainText())
+        def test_redaction_disabled_when_unchecked(self):
+            from mdprint.qt_gui.diagnostics_report import DiagnosticsReportDialog
+            job = presets.default_job()
+            with patch.object(diagnostics, 'build_report', return_value={'mdprint': '1.0', 'renderers': {}}) as build:
+                dialog = DiagnosticsReportDialog(job); self.addCleanup(dialog.deleteLater)
+                dialog.redact.setChecked(False); dialog.refresh()
+            self.assertFalse(build.call_args.kwargs['redact']); self.assertIn('mdprint diagnostics', dialog.preview.toPlainText())
+    return [DiagnosticsReportDialogTest]
+expose(globals(), _load_4())
+def _load_5():
+    import importlib.util
+    def have_qt():
+        try:
+            return importlib.util.find_spec('PySide6.QtWidgets') is not None
+        except ModuleNotFoundError:
+            return False
+    class EngineFieldSetTest(unittest.TestCase):
+        def test_engine_only_field_set_is_canonical(self):
+            from mdprint.qt_gui.sidebar_panels import ENGINE_ONLY_KEYS
+            self.assertEqual(ENGINE_ONLY_KEYS, ('renderer', 'content.wide_table_flow', 'content.table_page_floats', 'content.column_rule'))
+        def test_engine_fields_have_registry_rows_and_renderer_notes(self):
+            from mdprint import fields
+            from mdprint.qt_gui.sidebar_panels import ENGINE_ONLY_KEYS
+            self.assertEqual(ENGINE_ONLY_KEYS, ('renderer', 'content.wide_table_flow', 'content.table_page_floats', 'content.column_rule')); by_key = fields.FIELDS_BY_KEY
+            for key in ENGINE_ONLY_KEYS:
+                self.assertIn(key, by_key)
+            for key in ('content.table_span', 'content.span_wide_tables', 'content.span_min_table_cols', 'content.table_wrap', 'content.table_layout'):
+                self.assertNotIn(key, ENGINE_ONLY_KEYS)
+        def test_table_span_controls_carry_vivliostyle_renderer_notes(self):
+            from mdprint.setting_info import renderer_note
+            for key in ('content.table_span', 'content.span_wide_tables', 'content.span_min_table_cols', 'content.table_wrap'):
+                note = renderer_note('chromium', key); self.assertIn('Vivliostyle', note, key)
+                self.assertIn('planner', note, key); self.assertIn('Vivliostyle panel', note, key)
+                self.assertIn('Vivliostyle', renderer_note('vivliostyle', key), key)
+    @unittest.skipUnless(have_qt(), 'install mdprint[qt] for Vivliostyle panel tests')
+    class VivliostylePanelTest(unittest.TestCase):
+        @classmethod
+        def setUpClass(cls):
+            from PySide6.QtWidgets import QApplication
+            cls.app = QApplication.instance() or QApplication(['mdprint-viv-tests'])
+        def test_buttons_invoke_the_window_actions(self):
+            from PySide6.QtWidgets import QWidget
+
+            from mdprint.qt_gui.vivliostyle_panel import VivliostylePanel
+            class Host:
+                def __init__(self):
+                    self.calls = []
+                def edit_block_layout(self):
+                    self.calls.append('block')
+                def compare_table_flow(self):
+                    self.calls.append('compare')
+                def show_text_flow(self):
+                    self.calls.append('flow')
+                def show_capabilities(self):
+                    self.calls.append('capabilities')
+            host = Host(); panel = VivliostylePanel(QWidget(), host)
+            self.addCleanup(panel.deleteLater); self.assertEqual(panel.objectName(), 'vivliostyle_dock')
+            self.assertEqual(panel.windowTitle(), 'Vivliostyle')
+            for button in panel.buttons():
+                self.assertTrue(button.isEnabled(), button.text()); self.assertTrue(button.accessibleName())
+                self.assertTrue(button.toolTip())
+            for button in panel.buttons():
+                button.click()
+            self.assertEqual(host.calls, ['block', 'compare', 'flow', 'capabilities'])
+        def test_buttons_disable_when_host_lacks_actions(self):
+            from PySide6.QtWidgets import QWidget
+
+            from mdprint.qt_gui.vivliostyle_panel import VivliostylePanel
+            panel = VivliostylePanel(QWidget(), object()); self.addCleanup(panel.deleteLater)
+            self.assertFalse(any((button.isEnabled() for button in panel.buttons())))
+    return [EngineFieldSetTest, VivliostylePanelTest]
+expose(globals(), _load_5())

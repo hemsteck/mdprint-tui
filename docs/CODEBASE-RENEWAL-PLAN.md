@@ -256,5 +256,5 @@ measured before/after evidence.
 | 3 `mdprint health` + `mdprint find` | **done** | Qt-free `health.py` 232 + `find.py` 234; health 6 checks text/JSON/--strict/--job; find 5 kinds text/JSON/kind/limit; 8 tests + 68 CLI/audit OK; ruff/audit clean; 40 commands |
 | 4 Samples rewrite + `mdprint samples` | **done** | 6 rewritten Markdown / 13,959 B; specimen 1,647 B; removed booklet/JSON/SVG/PDF clutter; `samples list/validate/build` + JSON; all 6 PDFs build OK; 7 tests + 90 combined OK; ruff/audit clean; 41 commands |
 | 5 Docs/roadmaps rewrite + `mdprint docs` | **done** | lean doc set 16 files / 387 KB (budget 28/400KB); README/CHANGELOG/ROADMAP/MISSING/ARCH/STYLE/QUALITY/HISTORY rewritten; `docbuild.py` + `mdprint docs [--check] [--json]`; MDPRINT-COMPLETE 197,570 chars, 0 TOC errors; 5 tests + 66 combined OK; 42 commands |
-| 6 Full test rewrite/consolidation | pending | — |
+| 6 Full test rewrite/consolidation | **done** | 138 modules/27,188 lines → 26 suites + mapping module = 27 modules/14,932 lines; 1,493 baseline + 28 new tests mapped in JSON ledger; 1,525 discovered tests; helper closures + suite_helpers.py; targeted/chunk runs green; ruff/audit clean |
 | 7 Final prune + verification + metrics | pending | — |

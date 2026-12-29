@@ -5,6 +5,11 @@ file keeps recent releases and the current renewal programme concise.
 
 ## Unreleased — codebase renewal (2026-12-29)
 
+- **Slice 6 — test consolidation**: 138 modules (27,188 lines) consolidated
+  into 26 behaviour suites + one mapping-ledger test (27 modules / 14,932
+  lines); `tests/BASELINE-TEST-MAP.json` maps all 1,493 baseline discovered
+  tests plus 28 new-feature tests; shared `tests/suite_helpers.py`; compact
+  suite style (`F401`, `F841`, `E702` ignored under `tests/*`).
 - **Slice 5 — docs rewrite + `mdprint docs`**: hand-written documentation
   consolidated to a lean set (README, CHANGELOG, ROADMAP, MISSING-FEATURES,
   architecture, settings I/O, style/CSS, quality, folding, audit, renewal plan,
