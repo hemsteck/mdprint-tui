@@ -8,7 +8,9 @@ Active combined programme (goal + ordered plan): [docs/HERMES-GOAL-STYLE-SYSTEM-
 
 Also active: [docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md](docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md) and its [ordered plan](docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md) — all slices delivered: Layout/Design right sidebars, compact density/style cleanup, measured auto table columns with refined table/span controls, Vivliostyle flow panel in a split bottom bar, off/compact/verbose sheet identification overlay (verbose default), cleaned mdprint skills, combined `docs/MDPRINT-COMPLETE.md` reading order with TOC, and CSS grouping/expanded defaults + StyleBot block editor. Full suite 1481 tests OK; ruff/audit clean; no portable rebuild.
 
-Also active: [docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md](docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md) and its [ordered plan](docs/VIVLIOSTYLE-PRODUCTION-PLAN.md) — Vivliostyle production hardening: native PDF bookmarks/outline + tagging, real last-fragment measurement with a bounded proof retry, gap-fix before/after measurement, plus the partial-gap closures (companion prose across pages, merged cells, imposed-face jumps, margin sidenotes, ranking metrics, layout-trace candidates).
+**Active next goal (2026-12-29, picked from priority backlog P1-1):** [docs/HERMES-GOAL-DENSE-TABLES-CONTINUATION.md](docs/HERMES-GOAL-DENSE-TABLES-CONTINUATION.md) + [ordered plan](docs/DENSE-TABLES-CONTINUATION-PLAN.md) — continuation-page companion prose, mixed-width bands, measured gap-fix before/after trials, measured budget ranking metrics, and rejected-placement layout trace.
+
+Also open: [docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md](docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md) and its [ordered plan](docs/VIVLIOSTYLE-PRODUCTION-PLAN.md) — remaining production-hardening items; its P1-1 partial-gap items (gap-fix before/after, companion prose across pages, ranking metrics, rejected-placement trace) are now owned by the dense-tables goal above.
 
 ## Current baseline
 

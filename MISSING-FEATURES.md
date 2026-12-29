@@ -2,7 +2,9 @@
 
 This catalog expands the [delivery roadmap](ROADMAP.md). It covers gaps identified in the Qt workbench, CLI, stylesheet renderers, imposition, and print workflow, plus ideas from relevant projects and standards. **Partial** means the code already provides part of the workflow. **Proposed** means the capability is a candidate for implementation. **Verify** means the product claim needs a fixture, a supported-platform check, or a physical print test. The scope is finite and can grow as new use cases surface.
 
-> Active goal: [docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md](docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md) + [ordered plan](docs/VIVLIOSTYLE-PRODUCTION-PLAN.md) — Vivliostyle production hardening (bookmarks/outline, last-fragment measurement + retry, gap-fix before/after, partial-gap closures).
+> **Active next goal (2026-12-29, P1-1):** [docs/HERMES-GOAL-DENSE-TABLES-CONTINUATION.md](docs/HERMES-GOAL-DENSE-TABLES-CONTINUATION.md) + [ordered plan](docs/DENSE-TABLES-CONTINUATION-PLAN.md) — continuation-page companion prose, mixed-width bands, measured gap-fix before/after trials, measured budget ranking, and rejected-placement trace.
+>
+> Open Vivliostyle production hardening: [docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md](docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md) + [ordered plan](docs/VIVLIOSTYLE-PRODUCTION-PLAN.md) — bookmarks/outline, last-fragment retry and remaining partial gaps; its P1-1 items (gap-fix before/after, companion prose across pages, ranking metrics, rejected-placement trace) are owned by the dense-tables goal above.
 >
 > Active UI goal (2026-12-29, delivered): [docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md](docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md) + [ordered plan](docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md) — slices 1–5 and 7–9 delivered (Layout/Design sidebars, compact density, measured table columns + refined span controls, split Vivliostyle bottom panel, sheet ID overlay, cleaned skills, combined MD reading order/TOC, CSS grouping + StyleBot); slice 6 verification complete (1481 tests OK).
 

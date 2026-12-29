@@ -12,6 +12,12 @@ testable queue. Update this file when an item lands or moves.
 > core/Qt/CLI modularisation sweeps). Parametric style axes were dropped by user
 > request. This backlog remains as the M01/roadmap baseline reference.
 >
+> **Active next goal (2026-12-29, P1-1):** dense tables + continued-table gap filling —
+> `docs/HERMES-GOAL-DENSE-TABLES-CONTINUATION.md` + `docs/DENSE-TABLES-CONTINUATION-PLAN.md`
+> (continuation companions, mixed-width bands, measured gap-fix before/after, measured
+> budget ranking, rejected-placement trace). It owns the P1-1 partial-gap items of the
+> Vivliostyle production hardening goal below.
+>
 > **Second active goal (2026-12-24):** Vivliostyle production hardening —
 > `docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md` + `docs/VIVLIOSTYLE-PRODUCTION-PLAN.md`
 > (native PDF bookmarks/outline, real last-fragment measurement + bounded retry,
