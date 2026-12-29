@@ -19,6 +19,10 @@ class TabOrderMixin:
         self._tab_bars = {}
         self._tab_reordering = False
         self._tab_order_bound = False
+        if not hasattr(self, '_tab_names'):
+            self._tab_names = {}
+        if not hasattr(self, '_tab_badges'):
+            self._tab_badges = {}
         for group in ('right', 'bottom'):
             self._tab_pins[group] = self._read_list(f'tabs/{group}_pins', DEFAULT_PINS[group])
             self._tab_order[group] = self._read_list(f'tabs/{group}_order', [])
@@ -54,6 +58,9 @@ class TabOrderMixin:
                 self._tab_bars.pop(group, None)
         expected = set(GROUP_TITLES[group])
         required = 'Layout' if group == 'right' else 'Styling workbench'
+        required_key = 'settings' if group == 'right' else 'style'
+        mapping = self._title_key_map(group)
+        required_titles = {title for title, key in mapping.items() if key == required_key} or {required}
         matches = []
         for bar in self.findChildren(QTabBar):
             if bar.objectName() == 'qt_tabwidget_tabbar':
@@ -62,7 +69,8 @@ class TabOrderMixin:
                 titles = [bar.tabText(i) for i in range(bar.count())]
             except RuntimeError:
                 continue
-            if required in titles and set(titles) <= expected and len(titles) >= 2:
+            valid = set(titles) <= expected or (bool(titles) and all(title in mapping for title in titles))
+            if any(title in titles for title in required_titles) and valid and len(titles) >= 2:
                 matches.append(bar)
         if not matches:
             return None
@@ -99,6 +107,11 @@ class TabOrderMixin:
         bar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         bar.customContextMenuRequested.connect(lambda pos, g=group, b=bar: self._tab_context_menu(g, b, pos))
         bar.tabMoved.connect(lambda _from, _to, g=group: self._after_tab_moved(g))
+        mapping = self._title_key_map(group)
+        for index in range(bar.count()):
+            key = mapping.get(bar.tabText(index))
+            if key is not None:
+                bar.setTabData(index, key)
         return bar
 
     def _bind_and_apply_tab_strips(self):
@@ -106,14 +119,23 @@ class TabOrderMixin:
             self._bind_tab_strip(group)
         self._bind_workbench_tabs()
         self._apply_saved_tab_layout()
+        if hasattr(self, '_refresh_tab_extras'):
+            self._refresh_tab_extras()
         self._tab_order_bound = True
 
     def _title_key_map(self, group: str) -> dict:
         out = {}
+        label_fn = getattr(self, '_tab_display_label', None)
+        alias_fn = getattr(self, '_tab_label_aliases', None)
         for key in self._group_keys(group):
             dock = getattr(self, f'{key}_dock', None)
             if dock is not None:
                 out[dock.windowTitle()] = key
+                if alias_fn is not None:
+                    for alias in alias_fn(group, key):
+                        out[alias] = key
+                if label_fn is not None:
+                    out[label_fn(group, key)] = key
         return out
 
     def _current_dock_order(self, group: str) -> list:
@@ -185,6 +207,8 @@ class TabOrderMixin:
         final = self._current_dock_order(group)
         self._tab_order[group] = final
         self._write_list(f'tabs/{group}_order', final)
+        if hasattr(self, '_apply_tab_labels'):
+            self._apply_tab_labels(group)
 
     def _apply_saved_tab_layout(self):
         for group in ('right', 'bottom'):

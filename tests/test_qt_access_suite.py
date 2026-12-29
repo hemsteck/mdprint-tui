@@ -348,6 +348,44 @@ def _load_1():
             self.assertFalse(self.window._is_dock_drag_source(self.window.documents_panel))
             self.assertGreaterEqual(self.window.style_dock.tabs.tabBar().height(), 20)
             self.assertNotEqual(self.window.documents_dock.geometry().x(), self.window.imposition_dock.geometry().x())
+
+        def test_tab_extras_overflow_pin_rename_badge(self):
+            from unittest import mock
+
+            from PySide6.QtCore import Qt
+            from PySide6.QtTest import QTest
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            bar = self.window._tab_bar_for("right")
+            self.assertIsNotNone(bar)
+            self.assertGreaterEqual(bar.count(), 2)
+            self.window.set_tab_badge("right", "settings", 3)
+            self.assertIn("3", self.window._tab_bar_for("right").tabText(0))
+            self.window.rename_tab("right", "settings", "Cockpit")
+            self.assertIn("Cockpit", self.window._tab_bar_for("right").tabText(0))
+            self.window.pin_tab("right", "settings", False)
+            self.assertNotIn("⚑", self.window._tab_bar_for("right").tabText(0))
+            self.window.pin_tab("right", "settings", True)
+            self.assertIn("⚑", self.window._tab_bar_for("right").tabText(0))
+            self.assertEqual(self.window.tab_badges("right").get("settings"), 3)
+            menu = self.window._tab_menu("right")
+            self.assertIsNotNone(menu)
+            labels = [action.text() for action in menu.actions()]
+            self.assertTrue(any("Cockpit" in label for label in labels))
+            self.assertIn("Rename tab…", labels)
+            self.assertIn("Set badge count…", labels)
+            button = self.window.tab_overflow_buttons["right"]
+            self.assertEqual(button.text(), "⌄")
+            self.assertTrue(button.accessibleName())
+            with mock.patch("mdprint.qt_gui.tab_extras.QInputDialog.getText", return_value=("Rewritten", True)):
+                self.window._prompt_rename_tab("right", 0, bar)
+                QApplication.processEvents()
+            self.assertIn("Rewritten", self.window._tab_bar_for("right").tabText(0))
+            self.assertIsNotNone(self.window.preferences.value("tabs/names"))
+            self.assertIsNotNone(self.window.preferences.value("tabs/badges"))
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
@@ -525,7 +563,7 @@ def _load_3():
             from mdprint.qt_gui.density import metrics
             from mdprint.qt_gui.theme import apply_theme
             apply_theme(self.app, 'light', 'compact'); window = self._window()
-            self.assertEqual(window.imposition_dock.windowTitle(), 'Imposition'); self.assertEqual(window.settings_dock.windowTitle(), 'Layout')
+            self.assertEqual(window.imposition_dock.windowTitle(), 'Imposition'); self.assertTrue(window.settings_dock.windowTitle().endswith('Layout'))
             self.assertEqual(window.style_settings_dock.windowTitle(), 'Style'); self.assertEqual(window.blocks_dock.windowTitle(), 'Blocks'); self.assertEqual(window.document_dock.windowTitle(), 'Document')
             self.assertEqual(window.modules_dock.windowTitle(), 'Modules')
             self.assertEqual(window.vivliostyle_dock.windowTitle(), 'Vivliostyle'); self.assertEqual(window.vivliostyle_dock.objectName(), 'vivliostyle_dock')
