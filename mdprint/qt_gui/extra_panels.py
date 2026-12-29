@@ -6,7 +6,6 @@ import math
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
     QDockWidget,
     QHBoxLayout,
@@ -216,13 +215,6 @@ class SwatchesPanel(QWidget):
         self.list.clear()
         for name, value in sorted(data.items()):
             item = QListWidgetItem(f"{name}  ·  {value}")
-            if isinstance(value, str) and value.startswith("#") and QColor(value).isValid():
-                QIcon()
-                from PySide6.QtGui import QPixmap
-
-                pm = QPixmap(18, 18)
-                pm.fill(QColor(value))
-                item.setIcon(QIcon(pm))
             self.list.addItem(item)
 
 

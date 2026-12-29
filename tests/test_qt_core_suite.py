@@ -138,13 +138,16 @@ def _load_1():
         def test_density_comparison_measures_and_applies_selected_columns(self):
             window = self.window; window.settings.rows['renderer'].control.setCurrentText('auto')
             window.settings.rows['sheet.cover_page'].control.setChecked(True)
-            with patch('mdprint.qt_gui.window.QInputDialog.getItem') as choose:
+            with patch('mdprint.qt_gui.proof_work.QInputDialog.getItem') as choose:
                 def choose_five(_parent, _title, _label, options, current, editable):
                     self.assertIn('· current', options[current]); option = next((option for option in options if option.startswith('5 columns')))
                     self.assertIn('2 pages · 2 sheets', option); self.assertFalse(editable)
                     return (option, True)
                 choose.side_effect = choose_five; window.compare_density()
-                self.wait_for(lambda: not window.active)
+                self.wait_for(lambda: not window.active and choose.called)
+                self.app.processEvents()
+                self.window.worker.shutdown()
+                self.app.processEvents()
             choose.assert_called_once(); self.assertEqual(window.job.content.columns, 5)
         def test_preset_scope_pins_and_invalid_entry(self):
             window = self.window; window.settings.rows['content.columns'].control.setText('4')
