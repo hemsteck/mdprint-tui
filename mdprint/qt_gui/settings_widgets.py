@@ -1,7 +1,7 @@
 """Accordion sections and compact setting rows for the Qt settings sidebar."""
 from __future__ import annotations
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -93,6 +93,11 @@ class SettingRow(QWidget):
         self.control.setAccessibleName(field.label)
         self._base_tooltip = field.help
         self._inherited = ''
+        self._slider_pending = None
+        self._slider_timer = QTimer(self)
+        self._slider_timer.setSingleShot(True)
+        self._slider_timer.setInterval(400)
+        self._slider_timer.timeout.connect(self._flush_slider)
         self.control.setToolTip(field.help)
         self.control.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.control.customContextMenuRequested.connect(self._menu)
@@ -163,11 +168,27 @@ class SettingRow(QWidget):
             self.control.setText(value)
 
     def _edited(self, value):
+        if self._slider_pending is not None:
+            self._slider_timer.stop()
+            self._slider_pending = None
         self.changed.emit(self.field.key, value)
 
     def _slider_moved(self, step):
         value = self.field.lo + step * self.field.step
-        self.control.setText(f'{value:.8g}')
+        text = f'{value:.8g}'
+        with QSignalBlocker(self.control):
+            self.control.setText(text)
+        self._sync_slider(text)
+        self._slider_pending = text
+        self._slider_timer.start()
+
+    def _flush_slider(self):
+        if self._slider_pending is None:
+            return
+        value = self._slider_pending
+        self._slider_pending = None
+        self._slider_timer.stop()
+        self.changed.emit(self.field.key, value)
 
     def _sync_slider(self, value):
         if self.slider is None:
@@ -191,6 +212,9 @@ class SettingRow(QWidget):
             self.control.setText(chosen.name())
 
     def set_value(self, value, pinned):
+        if self._slider_pending is not None:
+            self._slider_timer.stop()
+            self._slider_pending = None
         text = '' if value is None else str(value)
         with QSignalBlocker(self.control), QSignalBlocker(self.pin):
             if isinstance(self.control, QCheckBox):

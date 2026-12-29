@@ -258,8 +258,11 @@ def _load_2():
             self.assertTrue(any((name in self.window.job.css.variables for name in ('--mdp-cell-pad', '--mdp-table-size')))); self.assertTrue(self.window.settings.undo())
             self.app.processEvents(); self.assertNotIn('--mdp-cell-pad', self.window.job.css.variables)
         def test_font_size_slider_updates_job_and_spin(self):
-            quick = self.window.style_dock.quick; control = quick.sliders['content.body_size_pt']
+            from PySide6.QtTest import QTest
+            control = self.window.style_dock.quick.sliders['content.body_size_pt']
             control.slider.setValue(int(round(7.0 / control.step))); self.app.processEvents()
+            self.assertAlmostEqual(control.spin.value(), 7.0, places=2); self.assertAlmostEqual(self.window.job.content.body_size_pt, 7.5, places=3)
+            QTest.qWait(450); self.app.processEvents()
             self.assertAlmostEqual(self.window.job.content.body_size_pt, 7.0, places=3); self.assertAlmostEqual(control.spin.value(), 7.0, places=2)
             self.assertIn('Saved:', control.spin.toolTip())
         def test_css_workbench_override_inherit_and_inline_css(self):

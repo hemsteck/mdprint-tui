@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
     QColorDialog,
@@ -195,6 +195,11 @@ class SliderControl(QWidget):
         self.spin.setAccessibleName(f'{self.field.label} value')
         self.slider.valueChanged.connect(self._slider_changed)
         self.spin.valueChanged.connect(self._spin_changed)
+        self._slider_pending = None
+        self._slider_timer = QTimer(self)
+        self._slider_timer.setSingleShot(True)
+        self._slider_timer.setInterval(400)
+        self._slider_timer.timeout.connect(self._flush_slider)
         self.slider.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.slider.customContextMenuRequested.connect(self._menu)
         self.spin.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -229,6 +234,9 @@ class SliderControl(QWidget):
         self.label.setToolTip(tooltip)
 
     def set_state(self, value: float | None, *, saved_value: float | None=None, saved_effective: str=''):
+        if self._slider_pending is not None:
+            self._slider_timer.stop()
+            self._slider_pending = None
         fallback = float(self.field.default if self.field.default is not None else self.field.lo)
         number = fallback if value is None else float(value)
         self.current_value = number
@@ -256,9 +264,21 @@ class SliderControl(QWidget):
         self._block(True)
         self.spin.setValue(value)
         self._block(False)
-        self._commit(value)
+        self._slider_pending = value
+        self._slider_timer.start()
+
+    def _flush_slider(self):
+        if self._slider_pending is None:
+            return
+        value = self._slider_pending
+        self._slider_pending = None
+        self._slider_timer.stop()
+        self._commit(float(value))
 
     def _spin_changed(self, value: float):
+        if self._slider_pending is not None:
+            self._slider_timer.stop()
+            self._slider_pending = None
         self._block(True)
         self.slider.setValue(int(round(float(value) / self.step)))
         self._block(False)
