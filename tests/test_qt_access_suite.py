@@ -400,6 +400,21 @@ def _load_3():
             self.assertLessEqual(abs(window.documents_dock.width() - window.imposition_dock.width()), 8)
             self.assertIsNotNone(window.separator_at(QPoint(window.documents_dock.geometry().right() + 1, window.documents_dock.geometry().center().y())))
             window.grab()
+        def test_proof_preview_two_level_tabs_and_inspect_selector(self):
+            window = self._window(); self.app.processEvents()
+            visible = [window.preview.tabText(index) for index in range(window.preview.count()) if window.preview.isTabVisible(index)]
+            self.assertEqual(visible[:4], ['Sheet PDF', 'Reading PDF', 'Sheet map', 'Preflight'])
+            self.assertFalse(window.preview.isTabVisible(window.live_tab)); self.assertFalse(window.preview.isTabVisible(window.before_tab))
+            self.assertEqual(window.preview.inspect_labels(), ['Reader & sheet', 'Live type', 'Before / after'])
+            self.assertEqual(window.preview.inspect.accessibleName(), 'Inspect preview')
+            labels = [action.text() for action in window.preview.inspect_menu.actions()]
+            self.assertEqual(labels, ['Reader & sheet', 'Live type', 'Before / after'])
+            next(action for action in window.preview.inspect_menu.actions() if action.text() == 'Live type').trigger(); self.app.processEvents()
+            self.assertIs(window.preview.currentWidget(), window.live)
+            next(action for action in window.preview.inspect_menu.actions() if action.text() == 'Before / after').trigger(); self.app.processEvents()
+            self.assertIs(window.preview.currentWidget(), window.before_after)
+            window.preview.setCurrentWidget(window.sheet); self.app.processEvents()
+            self.assertIs(window.preview.currentWidget(), window.sheet)
         def test_search_focus_routes_to_owner_dock_and_tab(self):
             window = self._window(); window.show_style.setChecked(False)
             self.app.processEvents(); self.assertTrue(window.style_settings_dock.isHidden())

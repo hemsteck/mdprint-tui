@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListView,
+    QMenu,
     QPushButton,
     QSpinBox,
     QSplitter,
@@ -295,6 +296,15 @@ class PreviewPane(QWidget):
         self.find.clicked.connect(self.focus_search)
         for widget in (self.previous, self.page, self.total, self.following, self.zoom, self.actual, self.find):
             bar.addWidget(widget)
+        self.inspect = QToolButton()
+        self.inspect.setText('Inspect')
+        self.inspect.setAccessibleName('Inspect preview')
+        self.inspect.setToolTip('Advanced inspection: Reader & sheet, Live type, Before / after')
+        self.inspect.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.inspect_menu = QMenu(self.inspect)
+        self.inspect.setMenu(self.inspect_menu)
+        self._inspect_entries = []
+        bar.addWidget(self.inspect)
         bar.addLayout(self._actions)
         bar.addStretch(1)
         self.title = QLabel('')
@@ -323,6 +333,19 @@ class PreviewPane(QWidget):
         button.setAccessibleName(label)
         button.clicked.connect(callback)
         self._actions.addWidget(button)
+
+    def add_inspect(self, label, widget):
+        """Add a secondary inspection surface behind the compact Inspect menu."""
+        action = self.inspect_menu.addAction(label)
+        action.triggered.connect(lambda _checked=False, target=widget: self.setCurrentWidget(target))
+        self._inspect_entries.append((label, widget, action))
+        return action
+
+    def inspect_labels(self):
+        return [label for label, _widget, _action in self._inspect_entries]
+
+    def hide_tab(self, index):
+        self.tabs.setTabVisible(index, False)
 
     def indexOf(self, widget):
         return self.tabs.indexOf(widget)

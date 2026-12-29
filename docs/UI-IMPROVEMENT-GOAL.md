@@ -109,6 +109,9 @@ Telegram survey.
   Modules · Console** with workbench doc summary/build status; gallery has
   thumbnails, vibe/tag search and Apply; grip-dot separators come from styled
   `QMainWindow::separator`/`QSplitter::handle` rules.
+- **Proof tabs:** primary tabs are Sheet PDF / Reading PDF / Sheet map /
+  Preflight; Live type and Before / after sit behind the compact **Inspect**
+  menu on the same preview toolbar.
 - **Context tabs:** right inner always shows Layout / Blocks / Document;
   Modules and Vivliostyle hide behind a **More** tab until used by the job
   (enabled module stack or Vivliostyle renderer) or revealed from More; View
