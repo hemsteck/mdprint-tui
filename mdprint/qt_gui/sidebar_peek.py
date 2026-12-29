@@ -150,7 +150,11 @@ class SidebarPeekMixin:
             self.peek_collapse_right_action = right_action
             self.peek_expand_action = expand_action
         self.installEventFilter(self)
-        QTimer.singleShot(0, self.restore_peek_state)
+        self._peek_restore_timer = QTimer(self)
+        self._peek_restore_timer.setSingleShot(True)
+        self._peek_restore_timer.setInterval(0)
+        self._peek_restore_timer.timeout.connect(self.restore_peek_state)
+        self._peek_restore_timer.start()
 
     def _peek_workspace(self):
         combo = getattr(self, "workspace_combo", None)

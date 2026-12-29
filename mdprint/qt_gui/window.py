@@ -576,7 +576,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         app = QApplication.instance()
         if app is not None:
             app.removeEventFilter(self)
-        for name in ('_tab_bind_timer', '_tab_refresh_timer', '_tab_labels_timer', '_tab_overflow_timer', '_sidebar_restore_timer', '_sidebar_save_timer', '_responsive_timer', 'workspace_hud_timer'):
+        for name in ('_tab_bind_timer', '_tab_refresh_timer', '_tab_labels_timer', '_tab_overflow_timer', '_sidebar_restore_timer', '_sidebar_save_timer', '_responsive_timer', 'workspace_hud_timer', '_peek_restore_timer', '_peek_hide_timer'):
             timer = getattr(self, name, None)
             if timer is not None:
                 timer.stop()
