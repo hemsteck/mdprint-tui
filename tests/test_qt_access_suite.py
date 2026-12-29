@@ -405,10 +405,16 @@ def _load_3():
             visible = [window.preview.tabText(index) for index in range(window.preview.count()) if window.preview.isTabVisible(index)]
             self.assertEqual(visible[:4], ['Sheet PDF', 'Reading PDF', 'Sheet map', 'Preflight'])
             self.assertFalse(window.preview.isTabVisible(window.live_tab)); self.assertFalse(window.preview.isTabVisible(window.before_tab))
-            self.assertEqual(window.preview.inspect_labels(), ['Reader & sheet', 'Live type', 'Before / after'])
+            self.assertEqual(window.preview.inspect_labels(), ['Reader & sheet', 'Live type', 'Before / after', 'Live square'])
             self.assertEqual(window.preview.inspect.accessibleName(), 'Inspect preview')
             labels = [action.text() for action in window.preview.inspect_menu.actions()]
-            self.assertEqual(labels, ['Reader & sheet', 'Live type', 'Before / after'])
+            self.assertEqual(labels, ['Reader & sheet', 'Live type', 'Before / after', 'Live square'])
+            self.assertEqual(window.live_square.square.width(), window.live_square.square.height())
+            window.job.css.variables['--mdp-ink'] = '#123456'; window.job.css.variables['--mdp-accent'] = '#abcdef'; window.live_square.refresh(window.job)
+            self.assertIn('#123456', window.live_square.square.toolTip()); self.assertIn('#abcdef', window.live_square.square.toolTip())
+            self.assertIn('border: 4px solid #abcdef', window.live_square.styleSheet())
+            next(action for action in window.preview.inspect_menu.actions() if action.text() == 'Live square').trigger(); self.app.processEvents()
+            self.assertIs(window.preview.currentWidget(), window.live_square)
             next(action for action in window.preview.inspect_menu.actions() if action.text() == 'Live type').trigger(); self.app.processEvents()
             self.assertIs(window.preview.currentWidget(), window.live)
             next(action for action in window.preview.inspect_menu.actions() if action.text() == 'Before / after').trigger(); self.app.processEvents()

@@ -29,6 +29,7 @@ from .diagnostics_report import show_diagnostics_report
 from .file_tools import FileActionsMixin
 from .gallery_dock import GalleryDockMixin
 from .layout_lock import LayoutLockMixin
+from .live_square import LiveSquarePane
 from .live_type import LiveTypePane
 from .more_dock import ContextTabsMixin
 from .preflight_panel import PreflightPanel
@@ -140,6 +141,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMi
         self.settings.style_gallery_requested.connect(self.choose_style)
         self.settings.css_workspace_requested.connect(self.open_css_workspace)
         self.settings.job_changed.connect(self._refresh_live_sample)
+        self.settings.job_changed.connect(self._refresh_live_square)
         self.items = QListWidget()
         self.items.setAccessibleName('Markdown documents')
         self.items.currentRowChanged.connect(lambda _: self.refresh())
@@ -157,6 +159,8 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMi
         self.reader = PdfPane()
         self.live = LiveTypePane()
         self.live.refresh(job)
+        self.live_square = LiveSquarePane()
+        self.live_square.refresh(job)
         self.map = SheetMap()
         self.map.reader_requested.connect(self._open_reader)
         self.map.sheet_requested.connect(self._open_sheet)
@@ -173,9 +177,12 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMi
         self.before_after = ProofComparison()
         self.before_tab = self.preview.addTab(self.before_after, 'Before / after')
         self.preview.hide_tab(self.before_tab)
+        self.square_tab = self.preview.addTab(self.live_square, 'Live square')
+        self.preview.hide_tab(self.square_tab)
         self.preview.add_inspect('Reader & sheet', self.proof_pair)
         self.preview.add_inspect('Live type', self.live)
         self.preview.add_inspect('Before / after', self.before_after)
+        self.preview.add_inspect('Live square', self.live_square)
         self.proof_progress = QProgressBar(visible=False, textVisible=False, maximum=0)
         self.proof_progress.setAccessibleName('Rendering the reader and sheet proofs')
         self.proof_progress.setFixedHeight(5)
@@ -484,6 +491,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMi
         live = getattr(self, 'live', None)
         if live is not None and hasattr(live, 'refresh') and getattr(self, 'job', None) is not None:
             live.refresh(self.job)
+
+    def _refresh_live_square(self):
+        square = getattr(self, 'live_square', None)
+        if square is not None and hasattr(square, 'refresh') and getattr(self, 'job', None) is not None:
+            square.refresh(self.job)
 
     def _update_section_modes(self):
         settings = getattr(self, 'settings', None)
