@@ -147,7 +147,9 @@ class SettingsSidebar(QWidget):
         self.updateGeometry()
 
     def update_section_mode(self, force=None) -> bool:
-        tight = force if force is not None else (self.height() < self.section_tight_height() or self.width() < 240)
+        window = self.window()
+        narrow = window is not None and window is not self and window.width() < 1050
+        tight = force if force is not None else (narrow or self.height() < self.section_tight_height() or self.width() < 240)
         tabbed = False
         for host in self.section_hosts:
             tabbed = host.set_tabbed(bool(tight)) or tabbed

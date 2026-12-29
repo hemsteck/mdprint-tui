@@ -470,15 +470,24 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         if live is not None and hasattr(live, 'refresh') and getattr(self, 'job', None) is not None:
             live.refresh(self.job)
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        from .responsive_layout import apply_responsive
-        apply_responsive(self, event.size().width())
+    def _update_section_modes(self):
+        settings = getattr(self, 'settings', None)
+        if settings is None:
+            return
+        for view in getattr(settings, 'sidebar_views', []):
+            if hasattr(view, 'update_section_mode'):
+                view.update_section_mode()
 
     def showEvent(self, event):
         super().showEvent(event)
         from .responsive_layout import apply_responsive
-        QTimer.singleShot(0, lambda: apply_responsive(self, self.width()) if hasattr(self, '_layout') else None)
+        QTimer.singleShot(0, lambda: (apply_responsive(self, self.width()), self._update_section_modes()) if hasattr(self, '_layout') else None)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        from .responsive_layout import apply_responsive
+        apply_responsive(self, event.size().width())
+        self._update_section_modes()
 
     def closeEvent(self, event):
         if self.active & EXCLUSIVE_WORK:

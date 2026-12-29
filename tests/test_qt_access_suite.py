@@ -275,6 +275,9 @@ def _load_3():
             self.assertTrue(window.style_dock.features() & window.style_dock.DockWidgetFeature.DockWidgetMovable)
             self.assertTrue(window.style_dock.tabs.isMovable())
             self.assertTrue(any(host.tabbed for view in window.settings.sidebar_views for host in getattr(view, 'section_hosts', [])))
+            host = next(host for view in window.settings.sidebar_views for host in getattr(view, 'section_hosts', []) if host.tabbed)
+            self.assertFalse(host.set_tabbed(False)); self.assertTrue(host.tabs.isHidden()); self.assertTrue(host.accordion.isVisibleTo(host))
+            self.assertTrue(host.set_tabbed(True)); self.assertFalse(host.tabs.isHidden())
             for dock in window.workspace_docks.values():
                 self.assertTrue(dock.features() & dock.DockWidgetFeature.DockWidgetMovable, dock.objectName())
                 self.assertEqual(dock.allowedAreas(), Qt.DockWidgetArea.AllDockWidgetAreas, dock.objectName())
