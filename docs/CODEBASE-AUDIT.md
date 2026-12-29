@@ -45,6 +45,14 @@ Every baseline tracked path has a disposition. `keep` = stays (may get symbol-le
 - **Verification:** `ruff check mdprint tests` clean; `mdprint audit` clean (600 cap); full offscreen suite **425 + 343 + 337 + 376 = 1,481 tests OK** (16 skipped) in ~265 s (baseline ~440 s); architecture/audit/CLI/preset/settings/Qt targeted suites green.
 - **Metrics delta:** app files 204 → 218 (+14), app lines 45,827 → 46,241 (+414 facade/import overhead; final ≤40,000 budget still open for later prune/rewrite); tracked files 458 → 472 (new modules not yet offset by Slice 2 clutter deletions).
 
+## Slice 2 results (applied 2026-12-29)
+
+- **Tracked clutter removed:** 4 `out-booklet/sheet*.png` (1.0 MB tracked generated images), root duplicate `mdprint.ico` (103,383 B; packaging/mdprint.ico remains the single icon source), 4 generated `tests/fixtures/sample_nup_09-swiss-minimal_{job_2,job_3,Montage_2,Montage_3}` files — 9 tracked deletions.
+- **Workspace cleanup via new `mdprint tidy`:** dry-run reported **891 generated entries / 5.19 GB / 16,734 files**; `--include-exports --apply` removed `out/`, `out-booklet/`, `mdprint-check/`, `measurement_scratch/`, `mdprint.egg-info/`, `.ruff_cache/`, `.mypy_cache/`, 13 `__pycache__/`, 121 numbered test fixtures, 9 root `MISSING-FEATURES_pages_*.pdf` + `mdprint_proof.pdf`, `.cache/pdf-embeds`, 717 preview/settled proof PDFs and 24 warm profiles. Reclaimed across runs **2,907,645,467 B (≈2.91 GB)**; 20 warm-profile directories still hold OS-locked Chromium cache files (~168 MB in `.cache`, each run reports `WinError 32` and `tidy` keeps them). `.cache/renewal/` snapshots and all protected paths stayed intact.
+- **New command `mdprint tidy`:** Qt-free `mdprint/tidy.py` (280 lines), CLI `mdprint tidy [--apply] [--json] [--root DIR] [--include-exports]`; dry-run default; recognises only known generated patterns; refuses protected/escaping paths and symlinks; partial deletion keeps locked files and reports errors; reclaimed bytes accurate. `tests/test_tidy.py` **7 tests OK**; `test_cli` + `test_cli_precedence` + `test_audit` (67 tests total) OK; ruff/audit clean.
+- **CLI inventory:** 37 baseline commands preserved + `tidy` added ⇒ 38 commands now (remaining new commands arrive in Slices 3–5); 289 settings keys/schema unchanged.
+- **Metrics:** tracked files 472 → 465 after Slice 2; tracked generated images zero; `.cache` 4.7 GB → 168 MB (locked Chromium cache remains, safe to retry later); root workspace cleaner.
+
 ## Unreferenced top-level symbols (removed in Slice 1)
 
 - `mdprint/colour.py`: `is_valid_colour`

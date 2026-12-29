@@ -4215,7 +4215,7 @@ measured before/after evidence.
 | --- | --- | --- |
 | 0 Safety tag + audit ledger | **done** | tag `pre-renewal-2026-12-29`; `.cache/renewal/{metrics,cli-snapshot,settings-keys,schema}.json`; `docs/CODEBASE-AUDIT.md` covers all 458 baseline files (239 keep, 174 rewrite, 24 merge, 9 delete, 12 split); 11 unreferenced top-level symbol candidates; 37 CLI commands/289 settings snapshotted |
 | 1 Dead-code/dependency prune + module diet | **done** | removed 11 unreferenced symbols; 12 modules split into 14 helper modules, max app module 600; audit cap 600 clean; audit 14.3→1.8s; CLI 37/289/schema identical; full suite 1,481 OK (16 skipped), ~265s |
-| 2 Clutter sweep + `mdprint tidy` | pending | — |
+| 2 Clutter sweep + `mdprint tidy` | **done** | 9 tracked clutter deletions incl. out-booklet PNGs/fixtures/duplicate icon; `.cache` 4.7GB→168MB; 2.91GB reclaimed; `mdprint tidy` dry-run/apply/JSON/protected refusal/partial-locked; 7 tidy tests + 67 CLI/audit OK; ruff/audit clean |
 | 3 `mdprint health` + `mdprint find` | pending | — |
 | 4 Samples rewrite + `mdprint samples` | pending | — |
 | 5 Docs/roadmaps rewrite + `mdprint docs` | pending | — |
@@ -7081,6 +7081,18 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Codebase renewal Slice 2 — `mdprint tidy` + clutter sweep**: new safe
+  `mdprint tidy` command (dry-run default, `--apply`, `--json`, `--root`,
+  `--include-exports`) that recognises known generated workspace artefacts only
+  and refuses protected/escaping paths; removed tracked `out-booklet` images,
+  duplicate root icon and numbered generated fixtures; reclaimed ~2.91 GB of
+  generated caches/proofs while preserving `.cache/renewal` evidence and all
+  protected paths. 7 new tidy tests.
+- **Codebase renewal Slice 1 — dead-code/module diet**: removed 11 unreferenced
+  helpers, split 12 modules over the 600-line cap into 14 cohesive helpers
+  behind facades/mixins, tightened `mdprint audit` cap to 600 lines and sped the
+  audit scan 14.3 s → 1.8 s; CLI/settings/schema snapshots unchanged; full suite
+  1,481 OK.
 - **Complete reading order + doc index tool (goal slice 8 / criterion 8)**:
   `tools/build_complete_docs.py` deterministically builds
   `docs/MDPRINT-COMPLETE.md` — 32 hand-written project/root docs in curated

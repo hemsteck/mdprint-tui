@@ -4,6 +4,18 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Codebase renewal Slice 2 — `mdprint tidy` + clutter sweep**: new safe
+  `mdprint tidy` command (dry-run default, `--apply`, `--json`, `--root`,
+  `--include-exports`) that recognises known generated workspace artefacts only
+  and refuses protected/escaping paths; removed tracked `out-booklet` images,
+  duplicate root icon and numbered generated fixtures; reclaimed ~2.91 GB of
+  generated caches/proofs while preserving `.cache/renewal` evidence and all
+  protected paths. 7 new tidy tests.
+- **Codebase renewal Slice 1 — dead-code/module diet**: removed 11 unreferenced
+  helpers, split 12 modules over the 600-line cap into 14 cohesive helpers
+  behind facades/mixins, tightened `mdprint audit` cap to 600 lines and sped the
+  audit scan 14.3 s → 1.8 s; CLI/settings/schema snapshots unchanged; full suite
+  1,481 OK.
 - **Complete reading order + doc index tool (goal slice 8 / criterion 8)**:
   `tools/build_complete_docs.py` deterministically builds
   `docs/MDPRINT-COMPLETE.md` — 32 hand-written project/root docs in curated

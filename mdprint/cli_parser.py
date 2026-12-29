@@ -45,6 +45,7 @@ from .overlay import OVERLAY_CHOICES
 from .paper import PAPERS
 from .preset_scope import STYLE_MODULES
 from .spec import MODES
+from .tidy import cmd_tidy
 
 
 def _preset_flags(p):
@@ -428,6 +429,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_cache.add_argument("--json", action="store_true", help="machine-readable output")
     p_cache.add_argument("--dir", default="", help="a different cache folder")
     p_cache.set_defaults(func=cmd_cache)
+
+    p_tidy = sub.add_parser("tidy", help="review or remove known generated workspace "
+                                         "clutter (dry-run by default)")
+    p_tidy.add_argument("--apply", action="store_true",
+                        help="delete the recognised generated items")
+    p_tidy.add_argument("--json", action="store_true", help="machine-readable output")
+    p_tidy.add_argument("--root", default=".",
+                        help="workspace root to inspect (default: current directory)")
+    p_tidy.add_argument("--include-exports", action="store_true",
+                        help="also include generated root-level print/export artefacts")
+    p_tidy.set_defaults(func=cmd_tidy)
 
     p_serve = sub.add_parser("serve", help="serve the plan, the settings and the built PDF "
                                            "over HTTP (for a phone or a small screen)")
