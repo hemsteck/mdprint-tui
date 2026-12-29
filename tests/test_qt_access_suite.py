@@ -431,6 +431,23 @@ def _load_3():
             self.assertFalse(window.vivliostyle_dock.isHidden()); self.assertTrue(window.show_vivliostyle.isChecked())
             window.job.renderer = 'auto'; window._update_context_tabs(); self.app.processEvents()
             self.assertTrue(window.vivliostyle_dock.isHidden()); self.assertFalse(window.show_vivliostyle.isChecked())
+        def test_default_workspaces_standard_all_info_and_legacy_migration(self):
+            import json
+
+            from mdprint.qt_gui import workspace_layouts as ui
+            window = self._window(); prefs = window.preferences
+            names = ui.list_names(prefs); self.assertTrue({'Standard', 'Proof', 'Print check'} <= set(names))
+            window.show_imposition.setChecked(False); window.show_style.setChecked(False); window.preview.setCurrentIndex(2); self.app.processEvents()
+            ui.restore(window, 'Standard', prefs); self.app.processEvents()
+            for key in ('documents', 'imposition', 'settings', 'style', 'blocks', 'document', 'modules', 'vivliostyle', 'style', 'gallery'):
+                dock = getattr(window, f'{key}_dock')
+                self.assertFalse(dock.isHidden(), key)
+            self.assertEqual(window.preview.currentIndex(), 0)
+            legacy = json.dumps({'version': 1, 'layout_version': 1, 'geometry': '', 'panels': '', 'preview': 1, 'preview_tab': 'Reading PDF'})
+            prefs.setValue('workspaces/Legacy', legacy); prefs.sync()
+            migrated = ui.migrate_layouts(window, prefs); self.assertIn('Legacy', migrated)
+            state = ui.core.get(prefs, 'Legacy'); self.assertEqual(state['layout_version'], 4); self.assertEqual(state['preview_tab'], 'Reading PDF')
+            self.assertTrue({'Standard', 'Proof', 'Print check', 'Legacy'} <= set(ui.list_names(prefs)))
         def test_search_focus_routes_to_owner_dock_and_tab(self):
             window = self._window(); window.show_style.setChecked(False)
             self.app.processEvents(); self.assertTrue(window.style_settings_dock.isHidden())

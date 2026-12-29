@@ -72,10 +72,14 @@ def apply_state(window, state: dict) -> None:
         visible = state.get(key, legacy_design if key == 'style_visible' else True)
         if dock is not None and (key in state or key == 'style_visible'):
             dock.setVisible(bool(visible))
+            if key == 'modules_visible' and visible and hasattr(window, '_context_revealed'):
+                window._context_revealed['modules'] = True
     vivliostyle = getattr(window, 'vivliostyle_dock', None) or getattr(window, 'vivliostyle_settings', None)
     if vivliostyle is not None and 'vivliostyle_visible' in state:
         visible = bool(state['vivliostyle_visible'])
         vivliostyle.setVisible(visible)
+        if visible and hasattr(window, '_context_revealed'):
+            window._context_revealed['vivliostyle'] = True
         action = getattr(window, 'show_vivliostyle', None)
         if action is not None:
             action.blockSignals(True)
@@ -100,12 +104,82 @@ def save_current(window, name: str, preferences=None) -> str:
     prefs = preferences or preferences_for(window)
     return core.save(prefs, name, encode_window(window))
 
+DEFAULT_WORKSPACES = ('Standard', 'Proof', 'Print check')
+ALL_INFO_FLAGS = {'documents_visible': True, 'imposition_visible': True, 'settings_visible': True, 'style_visible': True, 'blocks_visible': True, 'document_visible': True, 'modules_visible': True, 'vivliostyle_visible': True}
+
+
+def _encode_with(window, flags: dict, preview: int=0, preview_tab: str='') -> str:
+    state = capture(window)
+    values = {**flags}
+    return core.encode_state(geometry=state['geometry'], panels=state['panels'], preview=preview, preview_tab=preview_tab, documents_visible=values.get('documents_visible', True), imposition_visible=values.get('imposition_visible', True), settings_visible=values.get('settings_visible', True), style_visible=values.get('style_visible', True), blocks_visible=values.get('blocks_visible', True), document_visible=values.get('document_visible', True), modules_visible=values.get('modules_visible', True), vivliostyle_visible=values.get('vivliostyle_visible', True))
+
+
+def _preset_state(window, name: str) -> str:
+    if name == 'Standard':
+        return _encode_with(window, ALL_INFO_FLAGS, preview=0, preview_tab='Sheet PDF')
+    if name == 'Proof':
+        flags = dict(ALL_INFO_FLAGS)
+        flags.update(imposition_visible=False, settings_visible=False, blocks_visible=False, document_visible=False, modules_visible=False, vivliostyle_visible=False)
+        return _encode_with(window, flags, preview=0, preview_tab='Sheet PDF')
+    flags = dict(ALL_INFO_FLAGS)
+    flags.update(settings_visible=True, style_visible=False, blocks_visible=False, document_visible=False, modules_visible=False, vivliostyle_visible=False)
+    return _encode_with(window, flags, preview=3, preview_tab='Preflight')
+
+
+def migrate_layouts(window, preferences=None) -> list[str]:
+    """Upgrade legacy saved layouts (layout_version < 4) to the current dock grid."""
+    prefs = preferences or preferences_for(window)
+    migrated = []
+    for name in core.list_names(prefs):
+        state = core.get(prefs, name)
+        if state is None:
+            continue
+        if int(state.get('layout_version', 1) or 1) < 4:
+            fresh = core.decode_state(_encode_with(window, {
+                'documents_visible': state.get('documents_visible', True),
+                'imposition_visible': state.get('imposition_visible', True),
+                'settings_visible': state.get('settings_visible', True),
+                'style_visible': state.get('style_visible', True),
+                'blocks_visible': state.get('blocks_visible', True),
+                'document_visible': state.get('document_visible', True),
+                'modules_visible': state.get('modules_visible', True),
+                'vivliostyle_visible': state.get('vivliostyle_visible', True),
+            }, preview=int(state.get('preview', 0) or 0), preview_tab=str(state.get('preview_tab', '') or '')))
+            core.save(prefs, name, _encode_with(window, {
+                'documents_visible': fresh['documents_visible'],
+                'imposition_visible': fresh['imposition_visible'],
+                'settings_visible': fresh['settings_visible'],
+                'style_visible': fresh['style_visible'],
+                'blocks_visible': fresh['blocks_visible'],
+                'document_visible': fresh['document_visible'],
+                'modules_visible': fresh['modules_visible'],
+                'vivliostyle_visible': fresh['vivliostyle_visible'],
+            }, preview=fresh['preview'], preview_tab=fresh['preview_tab']))
+            migrated.append(name)
+    return migrated
+
+
+def ensure_defaults(window, preferences=None) -> list[str]:
+    """Create default workspaces (Standard = all information) and migrate legacy ones."""
+    prefs = preferences or preferences_for(window)
+    created = []
+    names = core.list_names(prefs)
+    migrate_layouts(window, prefs)
+    for name in DEFAULT_WORKSPACES:
+        if name not in names:
+            core.save(prefs, name, _preset_state(window, name))
+            created.append(name)
+    return created
+
+
 def restore(window, name: str, preferences=None) -> dict:
     prefs = preferences or preferences_for(window)
     state = core.get(prefs, name)
     if state is None:
         raise KeyError(f'No saved workspace layout named {name!r}.')
     apply_state(window, state)
+    if name == 'Standard' and hasattr(window, '_show_all_panels'):
+        window._show_all_panels()
     return state
 
 def delete(name: str, preferences=None) -> bool:

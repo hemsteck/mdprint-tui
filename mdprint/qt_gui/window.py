@@ -223,6 +223,8 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMi
         self._init_layout_controls()
         self._init_resize_handles()
         self._sync_inputs()
+        from .workspace_layouts import ensure_defaults
+        ensure_defaults(self)
         restored = restore_autosave(self)
         if restored is not None:
             if not self.job.inputs and restored['files']:
