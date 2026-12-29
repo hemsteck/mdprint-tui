@@ -151,6 +151,11 @@ class CommandPalette(QDialog):
                 entries, 'panel:contextual_properties', 'Open', 'Properties', 'Panel',
                 lambda: (host.contextual_dock.show(), host.contextual_dock.raise_()),
             )
+        if hasattr(host, 'recent_dock'):
+            self._add_entry(
+                entries, 'panel:recent_changes', 'Open', 'Recently changed', 'Panel',
+                lambda: (host.recent_dock.show(), host.recent_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,

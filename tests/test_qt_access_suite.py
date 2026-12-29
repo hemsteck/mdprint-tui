@@ -839,6 +839,77 @@ def _load_1():
             self.assertEqual(self.window.job.css.variables["--mdp-ink"], "#112233")
             self.assertEqual(self.window.job.css.variables["--mdp-accent"], "#000000")
             self.assertIn("Undid batch", panel.status.text())
+
+        def test_recently_changed_tray_before_after_revert_jump_filter_clear(self):
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.window.contextual_action.trigger()
+            QApplication.processEvents()
+            panel = self.window.contextual_panel
+            recent = self.window.recent_changes
+            self.assertEqual(self.window.recent_changes_action.text(), "Recently changed")
+            self.assertTrue(self.window.recent_dock.isHidden())
+            self.window.recent_changes_action.trigger()
+            QApplication.processEvents()
+            self.assertFalse(self.window.recent_dock.isHidden())
+            self.assertEqual(recent.accessibleName(), "Recently changed settings tray")
+            original = self.window.job.content.body_size_pt
+            panel.show_setting_context("content.body_size_pt")
+            panel.editors["content.body_size_pt"].setText("12")
+            QApplication.processEvents()
+            entry = recent.entries["content.body_size_pt"]
+            self.assertEqual(entry["before"], original)
+            self.assertEqual(entry["after"], 12.0)
+            self.assertEqual(recent.table.rowCount(), 1)
+            self.assertIn("Body size", recent.table.item(0, 0).text())
+            self.assertEqual(recent.table.item(0, 1).text(), f"{original:g}")
+            self.assertEqual(recent.table.item(0, 2).text(), "12")
+            # Second change keeps the session-original before and updates after.
+            panel.editors["content.body_size_pt"].setText("14")
+            QApplication.processEvents()
+            entry = recent.entries["content.body_size_pt"]
+            self.assertEqual(entry["before"], original)
+            self.assertEqual(entry["after"], 14.0)
+            self.assertEqual(entry["count"], 2)
+            self.assertIn("content.body_size_pt", recent.revert_buttons)
+            self.assertIn("content.body_size_pt", recent.jump_buttons)
+            # Search filters rows.
+            recent.search.setText("zzz")
+            QApplication.processEvents()
+            self.assertEqual(recent.table.rowCount(), 0)
+            recent.search.setText("body")
+            QApplication.processEvents()
+            self.assertEqual(recent.table.rowCount(), 1)
+            recent.search.setText("")
+            QApplication.processEvents()
+            # Jump focuses the setting control and contextual panel.
+            recent.jump_buttons["content.body_size_pt"].click()
+            QApplication.processEvents()
+            self.assertFalse(self.window.settings_dock.isHidden())
+            self.assertEqual(panel.context_key, "content.body_size_pt")
+            # Revert restores the original value and removes the tray entry.
+            recent.revert_buttons["content.body_size_pt"].click()
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.content.body_size_pt, original)
+            self.assertNotIn("content.body_size_pt", recent.entries)
+            self.assertEqual(recent.table.rowCount(), 0)
+            self.assertIn("Reverted", recent.status.text())
+            # Batch settings apply is also recorded in the tray.
+            panel.show_setting_context("content.block_gap_mm")
+            panel.batch_add_button.click()
+            panel.batch.value.setText("2.0")
+            QApplication.processEvents()
+            self.assertEqual(panel.batch.apply(), 1)
+            QApplication.processEvents()
+            self.assertIn("content.block_gap_mm", recent.entries)
+            self.assertEqual(recent.entries["content.block_gap_mm"]["after"], 2.0)
+            recent.clear_button.click()
+            QApplication.processEvents()
+            self.assertEqual(recent.entries, {})
+            self.assertEqual(recent.table.rowCount(), 0)
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():

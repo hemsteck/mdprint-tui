@@ -50,6 +50,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
     style_gallery_requested = Signal()
     css_workspace_requested = Signal()
     history_changed = Signal(bool, bool)
+    setting_changed = Signal(str, object, object)
 
     def __init__(self, job):
         super().__init__()
@@ -395,8 +396,12 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
 
     def _edit(self, key, raw):
         row = self.rows[key]
+        before_value = fields.get_value(self.job, key)
         if key == 'mode' and raw in MODE_LAYOUTS and (not self.errors):
             self.apply_mode(raw)
+            after_value = fields.get_value(self.job, key)
+            if after_value != before_value:
+                self.setting_changed.emit(key, before_value, after_value)
             return
         before = self._capture_state()
         try:
@@ -418,6 +423,10 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         if key == 'mode':
             self._filter()
         self._push_history(before)
+        if key not in self.errors:
+            after_value = fields.get_value(self.job, key)
+            if after_value != before_value:
+                self.setting_changed.emit(key, before_value, after_value)
         self.job_changed.emit()
 
     def _sync_related(self, key):

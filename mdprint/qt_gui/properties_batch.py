@@ -375,10 +375,14 @@ class BatchPanel(QWidget):
                     row.set_error(str(error))
                     continue
                 settings.errors.pop(key, None)
+                old_value = item.get("old")
                 fields.set_value(settings.job, key, value)
-                settings.record_override(key, fields.get_value(settings.job, key))
-                row.set_value(fields.get_value(settings.job, key), key in settings.locks)
+                new_value = fields.get_value(settings.job, key)
+                settings.record_override(key, new_value)
+                row.set_value(new_value, key in settings.locks)
                 row.set_error("")
+                if new_value != old_value and hasattr(settings, "setting_changed"):
+                    settings.setting_changed.emit(key, old_value, new_value)
                 applied += 1
             elif token.startswith("variable:"):
                 name = item["key"]
