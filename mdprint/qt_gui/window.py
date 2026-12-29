@@ -27,6 +27,7 @@ from . import calibration
 from .comparison import ProofComparison
 from .diagnostics_report import show_diagnostics_report
 from .file_tools import FileActionsMixin
+from .live_type import LiveTypePane
 from .preflight_panel import PreflightPanel
 from .preview import PdfPane, PreviewPane, ProofPair, SheetMap
 from .print_dialog import PrintConfirmation
@@ -132,6 +133,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         self.settings.title.connect(self._report)
         self.settings.ai_style_requested.connect(self.create_ai_style)
         self.settings.style_gallery_requested.connect(self.choose_style)
+        self.settings.job_changed.connect(self._refresh_live_sample)
         self.items = QListWidget()
         self.items.setAccessibleName('Markdown documents')
         self.items.currentRowChanged.connect(lambda _: self.refresh())
@@ -147,8 +149,8 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         self.doc_label.setObjectName('document')
         self.sheet = PdfPane()
         self.reader = PdfPane()
-        self.live = PdfPane()
-        self.live.set_actual_size()
+        self.live = LiveTypePane()
+        self.live.refresh(job)
         self.map = SheetMap()
         self.map.reader_requested.connect(self._open_reader)
         self.map.sheet_requested.connect(self._open_sheet)
@@ -160,7 +162,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
             self.preview.addTab(widget, title)
         self.proof_pair = ProofPair()
         self.pair_tab = self.preview.addTab(self.proof_pair, 'Reader & sheet')
-        self.live_tab = self.preview.addTab(self.live, 'Live type (1:1)')
+        self.live_tab = self.preview.addTab(self.live, 'Live type')
         self.before_after = ProofComparison()
         self.before_tab = self.preview.addTab(self.before_after, 'Before / after')
         self.preview.add_action('Before / after', lambda: self.preview.setCurrentWidget(self.before_after))
@@ -208,7 +210,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
             geometry = self.preferences.value('geometry')
             if geometry:
                 self.restoreGeometry(geometry)
-            if int(self.preferences.value('layout_version', 0, type=int) or 0) >= 3:
+            if int(self.preferences.value('layout_version', 0, type=int) or 0) >= 4:
                 layout = self.preferences.value('panels')
                 if layout:
                     self.panels.restoreState(layout)
@@ -345,7 +347,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
                     if was_empty or not self.sheet.path:
                         self.sheet.status.setText('Build & preview to see the exact sheet PDF.')
                     self.reader.open(path, keep_position=not was_empty)
-                    self.live.open(path, keep_position=not was_empty)
+                    self.live.refresh(self.job)
                     self.reader_geometry = self.plan_geometry
                     if was_empty and self.preview.currentWidget() == self.sheet:
                         self.preview.setCurrentWidget(self.reader)
@@ -463,6 +465,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
             return printout.print_job_results(queued.job, [item.result], printer=printer, copies=copies, paper=paper)
         self.worker.start('print', request, send)
 
+    def _refresh_live_sample(self):
+        live = getattr(self, 'live', None)
+        if live is not None and hasattr(live, 'refresh') and getattr(self, 'job', None) is not None:
+            live.refresh(self.job)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         from .responsive_layout import apply_responsive
@@ -489,11 +496,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         save_autosave(self, clean=True)
         self.preferences.setValue('geometry', self.saveGeometry())
         self.preferences.setValue('panels', self.panels.saveState())
-        self.preferences.setValue('layout_version', 3)
+        self.preferences.setValue('layout_version', 4)
         self.worker.shutdown()
         self.sheet.open(None)
         self.reader.open(None)
-        self.live.open(None)
+        self.live.clear()
         self.proof_pair.open(None, None, keep_position=False)
         self._discard_automatic_proof()
         self.proofs.cleanup()

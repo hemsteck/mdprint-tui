@@ -23,11 +23,12 @@ and what remains queued. Historical programmes and release notes live in
 
 ## UI improvement (delivered 2026-12-29)
 
-- **Dense grid (2026-12-29):** left column stacks Documents / Imposition, right
-  column splits into Layout+Style and Blocks+Document+Modules+Vivliostyle, Proof
-  is central with the draggable Styling workbench docked between both sidebars;
-  all docks/tabs are movable across all areas; compact density reduced to 10 px
-  base / 14 px heading with scrollable style tabs for maximum on-screen info.
+- **Dense grid (2026-12-29):** left has two full-height sidebars Documents |
+  Imposition; right inner groups Layout/Blocks/Document/Modules/Vivliostyle,
+  right outer is full-height Style; Proof is central with the draggable
+  Styling workbench docked between both sides; visible resizing handles, direct
+  CSS live type sample and adaptive accordion-to-tab sidebar content; 10 px /
+  14 px compact density with scrollable style tabs.
 - **Imposition** lives in its own left dock with one-click Booklet / N-up /
   Zine / Pocketfold cards; right settings split into **Layout / Style / Blocks /
   Document** tabs plus first-class **Modules** panel with 83 built-in presets;

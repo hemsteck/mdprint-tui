@@ -175,7 +175,7 @@ class StyleDockMixin:
         self.style_dock.stylebot_applied.connect(self._stylebot_applied)
         self.style_dock.stylebot_reset.connect(self._stylebot_reset)
         self.style_dock.pick_requested.connect(self._style_pick_requested)
-        self.live_block_picker = PdfBlockPicker(self.live, self)
+        self.live_block_picker = PdfBlockPicker(self.reader, self)
         self.live_block_picker.block_picked.connect(self._live_block_picked)
         self.settings.job_changed.connect(self._style_job_changed)
         if hasattr(self.settings, 'preset_applied'):
@@ -243,11 +243,11 @@ class StyleDockMixin:
             self.style_dock.sync_job(self.job, locks=getattr(self.settings, 'locks', ()))
 
     def _style_pick_requested(self, enabled: bool):
-        if enabled and hasattr(self, 'preview') and hasattr(self, 'live'):
-            self.preview.setCurrentWidget(self.live)
-        if hasattr(self, 'live_block_picker'):
+        if enabled and hasattr(self, 'preview') and hasattr(self, 'reader'):
+            self.preview.setCurrentWidget(self.reader)
+        if hasattr(self, 'live_block_picker') and self.live_block_picker is not None:
             self.live_block_picker.set_enabled(bool(enabled))
-        self._report('Pick a block in Live type (1:1)' if enabled else 'Stopped block picking')
+        self._report('Pick a block in the Reading PDF' if enabled else 'Stopped block picking')
 
     def _live_block_picked(self, block):
         source = self.source() if hasattr(self, 'source') else ''

@@ -733,10 +733,12 @@ def _load_1():
         def test_geometry_only_diagram_and_narrow_proof_pane(self):
             from PySide6.QtCore import Qt
             window = self.window; self.assertTrue(window.map.diagram.renderer.isValid())
-            self.assertEqual(window.map.face.count(), 0); window.resize(920, 660)
+            self.assertEqual(window.map.face.count(), 0); window.resize(1500, 660)
             window.show(); self.app.processEvents()
             window.sheet.browse.setChecked(True); self.app.processEvents()
             self.assertEqual(window.sheet.split.orientation(), Qt.Orientation.Horizontal); self.assertGreater(window.sheet.view.viewport().width(), 200)
+            window.resize(920, 660); self.app.processEvents(); window.sheet.browse.setChecked(True); self.app.processEvents()
+            self.assertEqual(window.sheet.split.orientation(), Qt.Orientation.Vertical); self.assertGreater(window.sheet.view.viewport().width(), 200)
             window.resize(760, 660); self.app.processEvents(); window.sheet.browse.setChecked(True); self.app.processEvents()
             self.assertEqual(window.sheet.split.orientation(), Qt.Orientation.Vertical); self.assertGreater(window.sheet.view.viewport().width(), 200)
             window._toggle_proof_focus(); self.assertTrue(window.settings.isHidden())
@@ -842,7 +844,10 @@ def _load_1():
             with patch.object(CssWorkspace, 'exec', new=capture_workspace):
                 window.open_css_workspace()
             self.assertEqual(opened, [(canonical(self.source), True)]); self.assertGreaterEqual(window.preview.indexOf(window.live), 0)
-            self.assertEqual(window.preview.tabText(window.preview.indexOf(window.live)), 'Live type (1:1)'); self.assertGreaterEqual(window.live.view.zoomFactor(), 1.0)
+            self.assertEqual(window.preview.tabText(window.preview.indexOf(window.live)), 'Live type'); self.assertEqual(window.live.view.zoomFactor(), 1.0)
+            self.assertIn('Live type sample', window.live.view.toPlainText())
+            window.settings._edit('content.body_size_pt', '11.0'); self.app.processEvents()
+            self.assertIn('font-size:11pt', window.live.view.toHtml())
             self.assertGreaterEqual(window.preview.indexOf(window.before_after), 0); self.assertEqual(window.preview.tabText(window.preview.indexOf(window.before_after)), 'Before / after')
             self.assertEqual(len(window.before_after.panes), 2)
             window.settings.search.setText('heading'); self.assertIn('(', window.settings.tabs.tabText(titles.index('Type')))

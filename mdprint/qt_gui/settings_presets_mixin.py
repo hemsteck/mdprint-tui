@@ -163,6 +163,9 @@ class SettingsPanelMixin:
             if words and has_matches:
                 section.set_expanded(True)
         for view in self.sidebar_views:
+            for host in getattr(view, 'section_hosts', []):
+                host.sync_visibility()
+        for view in self.sidebar_views:
             panel_counts = counts[view.panel_name]
             for index, title in enumerate(view.tab_titles):
                 view.tabs.setTabText(index, f'{title} ({panel_counts[index]})' if words else title)

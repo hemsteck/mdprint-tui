@@ -70,6 +70,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         self._row_tab = {}
         self._row_section = {}
         self._section_rows = []
+        self._section_host_map = {}
         self.sections = {}
         self.preset_bars = {}
         self._undo_stack = []
@@ -151,6 +152,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
                     if sections and field.tab not in sections:
                         continue
                     grouped.setdefault(field.tab, []).append(field)
+            sections_in_page = []
             for section_name, section_fields in grouped.items():
                 section = CollapsibleSection(section_name or title, expanded=True)
                 rows_in_section = []
@@ -167,11 +169,19 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
                     row.reset_requested.connect(self._reset)
                     section.add_widget(row)
                     rows_in_section.append(row)
-                form.addWidget(section)
+                sections_in_page.append(section)
                 view.sections[index, section_name or title] = section
                 view.section_rows.append((section, rows_in_section))
                 self.sections[view.panel_name, index, section_name or title] = section
                 self._section_rows.append((section, rows_in_section))
+            if len(sections_in_page) > 1:
+                from .settings_widgets import SectionTabsHost
+                host = SectionTabsHost(sections_in_page)
+                view.section_hosts.append(host)
+                self._section_host_map.update({section: host for section in sections_in_page})
+                form.addWidget(host)
+            elif sections_in_page:
+                form.addWidget(sections_in_page[0])
             form.addStretch(1)
             scroll = QScrollArea(widgetResizable=True)
             scroll.setWidget(frame)
@@ -196,6 +206,9 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         section = self._row_section.get(key)
         if section is not None:
             section.set_expanded(True)
+            host = self._section_host_map.get(section)
+            if host is not None:
+                host.show_section(section)
         view = self._row_view.get(key, self.layout_sidebar)
         win = self.window()
         if win is not None and win is not self:

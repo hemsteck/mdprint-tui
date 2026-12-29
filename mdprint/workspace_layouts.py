@@ -43,7 +43,7 @@ def _decode_bytes(text, field: str) -> bytes:
 
 def encode_state(*, geometry, panels, preview: int=0, preview_tab: str='', documents_visible: bool=True, imposition_visible: bool=True, settings_visible: bool=True, style_visible: bool=True, blocks_visible: bool=True, document_visible: bool=True, modules_visible: bool=True, design_visible: bool=True, vivliostyle_visible: bool=True) -> str:
     style_visible = bool(style_visible) and bool(design_visible)
-    payload = {'version': VERSION, 'layout_version': 2, 'geometry': _encode_bytes(geometry), 'panels': _encode_bytes(panels), 'preview': int(preview or 0), 'preview_tab': str(preview_tab or ''), 'documents_visible': bool(documents_visible), 'imposition_visible': bool(imposition_visible), 'settings_visible': bool(settings_visible), 'style_visible': bool(style_visible), 'blocks_visible': bool(blocks_visible), 'document_visible': bool(document_visible), 'modules_visible': bool(modules_visible), 'vivliostyle_visible': bool(vivliostyle_visible)}
+    payload = {'version': VERSION, 'layout_version': 3, 'geometry': _encode_bytes(geometry), 'panels': _encode_bytes(panels), 'preview': int(preview or 0), 'preview_tab': str(preview_tab or ''), 'documents_visible': bool(documents_visible), 'imposition_visible': bool(imposition_visible), 'settings_visible': bool(settings_visible), 'style_visible': bool(style_visible), 'blocks_visible': bool(blocks_visible), 'document_visible': bool(document_visible), 'modules_visible': bool(modules_visible), 'vivliostyle_visible': bool(vivliostyle_visible)}
     return json.dumps(payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 def decode_state(text) -> dict:

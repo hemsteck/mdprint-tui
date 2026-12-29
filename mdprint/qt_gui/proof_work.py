@@ -302,7 +302,7 @@ class ProofWorkMixin:
         keep = source == self.presented_source
         self.sheet.open(sheet, keep_position=keep)
         self.reader.open(reader, keep_position=keep)
-        self.live.open(reader or sheet, keep_position=keep)
+        self.live.refresh(self.job)
         previous = self.previous.get(source)
         previous_pdf = previous.result.print_pdf if previous is not None else None
         page = self.sheet.nav.currentPage() if hasattr(self.sheet, 'nav') else 0

@@ -167,7 +167,7 @@ def _load_2():
                     core.clean_name(bad)
             with self.assertRaises(ValueError):
                 core.encode_state(geometry=b'x', panels=b'y', preview=0); core.decode_state('not-json')
-            self.assertEqual(core.decode_state(core.encode_state(geometry=b'\x01\x02', panels=b'panels', preview=2, preview_tab='Sheet PDF')), {'version': 1, 'layout_version': 2, 'geometry': b'\x01\x02', 'panels': b'panels', 'preview': 2, 'preview_tab': 'Sheet PDF', 'documents_visible': True, 'imposition_visible': True, 'settings_visible': True, 'style_visible': True, 'blocks_visible': True, 'document_visible': True, 'modules_visible': True, 'vivliostyle_visible': True})
+            self.assertEqual(core.decode_state(core.encode_state(geometry=b'\x01\x02', panels=b'panels', preview=2, preview_tab='Sheet PDF')), {'version': 1, 'layout_version': 3, 'geometry': b'\x01\x02', 'panels': b'panels', 'preview': 2, 'preview_tab': 'Sheet PDF', 'documents_visible': True, 'imposition_visible': True, 'settings_visible': True, 'style_visible': True, 'blocks_visible': True, 'document_visible': True, 'modules_visible': True, 'vivliostyle_visible': True})
             with self.assertRaises(ValueError):
                 core.decode_state('{"version": 99}')
         def test_store_roundtrip_list_delete_and_corrupt_ignored(self):
@@ -279,7 +279,7 @@ def _load_3():
             stylesheet = self.app.styleSheet(); self.assertIn('font-size: 14px', stylesheet)
             self.assertIn('QLabel#fieldError', stylesheet); self.assertIn('QLineEdit[invalid="true"]', stylesheet)
             self.assertIn('QPushButton#primary:disabled', stylesheet); self.assertNotIn('QPushButton, QToolButton', stylesheet)
-            self.assertNotIn(':hover', stylesheet)
+            self.assertIn('QMainWindow::separator:hover', stylesheet); self.assertNotIn('QPushButton:hover', stylesheet)
         def test_comfortable_density_restores_roomier_metrics(self):
             from mdprint.qt_gui.density import metrics
             from mdprint.qt_gui.theme import apply_theme, set_density

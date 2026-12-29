@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QPlainTextEdit,
     QSlider,
+    QTabWidget,
     QToolBox,
     QToolButton,
     QVBoxLayout,
@@ -25,7 +26,7 @@ from .. import colour as colour_values
 from ..validation import parse_entry
 from .density import LABEL_WIDTH, PIN_SIZE, SLIDER_FIELD_WIDTH, current_metrics
 
-__all__ = ['LABEL_WIDTH', 'PIN_SIZE', 'SLIDER_FIELD_WIDTH', 'SettingRow', 'CollapsibleSection', 'SettingsAccordion']
+__all__ = ['LABEL_WIDTH', 'PIN_SIZE', 'SLIDER_FIELD_WIDTH', 'SettingRow', 'CollapsibleSection', 'SettingsAccordion', 'SectionTabsHost']
 
 class SettingRow(QWidget):
     """One setting: aligned label, typed control, optional slider and compact pin."""
@@ -297,3 +298,93 @@ class SettingsAccordion(QToolBox):
 
     def setTabText(self, index: int, text: str) -> None:
         self.setItemText(index, text)
+
+class SectionTabsHost(QWidget):
+    """Show collapsible sections as accordion cards or compact tabs when space is tight."""
+
+    TIGHT_HEIGHT = 540
+
+    def __init__(self, sections, parent=None):
+        super().__init__(parent)
+        self.setObjectName('section_tabs_host')
+        self.sections = list(sections)
+        self.tabbed = False
+        self._pages: dict[object, QWidget] = {}
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        self.accordion = QWidget()
+        self.accordion_layout = QVBoxLayout(self.accordion)
+        self.accordion_layout.setContentsMargins(0, 0, 0, 0)
+        self.accordion_layout.setSpacing(0)
+        for section in self.sections:
+            self.accordion_layout.addWidget(section)
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName('section_tabs')
+        self.tabs.setDocumentMode(True)
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.hide()
+        root.addWidget(self.accordion)
+        root.addWidget(self.tabs)
+
+    def set_tabbed(self, enabled: bool) -> bool:
+        enabled = bool(enabled) and len(self.sections) > 1
+        if enabled == self.tabbed:
+            return self.tabbed
+        self.tabbed = enabled
+        if enabled:
+            self.tabs.clear()
+            self._pages.clear()
+            for section in self.sections:
+                body = section.body
+                section_layout = section.layout()
+                if section_layout is not None:
+                    section_layout.removeWidget(body)
+                page = QWidget()
+                page_layout = QVBoxLayout(page)
+                page_layout.setContentsMargins(0, 0, 0, 0)
+                page_layout.setSpacing(0)
+                page_layout.addWidget(body)
+                self.tabs.addTab(page, section.toggle.text())
+                self._pages[section] = page
+                body.show()
+            self.accordion.hide()
+            self.tabs.show()
+        else:
+            for section in self.sections:
+                body = section.body
+                page = self._pages.get(section)
+                if page is not None and page.layout() is not None:
+                    page.layout().removeWidget(body)
+                section_layout = section.layout()
+                if section_layout is not None:
+                    section_layout.addWidget(body)
+                body.setVisible(section.expanded)
+            for page in self._pages.values():
+                page.deleteLater()
+            self._pages.clear()
+            self.tabs.clear()
+            self.tabs.hide()
+            self.accordion.show()
+        self.sync_visibility()
+        return self.tabbed
+
+    def sync_visibility(self) -> None:
+        if not self.tabbed:
+            return
+        for index, section in enumerate(self.sections):
+            visible = not section.isHidden()
+            self.tabs.setTabVisible(index, visible)
+        if self.tabs.isTabVisible(self.tabs.currentIndex()):
+            return
+        for index in range(self.tabs.count()):
+            if self.tabs.isTabVisible(index):
+                self.tabs.setCurrentIndex(index)
+                break
+
+    def show_section(self, section) -> None:
+        if section not in self._pages:
+            return
+        index = self.sections.index(section)
+        self.tabs.setTabVisible(index, True)
+        self.tabs.setCurrentIndex(index)

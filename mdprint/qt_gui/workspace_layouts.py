@@ -54,7 +54,7 @@ def encode_window(window) -> str:
 def apply_state(window, state: dict) -> None:
     if state.get('geometry'):
         window.restoreGeometry(QByteArray(state['geometry']))
-    legacy_panels = int(state.get('layout_version', 1) or 1) < 2 or not any((key in state for key in ('style_visible', 'blocks_visible', 'document_visible', 'modules_visible')))
+    legacy_panels = int(state.get('layout_version', 1) or 1) < 3 or not any((key in state for key in ('style_visible', 'blocks_visible', 'document_visible', 'modules_visible')))
     if state.get('panels') and hasattr(window, 'panels') and (not legacy_panels):
         window.panels.restoreState(QByteArray(state['panels']))
     documents = getattr(window, 'documents_dock', None) or getattr(window, 'documents_panel', None)

@@ -97,6 +97,7 @@ class SettingsSidebar(QWidget):
         self.preset_bars: dict[str, QWidget] = {}
         self.sections: dict[tuple[int, str], CollapsibleSection] = {}
         self.section_rows: list[tuple[object, list]] = []
+        self.section_hosts: list = []
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -142,5 +143,25 @@ class SettingsSidebar(QWidget):
             body.setContentsMargins(metrics.preset_margin_h, metrics.preset_margin_v, metrics.preset_margin_h, metrics.preset_margin_v)
         for section in self.sections.values():
             section.apply_density(metrics)
+        self.update_section_mode()
         self.updateGeometry()
+
+    def update_section_mode(self, force=None) -> bool:
+        tight = force if force is not None else (self.height() < self.section_tight_height() or self.width() < 240)
+        tabbed = False
+        for host in self.section_hosts:
+            tabbed = host.set_tabbed(bool(tight)) or tabbed
+        return tabbed
+
+    def section_tight_height(self) -> int:
+        from .settings_widgets import SectionTabsHost
+        return SectionTabsHost.TIGHT_HEIGHT
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.update_section_mode()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.update_section_mode()
 __all__ = ['ENGINE_ONLY_KEYS', 'SIDEBAR_PANELS', 'SIDEBAR_TABS', 'TAB_GROUP', 'SettingsSidebar', 'SidebarTabsProxy', 'panel_for_tab', 'panel_spec', 'tab_spec']
