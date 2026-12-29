@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import sheet_identity
 from .impose import Plan, back_rotation_required, placed_rect, slot_rotations
 from .overlay import placed_guides
 from .paper import PT_PER_MM
@@ -113,6 +114,13 @@ def _face_group(plan: Plan, job, sheet_index: int, face_index: int,
                            f'stroke-width="0.2" stroke-dasharray="0.8,1.2"/>')
     out += _guide_segments(plan, plan.fold_lines, 0.0, w, h)
     out += _guide_segments(plan, plan.cut_lines, 0.0, w, h)
+    for entry in sheet_identity.layout(job, plan, sheet_index, face_index,
+                                       title=sheet_identity.job_title(job)):
+        size_mm = entry["size_pt"] * 25.4 / 72.0
+        out.append(
+            f'<text class="mdp-sheet-id" x="{_fmt(entry["x_mm"])}" '
+            f'y="{_fmt(entry["baseline_mm"])}" font-size="{_fmt(size_mm)}" '
+            f'fill="#3d3d3d" font-family="sans-serif">{_esc(entry["text"])}</text>')
     if transform:
         out.append("</g>")
     name = FACE_NAMES[face_index] if face_index < len(FACE_NAMES) else f"Page {face_index + 1}"

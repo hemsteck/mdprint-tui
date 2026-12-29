@@ -124,7 +124,7 @@ def build(stem: str, spec: dict, mode: str, sheet_extra: dict, outdir: str) -> s
     settings.update(spec.get(f"content_{mode}") or {})     # a per-mode override wins
     for key, value in settings.items():
         setattr(job.content, key, value)
-    sheet = dict(spec.get("sheet") or {})
+    sheet = {"sheet_identify": "off", **(spec.get("sheet") or {})}
     sheet.update(sheet_extra)
     for key, value in sheet.items():
         setattr(job.sheet, key, value)

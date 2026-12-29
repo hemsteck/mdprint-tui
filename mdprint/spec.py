@@ -27,6 +27,7 @@ MARKS = ("none", "corners", "crosses")
 #: PDF page labels (/PageLabels).  "off" leaves every existing job's output exactly as it
 #: was; "frontmatter" labels the pages before the body i, ii, iii and restarts the body at 1.
 PAGE_LABELS = ("off", "frontmatter")
+SHEET_IDENTIFY = ("off", "compact", "verbose")
 #: Crop marks drawn in the margin *outside* the trim box.  "off" (the default) changes no
 #: existing job's output; "corner" is four L-marks at the page corners, "full" adds a register
 #: tick at each edge midpoint.  They need a margin: the sheet grows by the bleed, or by 3 mm
@@ -346,6 +347,8 @@ class SheetSpec:
     running_head_rule: bool = True      # a hairline under a head, the way a book has one
     guides_overlay: str = "off"         # type-area parts printed into the PDF
                                         # off|area|area+columns|area+columns+cells|all
+    sheet_identify: str = "verbose"     # bottom sheet-margin identification overlay
+                                        # off|compact|verbose; verbose defaults for new jobs
 
 
 @dataclass

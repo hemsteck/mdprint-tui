@@ -50,6 +50,7 @@ def validation_issues(job) -> list[ValidationIssue]:
         MODES,
         ORIENTATIONS,
         PAGE_LABELS,
+        SHEET_IDENTIFY,
     )
 
     if any(not -10 <= float(offset) <= 10
@@ -110,6 +111,9 @@ def validation_issues(job) -> list[ValidationIssue]:
     if job.sheet.page_labels not in PAGE_LABELS:
         error("sheet.page_labels.invalid", f"page_labels must be one of {PAGE_LABELS}",
               "sheet.page_labels")
+    if job.sheet.sheet_identify not in SHEET_IDENTIFY:
+        error("sheet.sheet_identify.invalid",
+              f"sheet_identify must be one of {SHEET_IDENTIFY}", "sheet.sheet_identify")
     if job.sheet.crop_marks not in CROP_MARKS:
         error("sheet.crop_marks.invalid", f"crop_marks must be one of {CROP_MARKS}",
               "sheet.crop_marks")

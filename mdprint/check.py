@@ -420,6 +420,9 @@ def run(job: Job, md: str | Path, *, level: str | None = None, out_dir: str | Pa
     if wanted in ("off", "", None):
         wanted = "all"                       # a control sheet wants the full overlay
     check_job.sheet.guides_overlay = wanted
+    # A control sheet verifies cell content: a sheet-identification stamp would be read as
+    # page text in the first cell and look like a misplaced page.
+    check_job.sheet.sheet_identify = "off"
 
     if style is None:
         style = get_style(check_job.css.style_id or check_job.style_id or None,

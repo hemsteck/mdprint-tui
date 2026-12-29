@@ -30,6 +30,7 @@ Generated groups come from the semantic style registry; `—` means the token is
 | `sheet.guides` | Fold/cut guides | — | enum | style | style = a sensible default for the mode: fold lines, the cut line of a zine, a frame for handouts |
 | `sheet.marks` | Crop marks | — | enum | none | corner ticks or crosses at the sheet edges |
 | `sheet.guides_overlay` | Type area into the PDF | — | enum | off | off=nothing · area=margins · +columns=column rules · +cells=sheet cells · all=+mm rulers — for proofing, not for the final print |
+| `sheet.sheet_identify` | Sheet identification | — | enum | verbose | printed in the bottom sheet margin and shown in the sheet preview: off=none · compact=date/time · sheet N/M · pages · verbose (default) adds job title, face, mode, style, renderer and duplex/single-sided |
 | `sheet.bleed_mm` | Bleed (mm) | — | slider | 0.0 | printer's bleed: the sheet (PDF media box) grows this far on every side while the trim box stays the paper size. The reserved area does not extend existing artwork past trim. Zero keeps the sheet exactly the paper (off by default) |
 | `sheet.crop_marks` | Trim marks | — | enum | off | crop marks drawn outside the trim box, in the bleed margin: corner = four L-marks, full = L-marks plus register ticks at the edge midpoints; they never print inside the trimmed page. A bleed smaller than 3 mm still gets 3 mm of margin, because a mark has to sit outside the trim (off by default) |
 | `sheet.pad_to_even` | Pad to even pages | — | bool | True | keeps front and back together when printing duplex |

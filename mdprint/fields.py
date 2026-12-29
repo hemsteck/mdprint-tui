@@ -145,6 +145,11 @@ FIELDS: tuple[Field, ...] = (
            ("off", "area", "area+columns", "area+columns+cells", "all"),
            "off=nothing · area=margins · +columns=column rules · +cells=sheet cells · "
            "all=+mm rulers — for proofing, not for the final print"),
+    _sheet("sheet.sheet_identify", "Sheet identification", "enum",
+           ("off", "compact", "verbose"),
+           "printed in the bottom sheet margin and shown in the sheet preview: "
+           "off=none · compact=date/time · sheet N/M · pages · verbose (default) adds "
+           "job title, face, mode, style, renderer and duplex/single-sided"),
     _fmt("sheet.page_numbers", "Page numbers", "Document", "enum", NUMBER_CHOICES,
            "where the number sits on the sheet"),
     _fmt("sheet.page_labels", "Page labels", "Document", "enum", PAGE_LABEL_CHOICES,

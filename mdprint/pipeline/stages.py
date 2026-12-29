@@ -1,7 +1,7 @@
 """End-to-end build stages: file and job builds."""
 from __future__ import annotations
 
-from .. import flow
+from .. import flow, sheet_identity
 from .cache import register_settled
 from .common import (
     CancelledError,
@@ -317,6 +317,10 @@ def build_file(job: Job, md: str | Path, *, style: Style | None = None,
             if impose.back_rotation_required(plan, job):
                 with pdfops.open_pdf(print_pdf) as pdf:
                     impose.rotate_back_faces(pdf, plan)
+                    pdf.saveIncr()
+            if sheet_identity.enabled(job):
+                with pdfops.open_pdf(print_pdf) as pdf:
+                    sheet_identity.stamp_document(pdf, plan, job)
                     pdf.saveIncr()
             pdfops.apply_outline(print_pdf, entries, metadata=pdf_meta)
             result_sheets = plan.sheet_count

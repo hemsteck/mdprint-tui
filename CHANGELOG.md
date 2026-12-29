@@ -4,6 +4,14 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Sheet identification overlay (goal slice 5, verification pending)**: new
+  `sheet.sheet_identify` setting (`off` / `compact` / `verbose`, default
+  **verbose** for new jobs), new Qt-free `mdprint/sheet_identity.py`, selectable
+  overlay text in bottom sheet margin on imposed PDFs (render and 1-up copy paths,
+  reproducible dates honoured) and matching SVG sheet-map preview. Golden PDFs and
+  internal `mdprint check` control sheets explicitly set `off`. Tests
+  `tests/test_sheet_identity.py` + `tests/test_check.py` 42 OK; SETTINGS
+  regenerated; full-suite batches and commit still pending.
 - **New bottom Vivliostyle panel + split bottom bar (goal slice 4)**:
   `qt_gui/vivliostyle_panel.py` adds `VivliostylePanel(QDockWidget)` beside the
   Styling workbench in the bottom dock area (`splitDockWidget(style_dock,

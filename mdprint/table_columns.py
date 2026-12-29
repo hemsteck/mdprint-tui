@@ -236,6 +236,54 @@ def solve_widths(rows, font, font_size: float, available: float, *,
     return ColumnSolution(widths, available, overflow, bounds, weights)
 
 
+def auto_colgroup(block: str, job, geom, span: int, counts: list[int]) -> str:
+    """Measured column widths for ``Column sizing = auto``.
+
+    Widths come from cell text (font metrics), per-column min/max fields and
+    optional delimiter-dash weights. Returns an empty string for an empty or
+    unreadable table; overflow uses the solver's emergency fallback so a build
+    never fails on a very wide table.
+    """
+    import pymupdf as fitz
+
+    from .measure import DocumentParser, Table, elements
+    from .paper import PT_PER_MM
+
+    parser = DocumentParser()
+    parser.feed(block)
+    node = next(elements(parser.root, {"table"}), None)
+    if node is None:
+        return ""
+    table = Table.read(node)
+    rows = table.column_rows()
+    if not rows:
+        return ""
+    c = job.content
+    font = fitz.Font("hebo")
+    table_pt = max(2.0, float(c.body_size_pt or 7.5) * 0.92 * float(c.table_scale or 1))
+    columns = max(1, int(getattr(geom, "content_columns", 1) or 1))
+    if c.table_wrap in ("left", "right"):
+        available = 0.48 * geom.column_w_mm * PT_PER_MM
+    else:
+        span = max(1, min(int(span or 1), columns))
+        available = (span * geom.column_w_mm
+                     + max(0, span - 1) * geom.column_gap_mm) * PT_PER_MM
+    min_mm = max(0.0, float(getattr(c, "table_column_min_mm", 0.0) or 0.0))
+    max_mm = max(0.0, float(getattr(c, "table_column_max_mm", 31.75) or 31.75))
+    solution = solve_widths(
+        rows, font, table_pt, available,
+        column_min_pt=min_mm * PT_PER_MM if min_mm > 0 else None,
+        column_max_pt=max_mm * PT_PER_MM,
+        max_column_pt=max_mm * PT_PER_MM,
+        dash_weights=counts if (counts and c.table_width_from_dashes) else None,
+        strict=False)
+    if not solution.widths:
+        return ""
+    return "<colgroup>" + "".join(
+        f'<col style="width:{percent:.3f}%">' for percent in solution.percents
+    ) + "</colgroup>"
+
+
 __all__ = ["ColumnBounds", "ColumnSolution", "DEFAULT_MAX_COLUMN_PT",
-           "DEFAULT_PADDING", "available_width", "measure_column_bounds",
-           "normalise_rows", "solve_widths"]
+           "DEFAULT_PADDING", "auto_colgroup", "available_width",
+           "measure_column_bounds", "normalise_rows", "solve_widths"]

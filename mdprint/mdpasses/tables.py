@@ -1,6 +1,7 @@
 """Table/caption/figure/heading passes and footnote label cleanup."""
 from __future__ import annotations
 
+from ..table_columns import auto_colgroup
 from .blocks import canonical_label, slugify
 from .common import (
     _BREAK,
@@ -208,55 +209,6 @@ def _caption_lines(source: str, stats: RenderStats, *, include_tables=True,
         table_captions, figure_captions
 
 
-def _auto_colgroup(block: str, job, geom, span: int, counts: list[int]) -> str:
-    """Measured column widths for ``Column sizing = auto``.
-
-    Widths are computed from cell text (font metrics), the per-column min/max
-    fields and optional delimiter-dash weights.  Returns an empty string for an
-    empty/unreadable table; overflow is handled by the solver's emergency
-    fallback so a build never fails on a very wide table.
-    """
-    import pymupdf as fitz
-
-    from ..measure import DocumentParser, Table, elements
-    from ..paper import PT_PER_MM
-    from ..table_columns import solve_widths
-
-    parser = DocumentParser()
-    parser.feed(block)
-    node = next(elements(parser.root, {"table"}), None)
-    if node is None:
-        return ""
-    table = Table.read(node)
-    rows = table.column_rows()
-    if not rows:
-        return ""
-    c = job.content
-    font = fitz.Font("hebo")
-    table_pt = max(2.0, float(c.body_size_pt or 7.5) * 0.92 * float(c.table_scale or 1))
-    columns = max(1, int(getattr(geom, "content_columns", 1) or 1))
-    if c.table_wrap in ("left", "right"):
-        available = 0.48 * geom.column_w_mm * PT_PER_MM
-    else:
-        span = max(1, min(int(span or 1), columns))
-        available = (span * geom.column_w_mm
-                     + max(0, span - 1) * geom.column_gap_mm) * PT_PER_MM
-    min_mm = max(0.0, float(getattr(c, "table_column_min_mm", 0.0) or 0.0))
-    max_mm = max(0.0, float(getattr(c, "table_column_max_mm", 31.75) or 31.75))
-    solution = solve_widths(
-        rows, font, table_pt, available,
-        column_min_pt=min_mm * PT_PER_MM if min_mm > 0 else None,
-        column_max_pt=max_mm * PT_PER_MM,
-        max_column_pt=max_mm * PT_PER_MM,
-        dash_weights=counts if (counts and c.table_width_from_dashes) else None,
-        strict=False)
-    if not solution.widths:
-        return ""
-    return "<colgroup>" + "".join(
-        f'<col style="width:{percent:.3f}%">' for percent in solution.percents
-    ) + "</colgroup>"
-
-
 def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
             widths: list[list[int]] | None = None,
             captions: dict[int, str] | None = None) -> str:
@@ -319,7 +271,7 @@ def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
               and ncols >= max(2, c.span_min_table_cols)):
             effective_span = max(1, min(ncols, geom.content_columns))
         if c.table_layout == "auto":
-            colgroup = _auto_colgroup(block, job, geom, effective_span, counts)
+            colgroup = auto_colgroup(block, job, geom, effective_span, counts)
         if not colgroup and counts and c.table_width_from_dashes:
             # the dashes of the delimiter row as a proportion of the type width: a
             # discoverable hint, and the only one plain Markdown gives you

@@ -1,6 +1,7 @@
 """Imposition rendering: placement, guides, bleed and sheet output."""
 from __future__ import annotations
 
+from .. import sheet_identity
 from .common import PT_PER_MM, Geometry, Path, fitz, marks, overlay, pdfops, re
 from .models import Plan
 from .verification import _slot_rotations
@@ -186,13 +187,17 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
     gap_pt, arm_pt = marks.gap_arm_pt(margin_pt)
     rotate_map = _slot_rotations(plan, job)
     draw_overlay = overlay.overlay_enabled(job)
+    identify = sheet_identity.enabled(job)
+    identify_stamp = sheet_identity.build_stamp(job) if identify else ""
+    identify_title = (str((src.metadata or {}).get("title") or "")
+                      or sheet_identity.job_title(job))
     calibration = calibration_shift(plan, job)
     if getattr(geom, "rotate_page", False) and plan.mode == "nup" and not rotate_map:
         # a portrait logical page turned onto a landscape cell: every cell holds it 90°
         rotate_map = {(f, r, c): 90
                       for f in range(len(plan.sheets[0].faces))
                       for r in range(geom.rows) for c in range(geom.cols)}
-    for sheet in plan.sheets:
+    for sheet_index, sheet in enumerate(plan.sheets):
         for face_index, face in enumerate(sheet.faces):
             page = out.new_page(width=W, height=H)
             placements = []
@@ -229,6 +234,9 @@ def render_plan(plan: Plan, src_pdf: str | Path, out_pdf: str | Path, job,
                 # inside the trimmed page
                 marks.draw_crop_marks(page, fitz.Rect(0, 0, W, H), crop_style,
                                       gap_pt=gap_pt, arm_pt=arm_pt)
+            if identify:
+                sheet_identity.draw_page(page, job, plan, sheet_index, face_index,
+                                         stamp=identify_stamp, title=identify_title)
             if margin_pt:
                 # the sheet grows around the trim; the content stream carries one translation,
                 # so cells, guides, marks and placed pages all move out with it
