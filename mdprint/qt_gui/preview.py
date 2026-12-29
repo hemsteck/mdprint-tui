@@ -115,7 +115,7 @@ class PdfPane(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        direction = Qt.Orientation.Vertical if self.width() < 560 else Qt.Orientation.Horizontal
+        direction = Qt.Orientation.Vertical if self.width() < 580 else Qt.Orientation.Horizontal
         if self.split.orientation() != direction:
             self.split.setOrientation(direction)
             self.split.setSizes([150, 500] if direction == Qt.Orientation.Vertical else [195, 500])
