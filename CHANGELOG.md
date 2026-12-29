@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Stable desktop startup**: remove the redundant `QApplication.setApplicationName("mdprint")`
+  call from the Qt launch path. On Windows it caused Qt to briefly create and destroy dozens
+  of tiny top-level windows (around ~38x59 at screen centre) during `MainWindow` construction,
+  so the app appeared to flash/open-close repeatedly for 10+ seconds before the real window
+  showed. The launch path now creates one `QApplication(["mdprint"])`, sets its icon/palette/
+  stylesheet and shows the main window; regression test in `tests/test_startup.py`.
 - **Workspace 4C + compact/dock/autosave (Telegram `4c only, nothing else`)**:
   - Named workspace quick restore: View → **Restore saved layout…**, `Ctrl+Shift+1…9`,
     and 1–9 digit keys inside **Manage workspace layouts…** (`quick_restore`).
