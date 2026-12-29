@@ -2,6 +2,8 @@
 
 Choose **Vivliostyle** for measured column spans and automatic paired reading and imposed proofs. **Auto** selects an available stylesheet renderer. Chromium and WeasyPrint are also available as explicit choices. The [settings reference](SETTINGS.md) lists the controls and accepted values shared by Qt and the CLI.
 
+The workbench defaults to **compact UI density** (12 px base font, tighter settings rows and 18 px pins); switch between **Compact** and **Comfortable** in **View → UI density** (persisted as `ui_density`). The global stylesheet is limited to heading/status/primary-button/error/invalid-input/tab metrics; colour states come from the Fusion palette.
+
 ## Choose and edit a style
 
 - Browse the grouped **Style** sidebar or search by setting name. The style gallery renders the current document or a sample, and the font picker lists available families. **Live type (1:1)** displays the current reading proof at actual size.

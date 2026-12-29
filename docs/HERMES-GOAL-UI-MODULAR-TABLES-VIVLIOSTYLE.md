@@ -167,3 +167,14 @@ From `C:/Users/Administrator/Documents/mdprint-tui`:
 Implement one coherent slice at a time with tests, docs and a commit/push to
 `origin/main`; report measured results and which subgoals remain. The ordered plan
 lives in `docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md`.
+
+## Progress
+
+- **Slice 1 — UI density and style cleanup (done 2026-12-29):** `qt_gui/density.py` +
+  `qt_gui/theme.py` add compact default (12 px base, 18 px pins, 132 px labels,
+  26 px rows, 18 px heading) and persisted comfortable density (13 px, 22 px pins,
+  150 px labels, 30 px rows) selectable in **View → UI density**; `SettingRow` /
+  `SettingsPanel` / `StyleWorkbench` refresh metrics live. Removed broad global
+  button padding and hover styling; `set_error` skips unchanged re-polish. Tests
+  `tests/test_ui_density.py`; related Qt suites green; startup probe one window.
+  Commit follows the slice verification.

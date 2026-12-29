@@ -6,6 +6,7 @@ from threading import Event
 from PySide6.QtCore import QSettings, Qt, QTimer, Slot
 from PySide6.QtPrintSupport import QPrinterInfo
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -39,6 +40,7 @@ from .window_chrome import (
     _open_reader,
     _open_sheet,
     _open_table_finding,
+    _set_ui_density,
     _show_assembly,
     find_in_pdf,
     show_accessibility,
@@ -88,6 +90,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
     _open_table_finding = _open_table_finding
     _show_assembly = _show_assembly
     find_in_pdf = find_in_pdf
+    set_ui_density = _set_ui_density
     save_workspace_layout = save_workspace_layout
     manage_workspace_layouts = manage_workspace_layouts
     _quick_workspace = _quick_workspace
@@ -104,6 +107,14 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
                                          "mdprint", "Qt desktop")
         else:
             self.preferences = QSettings("mdprint", "Qt desktop")
+        from .density import DEFAULT_DENSITY, normalise_density
+        from .theme import set_density
+        self.density_name = normalise_density(
+            self.preferences.value("ui_density", DEFAULT_DENSITY))
+        active_app = QApplication.instance()
+        if active_app is not None and normalise_density(
+                active_app.property("mdprint_density")) != self.density_name:
+            set_density(self.density_name, active_app)
         self._responsive_hid_documents = False
         self.proofs = TemporaryDirectory(prefix="mdprint-proof-", ignore_cleanup_errors=True)
         self.proof_cache = ProofCache()

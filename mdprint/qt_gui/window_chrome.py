@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSettings, Qt  # noqa: F401
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
     QDockWidget,
@@ -228,6 +228,18 @@ def _menu(self):
         _set_compact_layout(self, checked), self._autosave_workspace()))
     view_menu.addAction("Save workspace layout…", self.save_workspace_layout)
     view_menu.addAction("Manage workspace layouts…", self.manage_workspace_layouts)
+    density_menu = view_menu.addMenu("UI density")
+    density_menu.setAccessibleName("UI density")
+    density_group = QActionGroup(self)
+    density_group.setExclusive(True)
+    self.ui_compact_action = density_menu.addAction("Compact")
+    self.ui_comfortable_action = density_menu.addAction("Comfortable")
+    for action, name in ((self.ui_compact_action, "compact"),
+                         (self.ui_comfortable_action, "comfortable")):
+        action.setCheckable(True)
+        action.setChecked(getattr(self, "density_name", "compact") == name)
+        density_group.addAction(action)
+        action.triggered.connect(lambda _checked=False, n=name: self.set_ui_density(n))
     quick_menu = view_menu.addMenu("Restore saved layout…")
     quick_menu.setAccessibleName("Restore saved layout")
     quick_menu.aboutToShow.connect(lambda: _populate_quick_workspaces(self, quick_menu))
@@ -330,3 +342,23 @@ def _set_compact_layout(self, enabled: bool) -> None:
     self.preferences.setValue("compact_layout", bool(enabled))
     self.preferences.sync()
     self._report("Compact layout on" if enabled else "Compact layout off")
+
+
+def _set_ui_density(self, name: str) -> None:
+    """Persist and apply compact/comfortable typography and row metrics."""
+    from .density import metrics, normalise_density
+    from .theme import set_density
+    density = set_density(name)
+    m = metrics(density)
+    self.density_name = normalise_density(density)
+    if hasattr(self, "ui_compact_action"):
+        self.ui_compact_action.setChecked(self.density_name == "compact")
+    if hasattr(self, "ui_comfortable_action"):
+        self.ui_comfortable_action.setChecked(self.density_name == "comfortable")
+    if hasattr(self.settings, "apply_density"):
+        self.settings.apply_density(m)
+    if hasattr(self, "style_dock") and hasattr(self.style_dock, "apply_density"):
+        self.style_dock.apply_density(m)
+    self.preferences.setValue("ui_density", self.density_name)
+    self.preferences.sync()
+    self._report(f"UI density: {self.density_name.title()}")

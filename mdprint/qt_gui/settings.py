@@ -29,6 +29,7 @@ from ..spec import MODES, Job
 from ..styles import get_style, load_styles
 from ..validation import parse_entry
 from .css_workspace import CssWorkspace
+from .density import current_metrics
 from .settings_widgets import CollapsibleSection, SettingRow, SettingsAccordion
 
 GROUPS = {"output": "Imposition", "format": "Style", "job": "Output"}
@@ -82,6 +83,9 @@ class SettingsPanel(QWidget):
 
     def __init__(self, job):
         super().__init__()
+        self._metrics = m = current_metrics()
+        self._frames = []
+        self._preset_bar_layouts = []
         from ..document import JobDocument
 
         self.document = JobDocument(job)
@@ -125,7 +129,9 @@ class SettingsPanel(QWidget):
         for group in ("output", "format"):
             bar = QWidget()
             body = QVBoxLayout(bar)
-            body.setContentsMargins(4, 2, 4, 2)
+            body.setContentsMargins(m.preset_margin_h, m.preset_margin_v,
+                                    m.preset_margin_h, m.preset_margin_v)
+            self._preset_bar_layouts.append(body)
             self._preset_picker(body, group)
             preset_layout.addWidget(bar)
             self.preset_bars[group] = bar
@@ -137,9 +143,11 @@ class SettingsPanel(QWidget):
         layout.addWidget(self.tabs, 1)
         for index, (title, groups, sections) in enumerate(SIDEBAR_TABS):
             frame = QWidget()
+            self._frames.append(frame)
             form = QVBoxLayout(frame)
-            form.setContentsMargins(6, 2, 6, 6)
-            form.setSpacing(2)
+            form.setContentsMargins(m.frame_margin_h, m.frame_margin_top,
+                                    m.frame_margin_h, m.frame_margin_bottom)
+            form.setSpacing(m.frame_spacing)
             grouped: dict[str, list] = {}
             for field in (MODE, *fields.FIELDS):
                 if field.group not in groups or field.key == "sheet.pages_per_sheet_preview":
@@ -173,6 +181,25 @@ class SettingsPanel(QWidget):
         self._sync_preset_bar()
         self.refresh_catalog()
         self.bind_job(job)
+
+    def apply_density(self, metrics=None):
+        """Apply new density metrics to every row, section and page frame."""
+        m = metrics or current_metrics()
+        self._metrics = m
+        for frame in self._frames:
+            form = frame.layout()
+            if form is not None:
+                form.setContentsMargins(m.frame_margin_h, m.frame_margin_top,
+                                        m.frame_margin_h, m.frame_margin_bottom)
+                form.setSpacing(m.frame_spacing)
+        for body in self._preset_bar_layouts:
+            body.setContentsMargins(m.preset_margin_h, m.preset_margin_v,
+                                    m.preset_margin_h, m.preset_margin_v)
+        for section in self.sections.values():
+            section.apply_density(m)
+        for row in self.rows.values():
+            row.apply_density(m)
+        self.updateGeometry()
 
     def _sync_preset_bar(self, *_):
         current = self.tabs.tabText(self.tabs.currentIndex())

@@ -6,6 +6,9 @@ Status: active plan, recorded 2026-12-29 from the user's brief and the five
 multiple-choice decisions. Delivery rhythm: one coherent slice, then test/verify
 and report; keep job/preset/CLI formats and renderer behaviour compatible unless a
 documented migration is required.
+Progress: **slice 1 done** (2026-12-29) — compact UI density/style cleanup in
+`qt_gui/density.py` + `qt_gui/theme.py`, persisted View → UI density, trimmed
+stylesheet, lazy row error polish; `tests/test_ui_density.py` green.
 
 Implementation order: **1 → 2 → 3 → 4 → 5**, with slice 6 continuous.
 

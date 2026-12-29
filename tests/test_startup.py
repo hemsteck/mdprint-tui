@@ -55,6 +55,7 @@ class DesktopStartupTest(unittest.TestCase):
         with patch.object(app_module, "QApplication", FakeApplication), \
                 patch.object(app_module, "QIcon", lambda *a: object()), \
                 patch.object(app_module, "QSettings", FakeSettings), \
+                patch.object(app_module, "apply_theme", lambda *a, **k: "compact"), \
                 patch.object(app_module, "MainWindow", FakeWindow), \
                 patch.object(app_module.render, "stop_warm", lambda: None):
             result = app_module.run()

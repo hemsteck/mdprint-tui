@@ -23,10 +23,10 @@ from PySide6.QtWidgets import (
 
 from .. import colour as colour_values
 from ..validation import parse_entry
+from .density import LABEL_WIDTH, PIN_SIZE, SLIDER_FIELD_WIDTH, current_metrics
 
-LABEL_WIDTH = 150
-PIN_SIZE = 22
-SLIDER_FIELD_WIDTH = 82
+__all__ = ["LABEL_WIDTH", "PIN_SIZE", "SLIDER_FIELD_WIDTH", "SettingRow",
+           "CollapsibleSection", "SettingsAccordion"]
 
 
 class SettingRow(QWidget):
@@ -41,16 +41,17 @@ class SettingRow(QWidget):
     def __init__(self, field):
         super().__init__()
         self.field = field
+        self._metrics = m = current_metrics()
         self.setToolTip(field.help)
-        field_name = QLabel(field.label)
+        self.title_label = field_name = QLabel(field.label)
         field_name.setWordWrap(True)
-        field_name.setFixedWidth(LABEL_WIDTH)
+        field_name.setFixedWidth(m.label_width)
         field_name.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.pin = QToolButton()
         self.pin.setText("📌")
         self.pin.setCheckable(True)
         self.pin.setAutoRaise(True)
-        self.pin.setFixedSize(PIN_SIZE, PIN_SIZE)
+        self.pin.setFixedSize(m.pin_size, m.pin_size)
         self.pin.setToolTip("Pin this value — presets will not overwrite it")
         self.pin.setAccessibleName(f"Pin {field.label}")
         self.pin.toggled.connect(lambda checked: self.pin_changed.emit(field.key, checked))
@@ -75,11 +76,11 @@ class SettingRow(QWidget):
                 path = QToolButton()
                 path.setText("…")
                 path.setAutoRaise(True)
-                path.setFixedWidth(26)
+                path.setFixedWidth(m.path_width)
                 path.setAccessibleName(f"Browse for {field.label}")
                 path.clicked.connect(self._browse)
             elif field.kind == "slider":
-                self.control.setFixedWidth(SLIDER_FIELD_WIDTH)
+                self.control.setFixedWidth(m.slider_width)
                 self.slider = QSlider(Qt.Orientation.Horizontal)
                 self.slider.setRange(0, round((field.hi - field.lo) / field.step))
                 self.slider.setAccessibleName(f"Adjust {field.label}")
@@ -97,23 +98,25 @@ class SettingRow(QWidget):
         self.control.setToolTip(field.help)
         self.control.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.control.customContextMenuRequested.connect(self._menu)
-        holder = QWidget()
-        row = QHBoxLayout(holder)
+        holder = self._holder = QWidget()
+        row = self._row_layout = QHBoxLayout(holder)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(4)
+        row.setSpacing(m.layout_spacing)
         row.addWidget(self.control, 1)
         if self.slider:
             row.addWidget(self.slider, 1)
         if path:
             row.addWidget(path)
+        self._path_button = path
         self.error = QLabel()
         self.error.setObjectName("fieldError")
         self.error.setWordWrap(True)
         self.error.hide()
-        layout = QGridLayout(self)
-        layout.setContentsMargins(0, 2, 0, 2)
-        layout.setHorizontalSpacing(8)
-        layout.setVerticalSpacing(2)
+        self._error = ""
+        layout = self._layout = QGridLayout(self)
+        layout.setContentsMargins(0, m.row_padding_v, 0, m.row_padding_v)
+        layout.setHorizontalSpacing(6)
+        layout.setVerticalSpacing(m.row_spacing)
         layout.addWidget(field_name, 0, 0, Qt.AlignmentFlag.AlignTop)
         layout.addWidget(holder, 0, 1)
         layout.addWidget(self.pin, 0, 2, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
@@ -124,6 +127,23 @@ class SettingRow(QWidget):
         # setVisible(True) on a parentless widget briefly shows it as its own top-level
         # window (one flash per setting row during startup).
         self.pin.setVisible(field.group != "job")
+
+    def apply_density(self, metrics=None):
+        """Refresh row geometry after a compact/comfortable density switch."""
+        m = metrics or current_metrics()
+        self._metrics = m
+        self.title_label.setFixedWidth(m.label_width)
+        self.pin.setFixedSize(m.pin_size, m.pin_size)
+        if self._path_button is not None:
+            self._path_button.setFixedWidth(m.path_width)
+        if self.slider is not None:
+            self.control.setFixedWidth(m.slider_width)
+        self._layout.setContentsMargins(0, m.row_padding_v, 0, m.row_padding_v)
+        self._layout.setVerticalSpacing(m.row_spacing)
+        self._layout.setHorizontalSpacing(6)
+        self._row_layout.setSpacing(m.layout_spacing)
+        self._row_layout.invalidate()
+        self.updateGeometry()
 
     def _menu(self, pos):
         menu = (self.control.createStandardContextMenu()
@@ -216,6 +236,10 @@ class SettingRow(QWidget):
         self.control.setToolTip(tooltip)
 
     def set_error(self, error):
+        error = error or ""
+        if getattr(self, "_error", None) == error:
+            return
+        self._error = error
         self.error.setText(error)
         self.error.setVisible(bool(error))
         self.control.setProperty("invalid", bool(error))
@@ -228,6 +252,7 @@ class CollapsibleSection(QWidget):
 
     def __init__(self, title: str, *, expanded: bool = True, parent=None):
         super().__init__(parent)
+        self._metrics = m = current_metrics()
         self.toggle = QToolButton()
         self.toggle.setText(title)
         self.toggle.setCheckable(True)
@@ -238,13 +263,14 @@ class CollapsibleSection(QWidget):
         self.toggle.toggled.connect(self._toggled)
         self.body = QWidget()
         self.layout_body = QVBoxLayout(self.body)
-        self.layout_body.setContentsMargins(0, 0, 0, 4)
+        self.layout_body.setContentsMargins(0, 0, 0, m.section_body_bottom)
         self.layout_body.setSpacing(0)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        header = QHBoxLayout()
-        header.setContentsMargins(4, 2, 4, 2)
+        header = self._header = QHBoxLayout()
+        header.setContentsMargins(m.section_header_h, m.section_header_v,
+                                  m.section_header_h, m.section_header_v)
         header.addWidget(self.toggle)
         header.addStretch(1)
         layout.addLayout(header)
@@ -254,6 +280,14 @@ class CollapsibleSection(QWidget):
     def _toggled(self, checked: bool):
         self.body.setVisible(checked)
         self.toggle.setArrowType(Qt.ArrowType.DownArrow if checked else Qt.ArrowType.RightArrow)
+
+    def apply_density(self, metrics=None):
+        m = metrics or current_metrics()
+        self._metrics = m
+        self.layout_body.setContentsMargins(0, 0, 0, m.section_body_bottom)
+        self._header.setContentsMargins(m.section_header_h, m.section_header_v,
+                                        m.section_header_h, m.section_header_v)
+        self.updateGeometry()
 
     def add_widget(self, widget: QWidget):
         self.layout_body.addWidget(widget)

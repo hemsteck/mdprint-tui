@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QDockWidget, QTabWidget
 from .. import fields, presets
 from .ai_panel import AIProposalsPanel
 from .css_workbench import CssWorkbenchPanel
+from .density import current_metrics
 from .editor_session import EditorSession
 from .modules_panel import ModulesPanel
 from .quick_style import QuickStylePanel
@@ -34,7 +35,7 @@ class StyleWorkbench(QDockWidget):
         self.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable |
                          QDockWidget.DockWidgetFeature.DockWidgetMovable |
                          QDockWidget.DockWidgetFeature.DockWidgetFloatable)
-        self.setMinimumHeight(230)
+        self.setMinimumHeight(current_metrics().style_dock_min_height)
         self.session = EditorSession()
         self.quick = QuickStylePanel()
         self.css = CssWorkbenchPanel()
@@ -63,6 +64,11 @@ class StyleWorkbench(QDockWidget):
         self.ai.apply_requested.connect(self.ai_job.emit)
         self.ai.preset_saved.connect(self.preset_saved.emit)
         self.ai.message.connect(self.message.emit)
+
+    def apply_density(self, metrics=None):
+        m = metrics or current_metrics()
+        self.setMinimumHeight(m.style_dock_min_height)
+        self.updateGeometry()
 
     def sync_job(self, job, locks=(), *, capture_saved: bool = False):
         self.quick.sync(job, capture_saved=capture_saved)

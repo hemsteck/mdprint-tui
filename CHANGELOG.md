@@ -4,6 +4,20 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **UI density and style cleanup (goal slice 1)**: the Qt workbench now defaults to
+  **compact** density — 12 px base font, 18 px setting pins, 132 px label column,
+  26 px setting rows, tighter frame/section spacing and an 18 px toolbar heading —
+  with an optional **comfortable** density in **View → UI density** persisted as
+  `ui_density` (13 px base, 22 px pins, 150 px labels, 30 px rows). Density metrics
+  live in `qt_gui/density.py`, theme/palette and the small state-only stylesheet in
+  `qt_gui/theme.py` (`mdprint.qt_gui.app.apply_theme` still exported). Removed the
+  broad `QPushButton, QToolButton` padding rule and primary-button hover rule from
+  the global stylesheet, and made `SettingRow.set_error` skip redundant
+  `unpolish/polish` calls when the error state is unchanged. Tests:
+  `tests/test_ui_density.py` (defaults, comfortable restore, row geometry,
+  accessible names, reload/switch persistence); startup external probe remains one
+  `mdprint` window (~3.6 s), settings builds 286 rows in ~1.1 s; existing Qt
+  accessibility/workspace tests stay green (102 related + 53 `test_qt_gui`).
 - **New active goal (docs-only, 2026-12-29): modular UI, measured tables, Vivliostyle
   bottom panel and sheet identification overlay.** Goal
   `docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md` and ordered plan
