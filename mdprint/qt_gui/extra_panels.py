@@ -36,6 +36,7 @@ class CssWorkspacePanel(QWidget):
 
     inline_changed = Signal(str)
     stylebot_requested = Signal()
+    variable_selected = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -48,6 +49,7 @@ class CssWorkspacePanel(QWidget):
         self.table.setHorizontalHeaderLabels(["Variable", "Value", "Source"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.itemSelectionChanged.connect(self._variable_changed)
         self.inline = QPlainTextEdit()
         self.inline.setAccessibleName("Inline CSS editor")
         self.apply_inline = QPushButton("Apply inline CSS")
@@ -74,6 +76,12 @@ class CssWorkspacePanel(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(4, 4, 4, 4)
         root.addWidget(self.tabs)
+
+    def _variable_changed(self):
+        row = self.table.currentRow()
+        item = self.table.item(row, 0) if row >= 0 else None
+        if item is not None and item.text():
+            self.variable_selected.emit(item.text())
 
     def refresh(self, job=None):
         if job is None:

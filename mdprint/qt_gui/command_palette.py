@@ -146,6 +146,11 @@ class CommandPalette(QDialog):
                 "Panel",
                 lambda d=dock: (d.show(), d.raise_()),
             )
+        if hasattr(host, 'contextual_dock'):
+            self._add_entry(
+                entries, 'panel:contextual_properties', 'Open', 'Properties', 'Panel',
+                lambda: (host.contextual_dock.show(), host.contextual_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,

@@ -693,6 +693,76 @@ def _load_1():
             self.assertTrue(overlay.isHidden())
             self.assertTrue(self.window.reset_workspace_from_minimap())
             self.window.hide_workspace_hud()
+
+        def test_contextual_properties_follow_setting_block_css_and_jump(self):
+            import types
+
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            panel = self.window.contextual_panel
+            self.assertEqual(panel.accessibleName(), "Contextual Properties and Quick Edit")
+            self.assertEqual(self.window.contextual_action.text(), "Properties")
+            self.assertTrue(self.window.contextual_dock.isHidden())
+            self.window.contextual_action.trigger()
+            QApplication.processEvents()
+            self.assertFalse(self.window.contextual_dock.isHidden())
+            row = self.window.settings.rows["content.body_size_pt"]
+            row.control.setFocus()
+            QApplication.processEvents()
+            self.assertEqual(panel.context_kind, "setting")
+            self.assertIn("Body size", panel.title_label.text())
+            self.assertIn("content.body_size_pt", panel.editors)
+            editor = panel.editors["content.body_size_pt"]
+            editor.setText("13")
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.content.body_size_pt, 13.0)
+            self.assertEqual(row.control.text(), "13.0")
+            panel.jump_css_button.click()
+            QApplication.processEvents()
+            css_dock = self.window.extra_docks["css_workspace"]
+            css_panel = self.window.extra_panels["css_workspace"]
+            self.assertFalse(css_dock.isHidden())
+            self.assertEqual(css_panel.tabs.currentIndex(), 0)
+            # CSS variable selection in the CSS Workspace feeds the contextual panel.
+            self.window.job.css.variables["--mdp-ink"] = "#112233"
+            css_panel.refresh(self.window.job)
+            QApplication.processEvents()
+            css_panel.table.selectRow(0)
+            QApplication.processEvents()
+            self.assertEqual(panel.context_kind, "css_variable")
+            self.assertEqual(panel.context_key, "--mdp-ink")
+            self.assertIn("--mdp-ink", panel.variables_list.item(0).text())
+            panel.variable_editor.setText("#445566")
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.css.variables["--mdp-ink"], "#445566")
+            self.assertIn("Job overrides: 1", panel.overrides_label.text())
+            panel.jump_css_button.click()
+            QApplication.processEvents()
+            self.assertEqual(css_panel.tabs.currentIndex(), 0)
+            # Block context + StyleBot quick edits + jump to StyleBot tab.
+            self.assertTrue(panel.show_block_context("h2", "Heading 2"))
+            self.assertEqual(panel.context_kind, "block")
+            self.assertEqual(panel.context_key, "h2")
+            self.assertEqual(len(panel.block_editors), 24)
+            self.assertTrue(panel.block_actions.isVisible())
+            panel.block_editors["margin-top"].setText("4mm")
+            panel.block_editors["margin-top"].editingFinished.emit()
+            QApplication.processEvents()
+            self.assertIn("h2", self.window.job.css.extra_css)
+            self.assertIn("4mm", self.window.job.css.extra_css)
+            panel.jump_css_button.click()
+            QApplication.processEvents()
+            self.assertEqual(css_panel.tabs.currentIndex(), 2)
+            # Proof block pick updates the contextual panel immediately.
+            self.window._live_block_picked(types.SimpleNamespace(description="Picked heading text"))
+            QApplication.processEvents()
+            self.assertEqual(panel.context_kind, "block")
+            self.assertIn("Picked heading text", panel.detail_label.text())
+            panel.clear_context()
+            self.assertEqual(panel.context_kind, "none")
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():

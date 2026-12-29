@@ -317,6 +317,9 @@ class StyleDockMixin:
         self._report('Pick a block in the Reading PDF' if enabled else 'Stopped block picking')
 
     def _live_block_picked(self, block):
+        description = getattr(block, 'description', '')
+        if hasattr(self, 'contextual_panel'):
+            self.contextual_panel.show_block_context('', description)
         source = self.source() if hasattr(self, 'source') else ''
         if not source and getattr(self.job, 'inputs', None):
             source = self.job.inputs[0]
@@ -329,7 +332,9 @@ class StyleDockMixin:
             panel.select_block('', getattr(block, 'description', ''))
             self._report('Could not match that block to the draft HTML; pick inside a text block or type a CSS selector in StyleBot.')
             return
-        panel.select_block(selector, getattr(block, 'description', ''))
+        panel.select_block(selector, description)
+        if hasattr(self, 'contextual_panel'):
+            self.contextual_panel.show_block_context(selector, description)
         self.style_dock.tabs.setCurrentWidget(self.style_dock.css)
         self.style_dock.css.inner.setCurrentWidget(panel)
         self._report(f'Block selected · {selector}')
