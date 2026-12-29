@@ -45,6 +45,7 @@ from .more_dock import ContextTabsMixin
 from .preflight_panel import PreflightPanel
 from .preview import PdfPane, PreviewPane, ProofPair, SheetMap
 from .print_dialog import PrintConfirmation
+from .proof_page_rail import ProofPageRailMixin
 from .proof_work import EXCLUSIVE_WORK, ProofWorkMixin
 from .resize_handles import ResizeHandleMixin
 from .settings import SettingsPanel
@@ -90,7 +91,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, ProofPageRailMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -254,6 +255,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self._init_workbench_ribbon()
         self._init_metric_dashboard()
         self._init_block_shelf()
+        self._init_proof_page_rail()
         self._init_drop_zones()
         self._init_resize_handles()
         self._sync_inputs()
@@ -548,7 +550,6 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         for view in getattr(settings, 'sidebar_views', []):
             if hasattr(view, 'update_section_mode'):
                 view.update_section_mode()
-
     def showEvent(self, event):
         super().showEvent(event)
         from .responsive_layout import apply_responsive

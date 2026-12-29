@@ -186,6 +186,11 @@ class CommandPalette(QDialog):
                 entries, 'panel:block_shelf', 'Open', 'Block palette', 'Panel',
                 lambda: (host.block_shelf_dock.show(), host.block_shelf_dock.raise_()),
             )
+        if hasattr(host, 'proof_page_rail_dock'):
+            self._add_entry(
+                entries, 'panel:proof_page_rail', 'Open', 'Proof page rail', 'Panel',
+                lambda: (host.proof_page_rail_dock.show(), host.proof_page_rail_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,

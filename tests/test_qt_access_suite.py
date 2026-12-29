@@ -1498,6 +1498,83 @@ def _load_1():
             self.assertIn("mdp-quote", doc.read_text(encoding="utf-8"))
             self.assertIn("mdp-compare", doc.read_text(encoding="utf-8"))
             self.assertIn("Inserted Two-column compare", shelf.status.text())
+
+        def test_proof_page_rail_badges_ink_sheet_tags_hover_filter_jump(self):
+            from PySide6.QtCore import Qt
+            from PySide6.QtWidgets import QApplication, QListWidgetItem
+
+            from mdprint.qt_gui.preflight_panel import Finding
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.proof_page_rail_action.text(), "Proof page rail")
+            self.assertTrue(self.window.proof_page_rail_dock.isHidden())
+            self.window.proof_page_rail_action.trigger()
+            QApplication.processEvents()
+            self.assertFalse(self.window.proof_page_rail_dock.isHidden())
+            self.assertEqual(
+                self.window.dockWidgetArea(self.window.proof_page_rail_dock),
+                Qt.DockWidgetArea.LeftDockWidgetArea,
+            )
+            rail = self.window.proof_page_rail
+            self.assertEqual(rail.accessibleName(), "Proof page thumbnail rail")
+            self.assertEqual(rail.pages, [])
+            for finding in (
+                Finding("Font", "Missing font X", face=0),
+                Finding("Image", "Low DPI image", face=1),
+                Finding("Layout", "Tight margin", face=0),
+                Finding("Font", "Fallback glyph", face=1),
+            ):
+                item = QListWidgetItem(f"{finding.level} · {finding.text}")
+                item.setData(Qt.ItemDataRole.UserRole, finding)
+                self.window.preflight.items.addItem(item)
+            rail.refresh()
+            QApplication.processEvents()
+            self.assertEqual(len(rail.pages), 2)
+            first, second = rail.pages
+            self.assertEqual(first["issue_counts"], {"Font": 1, "Layout": 1})
+            self.assertEqual(second["issue_counts"], {"Image": 1, "Font": 1})
+            self.assertGreater(first["ink"], 0)
+            self.assertGreater(first["tint_alpha"], 0)
+            self.assertTrue(first["sheet_tag"].startswith("S"))
+            self.assertFalse(first["thumb"].isNull())
+            self.assertEqual(rail.list.count(), 2)
+            self.assertEqual(rail.count_label.text(), "2 page(s)")
+            self.assertIn("Font 1", rail.list.item(0).text())
+            self.assertIn("S1", rail.list.item(0).text())
+            self.assertFalse(rail.list.item(0).icon().isNull())
+            options = [rail.filter_combo.itemText(i) for i in range(rail.filter_combo.count())]
+            self.assertEqual(options, ["All warnings", "Font", "Image", "Layout"])
+            # Hover magnifies the page with issue summary.
+            record = rail.hover_page(1)
+            QApplication.processEvents()
+            self.assertEqual(record["page"], 1)
+            self.assertIn("Magnified page 2", rail.magnify_caption.text())
+            self.assertIn("ink", rail.magnify_caption.text())
+            self.assertIn("Image 1", rail.magnify_caption.text())
+            self.assertFalse(rail.magnify_label.pixmap().isNull())
+            self.assertIn("Magnified proof page 2", rail.magnify_label.accessibleName())
+            # Filter by warning type.
+            self.assertTrue(rail.filter_by("Image"))
+            QApplication.processEvents()
+            self.assertEqual([r["page"] for r in rail.visible_records()], [1])
+            self.assertEqual(rail.list.count(), 1)
+            self.assertEqual(rail.count_label.text(), "1 / 2 page(s)")
+            self.assertIn("filtered by Image", rail.status.text())
+            self.assertTrue(rail.filter_by("Font"))
+            QApplication.processEvents()
+            self.assertEqual(len(rail.visible_records()), 2)
+            self.assertTrue(rail.filter_by("All"))
+            QApplication.processEvents()
+            self.assertEqual(rail.list.count(), 2)
+            self.assertFalse(rail.filter_by("Nonexistent"))
+            # Click/jump opens the proof at that page.
+            self.assertTrue(rail.jump_to_page(1))
+            QApplication.processEvents()
+            self.assertFalse(self.window.proof_dock.isHidden())
+            self.assertIn("Jumped to page 2", rail.status.text())
+            self.assertIs(self.window.preview.currentWidget(), self.window.proof_pair)
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
