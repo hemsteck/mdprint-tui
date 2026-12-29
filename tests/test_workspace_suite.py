@@ -167,7 +167,7 @@ def _load_2():
                     core.clean_name(bad)
             with self.assertRaises(ValueError):
                 core.encode_state(geometry=b'x', panels=b'y', preview=0); core.decode_state('not-json')
-            self.assertEqual(core.decode_state(core.encode_state(geometry=b'\x01\x02', panels=b'panels', preview=2, preview_tab='Sheet PDF')), {'version': 1, 'geometry': b'\x01\x02', 'panels': b'panels', 'preview': 2, 'preview_tab': 'Sheet PDF', 'documents_visible': True, 'imposition_visible': True, 'settings_visible': True, 'style_visible': True, 'blocks_visible': True, 'document_visible': True, 'modules_visible': True, 'vivliostyle_visible': True})
+            self.assertEqual(core.decode_state(core.encode_state(geometry=b'\x01\x02', panels=b'panels', preview=2, preview_tab='Sheet PDF')), {'version': 1, 'layout_version': 2, 'geometry': b'\x01\x02', 'panels': b'panels', 'preview': 2, 'preview_tab': 'Sheet PDF', 'documents_visible': True, 'imposition_visible': True, 'settings_visible': True, 'style_visible': True, 'blocks_visible': True, 'document_visible': True, 'modules_visible': True, 'vivliostyle_visible': True})
             with self.assertRaises(ValueError):
                 core.decode_state('{"version": 99}')
         def test_store_roundtrip_list_delete_and_corrupt_ignored(self):
@@ -274,9 +274,9 @@ def _load_3():
             from mdprint.qt_gui.density import metrics
             from mdprint.qt_gui.theme import apply_theme
             density = apply_theme(self.app, 'light'); self.assertEqual(density, 'compact')
-            self.assertEqual(self.app.property('mdprint_density'), 'compact'); self.assertEqual(self.app.font().pixelSize(), 12)
-            self.assertEqual(metrics('compact').label_width, 132); self.assertEqual(metrics('compact').pin_size, 18)
-            stylesheet = self.app.styleSheet(); self.assertIn('font-size: 18px', stylesheet)
+            self.assertEqual(self.app.property('mdprint_density'), 'compact'); self.assertEqual(self.app.font().pixelSize(), 10)
+            self.assertEqual(metrics('compact').label_width, 104); self.assertEqual(metrics('compact').pin_size, 14)
+            stylesheet = self.app.styleSheet(); self.assertIn('font-size: 14px', stylesheet)
             self.assertIn('QLabel#fieldError', stylesheet); self.assertIn('QLineEdit[invalid="true"]', stylesheet)
             self.assertIn('QPushButton#primary:disabled', stylesheet); self.assertNotIn('QPushButton, QToolButton', stylesheet)
             self.assertNotIn(':hover', stylesheet)
@@ -284,9 +284,9 @@ def _load_3():
             from mdprint.qt_gui.density import metrics
             from mdprint.qt_gui.theme import apply_theme, set_density
             density = apply_theme(self.app, 'light', 'comfortable'); self.assertEqual(density, 'comfortable')
-            self.assertEqual(self.app.font().pixelSize(), 13); self.assertIn('font-size: 22px', self.app.styleSheet())
-            self.assertEqual(metrics('comfortable').label_width, 150); self.assertEqual(metrics('comfortable').pin_size, 22)
-            self.assertEqual(set_density('compact', self.app), 'compact'); self.assertEqual(self.app.font().pixelSize(), 12)
+            self.assertEqual(self.app.font().pixelSize(), 12); self.assertIn('font-size: 18px', self.app.styleSheet())
+            self.assertEqual(metrics('comfortable').label_width, 120); self.assertEqual(metrics('comfortable').pin_size, 16)
+            self.assertEqual(set_density('compact', self.app), 'compact'); self.assertEqual(self.app.font().pixelSize(), 10)
         def test_setting_row_geometry_tracks_density_and_keeps_accessibility(self):
             from mdprint import fields
             from mdprint.qt_gui.density import metrics
@@ -341,11 +341,11 @@ def _load_3():
             window.show(); self.addCleanup(window.deleteLater)
             self.addCleanup(window.close); self.assertEqual(window.density_name, 'compact')
             self.assertTrue(window.ui_compact_action.isChecked()); self.assertFalse(window.ui_comfortable_action.isChecked())
-            self.assertEqual(self.app.font().pixelSize(), 12); row = window.settings.rows['content.body_size_pt']
+            self.assertEqual(self.app.font().pixelSize(), 10); row = window.settings.rows['content.body_size_pt']
             self.assertEqual(row.pin.width(), metrics('compact').pin_size); window.set_ui_density('comfortable')
             self.app.processEvents(); self.assertEqual(window.density_name, 'comfortable')
             self.assertTrue(window.ui_comfortable_action.isChecked()); self.assertEqual(str(window.preferences.value('ui_density', '')), 'comfortable')
-            self.assertEqual(self.app.font().pixelSize(), 13); self.assertEqual(row.pin.width(), metrics('comfortable').pin_size)
+            self.assertEqual(self.app.font().pixelSize(), 12); self.assertEqual(row.pin.width(), metrics('comfortable').pin_size)
             window.set_ui_density('compact'); self.app.processEvents()
             self.assertEqual(row.pin.width(), metrics('compact').pin_size); self.assertEqual(str(window.preferences.value('ui_density', '')), 'compact')
     return [UiDensityTest, UiDensityWindowTest]

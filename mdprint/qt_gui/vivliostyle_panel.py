@@ -8,6 +8,7 @@ duplicating state.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QDockWidget,
     QGridLayout,
@@ -26,6 +27,7 @@ class VivliostylePanel(QDockWidget):
         self.setObjectName('vivliostyle_dock')
         self.sidebar = sidebar
         self.host = host
+        self.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
         self.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable | QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
         body = QWidget()
         layout = QVBoxLayout(body)
@@ -33,6 +35,8 @@ class VivliostylePanel(QDockWidget):
         layout.setSpacing(0)
         layout.addWidget(sidebar, 1)
         self.action_widget = QWidget()
+        self.action_widget.setMinimumWidth(0)
+        self.action_widget.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.action_grid = QGridLayout(self.action_widget)
         self.action_grid.setContentsMargins(4, 2, 4, 4)
         self.action_grid.setHorizontalSpacing(4)
@@ -49,6 +53,8 @@ class VivliostylePanel(QDockWidget):
         button = QPushButton(label)
         button.setToolTip(tooltip)
         button.setAccessibleName(accessible_name)
+        button.setMinimumWidth(0)
+        button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         callback = getattr(self.host, method_name, None)
         if callable(callback):
             button.clicked.connect(lambda _checked=False, call=callback: call())
@@ -81,13 +87,16 @@ class VivliostyleDockMixin:
         sidebar.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.vivliostyle_dock = VivliostylePanel(sidebar, self, self)
         self.vivliostyle_panel = self.vivliostyle_dock
-        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.vivliostyle_dock)
-        if hasattr(self, 'style_dock'):
-            self.splitDockWidget(self.style_dock, self.vivliostyle_dock, Qt.Orientation.Horizontal)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.vivliostyle_dock)
+        group = getattr(self, 'blocks_dock', None) or getattr(self, 'settings_dock', None)
+        if group is not None:
+            self.tabifyDockWidget(group, self.vivliostyle_dock)
+            group.raise_()
         if hasattr(self, 'workspace_docks'):
             self.workspace_docks['vivliostyle'] = self.vivliostyle_dock
-        action = self.vivliostyle_dock.toggleViewAction()
-        action.setText('Vivliostyle')
+        action = QAction('Vivliostyle', self)
+        action.setCheckable(True)
+        action.setChecked(True)
         self.show_vivliostyle = action
         action.toggled.connect(self.vivliostyle_dock.setVisible)
         for menu_action in self.menuBar().actions():
@@ -95,14 +104,4 @@ class VivliostyleDockMixin:
             if menu is not None and menu_action.text().replace('&', '').lower() == 'view':
                 menu.addAction(action)
                 break
-        action.setChecked(not self.vivliostyle_dock.isHidden())
-
-        def sync(visible, target=action):
-            try:
-                target.blockSignals(True)
-                target.setChecked(bool(visible))
-                target.blockSignals(False)
-            except RuntimeError:
-                pass
-        self.vivliostyle_dock.visibilityChanged.connect(sync)
 __all__ = ['VivliostylePanel', 'VivliostyleDockMixin']

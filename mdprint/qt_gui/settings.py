@@ -205,6 +205,10 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
                 if dock.isHidden():
                     dock.show()
                 dock.raise_()
+                if dock_name == 'vivliostyle_dock' and hasattr(win, 'show_vivliostyle'):
+                    win.show_vivliostyle.blockSignals(True)
+                    win.show_vivliostyle.setChecked(True)
+                    win.show_vivliostyle.blockSignals(False)
         index = self._row_tab.get(key, 0)
         view.tabs.setCurrentIndex(index)
         page = view.tabs.widget(index)

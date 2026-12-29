@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QDockWidget, QSizePolicy, QTabWidget
+from PySide6.QtWidgets import QDockWidget, QFrame, QScrollArea, QSizePolicy, QTabWidget
 
 from .. import fields, presets, stylebot
 from .ai_panel import AIProposalsPanel
@@ -33,7 +33,7 @@ class StyleWorkbench(QDockWidget):
     def __init__(self, parent=None):
         super().__init__('Styling workbench', parent)
         self.setObjectName('styleWorkbench')
-        self.setAllowedAreas(Qt.DockWidgetArea.BottomDockWidgetArea | Qt.DockWidgetArea.TopDockWidgetArea)
+        self.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
         self.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable | QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
         self.setMinimumHeight(current_metrics().style_dock_min_height)
         self.session = EditorSession()
@@ -45,10 +45,15 @@ class StyleWorkbench(QDockWidget):
         self.css.bind_session(self.session)
         self.modules.bind_session(self.session)
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.quick, 'Quick style')
-        self.tabs.addTab(self.css, 'CSS workbench')
-        self.tabs.addTab(self.modules, 'Modules')
-        self.tabs.addTab(self.ai, 'AI styles')
+        self.tabs.setMovable(True)
+        for panel, title in ((self.quick, 'Quick style'), (self.css, 'CSS workbench'), (self.modules, 'Modules'), (self.ai, 'AI styles')):
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setMinimumSize(0, 0)
+            scroll.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+            scroll.setWidget(panel)
+            self.tabs.addTab(scroll, title)
         self.setWidget(self.tabs)
         self.quick.field_changed.connect(self.field_changed.emit)
         self.quick.message.connect(self.message.emit)
@@ -127,9 +132,12 @@ class StyleDockMixin:
         panel = self.style_dock.modules
         panel.setMinimumWidth(0)
         panel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        index = self.style_dock.tabs.indexOf(panel)
-        if index >= 0:
-            self.style_dock.tabs.removeTab(index)
+        tabs = self.style_dock.tabs
+        for index in range(tabs.count()):
+            page = tabs.widget(index)
+            if page is panel or (hasattr(page, 'widget') and page.widget() is panel):
+                tabs.removeTab(index)
+                break
         box = QDockWidget('Modules', self)
         box.setObjectName('modules_dock')
         box.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
@@ -138,7 +146,7 @@ class StyleDockMixin:
         if hasattr(self, 'workspace_docks'):
             self.workspace_docks['modules'] = box
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, box)
-        group = getattr(self, 'settings_dock', None)
+        group = getattr(self, 'blocks_dock', None) or getattr(self, 'settings_dock', None)
         if group is not None:
             self.tabifyDockWidget(group, box)
             group.raise_()

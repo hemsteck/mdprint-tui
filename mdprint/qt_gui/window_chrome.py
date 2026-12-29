@@ -87,9 +87,13 @@ def _layout(self):
         box.setObjectName(name)
         box.setWidget(widget)
         box.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
+        box.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable | QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
         return box
+    self.setCorner(Qt.Corner.BottomLeftCorner, Qt.DockWidgetArea.LeftDockWidgetArea)
+    self.setCorner(Qt.Corner.BottomRightCorner, Qt.DockWidgetArea.RightDockWidgetArea)
     self.documents_dock = dock('Documents', 'documents_dock', left)
     self.proof_dock = dock('Proof', 'proof_dock', center)
+    self.setCentralWidget(self.proof_dock)
     for panel in (self.settings, self.imposition_settings, self.style_settings, self.blocks_settings, self.document_settings):
         panel.setMinimumWidth(0)
         panel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -102,22 +106,23 @@ def _layout(self):
     self.workspace_docks = {'documents': self.documents_dock, 'imposition': self.imposition_dock, 'proof': self.proof_dock, 'settings': self.settings_dock, 'style': self.style_settings_dock, 'blocks': self.blocks_dock, 'document': self.document_dock, 'console': self.console_dock}
     self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.documents_dock)
     self.splitDockWidget(self.documents_dock, self.imposition_dock, Qt.Orientation.Vertical)
-    self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.proof_dock)
-    self.splitDockWidget(self.proof_dock, self.settings_dock, Qt.Orientation.Horizontal)
+    self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.settings_dock)
     self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.style_settings_dock)
     self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.blocks_dock)
     self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.document_dock)
+    self.splitDockWidget(self.settings_dock, self.blocks_dock, Qt.Orientation.Vertical)
     self.tabifyDockWidget(self.settings_dock, self.style_settings_dock)
-    self.tabifyDockWidget(self.settings_dock, self.blocks_dock)
-    self.tabifyDockWidget(self.settings_dock, self.document_dock)
+    self.tabifyDockWidget(self.blocks_dock, self.document_dock)
     self.settings_dock.raise_()
+    self.blocks_dock.raise_()
     self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.console_dock)
     self.console_dock.hide()
     for _dock in (self.documents_dock, self.imposition_dock, self.proof_dock, self.settings_dock, self.style_settings_dock, self.blocks_dock, self.document_dock):
         _dock.show()
     self.panels = self
-    self.resizeDocks([self.documents_dock, self.proof_dock, self.settings_dock], [195, 650, 360], Qt.Orientation.Horizontal)
-    self.resizeDocks([self.documents_dock, self.imposition_dock], [320, 420], Qt.Orientation.Vertical)
+    self.resizeDocks([self.documents_dock, self.settings_dock], [160, 300], Qt.Orientation.Horizontal)
+    self.resizeDocks([self.documents_dock, self.imposition_dock], [300, 430], Qt.Orientation.Vertical)
+    self.resizeDocks([self.settings_dock, self.blocks_dock], [420, 420], Qt.Orientation.Vertical)
     self.activity_check.toggled.connect(self.console_dock.setVisible)
     self.console_dock.visibilityChanged.connect(self.activity_check.setChecked)
 

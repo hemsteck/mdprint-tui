@@ -208,7 +208,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
             geometry = self.preferences.value('geometry')
             if geometry:
                 self.restoreGeometry(geometry)
-            if int(self.preferences.value('layout_version', 0, type=int) or 0) >= 2:
+            if int(self.preferences.value('layout_version', 0, type=int) or 0) >= 3:
                 layout = self.preferences.value('panels')
                 if layout:
                     self.panels.restoreState(layout)
@@ -468,6 +468,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         from .responsive_layout import apply_responsive
         apply_responsive(self, event.size().width())
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        from .responsive_layout import apply_responsive
+        QTimer.singleShot(0, lambda: apply_responsive(self, self.width()) if hasattr(self, '_layout') else None)
+
     def closeEvent(self, event):
         if self.active & EXCLUSIVE_WORK:
             self._report('Wait for the current operation to finish before closing.')
@@ -484,7 +489,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         save_autosave(self, clean=True)
         self.preferences.setValue('geometry', self.saveGeometry())
         self.preferences.setValue('panels', self.panels.saveState())
-        self.preferences.setValue('layout_version', 2)
+        self.preferences.setValue('layout_version', 3)
         self.worker.shutdown()
         self.sheet.open(None)
         self.reader.open(None)

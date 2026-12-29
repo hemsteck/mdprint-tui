@@ -100,6 +100,27 @@ Telegram survey.
   Layout/Style/Blocks/Document/Modules right tabs, layout cards, styling
   workbench and Vivliostyle dock.
 
+## Follow-up — dense grid and dock freedom
+
+- **Grid:** proof preview is the central pane; left column stacks **Documents**
+  and **Imposition**; right column stacks **Layout+Style** tabs above
+  **Blocks+Document+Modules+Vivliostyle** tabs; **Styling workbench** sits in
+  the bottom dock between the two sidebars (bottom corners assigned to the
+  left/right dock areas) instead of spanning under them.
+- **Dragging:** Styling workbench and Vivliostyle accept all dock areas;
+  every dock is closable/movable/floatable; Styling workbench tabs can also be
+  reordered (`tabs.setMovable(True)`).
+- **Density:** compact base font 10 px, heading 14 px, label width 104 px, pin
+  14 px, slider 52 px, style dock min height 120 px; comfortable 12 px / 18 px;
+  style workbench tabs wrapped in scroll areas so CSS/AI content cannot inflate
+  the dock minimum size.
+- **Migration:** legacy panels/autosave layouts skip `restoreState`
+  (`layout_version < 3`, workspace `layout_version < 2`) and land on the new
+  grid; existing visibility flags are preserved.
+- Verified: ruff clean, audit clean, `test_qt_core_suite` 53 OK, Qt
+  access/style-UI 74 OK, workspace 16 OK, fresh screenshot confirms the grid,
+  centered bottom bar and tighter scale.
+
 ## Verification and constraints
 
 - Preserve all existing Qt surfaces, settings keys, job/preset/schema formats,
