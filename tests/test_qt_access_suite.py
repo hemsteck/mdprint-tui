@@ -1046,6 +1046,74 @@ def _load_1():
             anchor_dock = self.window.dock_for_key(anchor)
             self.assertIn(dock, self.window.tabifiedDockWidgets(anchor_dock))
             self.assertIn("Moved 1 tab", panel.status.text())
+
+        def test_collapsible_sidebar_peek_rails_hover_click_and_workspace_memory(self):
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.peek_collapse_left_action.text(), "Collapse left sidebar column")
+            self.assertEqual(self.window.peek_collapse_right_action.text(), "Collapse right sidebar column")
+            self.assertEqual(self.window.peek_expand_action.text(), "Expand all peek rails")
+            column_id = self.window.collapse_column("left", 0)
+            QApplication.processEvents()
+            self.assertEqual(column_id, "left:documents")
+            self.assertIn(column_id, self.window.peek_rails)
+            rail = self.window.peek_rails[column_id]
+            self.assertTrue(rail.isVisible())
+            self.assertIn("Collapsed sidebar column", rail.accessibleName())
+            self.assertTrue(self.window.documents_dock.isHidden())
+            self.assertEqual(
+                list(self.window.preferences.value(f"sidebar_peek/{self.window._peek_workspace_key()}")),
+                ["left:documents"],
+            )
+            # Hover/click peek opens the overlay listing the column panels.
+            self.assertTrue(self.window.peek_column(column_id))
+            QApplication.processEvents()
+            overlay = self.window.peek_overlay
+            self.assertTrue(overlay.isVisible())
+            self.assertEqual(overlay.accessibleName(), "Sidebar peek overlay")
+            self.assertIn("Peek", overlay.title.text())
+            self.assertIn("documents", overlay.buttons)
+            self.assertTrue(self.window.rect().contains(overlay.geometry()))
+            rail.arrow.click()
+            QApplication.processEvents()
+            self.assertTrue(overlay.isVisible())
+            self.window.hide_peek()
+            self.assertFalse(overlay.isVisible())
+            # Peeking a panel restores the column and focuses the dock.
+            rail.arrow.click()
+            QApplication.processEvents()
+            self.assertTrue(self.window._open_peeked_panel("documents"))
+            QApplication.processEvents()
+            self.assertFalse(self.window.documents_dock.isHidden())
+            self.assertNotIn(column_id, self.window.peek_rails)
+            self.assertFalse(overlay.isVisible())
+            self.assertEqual(self.window.preferences.value(f"sidebar_peek/{self.window._peek_workspace_key()}"), [])
+            # Per-workspace remembered collapsed state.
+            column_id = self.window.collapse_column("left", 0)
+            QApplication.processEvents()
+            self.assertTrue(self.window.documents_dock.isHidden())
+            self.assertEqual(
+                self.window.select_workspace("Variant 2 · Command Center Matrix"), "v2"
+            )
+            QApplication.processEvents()
+            self.window.hide_workspace_hud()
+            self.assertEqual(self.window.peek_rails, {})
+            self.assertFalse(self.window.documents_dock.isHidden())
+            self.assertEqual(self.window.select_workspace("Standard"), "Standard")
+            QApplication.processEvents()
+            self.window.hide_workspace_hud()
+            self.assertIn(column_id, self.window.peek_rails)
+            self.assertTrue(self.window.documents_dock.isHidden())
+            self.assertEqual(
+                list(self.window.preferences.value("sidebar_peek/Standard")), ["left:documents"]
+            )
+            self.window.expand_all_peek_columns()
+            QApplication.processEvents()
+            self.assertFalse(self.window.documents_dock.isHidden())
+            self.assertEqual(self.window.peek_rails, {})
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
