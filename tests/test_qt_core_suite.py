@@ -837,7 +837,7 @@ def _load_1():
             from mdprint import presets
             from mdprint.qt_gui.css_workspace import CssWorkspace
             window = self.window; titles = [window.settings.tabs.tabText(i) for i in range(window.settings.tabs.count())]
-            self.assertEqual(titles, ['Imposition', 'Output', 'Page', 'Type', 'Style', 'Blocks', 'Document', 'Vivliostyle']); self.assertFalse(hasattr(window.settings, 'variables_panel'))
+            self.assertEqual(titles, ['Imposition', 'Output', 'Page', 'Typography', 'Style', 'Blocks', 'Document', 'Vivliostyle']); self.assertFalse(hasattr(window.settings, 'variables_panel'))
             self.assertFalse(hasattr(window, 'preset_lists')); opened = []
             def capture_workspace(dialog):
                 opened.append((dialog.source, not dialog.compare.isHidden())); return dialog.result()
@@ -850,7 +850,7 @@ def _load_1():
             self.assertIn('font-size:11pt', window.live.view.toHtml())
             self.assertGreaterEqual(window.preview.indexOf(window.before_after), 0); self.assertEqual(window.preview.tabText(window.preview.indexOf(window.before_after)), 'Before / after')
             self.assertEqual(len(window.before_after.panes), 2)
-            window.settings.search.setText('heading'); self.assertIn('(', window.settings.tabs.tabText(titles.index('Type')))
+            window.settings.search.setText('heading'); self.assertIn('(', window.settings.tabs.tabText(titles.index('Typography')))
             window.settings.search.clear()
         def test_release_all_pins_and_inherited_value_placeholders(self):
             from PySide6.QtWidgets import QLineEdit

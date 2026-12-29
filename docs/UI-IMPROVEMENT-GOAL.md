@@ -113,6 +113,9 @@ Telegram survey.
   Modules and Vivliostyle hide behind a **More** tab until used by the job
   (enabled module stack or Vivliostyle renderer) or revealed from More; View
   actions and auto-show stay in sync.
+- **Outer split:** full-height right Style sidebar stacks **Typography**
+  (Type/body/headings/paragraphs/colour) above **Style** (catalogue, gallery
+  and CSS shortcuts) as two visible scroll groups via `StyleSplitTabs`.
 - **Dragging & bars:** every dock is closable/movable/floatable across all
   areas; Styling workbench accepts all areas, has a shared Quick edits / CSS /
   Gallery / Modules strip and reorderable tabs; the top toolbar groups

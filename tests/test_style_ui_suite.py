@@ -215,6 +215,7 @@ def _load_2():
             self.assertEqual([dock.tabs.tabText(index) for index in range(dock.tabs.count())], ['Quick edits', 'CSS workbench', 'AI styles']); self.assertEqual(len(dock.quick.colors), 7)
             modules_dock = self.window.modules_dock; self.assertEqual(modules_dock.objectName(), 'modules_dock'); self.assertEqual(modules_dock.windowTitle(), 'Modules'); self.assertIs(modules_dock.widget(), dock.modules)
             self.assertIs(self.window.dockWidgetArea(modules_dock), Qt.DockWidgetArea.RightDockWidgetArea)
+            self.assertTrue(modules_dock.isHidden()); self.window.more_panel.modules_button.click(); self.app.processEvents()
             self.assertIn(modules_dock, self.window.tabifiedDockWidgets(self.window.settings_dock)); self.assertIn('modules', self.window.workspace_docks)
             gallery = self.window.gallery_dock; self.assertEqual(gallery.objectName(), 'gallery_dock'); self.assertEqual(gallery.windowTitle(), 'Style gallery')
             self.assertIs(self.window.dockWidgetArea(gallery), Qt.DockWidgetArea.BottomDockWidgetArea); self.assertIn(gallery, self.window.tabifiedDockWidgets(dock))

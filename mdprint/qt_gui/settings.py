@@ -48,6 +48,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
     ai_style_requested = Signal()
     preset_applied = Signal()
     style_gallery_requested = Signal()
+    css_workspace_requested = Signal()
     history_changed = Signal(bool, bool)
 
     def __init__(self, job):
@@ -87,6 +88,8 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
         root.addWidget(self.layout_sidebar)
         for view in self.sidebar_views:
             self._populate_sidebar(view)
+            if hasattr(view.tabs, 'attach_extra') and view.panel_name == 'style':
+                view.tabs.attach_extra('Style', view.preset_host)
         self.search = self.layout_sidebar.search
         self.advanced = self.layout_sidebar.advanced
         self.tabs = SidebarTabsProxy([view.tabs for view in self.sidebar_views])
@@ -131,6 +134,12 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
             self.style_gallery_button.clicked.connect(self.style_gallery_requested.emit)
             view.style_gallery_button = self.style_gallery_button
             view.preset_layout.addWidget(self.style_gallery_button)
+            self.style_css_button = QPushButton('CSS workspace…')
+            self.style_css_button.setAccessibleName('Open CSS workspace')
+            self.style_css_button.setToolTip('Open the CSS variables and inline CSS workspace')
+            self.style_css_button.clicked.connect(self.css_workspace_requested.emit)
+            view.style_css_button = self.style_css_button
+            view.preset_layout.addWidget(self.style_css_button)
         for index, title in enumerate(view.tab_titles):
             _title, groups, sections = tab_spec(title)
             frame = QWidget()

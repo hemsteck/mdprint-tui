@@ -8,13 +8,23 @@ the shared editing state, undo history and validation stay in ``SettingsPanel``.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QSignalBlocker
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .settings_widgets import CollapsibleSection, SettingsAccordion
 
 ENGINE_ONLY_KEYS = ('renderer', 'content.wide_table_flow', 'content.table_page_floats', 'content.column_rule')
-SIDEBAR_TABS = (('Imposition', ('output',), ('Sheet',)), ('Output', ('job',), ('Output',)), ('Page', ('format',), ('Layout', 'Scaling')), ('Type', ('format',), ('Body text', 'Headings', 'Paragraphs')), ('Style', ('format',), ('Style', 'Colour')), ('Blocks', ('format',), ('Lists', 'Code', 'Tables', 'Quotes & figures')), ('Document', ('format',), ('Document', 'CSS')), ('Vivliostyle', ('engine',), ('Engine and flow',)))
+SIDEBAR_TABS = (('Imposition', ('output',), ('Sheet',)), ('Output', ('job',), ('Output',)), ('Page', ('format',), ('Layout', 'Scaling')), ('Type', ('format',), ('Body text', 'Headings', 'Paragraphs', 'Colour')), ('Style', ('format',), ('Style',)), ('Blocks', ('format',), ('Lists', 'Code', 'Tables', 'Quotes & figures')), ('Document', ('format',), ('Document', 'CSS')), ('Vivliostyle', ('engine',), ('Engine and flow',)))
 SIDEBAR_PANELS = (('imposition', 'Imposition', ('Imposition',), 'output'), ('layout', 'Layout', ('Output', 'Page'), ''), ('style', 'Style', ('Type', 'Style'), 'format'), ('blocks', 'Blocks', ('Blocks',), ''), ('document', 'Document', ('Document',), ''), ('vivliostyle', 'Vivliostyle', ('Vivliostyle',), ''))
 TAB_GROUP = {'Imposition': 'output', 'Output': 'job'}
 
@@ -81,6 +91,78 @@ class SidebarTabsProxy:
         tabs, local = self._locate(index)
         return tabs.widget(local)
 
+class StyleSplitTabs(QWidget):
+    """Show Typography above Style as two stacked scroll groups (not one long tab)."""
+
+    DISPLAY_TITLES = {'Type': 'Typography', 'Style': 'Style'}
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName('style_split_tabs')
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        self.splitter = QSplitter(Qt.Orientation.Vertical)
+        self.splitter.setChildrenCollapsible(False)
+        root.addWidget(self.splitter)
+        self._pages: list[tuple[str, QScrollArea]] = []
+        self._headers: list[QLabel] = []
+        self._groups: list[QWidget] = []
+        self._layouts: dict[str, QVBoxLayout] = {}
+        self._current = 0
+
+    def addItem(self, page, title):
+        display = self.DISPLAY_TITLES.get(title, title)
+        group = QWidget()
+        group.setObjectName(f'group_{title.lower()}')
+        layout = QVBoxLayout(group)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        header = QLabel(display)
+        header.setObjectName('style_group_header')
+        header.setStyleSheet('QLabel#style_group_header { font-weight: 700; padding: 2px 4px; }')
+        layout.addWidget(header)
+        layout.addWidget(page, 1)
+        self.splitter.addWidget(group)
+        self._pages.append((title, page))
+        self._headers.append(header)
+        self._groups.append(group)
+        self._layouts[title] = layout
+        self.setCurrentIndex(0)
+
+    def attach_extra(self, title: str, widget: QWidget) -> None:
+        layout = self._layouts.get(title)
+        if layout is not None and widget is not None:
+            layout.insertWidget(1, widget)
+            widget.show()
+
+    def count(self) -> int:
+        return len(self._pages)
+
+    def tabText(self, index: int) -> str:
+        return self._headers[int(index)].text()
+
+    def setTabText(self, index: int, text: str) -> None:
+        text = str(text)
+        if text.startswith('Type'):
+            text = 'Typography' + text[4:]
+        self._headers[int(index)].setText(text)
+
+    def currentIndex(self) -> int:
+        return self._current
+
+    def setCurrentIndex(self, index: int) -> None:
+        if 0 <= int(index) < len(self._pages):
+            self._current = int(index)
+
+    def widget(self, index: int):
+        return self._pages[int(index)][1]
+
+    def focus_page(self, index: int) -> None:
+        self.setCurrentIndex(index)
+        if 0 <= int(index) < len(self._pages):
+            self._pages[int(index)][1].setFocus()
+
 class SettingsSidebar(QWidget):
     """One right-hand settings sidebar (search, presets, accordion pages)."""
 
@@ -118,8 +200,10 @@ class SettingsSidebar(QWidget):
         self.preset_host = QWidget()
         self.preset_layout = QVBoxLayout(self.preset_host)
         self.preset_layout.setContentsMargins(0, 0, 0, 0)
-        root.addWidget(self.preset_host)
-        self.tabs = SettingsAccordion()
+        self.style_split = panel_name == 'style'
+        if not self.style_split:
+            root.addWidget(self.preset_host)
+        self.tabs = StyleSplitTabs() if self.style_split else SettingsAccordion()
         root.addWidget(self.tabs, 1)
         self.search.textChanged.connect(lambda _text: controller._search_changed(self))
         self.advanced.toggled.connect(lambda _checked: controller._search_changed(self))
@@ -149,7 +233,7 @@ class SettingsSidebar(QWidget):
     def update_section_mode(self, force=None) -> bool:
         window = self.window()
         narrow = window is not None and window is not self and window.width() < 1050
-        tight = force if force is not None else (narrow or self.height() < self.section_tight_height() or self.width() < 240)
+        tight = force if force is not None else (narrow or self.height() < self.section_tight_height())
         tabbed = False
         for host in self.section_hosts:
             tabbed = host.set_tabbed(bool(tight)) or tabbed
@@ -166,4 +250,4 @@ class SettingsSidebar(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.update_section_mode()
-__all__ = ['ENGINE_ONLY_KEYS', 'SIDEBAR_PANELS', 'SIDEBAR_TABS', 'TAB_GROUP', 'SettingsSidebar', 'SidebarTabsProxy', 'panel_for_tab', 'panel_spec', 'tab_spec']
+__all__ = ['ENGINE_ONLY_KEYS', 'SIDEBAR_PANELS', 'SIDEBAR_TABS', 'TAB_GROUP', 'SettingsSidebar', 'SidebarTabsProxy', 'StyleSplitTabs', 'panel_for_tab', 'panel_spec', 'tab_spec']

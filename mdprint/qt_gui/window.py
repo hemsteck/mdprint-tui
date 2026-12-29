@@ -135,6 +135,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMi
         self.settings.title.connect(self._report)
         self.settings.ai_style_requested.connect(self.create_ai_style)
         self.settings.style_gallery_requested.connect(self.choose_style)
+        self.settings.css_workspace_requested.connect(self.open_css_workspace)
         self.settings.job_changed.connect(self._refresh_live_sample)
         self.items = QListWidget()
         self.items.setAccessibleName('Markdown documents')
