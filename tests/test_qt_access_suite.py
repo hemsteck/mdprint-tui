@@ -1663,6 +1663,93 @@ def _load_1():
             self.window.previous = {}
             self.assertTrue(panel.jump_to_page(1))
             self.assertIn("Jumped to changed page 2", panel.status.text())
+
+        def test_reference_studio_palette_typography_preview_and_token_apply(self):
+            from pathlib import Path
+
+            from PySide6.QtGui import QColor, QImage, QPainter
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.reference_studio_action.text(), "Reference palette studio")
+            self.assertTrue(self.window.reference_studio_dock.isHidden())
+            self.window.reference_studio_action.trigger()
+            QApplication.processEvents()
+            self.assertFalse(self.window.reference_studio_dock.isHidden())
+            studio = self.window.reference_studio
+            self.assertEqual(studio.accessibleName(), "Reference palette and typography studio")
+            self.assertTrue(studio.drop_area.acceptDrops())
+            self.assertEqual(studio.drop_area.accessibleName(), "Reference image drop area")
+            # Build a small reference image with four clear colour areas.
+            image = QImage(80, 80, QImage.Format.Format_RGB32)
+            painter = QPainter(image)
+            try:
+                painter.fillRect(0, 0, 80, 80, QColor("#f5efe2"))
+                painter.fillRect(0, 0, 40, 40, QColor("#18324a"))
+                painter.fillRect(40, 40, 40, 40, QColor("#c45a34"))
+                painter.fillRect(40, 0, 40, 40, QColor("#2e8b84"))
+            finally:
+                painter.end()
+            path = Path(self.root) / "reference.png"
+            self.assertTrue(image.save(str(path)))
+            extracted = studio.load_image(str(path))
+            QApplication.processEvents()
+            self.assertIsNotNone(extracted)
+            self.assertGreaterEqual(len(extracted["dominants"]), 2)
+            self.assertEqual(
+                list(extracted["tokens"]),
+                ["bg", "surface", "ink", "line", "accent", "warning", "dark"],
+            )
+            tokens = extracted["tokens"]
+            for colour in tokens.values():
+                self.assertRegex(colour, r"^#[0-9a-f]{6}$")
+            self.assertGreaterEqual(extracted["typography"]["contrast_span"], 4.5)
+            safe = [pairing for pairing in extracted["pairings"] if pairing["safe"]]
+            self.assertTrue(safe)
+            for pairing in safe:
+                self.assertGreaterEqual(pairing["ratio"], 4.5)
+                self.assertIn(pairing["level"], ("AA", "AAA"))
+            typo = extracted["typography"]
+            self.assertGreaterEqual(typo["body_pt"], 8.0)
+            self.assertLessEqual(typo["body_pt"], 11.5)
+            self.assertGreaterEqual(typo["ratio"], 1.15)
+            self.assertGreater(typo["h1_pt"], typo["h2_pt"])
+            self.assertGreater(typo["h2_pt"], typo["h3_pt"])
+            self.assertGreater(typo["h3_pt"], typo["body_pt"])
+            self.assertIn(typo["style_hint"], ("Editorial serif", "Modern sans"))
+            self.assertEqual(len(studio.swatches), 7)
+            self.assertFalse(studio.preview_label.pixmap().isNull())
+            self.assertIn("Reference: reference.png", studio.source_label.text())
+            self.assertIn("Theme tokens:", studio.tokens_label.text())
+            self.assertIn("Suggested type scale:", studio.typography_label.text())
+            self.assertIn("Contrast-safe pairings:", studio.pairings_label.text())
+            self.assertIn("accent", studio.tokens_label.text())
+            # Apply style tokens to the job.
+            self.assertTrue(studio.apply_style_tokens())
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.content.body_size_pt, typo["body_pt"])
+            self.assertEqual(self.window.job.content.headings_scale, typo["headings_scale"])
+            self.assertEqual(self.window.job.content.heading_color, tokens["ink"])
+            self.assertEqual(self.window.job.css.variables["--mdp-accent"], tokens["accent"])
+            self.assertEqual(self.window.job.css.variables["--mdp-ink"], tokens["ink"])
+            self.assertIn("Applied style tokens", studio.status.text())
+            # Apply extracted palette to UI theme tokens.
+            self.assertTrue(studio.apply_theme_tokens())
+            QApplication.processEvents()
+            self.assertEqual(QApplication.instance().property("mdprint_accent"), tokens["accent"])
+            theme_tokens = QApplication.instance().property("mdprint_tokens")
+            self.assertEqual(theme_tokens["bg"], tokens["bg"])
+            self.assertEqual(theme_tokens["ink"], tokens["ink"])
+            self.assertIn("Applied extracted palette", studio.status.text())
+            # Drop signal reloads a second image and invalid file reports an error.
+            studio.drop_area.image_dropped.emit(str(path))
+            QApplication.processEvents()
+            self.assertIsNotNone(studio.extracted)
+            self.assertIsNone(studio.load_image(str(Path(self.root) / "missing.png")))
+            self.assertIn("Could not load image", studio.status.text())
+            self.window.reset_theme_studio()
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():

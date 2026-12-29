@@ -48,6 +48,7 @@ from .print_dialog import PrintConfirmation
 from .proof_diff_overlay import ProofDiffMixin
 from .proof_page_rail import ProofPageRailMixin
 from .proof_work import EXCLUSIVE_WORK, ProofWorkMixin
+from .reference_studio import ReferenceStudioMixin
 from .resize_handles import ResizeHandleMixin
 from .settings import SettingsPanel
 from .settings_recent import RecentChangesMixin
@@ -92,7 +93,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, ProofPageRailMixin, ProofDiffMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, ProofPageRailMixin, ProofDiffMixin, ReferenceStudioMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -258,6 +259,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self._init_block_shelf()
         self._init_proof_page_rail()
         self._init_proof_diff()
+        self._init_reference_studio()
         self._init_drop_zones()
         self._init_resize_handles()
         self._sync_inputs()
@@ -528,13 +530,11 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self.active.add('print')
         self._report('Sending PDF to printer…')
         self.refresh()
-
         def send(queued):
             if revision(queued.job, source=queued.source) != queued.revision or not item.files_current():
                 raise RuntimeError('The PDF or its source changed before printing.')
             return printout.print_job_results(queued.job, [item.result], printer=printer, copies=copies, paper=paper)
         self.worker.start('print', request, send)
-
     def _refresh_live_sample(self):
         live = getattr(self, 'live', None)
         if live is not None and hasattr(live, 'refresh') and getattr(self, 'job', None) is not None:
