@@ -10,9 +10,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import pymupdf as fitz                                       # noqa: E402
+import pymupdf as fitz  # noqa: E402
 
-from mdprint import render, warmbrowser                      # noqa: E402
+from mdprint import render, warmbrowser  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 

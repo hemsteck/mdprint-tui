@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 
+from .docbuild import cmd_docs
 from .find import cmd_find
 from .health import cmd_health
 from .samples import cmd_samples
@@ -61,3 +62,10 @@ def add_renewal_commands(sub: argparse._SubParsersAction) -> None:
     p_build.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
                          help="machine-readable output")
     p_samples.set_defaults(func=cmd_samples, samples_action="list")
+
+    p_docs = sub.add_parser("docs", help="regenerate docs/MDPRINT-COMPLETE.md or verify docs/TOC")
+    p_docs.add_argument("--check", action="store_true",
+                        help="verify docs, TOC anchors and Markdown budget (no write)")
+    p_docs.add_argument("--json", action="store_true", help="machine-readable output")
+    p_docs.add_argument("--root", default=None, help="repository root (default: package root)")
+    p_docs.set_defaults(func=cmd_docs)

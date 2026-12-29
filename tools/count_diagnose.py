@@ -10,10 +10,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import pymupdf                                              # noqa: E402
+import pymupdf  # noqa: E402
 
-from mdprint import geometry, pipeline, presets, render      # noqa: E402
-from mdprint.styles import get_style                         # noqa: E402
+from mdprint import geometry, pipeline, presets, render  # noqa: E402
+from mdprint.styles import get_style  # noqa: E402
 
 SOURCE = sys.argv[1] if len(sys.argv) > 1 else "examples/demo_long.md"
 

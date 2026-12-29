@@ -78,6 +78,14 @@ Every baseline tracked path has a disposition. `keep` = stays (may get symbol-le
 - **CLI inventory:** 37 baseline + `tidy`, `health`, `find`, `samples` = **41 commands**; 289 settings/schema unchanged.
 - **Metrics:** tracked files stay 468 net (3 sample files removed, 3 renewal/test files added; 6 sample Markdown rewritten); examples **6 files / 13,959 B** (was 11 files / ~126 KB incl. PDFs and assets); specimen 1,647 B.
 
+## Slice 5 results (applied 2026-12-29)
+
+- **Lean doc set:** 36 root/docs/package hand-written Markdown files (≈1.44 MB) consolidated to **16 files / 387 KB** including generated `docs/MDPRINT-COMPLETE.md` (budget 28 files / 400 KB); root README/CHANGELOG/ROADMAP/MISSING-FEATURES and docs ARCHITECTURE/SETTINGS-IO/STYLE-AND-CSS/QUALITY rewritten lean; historical goal/plan/analysis files merged into `docs/HISTORY.md`; kept `docs/SETTINGS.md` (generated), `docs/CODEBASE-AUDIT.md`, `docs/CODEBASE-RENEWAL-PLAN.md`, `docs/folding.md`, `mdprint/styles/CONTRACT.md`, `specimen.md`.
+- **`mdprint docs`:** new Qt-free `mdprint/docbuild.py` (15 curated sources) with `docs` (regenerate), `--check` (staleness + anchors + TOC + budget), `--json`, `--root`; `tools/build_complete_docs.py` reduced to a thin compatibility wrapper; regenerated `docs/MDPRINT-COMPLETE.md` (197,570 chars / 2,569 lines, 0 TOC errors, anchors unique).
+- **Generated clutter removed:** 20 untracked generated `docs/*.pdf` proof exports and `docs/mockups/` removed; no tracked PDFs/assets in docs.
+- **Tests:** new `tests/test_docs_command.py` **5 tests OK**; combined `test_docs_command + test_audit + test_cli + test_cli_precedence` **66 tests OK**; ruff/audit clean. CLI now **42 commands** (37 baseline + tidy/health/find/samples/docs); settings/schema unchanged.
+- **Metrics:** tracked files increase by net new modules/tests but docs-only Markdown budget is **16/28 files, 387,179/409,600 bytes**; combined doc 197.6 KB.
+
 ## Unreferenced top-level symbols (removed in Slice 1)
 
 - `mdprint/colour.py`: `is_valid_colour`

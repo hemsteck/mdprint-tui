@@ -16,9 +16,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mdprint import check, geometry, impose, pipeline     # noqa: E402
-from mdprint.spec import Job                             # noqa: E402
-from mdprint.styles import get_style                     # noqa: E402
+from mdprint import check, geometry, impose, pipeline  # noqa: E402
+from mdprint.spec import Job  # noqa: E402
+from mdprint.styles import get_style  # noqa: E402
 
 
 def main(job_path: str, print_pdf: str, reader_pdf: str) -> int:
