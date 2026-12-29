@@ -2,7 +2,17 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QDockWidget, QFrame, QScrollArea, QSizePolicy, QTabWidget
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QFrame,
+    QHBoxLayout,
+    QScrollArea,
+    QSizePolicy,
+    QTabWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import fields, presets, stylebot
 from .ai_panel import AIProposalsPanel
@@ -29,6 +39,8 @@ class StyleWorkbench(QDockWidget):
     stylebot_applied = Signal(str, object)
     stylebot_reset = Signal(str)
     pick_requested = Signal(bool)
+    gallery_requested = Signal()
+    modules_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__('Styling workbench', parent)
@@ -46,7 +58,7 @@ class StyleWorkbench(QDockWidget):
         self.modules.bind_session(self.session)
         self.tabs = QTabWidget()
         self.tabs.setMovable(True)
-        for panel, title in ((self.quick, 'Quick style'), (self.css, 'CSS workbench'), (self.modules, 'Modules'), (self.ai, 'AI styles')):
+        for panel, title in ((self.quick, 'Quick edits'), (self.css, 'CSS workbench'), (self.modules, 'Modules'), (self.ai, 'AI styles')):
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
             scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -54,7 +66,27 @@ class StyleWorkbench(QDockWidget):
             scroll.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
             scroll.setWidget(panel)
             self.tabs.addTab(scroll, title)
-        self.setWidget(self.tabs)
+        host = QWidget()
+        host_layout = QVBoxLayout(host)
+        host_layout.setContentsMargins(0, 0, 0, 0)
+        host_layout.setSpacing(0)
+        strip = QWidget()
+        strip_layout = QHBoxLayout(strip)
+        strip_layout.setContentsMargins(2, 1, 2, 1)
+        strip_layout.setSpacing(2)
+        for label, signal in (('Quick edits', None), ('CSS', None), ('Gallery', self.gallery_requested), ('Modules', self.modules_requested)):
+            tool = QToolButton()
+            tool.setText(label)
+            tool.setAccessibleName(f'Workbench {label}')
+            if signal is not None:
+                tool.clicked.connect(signal.emit)
+            else:
+                tool.clicked.connect(lambda _checked=False, index=(0 if label == 'Quick edits' else 1): self.tabs.setCurrentIndex(index))
+            strip_layout.addWidget(tool)
+        strip_layout.addStretch(1)
+        host_layout.addWidget(strip)
+        host_layout.addWidget(self.tabs, 1)
+        self.setWidget(host)
         self.quick.field_changed.connect(self.field_changed.emit)
         self.quick.message.connect(self.message.emit)
         self.css.field_changed.connect(self.field_changed.emit)
@@ -146,7 +178,7 @@ class StyleDockMixin:
         if hasattr(self, 'workspace_docks'):
             self.workspace_docks['modules'] = box
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, box)
-        group = getattr(self, 'blocks_dock', None) or getattr(self, 'settings_dock', None)
+        group = getattr(self, 'settings_dock', None) or getattr(self, 'blocks_dock', None)
         if group is not None:
             self.tabifyDockWidget(group, box)
             group.raise_()

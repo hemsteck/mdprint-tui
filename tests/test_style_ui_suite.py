@@ -212,10 +212,14 @@ def _load_2():
         def test_bottom_dock_has_four_tabs_and_quick_controls(self):
             from PySide6.QtCore import Qt
             dock = self.window.style_dock; self.assertEqual(self.window.dockWidgetArea(dock), Qt.DockWidgetArea.BottomDockWidgetArea)
-            self.assertEqual([dock.tabs.tabText(index) for index in range(dock.tabs.count())], ['Quick style', 'CSS workbench', 'AI styles']); self.assertEqual(len(dock.quick.colors), 7)
+            self.assertEqual([dock.tabs.tabText(index) for index in range(dock.tabs.count())], ['Quick edits', 'CSS workbench', 'AI styles']); self.assertEqual(len(dock.quick.colors), 7)
             modules_dock = self.window.modules_dock; self.assertEqual(modules_dock.objectName(), 'modules_dock'); self.assertEqual(modules_dock.windowTitle(), 'Modules'); self.assertIs(modules_dock.widget(), dock.modules)
             self.assertIs(self.window.dockWidgetArea(modules_dock), Qt.DockWidgetArea.RightDockWidgetArea)
-            self.assertIn(modules_dock, self.window.tabifiedDockWidgets(self.window.blocks_dock)); self.assertIn('modules', self.window.workspace_docks)
+            self.assertIn(modules_dock, self.window.tabifiedDockWidgets(self.window.settings_dock)); self.assertIn('modules', self.window.workspace_docks)
+            gallery = self.window.gallery_dock; self.assertEqual(gallery.objectName(), 'gallery_dock'); self.assertEqual(gallery.windowTitle(), 'Style gallery')
+            self.assertIs(self.window.dockWidgetArea(gallery), Qt.DockWidgetArea.BottomDockWidgetArea); self.assertIn(gallery, self.window.tabifiedDockWidgets(dock))
+            panel = self.window.gallery_panel; self.assertGreaterEqual(panel.items.count(), 1); panel.search.setText('swiss'); self.assertGreaterEqual(panel.items.count(), 1)
+            applied = panel.apply_selected(); self.assertTrue(applied); self.app.processEvents(); self.assertEqual(self.window.job.css.style_id, applied)
             self.assertGreaterEqual(self.window.style_dock.modules.choice.count(), 65)
             self.assertEqual(len(dock.quick.sliders), 3); self.assertIn('content.body_size_pt', dock.quick.sliders)
             self.assertGreater(dock.css.table.rowCount(), 20); self.assertGreaterEqual(dock.modules.choice.count(), 4)

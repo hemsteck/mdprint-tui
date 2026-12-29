@@ -102,15 +102,17 @@ Telegram survey.
 
 ## Follow-up — dense grid, live type and adaptive grouping
 
-- **Grid:** proof preview is the central pane; left has two full-height
-  sidebars **Documents | Imposition**; right inner stacks **Layout** over
-  **Blocks + Document + Modules + Vivliostyle** tabs, right outer is a
-  full-height **Style** sidebar; **Styling workbench** sits in the bottom dock
-  between the sides. Visible resizing handles come from styled
+- **Grid:** proof preview is the central pane; left has full-height **Documents
+  | Imposition** sidebars; right inner is one tab group (**Layout | Blocks |
+  Document | Modules | Vivliostyle**), right outer is a full-height **Style**
+  sidebar; **Styling workbench** sits in the bottom dock between the sides,
+  tabbed with the persistent **Style gallery** (thumbnail grid, vibe/tag filter,
+  search, Apply). Visible resizing handles come from styled
   `QMainWindow::separator` and `QSplitter::handle` rules.
-- **Dragging:** every dock is closable/movable/floatable across all areas;
-  Styling workbench and Vivliostyle accept all dock areas; workbench tabs can
-  be reordered.
+- **Dragging & bars:** every dock is closable/movable/floatable across all
+  areas; Styling workbench accepts all areas, has a shared Quick edits / CSS /
+  Gallery / Modules strip and reorderable tabs; the top toolbar groups
+  File / Build / View / Style / Density menus plus Presets.
 - **Live type:** small fixed-sample `LiveTypePane` re-renders directly from
   style variables and content fields on job changes — no layout/pagination
   pass; block picking continues on the Reading PDF.
@@ -118,12 +120,11 @@ Telegram survey.
   `SectionTabsHost`: accordion section groups become a tab group when width
   <1050 px or dock height <540 px and restore accordions when wide; search
   hides empty tabs.
-- **Density & migration:** compact 10 px / 14 px, label width 104 px, pin
-  14 px, slider 52 px, style dock 120 px; comfortable 12 px / 18 px. Prefs
-  `layout_version < 4` and workspace `layout_version < 3` skip `restoreState`
-  and land on the grid; new saves write 4/3.
-- Verified: ruff, audit, `test_qt_core_suite` 53 OK, access/workspace 39 OK,
-  style/styles/startup suites OK; fresh screenshot confirms the grid.
+- **Density & migration:** compact 10 px / 14 px, label 104 px, pin 14 px,
+  slider 52 px, style dock 120 px; comfortable 12 px / 18 px. Prefs
+  `layout_version < 5` and workspace `layout_version < 4` skip `restoreState`
+  and land on the grid; new saves write 5/4.
+- Verified: ruff, audit, core 53 OK, access/workspace 39 OK, style/styles 98 OK.
 
 ## Verification and constraints
 

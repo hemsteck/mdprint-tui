@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -42,14 +43,17 @@ def _layout(self):
     toolbar.setObjectName('main_toolbar')
     toolbar.setMovable(False)
     toolbar.setFloatable(False)
+    self.main_toolbar = toolbar
     self.addToolBar(Qt.ToolBarArea.TopToolBarArea, toolbar)
     for widget in (self.heading, button('Add Markdown…', self.add_files, 'Add +'), button('GitHub…', self.import_github, 'GitHub'), button('Open job…', self.open_job, 'Open'), button('Save job…', self.save_job, 'Save')):
         toolbar.addWidget(widget)
+    toolbar.addSeparator()
     spacer = QWidget()
     spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
     toolbar.addWidget(spacer)
     for widget in (self.auto, self.build_button, self.print_button):
         toolbar.addWidget(widget)
+    toolbar.addSeparator()
     self.statusBar().addWidget(self.status, 1)
     left = self.documents_panel = QWidget()
     left.setMinimumWidth(0)
@@ -112,17 +116,15 @@ def _layout(self):
     self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.document_dock)
     self.splitDockWidget(self.documents_dock, self.imposition_dock, Qt.Orientation.Horizontal)
     self.splitDockWidget(self.settings_dock, self.style_settings_dock, Qt.Orientation.Horizontal)
-    self.splitDockWidget(self.settings_dock, self.blocks_dock, Qt.Orientation.Vertical)
-    self.tabifyDockWidget(self.blocks_dock, self.document_dock)
+    self.tabifyDockWidget(self.settings_dock, self.blocks_dock)
+    self.tabifyDockWidget(self.settings_dock, self.document_dock)
     self.settings_dock.raise_()
-    self.blocks_dock.raise_()
     self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.console_dock)
     self.console_dock.hide()
     for _dock in (self.documents_dock, self.imposition_dock, self.proof_dock, self.settings_dock, self.style_settings_dock, self.blocks_dock, self.document_dock):
         _dock.show()
     self.panels = self
     self.resizeDocks([self.documents_dock, self.imposition_dock, self.settings_dock, self.style_settings_dock], [140, 140, 250, 220], Qt.Orientation.Horizontal)
-    self.resizeDocks([self.settings_dock, self.blocks_dock], [420, 420], Qt.Orientation.Vertical)
     self.activity_check.toggled.connect(self.console_dock.setVisible)
     self.console_dock.visibilityChanged.connect(self.activity_check.setChecked)
 
@@ -238,6 +240,25 @@ def _menu(self):
     shorts = view_menu.addAction('Keyboard shortcuts…', self.show_shortcuts)
     shorts.setShortcut(QKeySequence('Ctrl+Shift+/'))
     view_menu.addAction('Accessibility check…', self.show_accessibility)
+    toolbar = getattr(self, 'main_toolbar', None)
+    if toolbar is not None:
+        for label, menu in (('File', file_menu), ('Build', build_menu), ('View', view_menu), ('Style', style_menu), ('Density', density_menu)):
+            command = QToolButton()
+            command.setText(label)
+            command.setAccessibleName(f'{label} command menu')
+            command.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            command.setMenu(menu)
+            toolbar.addWidget(command)
+        presets = QToolButton()
+        presets.setText('Presets')
+        presets.setAccessibleName('Modular style presets')
+        presets.setToolTip('Open modular style presets')
+        presets.clicked.connect(self.choose_style_module)
+        toolbar.addWidget(presets)
+        for name, label in (('qt_menubar_ext_button', 'More menus'), ('qt_toolbar_ext_button', 'More toolbar items')):
+            for button in self.findChildren(QToolButton, name):
+                button.setAccessibleName(label)
+                button.setToolTip(label)
 
 def show_shortcuts(self):
     dialog = ShortcutDialog(action_entries(self), self)

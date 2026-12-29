@@ -88,7 +88,7 @@ class VivliostyleDockMixin:
         self.vivliostyle_dock = VivliostylePanel(sidebar, self, self)
         self.vivliostyle_panel = self.vivliostyle_dock
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.vivliostyle_dock)
-        group = getattr(self, 'blocks_dock', None) or getattr(self, 'settings_dock', None)
+        group = getattr(self, 'settings_dock', None) or getattr(self, 'blocks_dock', None)
         if group is not None:
             self.tabifyDockWidget(group, self.vivliostyle_dock)
             group.raise_()

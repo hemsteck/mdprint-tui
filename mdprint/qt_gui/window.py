@@ -27,6 +27,7 @@ from . import calibration
 from .comparison import ProofComparison
 from .diagnostics_report import show_diagnostics_report
 from .file_tools import FileActionsMixin
+from .gallery_dock import GalleryDockMixin
 from .live_type import LiveTypePane
 from .preflight_panel import PreflightPanel
 from .preview import PdfPane, PreviewPane, ProofPair, SheetMap
@@ -63,7 +64,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -200,6 +201,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         self._init_style_dock()
         self._init_modules_dock()
         self._init_vivliostyle_dock()
+        self._init_gallery_dock()
         self._sync_inputs()
         restored = restore_autosave(self)
         if restored is not None:
@@ -210,7 +212,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
             geometry = self.preferences.value('geometry')
             if geometry:
                 self.restoreGeometry(geometry)
-            if int(self.preferences.value('layout_version', 0, type=int) or 0) >= 4:
+            if int(self.preferences.value('layout_version', 0, type=int) or 0) >= 5:
                 layout = self.preferences.value('panels')
                 if layout:
                     self.panels.restoreState(layout)
@@ -505,7 +507,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, VivliostyleDockMixin, FileActio
         save_autosave(self, clean=True)
         self.preferences.setValue('geometry', self.saveGeometry())
         self.preferences.setValue('panels', self.panels.saveState())
-        self.preferences.setValue('layout_version', 4)
+        self.preferences.setValue('layout_version', 5)
         self.worker.shutdown()
         self.sheet.open(None)
         self.reader.open(None)
