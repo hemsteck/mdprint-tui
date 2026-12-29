@@ -29,6 +29,7 @@ from .diagnostics_report import show_diagnostics_report
 from .file_tools import FileActionsMixin
 from .gallery_dock import GalleryDockMixin
 from .live_type import LiveTypePane
+from .more_dock import ContextTabsMixin
 from .preflight_panel import PreflightPanel
 from .preview import PdfPane, PreviewPane, ProofPair, SheetMap
 from .print_dialog import PrintConfirmation
@@ -64,7 +65,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ContextTabsMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -202,6 +203,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, VivliostyleDo
         self._init_modules_dock()
         self._init_vivliostyle_dock()
         self._init_gallery_dock()
+        self._init_more_dock()
         self._sync_inputs()
         restored = restore_autosave(self)
         if restored is not None:

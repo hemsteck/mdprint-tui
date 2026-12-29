@@ -109,6 +109,10 @@ Telegram survey.
   tabbed with the persistent **Style gallery** (thumbnail grid, vibe/tag filter,
   search, Apply). Visible resizing handles come from styled
   `QMainWindow::separator` and `QSplitter::handle` rules.
+- **Context tabs:** right inner always shows Layout / Blocks / Document;
+  Modules and Vivliostyle hide behind a **More** tab until used by the job
+  (enabled module stack or Vivliostyle renderer) or revealed from More; View
+  actions and auto-show stay in sync.
 - **Dragging & bars:** every dock is closable/movable/floatable across all
   areas; Styling workbench accepts all areas, has a shared Quick edits / CSS /
   Gallery / Modules strip and reorderable tabs; the top toolbar groups

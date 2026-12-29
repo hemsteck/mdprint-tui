@@ -116,7 +116,7 @@ def _load_1():
             from PySide6.QtCore import Qt
             from PySide6.QtWidgets import QDockWidget
             window = self._window(); docks = window.workspace_docks
-            self.assertEqual(set(docks), {'documents', 'imposition', 'proof', 'settings', 'style', 'blocks', 'document', 'modules', 'vivliostyle', 'gallery', 'console'}); self.assertTrue(all((isinstance(dock, QDockWidget) for dock in docks.values())))
+            self.assertEqual(set(docks), {'documents', 'imposition', 'proof', 'settings', 'style', 'blocks', 'document', 'modules', 'vivliostyle', 'gallery', 'more', 'console'}); self.assertTrue(all((isinstance(dock, QDockWidget) for dock in docks.values())))
             options = window.dockOptions(); self.assertTrue(options & window.DockOption.AllowTabbedDocks)
             self.assertTrue(options & window.DockOption.AllowNestedDocks); self.assertTrue(options & window.DockOption.AnimatedDocks)
             self.assertTrue(docks['documents'].isVisible()); self.assertTrue(docks['proof'].isVisible())
