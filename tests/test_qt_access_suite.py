@@ -497,6 +497,58 @@ def _load_1():
             for key in ("sidebars/right/columns", "sidebars/right/preset", "sidebars/widths", "sidebars/left/columns"):
                 prefs.remove(key)
             prefs.sync()
+
+        def test_command_palette_ctrl_k_fuzzy_kinds_keyboard_and_recent(self):
+            from PySide6.QtCore import Qt
+            from PySide6.QtTest import QTest
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            action = self.window.command_palette_action
+            self.assertEqual(action.text(), "Command palette…")
+            self.assertEqual(action.shortcut().toString(), "Ctrl+K")
+            palette = self.window.show_command_palette()
+            QApplication.processEvents()
+            self.assertTrue(palette.isVisible())
+            self.assertEqual(palette.accessibleName(), "Command palette")
+            self.assertEqual(palette.search.accessibleName(), "Search commands and settings")
+            self.assertEqual(palette.results.accessibleName(), "Command palette results")
+            kinds = {entry["kind"] for entry in palette._entries}
+            self.assertEqual(kinds, {"Open", "Go", "Switch", "Run"})
+            self.assertTrue(any(entry["title"] == "CSS Workspace" and entry["kind"] == "Open" for entry in palette._entries))
+            palette.search.setText("body size")
+            labels = [palette.results.item(i).text() for i in range(palette.results.count())]
+            self.assertTrue(any("Body size (pt)" in label for label in labels), labels[:5])
+            palette.search.setText("variant 5")
+            labels = [palette.results.item(i).text() for i in range(palette.results.count())]
+            self.assertTrue(any(label.startswith("Switch · Variant 5") for label in labels))
+            palette.search.setText("lock layout")
+            labels = [palette.results.item(i).text() for i in range(palette.results.count())]
+            self.assertTrue(any(label.startswith("Run · Lock layout") for label in labels))
+            # Keyboard navigation moves selection; Enter runs.
+            row_before = palette.results.currentRow()
+            QTest.keyClick(palette.search, Qt.Key.Key_Down)
+            QApplication.processEvents()
+            if palette.results.count() > 1:
+                self.assertNotEqual(palette.results.currentRow(), row_before)
+            palette.search.setText("variant 2")
+            QApplication.processEvents()
+            switch_row = next(
+                i for i in range(palette.results.count())
+                if palette.results.item(i).text().startswith("Switch · Variant 2")
+            )
+            palette.results.setCurrentRow(switch_row)
+            QTest.keyClick(palette.search, Qt.Key.Key_Return)
+            QApplication.processEvents()
+            self.assertEqual(self.window.active_variant, "v2")
+            recent = self.window.preferences.value("command_palette/recent", [])
+            self.assertTrue(any("workspace:Variant 2 · Command Center Matrix" in str(item) for item in recent))
+            palette2 = self.window.show_command_palette()
+            QApplication.processEvents()
+            self.assertIn("Variant 2", palette2.results.item(0).text())
+            palette2.reject()
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
