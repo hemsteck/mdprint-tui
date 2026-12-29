@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from .settings_widgets import CollapsibleSection, SettingsAccordion
 
 ENGINE_ONLY_KEYS = ('renderer', 'content.wide_table_flow', 'content.table_page_floats', 'content.column_rule')
-SIDEBAR_TABS = (('Imposition', ('output',), ('Sheet',)), ('Output', ('job',), ('Output',)), ('Page', ('format',), ('Layout', 'Scaling')), ('Type', ('format',), ('Body text', 'Headings', 'Paragraphs', 'Colour')), ('Style', ('format',), ('Style',)), ('Blocks', ('format',), ('Lists', 'Code', 'Tables', 'Quotes & figures')), ('Document', ('format',), ('Document', 'CSS')), ('Vivliostyle', ('engine',), ('Engine and flow',)))
+SIDEBAR_TABS = (('Imposition', ('output', 'job'), ('Sheet',)), ('Output', ('job',), ('Output',)), ('Page', ('format',), ('Layout', 'Scaling')), ('Type', ('format',), ('Body text', 'Headings', 'Paragraphs', 'Colour')), ('Style', ('format',), ('Style',)), ('Blocks', ('format',), ('Lists', 'Code', 'Tables', 'Quotes & figures')), ('Document', ('format',), ('Document', 'CSS')), ('Vivliostyle', ('engine',), ('Engine and flow',)))
 SIDEBAR_PANELS = (('imposition', 'Imposition', ('Imposition',), 'output'), ('layout', 'Layout', ('Output', 'Page'), ''), ('style', 'Style', ('Type', 'Style'), 'format'), ('blocks', 'Blocks', ('Blocks',), ''), ('document', 'Document', ('Document',), ''), ('vivliostyle', 'Vivliostyle', ('Vivliostyle',), ''))
 TAB_GROUP = {'Imposition': 'output', 'Output': 'job'}
 

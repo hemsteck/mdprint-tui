@@ -109,26 +109,28 @@ Telegram survey.
   Modules · Console** with workbench doc summary/build status; gallery has
   thumbnails, vibe/tag search and Apply; grip-dot separators come from styled
   `QMainWindow::separator`/`QSplitter::handle` rules.
-- **Proof tabs:** primary tabs are Sheet PDF / Reading PDF / Sheet map /
-  Preflight; Live type and Before / after sit behind the compact **Inspect**
-  menu on the same preview toolbar.
-- **Chrome:** slim dock title bars, icon-only float/close buttons, workbench
-  drag grip; Vivliostyle auto-shows when its renderer is selected.
-- **Context tabs:** right inner always shows Layout / Blocks / Document;
-  Modules and Vivliostyle hide behind a **More** tab until used by the job
-  (enabled module stack or Vivliostyle renderer) or revealed from More; View
+- **Proof tabs:** primary Sheet PDF / Reading PDF / Sheet map / Preflight; Live
+  type, Before / after and Live square sit under the compact **Inspect** menu.
+- **Chrome:** slim dock title bars, icon-only float/close, workbench drag grip;
+  Vivliostyle auto-shows for its renderer.
+- **Context tabs:** right inner always shows Layout / Blocks / Document; Modules
+  and Vivliostyle hide behind **More** until used by the job or revealed; View
   actions and auto-show stay in sync.
-- **Handles, lock, tabs:** separators show grip dots; double-click equalizes,
-  Shift-click collapses/restores a sidebar, drag shows a px tooltip; View →
-  Lock layout persists `layout_locked`; Show all panels reveals every dock
-  once; tab pins/order persist per strip; slider edits commit after 400 ms.
-- **Outer split:** full-height right Style sidebar stacks **Typography**
-  (Type/body/headings/paragraphs/colour) above **Style** (catalogue, gallery
-  and CSS shortcuts) as two visible scroll groups via `StyleSplitTabs`.
-- **Dragging & bars:** every dock is closable/movable/floatable across all
-  areas; Styling workbench accepts all areas, has a shared Quick edits / CSS /
-  Gallery / Modules strip and reorderable tabs; the top toolbar groups
-  File / Build / View / Style / Density menus plus Presets.
+- **Handles, lock, tabs:** grip dots; double-click equalizes, Shift-click
+  collapses/restores a sidebar, drag shows a px tooltip; View → Lock layout
+  persists; Show all panels shows each dock once; tab pins/order persist;
+  slider edits commit after 400 ms.
+- **Outer split:** full-height Style sidebar stacks **Typography** (Type, body,
+  headings, paragraphs, colour) above **Style** (catalogue, gallery, CSS).
+- **Dragging & bars:** every dock is movable/floatable/closable everywhere;
+  workbench has Quick edits / CSS / Gallery / Modules strip and movable tabs;
+  top toolbar groups File / Build / View / Style / Density plus Presets.
+- **Workspaces:** default Standard (all information), Proof and Print check;
+  legacy layouts migrate; save/restore/manage stays in View.
+- **Options:** all 289 fields expose in panels, including Sheet identification
+  and Preview page count.
+- **Live square:** direct-CSS 168 px square sample re-coloured from `--mdp-*`
+  variables without layout processing.
 - **Live type:** small fixed-sample `LiveTypePane` re-renders directly from
   style variables and content fields on job changes — no layout/pagination
   pass; block picking continues on the Reading PDF.

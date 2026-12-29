@@ -156,7 +156,7 @@ class SettingsPanel(SettingsPanelMixin, QWidget):
                 for field in (MODE, *fields.FIELDS):
                     if field.key in ENGINE_ONLY_KEYS:
                         continue
-                    if field.group not in groups or field.key == 'sheet.pages_per_sheet_preview':
+                    if field.group not in groups:
                         continue
                     if sections and field.tab not in sections:
                         continue

@@ -196,6 +196,9 @@ def _load_3():
             self.assertEqual(panel.style_tabs.tabText(0), 'Typography'); self.assertEqual(panel.style_tabs.tabText(1), 'Style')
             self.assertEqual(panel.style_tabs.__class__.__name__, 'StyleSplitTabs')
             self.assertEqual(panel.style_tabs.count(), 2)
+            from mdprint import fields as _fields
+            self.assertIn('sheet.sheet_identify', panel.rows); self.assertIn('sheet.pages_per_sheet_preview', panel.rows)
+            self.assertEqual({field.key for field in _fields.FIELDS} - set(panel.rows), set())
             self.assertTrue(panel.style_css_button.accessibleName() == 'Open CSS workspace')
             self.assertEqual([panel.blocks_tabs.tabText(i) for i in range(panel.blocks_tabs.count())], ['Blocks'])
             self.assertEqual([panel.document_tabs.tabText(i) for i in range(panel.document_tabs.count())], ['Document'])
@@ -486,7 +489,7 @@ def _load_3():
             self.assertEqual(ui.save_current(window, 'NoStyle'), 'NoStyle'); window.show_style.setChecked(True)
             self.app.processEvents(); self.assertTrue(window.style_settings_dock.isVisible())
             state = ui.restore(window, 'NoStyle'); self.app.processEvents()
-            self.assertFalse(state['style_visible']); self.assertTrue(state['vivliostyle_visible'])
+            self.assertFalse(state['style_visible']); self.assertFalse(state['vivliostyle_visible'])
             self.assertTrue(window.style_settings_dock.isHidden()); window.show_style.setChecked(True)
             self.app.processEvents(); window.show_style.setChecked(False)
             self.app.processEvents(); window._autosave_workspace()
