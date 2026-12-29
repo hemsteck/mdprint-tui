@@ -3804,12 +3804,12 @@ migration, and the rewritten test suite must prove it.
 
 | Area | Baseline |
 | --- | --- |
-| Tracked files | **456** (6.07 MB): 204 app `.py`, 136 test `.py`, 52 `.md`, 22 `.css`, 9 examples, 7 tools, 5 packaging |
+| Tracked files | **458** (6.12 MB): 204 app `.py`, 136 test `.py`, 54 `.md`, 22 `.css`, 9 examples, 7 tools, 5 packaging |
 | App Python | **45,827 lines**; largest modules: `github_import.py` 819, `ai_styles.py` 816, `cli_commands.py` 811, `preflight.py` 801, `fields.py` 786, `qt_gui/settings.py` 714 |
 | Tests | **136 modules, 26,878 lines**, 34 MB on disk; baseline **1,481 tests OK** (16 skipped) in four batches (~7.5 min) |
-| Markdown | **52 files, 1.37 MB** (706 KB hand-written + 667 KB generated `docs/MDPRINT-COMPLETE.md`); `CHANGELOG.md` 195 KB, `README.md` 55 KB, `MISSING-FEATURES.md` 42 KB, `ROADMAP.md` 36 KB, 29 docs |
+| Markdown | **54 files, 1.43 MB** (734 KB hand-written + 691 KB generated `docs/MDPRINT-COMPLETE.md`); `CHANGELOG.md` 195 KB, `README.md` 55 KB, `MISSING-FEATURES.md` 42 KB, `ROADMAP.md` 36 KB, 31 docs |
 | Examples/styles | 7 example `.md` (~55 KB) + JSON/SVG; `mdprint/styles/CONTRACT.md` + `specimen.md` |
-| Tracked clutter | `out-booklet/sheet*.png` **1.0 MB tracked generated images**; duplicate icon copies (`mdprint.ico`, `packaging/mdprint.ico` 0.2 MB) |
+| Tracked clutter | `out-booklet/sheet*.png` **1.0 MB tracked generated images**; duplicate icon copies (`mdprint.ico`, `packaging/mdprint.ico` 0.2 MB); 4 numbered generated `sample_nup_*` fixtures |
 | Untracked/ignored clutter | 9 root `MISSING-FEATURES_pages_09-swiss-minimal*.pdf` (~3.3 MB), `mdprint_proof.pdf`, `out/` 6.8 MB, `out-booklet/` 2.6 MB, `measurement_scratch/`, `.cache/` |
 | Protected (never delete) | `.venv/` 470 MB, `dist/` 1.4 GB, `D:/mdprint-vivliostyle`, user jobs/presets/styles/fonts, git history |
 | Quality gates | `ruff check mdprint tests`, `mdprint audit`, full offscreen suite, `mdprint settings --docs`, startup probe, screenshot |
@@ -3818,7 +3818,7 @@ migration, and the rewritten test suite must prove it.
 
 ## Non-negotiable preservation contract
 
-1. **No feature loss.** Every existing CLI command/flag (`--help` list of 35
+1. **No feature loss.** Every existing CLI command/flag (`--help` list of 37
    commands), Qt screen/dock/dialog, settings key (current token count 289),
    preset/job/recipe JSON format, renderer path and import facade stays
    functional unless a tested migration replaces it. Record every removed
@@ -3845,15 +3845,15 @@ migration, and the rewritten test suite must prove it.
 
 | Metric | Baseline | Target |
 | --- | --- | --- |
-| Tracked files | 456 | **≤ 360** (−≥21%) |
+| Tracked files | 458 | **≤ 360** (−≥21%) |
 | App Python lines | 45,827 | **≤ 40,000** (−≥13%); largest module ≤ 600 lines |
 | Test modules | 136 | **≤ 70** consolidated behaviour suites |
 | Test Python lines | 26,878 | **≤ 18,000** (−≥33%); full suite no slower, target ≤ 300 s |
-| Markdown files | 52 | **≤ 28** (including rewritten fixtures/goldens; old goal/plan history → one `docs/HISTORY.md`) |
-| Markdown bytes | 1.37 MB | **≤ 400 KB** total (−≥70%); `README.md` ≤ 15 KB, `ROADMAP.md` ≤ 10 KB, `CHANGELOG.md` ≤ 30 KB |
+| Markdown files | 54 | **≤ 28** (including rewritten fixtures/goldens; old goal/plan history → one `docs/HISTORY.md`) |
+| Markdown bytes | 1.43 MB | **≤ 400 KB** total (−≥72%); `README.md` ≤ 15 KB, `ROADMAP.md` ≤ 10 KB, `CHANGELOG.md` ≤ 30 KB |
 | Examples | 7 `.md` (~55 KB) | **≤ 6 `.md`, ≤ 20 KB**, all rebuilt by `mdprint samples --build` |
 | Tracked generated assets | `out-booklet/` 1.0 MB + duplicate icon | **0 generated images tracked**; single icon source |
-| New user-facing features | — | **+5 net-new CLI commands**, fully tested/documented, with all 35 existing commands preserved |
+| New user-facing features | — | **+5 net-new CLI commands**, fully tested/documented, with all 37 existing commands preserved |
 
 If a target conflicts with zero functionality loss, preservation wins and the
 deviation is recorded in the plan with measured evidence.
@@ -3907,8 +3907,8 @@ features than baseline.
 
 ## Completion criteria
 
-- Audit ledger exists for all 456 baseline tracked files (keep/merge/delete/
-  rewrite, rationale, evidence) and every test module maps to rewritten tests.
+- Audit ledger exists for all 458 baseline tracked files (keep/merge/delete/
+  rewrite/split, rationale, evidence) and every test module maps to rewritten tests.
 - All target metrics met (or deviation explicitly justified with measured
   evidence); no recovered clutter left untracked/tracked without approval.
 - Rewritten docs are accurate, shorter, non-overlapping and generated docs are
@@ -3942,9 +3942,9 @@ deletions; record the open decision in the plan ledger and ask.
 # Plan — Codebase renewal: prune clutter, rewrite everything, add more features
 
 Companion to [`docs/HERMES-GOAL-CODEBASE-RENEWAL.md`](HERMES-GOAL-CODEBASE-RENEWAL.md).
-Baseline tag: `pre-renewal-2026-12-29` (create at start). Baseline: 456 tracked
-files, 45,827 app Python lines, 136 test modules / 26,878 lines, 52 Markdown
-files / 1.37 MB, 1,481 tests OK (16 skipped), `ruff`/`audit` clean, portable
+Baseline tag: `pre-renewal-2026-12-29` (created at start). Baseline: 458 tracked
+files, 45,827 app Python lines, 136 test modules / 26,878 lines, 54 Markdown
+files / 1.43 MB, 1,481 tests OK (16 skipped), `ruff`/`audit` clean, portable
 build untouched.
 
 <a id="doc-20-h2-001"></a>
@@ -4202,7 +4202,7 @@ measured before/after evidence.
 - [ ] `mdprint find` (settings/styles/presets/commands/docs, JSON)
 - [ ] `mdprint tidy` (dry-run default, safe apply, protected paths)
 - [ ] `mdprint docs` (build/check/html/open/list/JSON; replaces tools builder)
-- [ ] All 35 pre-existing CLI commands/options preserved (snapshot diff)
+- [ ] All 37 pre-existing CLI commands/options preserved (snapshot diff)
 - [ ] 289 settings tokens/preset/job JSON compatibility preserved
 - [ ] `.venv`, `dist`, `D:/mdprint-vivliostyle`, user data untouched
 - [ ] Portable build not attempted
@@ -4213,7 +4213,7 @@ measured before/after evidence.
 
 | Slice | Status | Evidence |
 | --- | --- | --- |
-| 0 Safety tag + audit ledger | pending | — |
+| 0 Safety tag + audit ledger | **done** | tag `pre-renewal-2026-12-29`; `.cache/renewal/{metrics,cli-snapshot,settings-keys,schema}.json`; `docs/CODEBASE-AUDIT.md` covers all 458 baseline files (239 keep, 174 rewrite, 24 merge, 9 delete, 12 split); 11 unreferenced top-level symbol candidates; 37 CLI commands/289 settings snapshotted |
 | 1 Dead-code/dependency prune + module diet | pending | — |
 | 2 Clutter sweep + `mdprint tidy` | pending | — |
 | 3 `mdprint health` + `mdprint find` | pending | — |

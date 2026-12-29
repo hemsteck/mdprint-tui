@@ -1,0 +1,546 @@
+# Codebase audit ledger — renewal baseline (pre-renewal-2026-12-29)
+
+Baseline tag **`pre-renewal-2026-12-29`** at commit `14446e9`. Baseline snapshot: **458 tracked files**, **6.12 MB**, **204 app Python files / 45,827 lines**, **136 test modules / 26,878 lines**, **54 Markdown files / 1,425,278 bytes**. Baseline gates (2026-12-29): `ruff check mdprint tests` clean, `mdprint audit` clean, full offscreen suite **1,481 tests OK (16 skipped)** in four batches 425+343+337+376; startup probe one window.
+
+## How to read this ledger
+
+Every baseline tracked path has a disposition. `keep` = stays (may get symbol-level prune in Slice 1); `merge` = content absorbed into a lean target then removed in Slice 5; `rewrite` = rebuilt from scratch in its slice; `split` = oversized module split/truncated behind its stable facade in Slice 1; `delete` = generated clutter or duplicate with evidence. No row authorises silent behaviour loss; every deletion/rewrite is verified by CLI/settings snapshots, tests and the plan ledger.
+
+## Snapshot artefacts (ignored working cache `.cache/renewal/` until final cleanup)
+
+- `cli-snapshot.json` — full `--help` text + option lists + SHA-256 for all **37** CLI commands including `gui`/`gui-qt`.
+- `settings-keys.json` — 289 settings keys; `schema.json` 110,373 bytes.
+- `metrics.json` — full per-file sizes/lines, largest modules/docs/tests, ignored workspace clutter, unreferenced top-level symbol scan.
+- Test baseline recorded from the 2026-12-29 four-batch green run (1,481 tests, 16 skipped); no app code changed between that run and this tag.
+
+## Metrics and initial findings
+
+- Dispositions: **{'keep': 239, 'rewrite': 174, 'merge': 24, 'delete': 9, 'split': 12}**
+- Largest app modules (>600-line renewal cap): **12**
+- Unreferenced top-level symbol candidates (AST/token scan, no references outside file): **11** in 7 files — primary Slice 1 prune evidence.
+- Ignored workspace clutter: root `MISSING-FEATURES_pages_09-swiss-minimal*.pdf` (9 files, ~3.3 MB), `mdprint_proof.pdf`, `out/` 7.07 MB, `out-booklet/` 2.57 MB (1.0 MB tracked), `measurement_scratch/`, `.cache/` 4.7 GB. Protected: `.venv/` 470 MB, `dist/` 1.4 GB, `D:/mdprint-vivliostyle`.
+- Tracked generated clutter deletions: 4 `out-booklet/sheet*.png`, root duplicate `mdprint.ico`, 4 numbered `sample_nup_*_{job_2,job_3,Montage_2,Montage_3}` fixtures.
+- Test modules: all 136 are marked `rewrite` for Slice 6 consolidation; baseline test names map to rewritten suites in the Slice 6 mapping ledger (this audit ledger is updated with counts).
+
+## Unreferenced top-level symbols (Slice 1 prune candidates)
+
+- `mdprint/colour.py`: `is_valid_colour`
+- `mdprint/fields.py`: `fields_of_group`, `group_of`
+- `mdprint/github_import.py`: `list_tree`
+- `mdprint/paper.py`: `mm_to_pt`, `pt_to_mm`, `grid_fit`
+- `mdprint/planview.py`: `geometry_lines`
+- `mdprint/provenance.py`: `copy_from`
+- `mdprint/spec.py`: `_f`, `_i`
+
+## Full baseline file ledger
+
+### (root) (10 files)
+
+| Path | Disposition | Evidence / plan |
+| --- | --- | --- |
+| `.gitignore` | keep | keep — ignore rules; verify/clean during Slice 2 |
+| `CHANGELOG.md` | rewrite | Slice 5 rewrite to concise release notes (<=30 KB); detailed history remains in git |
+| `LICENSE` | keep | keep — legal licence |
+| `MISSING-FEATURES.md` | merge | Slice 5: consolidate into ROADMAP.md; current content audited before merge; no history loss (git) |
+| `README.md` | rewrite | Slice 5 rewrite to <=15 KB quickstart + feature map + docs links |
+| `ROADMAP.md` | rewrite | Slice 5 rewrite to <=10 KB; absorb MISSING-FEATURES priorities |
+| `mdprint.cmd` | keep | keep — Windows launcher; smoke-check in Slice 7 |
+| `mdprint.ico` | delete | duplicate icon; packaging/mdprint.spec uses packaging/mdprint.ico, generated from mdprint/qt_gui/icon-256.png; git grep shows no repo reference to root copy |
+| `pyproject.toml` | keep | keep — Slice 1 dependency/import audit removes unused entries only with test evidence |
+| `requirements.txt` | keep | keep — Slice 1 dependency/import audit removes unused entries only with test evidence |
+
+### .github (1 files)
+
+| Path | Disposition | Evidence / plan |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | keep | keep — CI workflow; update commands only if test invocation changes |
+
+### docs (31 files)
+
+| Path | Disposition | Evidence / plan |
+| --- | --- | --- |
+| `docs/ACCESSIBILITY.md` | merge | Slice 5: consolidate into docs/REFERENCE.md; current content audited before merge; no history loss (git) |
+| `docs/ANALYSIS-ROADMAP-2026-12-17.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/ARCHITECTURE.md` | rewrite | Slice 5 rewrite concise architecture/ownership; absorb INVENTORY.md and SETTINGS-IO.md |
+| `docs/CODEBASE-RENEWAL-PLAN.md` | keep | keep active/current source of truth; update during goal; generated SETTINGS stays regenerated by mdprint settings --docs |
+| `docs/CSS-DOCTOR.md` | merge | Slice 5: consolidate into docs/STYLE.md; current content audited before merge; no history loss (git) |
+| `docs/DENSE-TABLES-CONTINUATION-PLAN.md` | keep | keep active/current source of truth; update during goal; generated SETTINGS stays regenerated by mdprint settings --docs |
+| `docs/DIAGNOSTICS.md` | merge | Slice 5: consolidate into docs/REFERENCE.md; current content audited before merge; no history loss (git) |
+| `docs/HERMES-GOAL-CODEBASE-RENEWAL.md` | keep | keep active/current source of truth; update during goal; generated SETTINGS stays regenerated by mdprint settings --docs |
+| `docs/HERMES-GOAL-DENSE-TABLES-CONTINUATION.md` | keep | keep active/current source of truth; update during goal; generated SETTINGS stays regenerated by mdprint settings --docs |
+| `docs/HERMES-GOAL-NEXT-OPTIMIZATION.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/HERMES-GOAL-NEXT-ROUND.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/HERMES-GOAL-RESTRUCTURE-M04-M10-M11.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/HERMES-GOAL-ROADMAP-M01.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/HERMES-GOAL-ROADMAP-NEXT.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/HERMES-GOAL-STYLE-SYSTEM-8.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/INVENTORY.md` | merge | Slice 5: consolidate into docs/ARCHITECTURE.md; current content audited before merge; no history loss (git) |
+| `docs/MDPRINT-COMPLETE.md` | rewrite | Slice 5 regenerate via new mdprint docs; old generator replaced |
+| `docs/MODULARISATION-REPORT-2026-12-23.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/MYPY.md` | merge | Slice 5: consolidate into docs/REFERENCE.md; current content audited before merge; no history loss (git) |
+| `docs/PORTABLE-EXE.md` | rewrite | Slice 5 shorten to current build/run/troubleshooting notes |
+| `docs/PREFLIGHT-PROFILES.md` | merge | Slice 5: consolidate into docs/REFERENCE.md; current content audited before merge; no history loss (git) |
+| `docs/PRIORITY-BACKLOG.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/QT-STYLE-CSS.md` | merge | Slice 5: consolidate into docs/STYLE.md; current content audited before merge; no history loss (git) |
+| `docs/SETTINGS-IO.md` | merge | Slice 5: consolidate into docs/ARCHITECTURE.md; current content audited before merge; no history loss (git) |
+| `docs/SETTINGS.md` | keep | keep active/current source of truth; update during goal; generated SETTINGS stays regenerated by mdprint settings --docs |
+| `docs/STYLE-SYSTEM-8-PLAN.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/VIVLIOSTYLE-PRODUCTION-PLAN.md` | merge | Slice 5: consolidate into docs/HISTORY.md; current content audited before merge; no history loss (git) |
+| `docs/folding.md` | merge | Slice 5: consolidate into docs/REFERENCE.md; current content audited before merge; no history loss (git) |
+
+### examples (9 files)
+
+| Path | Disposition | Evidence / plan |
+| --- | --- | --- |
+| `examples/demo.md` | rewrite | Slice 4 rewrite canonical sample (total <=6 md/<=20 KB); Slice 4 mdprint samples validates/builds |
+| `examples/demo_booklet.md` | rewrite | Slice 4 rewrite canonical sample (total <=6 md/<=20 KB); Slice 4 mdprint samples validates/builds |
+| `examples/demo_long.md` | rewrite | Slice 4 rewrite canonical sample (total <=6 md/<=20 KB); Slice 4 mdprint samples validates/builds |
+| `examples/dense-print-sample.md` | rewrite | Slice 4 rewrite canonical sample (total <=6 md/<=20 KB); Slice 4 mdprint samples validates/builds |
+| `examples/github-obsidian-markdown.md` | rewrite | Slice 4 rewrite canonical sample (total <=6 md/<=20 KB); Slice 4 mdprint samples validates/builds |
+| `examples/markdown-fixture/companion.md` | rewrite | Slice 4 rewrite canonical sample (total <=6 md/<=20 KB); Slice 4 mdprint samples validates/builds |
+| `examples/markdown-fixture/diagram.svg` | rewrite | Slice 4 rewrite canonical sample (total <=6 md/<=20 KB); Slice 4 mdprint samples validates/builds |
+| `examples/oversize-blocks.json` | rewrite | Slice 4 rewrite canonical sample (total <=6 md/<=20 KB); Slice 4 mdprint samples validates/builds |
+| `examples/oversize-blocks.md` | rewrite | Slice 4 rewrite canonical sample (total <=6 md/<=20 KB); Slice 4 mdprint samples validates/builds |
+
+### mdprint (229 files)
+
+| Path | Disposition | Evidence / plan |
+| --- | --- | --- |
+| `mdprint/__init__.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/__main__.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/ai_prompts.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/ai_providers.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/ai_styles.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 816) behind stable facade |
+| `mdprint/audit.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/block_layout.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/bundle.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cache.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/check.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cli.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 686) behind stable facade |
+| `mdprint/cli_commands.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 811) behind stable facade |
+| `mdprint/cli_diagnostics.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cli_gallery.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cli_integrations.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cli_inventory.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cli_schema.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cli_style.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cli_support.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cli_templates.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/colour.py` | keep | keep file;; Slice 1 remove/examine unreferenced top-level symbol(s): is_valid_colour |
+| `mdprint/css_doctor.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/css_keys.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/css_sourcemap.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssbuild/__init__.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssbuild/assembly.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssbuild/diagnostics.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssbuild/fonts.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssbuild/overrides.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssbuild/patterns.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssbuild/rules.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssbuild/values.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssdoctor/__init__.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssdoctor/fixes.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssdoctor/report.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/cssdoctor/rules.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/desktop_state.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/diagnostics.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/dialects.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 607) behind stable facade |
+| `mdprint/document.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/emoji.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/fields.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 786) behind stable facade; Slice 1 remove/examine unreferenced top-level symbol(s): fields_of_group, group_of |
+| `mdprint/fields_access.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/flow.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/folds.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/fontinstall.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/fonts.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/gaps.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/gaptrials.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/geomap.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/geometry.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/github_import.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 819) behind stable facade; Slice 1 remove/examine unreferenced top-level symbol(s): list_tree |
+| `mdprint/impose/__init__.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/impose/common.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/impose/models.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/impose/planning.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/impose/rendering.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/impose/verification.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/inventory.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/job_migrations.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/job_ops.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/job_templates.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/keys.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/lint.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/marks.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/mdpasses/__init__.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/mdpasses/blocks.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/mdpasses/common.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/mdpasses/quotes.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/mdpasses/tables.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/mdrender.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/mdreport.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/measure.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/merge.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/mermaid.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/overlay.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/overrides.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/paper.py` | keep | keep file;; Slice 1 remove/examine unreferenced top-level symbol(s): mm_to_pt, pt_to_mm, grid_fit |
+| `mdprint/paths.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pdfdiff.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pdfembed.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pdfops/__init__.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pdfops/common.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pdfops/guides.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pdfops/heads.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pdfops/inspect.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pdfops/labels.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pipeline/__init__.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pipeline/cache.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pipeline/common.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pipeline/models.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pipeline/report.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pipeline/stages.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/pipeline_jobs.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/planinfo.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/planview.py` | keep | keep file;; Slice 1 remove/examine unreferenced top-level symbol(s): geometry_lines |
+| `mdprint/preflight.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 801) behind stable facade |
+| `mdprint/preset_scope.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/presets/__init__.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 629) behind stable facade |
+| `mdprint/presets/text.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/printlog.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/printout.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/proof.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/proof_inspection.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/provenance.py` | keep | keep file;; Slice 1 remove/examine unreferenced top-level symbol(s): copy_from |
+| `mdprint/qt_gui/__init__.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/accessibility.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/ai_history.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/ai_panel.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/ai_styles.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/app.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/block_editor.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/budget.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/calibration.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/capabilities.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/cascade.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/comparison.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/controllers/__init__.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/controllers/app.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/controllers/inspector.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/controllers/preview.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/controllers/style.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/css_components.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/css_diagnostics.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/css_editor.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/css_inspection.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/css_variables_view.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 674) behind stable facade |
+| `mdprint/qt_gui/css_workbench.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/css_workspace.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/density.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/diagnostics_report.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/editor_session.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/external_css.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/file_tools.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/flow_preview.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/github_import.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 695) behind stable facade |
+| `mdprint/qt_gui/history.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/icon-256.png` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/qt_gui/inspector_dock.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/md_report.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/modules_panel.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/notifications.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/patterns_panel.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/preflight_panel.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/preset_import.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/preview.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/print_dialog.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/proof_work.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/quick_style.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/recipes.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/responsive_layout.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/settings.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 714) behind stable facade |
+| `mdprint/qt_gui/settings_widgets.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/shortcuts.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/sidebar_panels.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/sizing.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/span_editor.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/specimen_gallery.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/stack_editor.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/style_dock.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/style_modules.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/style_tools.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/stylebot_panel.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/tasks.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/theme.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/vivliostyle_panel.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/window.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/window_chrome.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/work.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/qt_gui/workspace_layouts.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/render.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/renderstats.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/serve.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/session.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/setting_info.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/settings_access.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/settings_io.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/settings_schema.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/sheet_identity.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/source_map.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/spec.py` | split | keep file;; Slice 1 split/trim to <=600 lines (currently 620) behind stable facade; Slice 1 remove/examine unreferenced top-level symbol(s): _f, _i |
+| `mdprint/specimen.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/spread.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/stl.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/style_registry/__init__.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/style_registry/groups.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/style_registry/roles.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/stylebot.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/styles.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/styles/00_base.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/01-ieee-compact.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/02-blueprint-nested.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/03-ledger-mono.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/04-signal-matrix.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/05-journal-serif.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/06-gazette-four.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/07-pocket-reader.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/08-atlas-marginalia.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/09-swiss-minimal.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/10-hairline-grid.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/11-condensed-index.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/12-tabular-report.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/13-zine-punk.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/14-flashcard-large.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/15-terminal-sheet.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/16-boxed-modular.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/CONTRACT.md` | rewrite | Slice 5 rewrite concise style contract; Slice 5/6 tests link |
+| `mdprint/styles/catalog.json` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/patterns/patterns.json` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/patterns/ruled-pull-quote.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/patterns/stat-strip.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/patterns/tinted-callout.css` | keep | keep — style asset/icon/data; Slice 1 duplicate/asset audit; portable rebuild untouched |
+| `mdprint/styles/specimen.md` | rewrite | Slice 4 rewrite concise specimen; mdprint samples validates |
+| `mdprint/svgexport.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/swatch.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/table_columns.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/table_layout.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/table_preflight.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/tablecaptions.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/token_migrations.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/tokens.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/typesetting.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/typography.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/units.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/validation.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/vivliostyle.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/warmbrowser.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/watch.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+| `mdprint/workspace_layouts.py` | keep | keep — imported/tested module; Slice 1 dead-code/dependency audit and Slice 6 test mapping |
+
+### out-booklet (4 files)
+
+| Path | Disposition | Evidence / plan |
+| --- | --- | --- |
+| `out-booklet/sheet1.png` | delete | tracked generated sheet image (1.0 MB total); .gitignore already says out-booklet/ is runtime output |
+| `out-booklet/sheet2.png` | delete | tracked generated sheet image; regenerate with mdprint plan --svg/build |
+| `out-booklet/sheet3.png` | delete | tracked generated sheet image; regenerate with mdprint plan --svg/build |
+| `out-booklet/sheet4.png` | delete | tracked generated sheet image; regenerate with mdprint plan --svg/build |
+
+### packaging (5 files)
+
+| Path | Disposition | Evidence / plan |
+| --- | --- | --- |
+| `packaging/build.sh` | keep | keep — packaging build tooling; portable build not run during renewal |
+| `packaging/mdprint.ico` | keep | keep — single icon source for PyInstaller spec; root duplicate deleted |
+| `packaging/mdprint.spec` | keep | keep — packaging build tooling; portable build not run during renewal |
+| `packaging/mdprint_launcher.py` | keep | keep — packaging build tooling; portable build not run during renewal |
+| `packaging/stage_vivliostyle.py` | keep | keep — packaging build tooling; portable build not run during renewal |
+
+### tests (162 files)
+
+| Path | Disposition | Evidence / plan |
+| --- | --- | --- |
+| `tests/__init__.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/fixtures/sample.md` | rewrite | Slice 6 rewrite test fixture/golden Markdown; preserve acceptance assertions |
+| `tests/fixtures/sample_nup_09-swiss-minimal.job_2.json` | delete | numbered generated fixture output; .gitignore blocks sample_*.json; no git references |
+| `tests/fixtures/sample_nup_09-swiss-minimal.job_3.json` | delete | numbered generated fixture output; .gitignore blocks sample_*.json; no git references |
+| `tests/fixtures/sample_nup_09-swiss-minimal_Montage_2.txt` | delete | numbered generated montage side-file; .gitignore blocks sample_*_Montage*.txt; no git references |
+| `tests/fixtures/sample_nup_09-swiss-minimal_Montage_3.txt` | delete | numbered generated montage side-file; .gitignore blocks sample_*_Montage*.txt; no git references |
+| `tests/fixtures/split_table_captioned.md` | rewrite | Slice 6 rewrite test fixture/golden Markdown; preserve acceptance assertions |
+| `tests/fixtures/styles/catalog.json` | rewrite | Slice 6 rewrite test fixture data with consolidated suite |
+| `tests/fixtures/styles/t-air.css` | rewrite | Slice 6 rewrite test fixture data with consolidated suite |
+| `tests/fixtures/styles/t-plain.css` | rewrite | Slice 6 rewrite test fixture data with consolidated suite |
+| `tests/golden/01_plain.md` | rewrite | Slice 6 rewrite test fixture/golden Markdown; preserve acceptance assertions |
+| `tests/golden/02_table_caption.md` | rewrite | Slice 6 rewrite test fixture/golden Markdown; preserve acceptance assertions |
+| `tests/golden/03_code_lines.md` | rewrite | Slice 6 rewrite test fixture/golden Markdown; preserve acceptance assertions |
+| `tests/golden/04_image_caption.md` | rewrite | Slice 6 rewrite test fixture/golden Markdown; preserve acceptance assertions |
+| `tests/golden/05_footnotes.md` | rewrite | Slice 6 rewrite test fixture/golden Markdown; preserve acceptance assertions |
+| `tests/golden/06_figrefs.md` | rewrite | Slice 6 rewrite test fixture/golden Markdown; preserve acceptance assertions |
+| `tests/golden/07_frontmatter.md` | rewrite | Slice 6 rewrite test fixture/golden Markdown; preserve acceptance assertions |
+| `tests/golden/08_running_head.md` | rewrite | Slice 6 rewrite test fixture/golden Markdown; preserve acceptance assertions |
+| `tests/golden/expected/01_plain.json` | rewrite | Slice 6 review/regen golden expectations with rewritten tests |
+| `tests/golden/expected/02_table_caption.json` | rewrite | Slice 6 review/regen golden expectations with rewritten tests |
+| `tests/golden/expected/03_code_lines.json` | rewrite | Slice 6 review/regen golden expectations with rewritten tests |
+| `tests/golden/expected/04_image_caption.json` | rewrite | Slice 6 review/regen golden expectations with rewritten tests |
+| `tests/golden/expected/05_footnotes.json` | rewrite | Slice 6 review/regen golden expectations with rewritten tests |
+| `tests/golden/expected/06_figrefs.json` | rewrite | Slice 6 review/regen golden expectations with rewritten tests |
+| `tests/golden/expected/07_frontmatter.json` | rewrite | Slice 6 review/regen golden expectations with rewritten tests |
+| `tests/golden/expected/08_running_head.json` | rewrite | Slice 6 review/regen golden expectations with rewritten tests |
+| `tests/golden/figure.png` | keep | keep — binary test fixture; review usage in Slice 6 |
+| `tests/speed.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_ai_improvements.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_ai_module_presets.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_ai_styles.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_architecture_layers.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_audit.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_auto_rotate.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_bibliography.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_bleed_marks.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_block_layout.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_budget_ranking.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_build_delta.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_bundle.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_cache.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_cache_keys.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_captions.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_check.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_cli.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_cli_integrations.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_cli_precedence.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_combine.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_cover.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_creep.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_css_doctor.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_css_render.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_css_sourcemap.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_css_workspace_components.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_cssbuild_split.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_diagnostics.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_diagnostics_report_qt.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_dialects.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_document_foundation.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_e2e.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_editor_session.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_effective_defaults.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_emoji.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_explain.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_fields.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_figure_lines.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_finishing.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_flow_continuation.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_flow_retry.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_folds.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_fontinstall.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_fonts.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_footnotes.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_formatting_controls.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_gaps.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_gaptrials.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_geomap.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_geometry.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_github_filters.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_github_import.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_golden_pdfs.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_group_presets.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_guides.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_history.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_impose.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_impose_split.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_inline_notes.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_inspector.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_inspector_controller.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_inventory.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_job_api.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_job_templates.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_labels.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_lang.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_language_typography.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_lint.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_locks_swatch.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_mdpasses_split.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_mdreport.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_mermaid.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_outline.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_overlay.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_packaging.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_page_labels.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_patterns.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_pdfdiff.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_pdfembed.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_pdfops_split.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_pipeline_split.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_plan_diff.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_plan_json.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_portable_runtime.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_preflight.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_preset_diff.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_presets.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_presets_split.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_printlog.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_printout.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_proof_notes.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_qt_accessibility.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_qt_gui.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_qt_responsive_accessibility.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_reproducible.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_rework.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_running_heads.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_section_refs.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_serve.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_serve_print.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_settings.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_settings_access.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_settings_schema.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_settled_render.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_sheet_identity.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_sidebar_panels.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_sidenotes.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_signature.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_specimen.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_speed_tier.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_startup.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_stl.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_style_dock.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_style_roles.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_style_workflows.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_stylebot.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_svg.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_table_columns.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_table_preflight.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_table_spans.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_tablecaptions.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_toc_pages.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_token_registry.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_transclusion.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_ui_density.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_units.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_vivliostyle.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_vivliostyle_panel.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_warmbrowser.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_watch.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_watch_dependencies.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_workflow.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_workspace_features.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+| `tests/test_workspace_layouts.py` | rewrite | Slice 6 rewrite/consolidate behaviour suite (<=70 modules / <=18,000 lines); map baseline tests in rewrite ledger |
+
+### tools (7 files)
+
+| Path | Disposition | Evidence / plan |
+| --- | --- | --- |
+| `tools/build_complete_docs.py` | keep | keep — baseline asset; verify usage during Slice 1/7 prune pass |
+| `tools/check_imposition.py` | keep | keep — baseline asset; verify usage during Slice 1/7 prune pass |
+| `tools/check_styles.py` | keep | keep — baseline asset; verify usage during Slice 1/7 prune pass |
+| `tools/count_diagnose.py` | keep | keep — baseline asset; verify usage during Slice 1/7 prune pass |
+| `tools/translate_gui.py` | keep | keep — baseline asset; verify usage during Slice 1/7 prune pass |
+| `tools/verify_outputs.py` | keep | keep — baseline asset; verify usage during Slice 1/7 prune pass |
+| `tools/warm_probe.py` | keep | keep — baseline asset; verify usage during Slice 1/7 prune pass |
+
+## Open decisions / notes
+
+- `docs/CODEBASE-AUDIT.md` is this working ledger; it will be compressed to a summary appendix at the end of Slice 7.
+- `packaging/mdprint.ico` stays as the single icon source; root `mdprint.ico` is a duplicate to delete in Slice 2.
+- Portable rebuilds remain out of scope; `dist/` and `.venv/` are protected.
+- `mdprint/docs` feature will replace `tools/build_complete_docs.py` in Slice 5; the old script is kept until replacement tests pass.
+- `mdprint/styles/specimen.md` and all `examples/**` are rewritten in Slice 4; style CSS/JSON assets stay unless the Slice 1/7 asset audit finds duplicates.

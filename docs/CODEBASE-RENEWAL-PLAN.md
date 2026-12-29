@@ -1,9 +1,9 @@
 # Plan — Codebase renewal: prune clutter, rewrite everything, add more features
 
 Companion to [`docs/HERMES-GOAL-CODEBASE-RENEWAL.md`](HERMES-GOAL-CODEBASE-RENEWAL.md).
-Baseline tag: `pre-renewal-2026-12-29` (create at start). Baseline: 456 tracked
-files, 45,827 app Python lines, 136 test modules / 26,878 lines, 52 Markdown
-files / 1.37 MB, 1,481 tests OK (16 skipped), `ruff`/`audit` clean, portable
+Baseline tag: `pre-renewal-2026-12-29` (created at start). Baseline: 458 tracked
+files, 45,827 app Python lines, 136 test modules / 26,878 lines, 54 Markdown
+files / 1.43 MB, 1,481 tests OK (16 skipped), `ruff`/`audit` clean, portable
 build untouched.
 
 ## Operating rules
@@ -241,7 +241,7 @@ measured before/after evidence.
 - [ ] `mdprint find` (settings/styles/presets/commands/docs, JSON)
 - [ ] `mdprint tidy` (dry-run default, safe apply, protected paths)
 - [ ] `mdprint docs` (build/check/html/open/list/JSON; replaces tools builder)
-- [ ] All 35 pre-existing CLI commands/options preserved (snapshot diff)
+- [ ] All 37 pre-existing CLI commands/options preserved (snapshot diff)
 - [ ] 289 settings tokens/preset/job JSON compatibility preserved
 - [ ] `.venv`, `dist`, `D:/mdprint-vivliostyle`, user data untouched
 - [ ] Portable build not attempted
@@ -250,7 +250,7 @@ measured before/after evidence.
 
 | Slice | Status | Evidence |
 | --- | --- | --- |
-| 0 Safety tag + audit ledger | pending | — |
+| 0 Safety tag + audit ledger | **done** | tag `pre-renewal-2026-12-29`; `.cache/renewal/{metrics,cli-snapshot,settings-keys,schema}.json`; `docs/CODEBASE-AUDIT.md` covers all 458 baseline files (239 keep, 174 rewrite, 24 merge, 9 delete, 12 split); 11 unreferenced top-level symbol candidates; 37 CLI commands/289 settings snapshotted |
 | 1 Dead-code/dependency prune + module diet | pending | — |
 | 2 Clutter sweep + `mdprint tidy` | pending | — |
 | 3 `mdprint health` + `mdprint find` | pending | — |
