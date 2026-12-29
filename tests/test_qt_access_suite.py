@@ -79,6 +79,22 @@ def _load_1():
             with mock.patch.object(AccessibilityDialog, 'exec', new=inspect_access):
                 self.window.show_accessibility()
             self.assertEqual(shown, [('Accessibility check', 0)], shown)
+        def test_extra_panels_registered_and_css_workspace_is_own_panel(self):
+            from PySide6.QtCore import Qt
+            self.assertEqual(len(self.window.EXTRA_TITLES), 13)
+            self.assertEqual(set(self.window.extra_panels), {'css_workspace', 'outline', 'findings', 'history', 'swatches', 'notes', 'ai_prompts', 'patterns', 'fonts', 'presets', 'calculator', 'print_queue', 'diagnostics'})
+            panel = self.window.extra_panels['css_workspace']; dock = self.window.extra_docks['css_workspace']
+            self.assertEqual(panel.objectName(), 'css_workspace_panel'); self.assertEqual([panel.tabs.tabText(i) for i in range(panel.tabs.count())], ['Variables', 'Inline CSS', 'StyleBot'])
+            self.assertEqual(dock.objectName(), 'extra_css_workspace_dock'); self.assertTrue(dock.allowedAreas() == Qt.DockWidgetArea.AllDockWidgetAreas)
+            self.assertTrue(dock.features() & dock.DockWidgetFeature.DockWidgetMovable); self.assertTrue(dock.isHidden())
+            shown = self.window.show_extra_panel('css_workspace'); self.assertIs(shown, dock); self.assertFalse(dock.isHidden())
+            self.window.show(); self.app.processEvents()
+            self.assertIn(dock, self.window.tabifiedDockWidgets(self.window.settings_dock))
+            panel.inline.setPlainText('p { color: #123456; }'); panel.apply_inline.click()
+            self.assertEqual(self.window.job.css.extra_css, 'p { color: #123456; }')
+            self.assertFalse(self.window.show_extra_panel('outline').isHidden())
+            actions = [action for action in self.window.findChildren(QAction) if action.text() in {title for _, title in self.window.EXTRA_TITLES}]
+            self.assertEqual(len(actions), 13)
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():

@@ -73,6 +73,9 @@ class LayoutLockMixin:
                 action.blockSignals(True)
                 action.setChecked(True)
                 action.blockSignals(False)
+        for key in getattr(self, 'extra_docks', {}):
+            if hasattr(self, 'show_extra_panel'):
+                self.show_extra_panel(key, True)
         if hasattr(self, 'more_dock'):
             self.more_dock.hide()
             if hasattr(self, 'show_more'):
