@@ -4,6 +4,23 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Measured auto table columns + refined table/span controls (goal slice 3)**:
+  new Qt-free `mdprint/table_columns.py` solves content-proportional column widths
+  from font metrics with per-column minimum/preferred bounds, balanced slack (extra
+  width follows the preferred column shape, not a blind equal split), optional
+  delimiter-row dash weights and emergency overflow handling. New settings
+  `content.table_column_min_mm` (default 0 = longest word + padding) and
+  `content.table_column_max_mm` (default 31.75 mm = 90 pt preferred cap).
+  `Column sizing = auto` now emits measured `<colgroup>` percentages (with dash
+  weights when **Widths from the delimiter row** is on); `Table.choose_widths` and
+  Vivliostyle flow span changes use the same solver. Table/span precedence clarified
+  and enforced: per-block options and explicit **Table width** override automatic
+  grading, the span threshold only applies to auto grading, and a floated table
+  (Wrap text around tables) always stays one column and wins over table width.
+  Tests: `tests/test_table_columns.py` (bounds, balanced slack, dash weights,
+  overflow, markup precedence and a Chromium printed-PDF header-extent check);
+  related table/flow/settings/Vivliostyle suites **256 tests OK (11 skipped)**;
+  `docs/SETTINGS.md` regenerated; `ruff`/`mdprint audit` clean.
 - **Split options into Layout and Design right sidebars (goal slice 2)**: new
   `qt_gui/sidebar_panels.py` registry splits the old single settings accordion into
   **Layout** (Imposition + Output with the output preset bar) and **Design** (Type +

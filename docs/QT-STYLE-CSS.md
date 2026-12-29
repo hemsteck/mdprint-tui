@@ -4,6 +4,8 @@ Choose **Vivliostyle** for measured column spans and automatic paired reading an
 
 The workbench defaults to **compact UI density** (12 px base font, tighter settings rows and 18 px pins); switch between **Compact** and **Comfortable** in **View → UI density** (persisted as `ui_density`). The options are split into two right-hand docks: **Layout** (Imposition, Output, output preset) and **Design** (Type, Page, Blocks, Style, Document, format preset); both have synchronised search and focus routing, and **View** has separate toggles. The global stylesheet is limited to heading/status/primary-button/error/invalid-input/tab metrics; colour states come from the Fusion palette.
 
+Table **Column sizing = auto** uses measured content-proportional columns from `mdprint/table_columns.py` (per-column min/max bounds, balanced slack, optional delimiter-dash weights); **Min/Max column width (mm)** set the bounds. Table width precedence: per-block options / explicit **Table width** override automatic wide-table grading, the span threshold applies only to auto grading, and **Wrap text around tables** floats stay one column and win over the table width strategy.
+
 ## Choose and edit a style
 
 - Browse the grouped **Layout** and **Design** right sidebars or search by setting name (search synchronises across both sidebars and focus opens the owning dock/tab). The style gallery renders the current document or a sample, and the font picker lists available families. **Live type (1:1)** displays the current reading proof at actual size.

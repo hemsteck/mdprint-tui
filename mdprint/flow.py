@@ -284,8 +284,16 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                 prepared.append(node)
                 continue
             options = {**block.source, **job.block_layouts.get(block.key, {})}
+            dash_weights = None
+            raw_weights = str(node.attrs.get("data-mdp-col-weights", "") or "")
+            if raw_weights:
+                try:
+                    dash_weights = [int(part) for part in raw_weights.split(",") if part.strip()]
+                except ValueError:
+                    dash_weights = None
+            floated = block.kind == "table" and job.content.table_wrap in ("left", "right")
             forced_span = None
-            if block.kind == "table" and not options:
+            if block.kind == "table" and not options and not floated:
                 width_mode = str(getattr(job.content, "table_span", "auto") or "auto")
                 if width_mode == "full":
                     forced_span = settings.columns
@@ -323,9 +331,12 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                 if options.get("overflow") == "wrap":
                     style(node, "overflow-wrap:anywhere")
                 if block.kind == "table":
-                    if forced_span is not None:
+                    if floated:
+                        # Float wrap wins over global and per-block spans: it is 48% of one column.
+                        span = maximum = 1
+                    elif forced_span is not None:
                         span = maximum = forced_span
-                    elif not options and (not job.content.span_wide_tables or job.content.table_wrap != "off"):
+                    elif not options and not job.content.span_wide_tables:
                         maximum = 1
                     local = replace(settings, table=size)
                     panels, size = table_panels(node, options, local, font, track_width(settings, maximum),
@@ -342,16 +353,22 @@ def plan_markup(html, job, geom, *, code_pt, mono="monospace", variables=None, s
                         table = Table.read(panel)
                         rows = table.headers + table.rows
                         if rows:
-                            natural, widths = table.choose_widths(local, font)
+                            natural, widths = table.choose_widths(local, font,
+                                                                 dash_weights=dash_weights)
                             count = max(map(len, rows))
                             if forced_span is not None:
                                 span = forced_span
+                            elif floated:
+                                span = 1
                             elif count >= job.content.span_min_table_cols:
                                 span = max(minimum, min(natural, maximum))
                             while span < maximum and track_width(settings, span) < need:
                                 span += 1
                             if span != natural:
-                                widths = [track_width(settings, span) / count] * count
+                                solution = table.solve_widths(
+                                    local, font, track_width(settings, span),
+                                    dash_weights=dash_weights)
+                                widths = list(solution.widths)
                             height = measure_table_height(rows, widths, font, size)
                             printable_height = (settings.height - settings.margins[0]
                                                 - settings.margins[2])

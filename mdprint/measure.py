@@ -7,6 +7,7 @@ from html import escape
 from html.parser import HTMLParser
 
 from .paper import PT_PER_MM
+from .table_columns import DEFAULT_MAX_COLUMN_PT, measure_column_bounds, solve_widths
 
 PADDING = 3
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
@@ -26,6 +27,8 @@ class Settings:
     heading_scale: float
     paragraph_gap: float
     heading_gap: float
+    table_col_min: float = 0.0
+    table_col_max: float = DEFAULT_MAX_COLUMN_PT
 
     @classmethod
     def from_job(cls, job, geom):
@@ -38,7 +41,9 @@ class Settings:
                    geom.content_columns, geom.column_gap_mm * PT_PER_MM, body,
                    max(2.0, body * 0.92 * content.table_scale), float(content.leading or 1.14),
                    content.headings_scale, paragraph_gap * PT_PER_MM if paragraph_gap is not None else 2,
-                   heading_gap * PT_PER_MM if heading_gap is not None else 2.8)
+                   heading_gap * PT_PER_MM if heading_gap is not None else 2.8,
+                   max(0.0, float(getattr(content, "table_column_min_mm", 0.0) or 0.0)) * PT_PER_MM,
+                   max(0.0, float(getattr(content, "table_column_max_mm", 31.75) or 31.75)) * PT_PER_MM)
 
     @property
     def column_width(self):
@@ -134,19 +139,36 @@ class Table:
                         if isinstance(child, Element) and child.tag == "caption"), "")
         return cls(caption, headers, rows)
 
-    def choose_widths(self, settings, font):
-        rows = self.headers + self.rows
-        count = max(map(len, rows))
-        minimum = [PADDING * 2 + settings.table] * count
-        preferred = minimum.copy()
-        for row in rows:
-            for index, cell in enumerate(row):
-                text = " ".join(cell.text().split())
-                longest = max((font.text_length(word, fontsize=settings.table)
-                               for word in text.split()), default=settings.table)
-                natural = font.text_length(text, fontsize=settings.table)
-                minimum[index] = max(minimum[index], min(longest * 1.03, 90) + 2 * PADDING)
-                preferred[index] = max(preferred[index], min(natural, 90) + 2 * PADDING, minimum[index])
+    def column_rows(self):
+        return [[" ".join(cell.text().split()) for cell in row]
+                for row in self.headers + self.rows]
+
+    def _bounds(self, settings, font, rows):
+        return measure_column_bounds(
+            rows, font, settings.table, padding=PADDING,
+            max_column_pt=settings.table_col_max or DEFAULT_MAX_COLUMN_PT,
+            column_min_pt=settings.table_col_min,
+            column_max_pt=settings.table_col_max or DEFAULT_MAX_COLUMN_PT)
+
+    def solve_widths(self, settings, font, available, *, dash_weights=None):
+        """Measured widths for an explicit track width (used when a span changes)."""
+        rows = self.column_rows()
+        bounds = self._bounds(settings, font, rows)
+        return solve_widths(
+            rows, font, settings.table, available, padding=PADDING,
+            max_column_pt=settings.table_col_max or DEFAULT_MAX_COLUMN_PT,
+            column_min_pt=settings.table_col_min,
+            column_max_pt=settings.table_col_max or DEFAULT_MAX_COLUMN_PT,
+            dash_weights=dash_weights, bounds=bounds, strict=True)
+
+    def choose_widths(self, settings, font, dash_weights=None):
+        rows = self.column_rows()
+        count = max((len(row) for row in rows), default=0)
+        if not count:
+            return 1, []
+        bounds = self._bounds(settings, font, rows)
+        minimum = list(bounds.minimum)
+        preferred = list(bounds.preferred)
         candidates = range(1, settings.columns + 1)
         span = candidates[-1]
         column_width = settings.column_width
@@ -161,7 +183,10 @@ class Table:
             minimum = [PADDING * 2 + settings.table] * count
             if sum(minimum) > width:
                 raise ValueError("The table has too many fields for this paper and text size.")
-        spare = width - sum(minimum)
-        demand = [max(p - m, 1) for p, m in zip(preferred, minimum)]
-        total_demand = sum(demand)
-        return span, [m + spare * d / total_demand for m, d in zip(minimum, demand)]
+        solution = solve_widths(
+            rows, font, settings.table, width, padding=PADDING,
+            max_column_pt=settings.table_col_max or DEFAULT_MAX_COLUMN_PT,
+            column_min_pt=settings.table_col_min,
+            column_max_pt=settings.table_col_max or DEFAULT_MAX_COLUMN_PT,
+            dash_weights=dash_weights, bounds=bounds, strict=True)
+        return span, list(solution.widths)

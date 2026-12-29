@@ -259,6 +259,8 @@ class ContentSpec:
     cell_pad_mm: float | None = 0.6     # --mdp-cell-pad, all sides
     head_bg: str = ""                   # --mdp-head-bg
     table_layout: str = "style"         # style|fixed|auto
+    table_column_min_mm: float = 0.0    # auto column floor; 0 = longest unbreakable word
+    table_column_max_mm: float = 31.75  # preferred auto-column cap (~90 pt)
     keep_tables_together: bool = False  # no table is split across a page
     table_rules: str = "style"          # style|none|rows|cols|all — which rules are drawn
     table_width_from_dashes: bool = False  # the delimiter row's dashes hint the column widths

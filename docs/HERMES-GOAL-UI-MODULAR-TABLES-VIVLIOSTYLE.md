@@ -187,3 +187,12 @@ lives in `docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md`.
   and autosave carry `design_visible`; responsive widths cover four docks; proof
   focus hides both. Tests `tests/test_sidebar_panels.py`; related Qt suites 106
   tests OK; startup one window; screenshot checked.
+- **Slice 3 — measured auto table columns + refined table/span controls (done
+  2026-12-29):** `mdprint/table_columns.py` solver (content-proportional widths,
+  per-column min/preferred bounds, balanced slack, delimiter dash weights, overflow
+  safety); `content.table_column_min_mm` / `content.table_column_max_mm` fields
+  (token count 288); auto sizing emits measured colgroups; flow/measure share the
+  solver; float wrap > explicit table width > auto grading/span floor precedence
+  enforced and documented. Chromium printed-PDF column-extent test passes;
+  `tests/test_table_columns.py` + related suites 256 tests OK; SETTINGS.md
+  regenerated.

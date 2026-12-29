@@ -451,7 +451,15 @@ FIELDS: tuple[Field, ...] = (
     _color("content.head_bg", "Header background", "Tables",
            "empty = the style's value; transparent for none"),
     _fmt("content.table_layout", "Column sizing", "Tables", "enum", TABLE_LAYOUT_CHOICES,
-         "fixed = columns share the width (predictable) · auto = as wide as the content"),
+         "style = the stylesheet decides · fixed = columns share the width evenly · auto = "
+         "measured content-proportional columns (min/max bounds, balanced slack, optional "
+         "delimiter-dash weights)"),
+    _slider("content.table_column_min_mm", "Min column width (mm)", "Tables", 0, 60, 0.5, 0.0,
+            "floor for auto-sized table columns; 0 = the longest unbreakable word plus cell "
+            "padding (emergency word breaks only if the table still cannot fit)"),
+    _slider("content.table_column_max_mm", "Max column width (mm)", "Tables", 5, 120, 0.25, 31.75,
+            "preferred-width cap for each auto-sized column (~31.75 mm = 90 pt); width beyond "
+            "the preferred widths is shared evenly so one wide column cannot starve the rest"),
     _fmt("content.keep_tables_together", "Keep tables on one page", "Tables", "bool", (),
          "no table is split across pages — a table taller than a page still breaks"),
     _fmt("content.table_spacing", "Table spacing", "Tables", "text", (),
@@ -498,21 +506,26 @@ FIELDS: tuple[Field, ...] = (
          "at the renderer's legal break points"),
     _fmt("content.table_wrap", "Wrap text around tables", "Tables", "enum",
          ("off", "left", "right"),
-         "off = the table fills the column · left/right = the table floats there and the "
-         "following paragraphs flow around it (narrower tables work best — set a Table "
-         "spacing to give it a gutter)"),
+         "off = the table fills the column · left/right = the table floats there at 48% of one "
+         "column and following paragraphs flow around it (narrower tables work best — set a "
+         "Table spacing to give it a gutter). A float stays in one column and wins over the "
+         "table width strategy below."),
     _fmt("content.table_span", "Table width", "Tables", "enum",
          ("auto", "column", "half", "full"),
-         "explicit table width: auto grades by table columns, column keeps the table "
-         "inside one text column, half spans half the page width, full spans all columns"),
+         "explicit table width: auto grades by table columns, column keeps the table inside "
+         "one text column, half spans half the page width, full spans all columns. Explicit "
+         "modes override automatic wide-table grading; a floated table (Wrap text around "
+         "tables) always stays in one column."),
     _fmt("content.span_wide_tables", "Wide tables span the columns", "Tables", "bool", (),
-         "a table is widened to as many text columns as it is wide — in a 4-column layout "
-         "a 2-column table spans 2, a 3-column one 3, a 4-column one all 4 (it breaks out "
-         "of the column flow, so text does not run beside it)"),
+         "a table is widened to as many text columns as it is wide — in a 4-column layout a "
+         "2-column table spans 2, a 3-column one 3, a 4-column one all 4 (it breaks out of "
+         "the column flow, so text does not run beside it). Used only while Table width is "
+         "auto and the table is not floated."),
     _slider("content.span_min_table_cols", "Span tables from (columns)", "Tables",
             1, 8, 1, 2,
-            "floor: a table needs at least this many table columns before it is widened "
-            "(1-column tables always stay inside their column)", integral=True),
+            "floor for automatic wide-table grading: a table needs at least this many table "
+            "columns before it widens (1-column tables always stay inside their column); "
+            "ignored by explicit Table width modes and floats", integral=True),
 
     # -------------------------------------------- format · Quotes & figures
     _slider("content.quote_scale", "Quote scale ×", "Quotes & figures", 0.5, 1.6, 0.05, 1.0,

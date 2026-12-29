@@ -14,6 +14,11 @@ docks: Layout (Imposition + Output) and Design (Type + Page + Blocks + Style +
 Document), synced search/Show-all, focus routing, preset-bar ownership, View
 toggles, `design_visible` workspace/autosave, responsive four-dock sizing;
 `tests/test_sidebar_panels.py` green.
+**Slice 3 done** (2026-12-29) — `mdprint/table_columns.py` measured column solver
+(bounds, balanced slack, dash weights, overflow), new min/max mm fields, measured
+`auto` colgroups, refined table-width/float precedence, shared flow/measure use;
+`tests/test_table_columns.py` with printed-PDF extent check green; `SETTINGS.md`
+regenerated.
 
 Implementation order: **1 → 2 → 3 → 4 → 5**, with slice 6 continuous.
 

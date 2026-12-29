@@ -208,6 +208,55 @@ def _caption_lines(source: str, stats: RenderStats, *, include_tables=True,
         table_captions, figure_captions
 
 
+def _auto_colgroup(block: str, job, geom, span: int, counts: list[int]) -> str:
+    """Measured column widths for ``Column sizing = auto``.
+
+    Widths are computed from cell text (font metrics), the per-column min/max
+    fields and optional delimiter-dash weights.  Returns an empty string for an
+    empty/unreadable table; overflow is handled by the solver's emergency
+    fallback so a build never fails on a very wide table.
+    """
+    import pymupdf as fitz
+
+    from ..measure import DocumentParser, Table, elements
+    from ..paper import PT_PER_MM
+    from ..table_columns import solve_widths
+
+    parser = DocumentParser()
+    parser.feed(block)
+    node = next(elements(parser.root, {"table"}), None)
+    if node is None:
+        return ""
+    table = Table.read(node)
+    rows = table.column_rows()
+    if not rows:
+        return ""
+    c = job.content
+    font = fitz.Font("hebo")
+    table_pt = max(2.0, float(c.body_size_pt or 7.5) * 0.92 * float(c.table_scale or 1))
+    columns = max(1, int(getattr(geom, "content_columns", 1) or 1))
+    if c.table_wrap in ("left", "right"):
+        available = 0.48 * geom.column_w_mm * PT_PER_MM
+    else:
+        span = max(1, min(int(span or 1), columns))
+        available = (span * geom.column_w_mm
+                     + max(0, span - 1) * geom.column_gap_mm) * PT_PER_MM
+    min_mm = max(0.0, float(getattr(c, "table_column_min_mm", 0.0) or 0.0))
+    max_mm = max(0.0, float(getattr(c, "table_column_max_mm", 31.75) or 31.75))
+    solution = solve_widths(
+        rows, font, table_pt, available,
+        column_min_pt=min_mm * PT_PER_MM if min_mm > 0 else None,
+        column_max_pt=max_mm * PT_PER_MM,
+        max_column_pt=max_mm * PT_PER_MM,
+        dash_weights=counts if (counts and c.table_width_from_dashes) else None,
+        strict=False)
+    if not solution.widths:
+        return ""
+    return "<colgroup>" + "".join(
+        f'<col style="width:{percent:.3f}%">' for percent in solution.percents
+    ) + "</colgroup>"
+
+
 def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
             widths: list[list[int]] | None = None,
             captions: dict[int, str] | None = None) -> str:
@@ -223,13 +272,6 @@ def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
         seen["n"] += 1
         colgroup = ""
         counts = (widths or [])[index] if widths and index < len(widths) else []
-        if counts and c.table_width_from_dashes:
-            # the dashes of the delimiter row as a proportion of the type width: a
-            # discoverable hint, and the only one plain Markdown gives you
-            total = sum(counts) or 1
-            colgroup = "<colgroup>" + "".join(
-                f'<col style="width:{value / total * 100:.3f}%">' for value in counts
-            ) + "</colgroup>"
         caption = ""
         text = (captions or {}).get(index)
         if text and str(c.table_caption) != "off":
@@ -242,12 +284,15 @@ def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
             caption = f'<caption class="{klass}"{data}>{_html.escape(text)}</caption>'
         classes = ""
         # Explicit table width: auto grades by table columns (below); column/half/full
-        # force a span independent of the table's column count.  A floated table still
-        # keeps its text-wrap mode (column-span and float conflict in Chromium).
+        # force a span independent of the table's column count.  A floated table always
+        # stays one column (column-span and float conflict in Chromium) and wins over
+        # the global table width strategy.
         width_mode = str(getattr(c, "table_span", "auto") or "auto")
         span = min(ncols, geom.content_columns) if ncols else 0
+        effective_span = 1
         if c.table_wrap in ("left", "right"):
             classes = f' class="mdp-table-wrap-{c.table_wrap}"'
+            effective_span = 1
         elif width_mode in ("full", "half", "column"):
             columns = geom.content_columns
             if width_mode == "full":
@@ -256,6 +301,7 @@ def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
                 span = max(1, (columns + 1) // 2)
             else:
                 span = 1
+            effective_span = max(1, span)
             if span > 1 and columns > 1:
                 grade = f" mdp-span-{span}" if span < columns else ""
                 classes = f' class="mdp-span{grade} mdp-table-wide"'
@@ -266,9 +312,24 @@ def _tables(markup: str, job: Job, geom: Geometry, stats: RenderStats, *,
             # the full width needs no width rule: `table{width:100%}` already spans it
             grade = f" mdp-span-{span}" if span < geom.content_columns else ""
             classes = f' class="mdp-span{grade} mdp-table-wide"'
+            effective_span = max(1, span)
             stats.wide_tables += 1
             stats.span_widths.append(span)
-        return f"<table{classes}>{colgroup}{caption}" + block[len("<table>"):]
+        elif (c.span_wide_tables and geom.content_columns > 1
+              and ncols >= max(2, c.span_min_table_cols)):
+            effective_span = max(1, min(ncols, geom.content_columns))
+        if c.table_layout == "auto":
+            colgroup = _auto_colgroup(block, job, geom, effective_span, counts)
+        if not colgroup and counts and c.table_width_from_dashes:
+            # the dashes of the delimiter row as a proportion of the type width: a
+            # discoverable hint, and the only one plain Markdown gives you
+            total = sum(counts) or 1
+            colgroup = "<colgroup>" + "".join(
+                f'<col style="width:{value / total * 100:.3f}%">' for value in counts
+            ) + "</colgroup>"
+        weights = (f' data-mdp-col-weights="{",".join(str(value) for value in counts)}"'
+                   if counts and c.table_width_from_dashes else "")
+        return f"<table{classes}{weights}>{colgroup}{caption}" + block[len("<table>"):]
 
     markup = re.sub(r"<table>.*?</table>", table_repl, markup, flags=re.S)
 
