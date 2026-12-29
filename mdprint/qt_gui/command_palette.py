@@ -191,6 +191,11 @@ class CommandPalette(QDialog):
                 entries, 'panel:proof_page_rail', 'Open', 'Proof page rail', 'Panel',
                 lambda: (host.proof_page_rail_dock.show(), host.proof_page_rail_dock.raise_()),
             )
+        if hasattr(host, 'proof_diff_dock'):
+            self._add_entry(
+                entries, 'panel:proof_diff', 'Open', 'Proof diff overlay', 'Panel',
+                lambda: (host.proof_diff_dock.show(), host.proof_diff_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,

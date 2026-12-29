@@ -1575,6 +1575,94 @@ def _load_1():
             self.assertFalse(self.window.proof_dock.isHidden())
             self.assertIn("Jumped to page 2", rail.status.text())
             self.assertIs(self.window.preview.currentWidget(), self.window.proof_pair)
+
+        def test_proof_diff_overlay_heatmap_blink_nav_split_jump(self):
+            from types import SimpleNamespace
+            from unittest import mock
+
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.proof_diff_action.text(), "Proof diff overlay")
+            self.assertTrue(self.window.proof_diff_dock.isHidden())
+            self.window.proof_diff_action.trigger()
+            QApplication.processEvents()
+            self.assertFalse(self.window.proof_diff_dock.isHidden())
+            panel = self.window.proof_diff
+            self.assertEqual(panel.accessibleName(), "What changed proof diff overlay")
+            self.assertEqual(panel.records, [])
+            self.assertIn("No previous proof", panel.status.text())
+            previous = ((1, "a"), (2, "b"), (3, "c"))
+            current = ((1, "a"), (2, "B"), (4, "d"))
+            records = panel.analyze_signatures(previous, current)
+            QApplication.processEvents()
+            self.assertEqual([(r["page"], r["status"]) for r in records], [(1, "changed"), (2, "changed")])
+            self.assertTrue(records[0]["regions"])
+            for region in records[0]["regions"]:
+                self.assertGreaterEqual(region["x"], 0.0)
+                self.assertLessEqual(region["x"] + region["w"], 1.0)
+                self.assertGreater(region["h"], 0.0)
+            self.assertEqual(panel.position_label.text(), "Change 1 / 2 · Page 2")
+            self.assertIn("P2 changed", panel.change_list.text())
+            self.assertIn("P3 changed", panel.change_list.text())
+            self.assertIsNotNone(panel.canvas.record)
+            self.assertEqual(panel.canvas.record["page"], 1)
+            self.assertIs(panel.canvas.parent(), self.window.preview)
+            self.assertFalse(panel.canvas.isHidden())
+            self.assertTrue(panel.canvas.isVisible())
+            self.assertTrue(panel.canvas.heatmap)
+            self.assertFalse(panel.canvas.grab().isNull())
+            # Next/previous change navigation and page jumps.
+            self.assertTrue(panel.next_change())
+            QApplication.processEvents()
+            self.assertEqual(panel.current_page, 2)
+            self.assertEqual(panel.position_label.text(), "Change 2 / 2 · Page 3")
+            self.assertIn("Jumped to changed page 3", panel.status.text())
+            self.assertFalse(self.window.proof_dock.isHidden())
+            self.assertIs(self.window.preview.currentWidget(), self.window.proof_pair)
+            self.assertTrue(panel.next_change())
+            QApplication.processEvents()
+            self.assertEqual(panel.current_page, 1)
+            self.assertEqual(panel.position_label.text(), "Change 1 / 2 · Page 2")
+            self.assertTrue(panel.previous_change())
+            QApplication.processEvents()
+            self.assertEqual(panel.position_label.text(), "Change 2 / 2 · Page 3")
+            # Blink timer and phase.
+            panel.blink_check.setChecked(True)
+            QApplication.processEvents()
+            self.assertTrue(panel.blink_timer.isActive())
+            self.assertTrue(panel.canvas.blink)
+            before = panel.canvas.blink_phase
+            panel._blink_tick()
+            self.assertNotEqual(panel.canvas.blink_phase, before)
+            panel.blink_check.setChecked(False)
+            self.assertFalse(panel.blink_timer.isActive())
+            self.assertFalse(panel.canvas.blink_phase)
+            # Heatmap toggle, overlay toggle, opacity and side-by-side split slider.
+            panel.heatmap_check.setChecked(False)
+            self.assertFalse(panel.canvas.heatmap)
+            panel.heatmap_check.setChecked(True)
+            panel.overlay_check.setChecked(False)
+            self.assertTrue(panel.canvas.isHidden())
+            panel.overlay_check.setChecked(True)
+            QApplication.processEvents()
+            self.assertFalse(panel.canvas.isHidden())
+            panel.opacity_slider.setValue(50)
+            self.assertAlmostEqual(panel.canvas.opacity, 0.5)
+            panel.split_slider.setValue(30)
+            self.assertEqual(panel.canvas.split, 30)
+            self.assertEqual(panel.split_label.text(), "Before 30% | After 70%")
+            self.assertEqual(panel.split_slider.accessibleName(), "Side-by-side before/after slide control")
+            # Live refresh from proof versions.
+            self.window.previous = {"": SimpleNamespace(reading=current)}
+            with mock.patch.object(self.window, "_current", return_value=SimpleNamespace(reading=previous)):
+                refreshed = panel.refresh()
+            self.assertEqual([r["page"] for r in refreshed], [1, 2])
+            self.window.previous = {}
+            self.assertTrue(panel.jump_to_page(1))
+            self.assertIn("Jumped to changed page 2", panel.status.text())
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
