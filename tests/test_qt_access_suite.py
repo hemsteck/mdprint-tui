@@ -386,6 +386,58 @@ def _load_1():
             self.assertIn("Rewritten", self.window._tab_bar_for("right").tabText(0))
             self.assertIsNotNone(self.window.preferences.value("tabs/names"))
             self.assertIsNotNone(self.window.preferences.value("tabs/badges"))
+
+        def test_drop_overlay_panel_preview_modifiers_snap_and_escape(self):
+            from PySide6.QtCore import QEvent, QPoint, Qt
+            from PySide6.QtGui import QKeyEvent
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            overlay = self.window.drop_overlay
+            center = self.window.mapToGlobal(self.window.rect().center())
+            self.window.show_drop_areas(center, source="Notes")
+            QApplication.processEvents()
+            self.assertTrue(overlay.active)
+            self.assertEqual(overlay.source_title, "Notes")
+            self.assertEqual(overlay.mode, "dock")
+            self.assertIn(overlay.snap_ratio, (0.25, 0.5, 0.75))
+            self.assertFalse(overlay.preview_rect().isEmpty())
+            self.assertIn("Shift", overlay.modifier_hint)
+            self.assertIn("Ctrl", overlay.modifier_hint)
+            self.assertIn("Esc", overlay.modifier_hint)
+            self.assertIn("Dock into column", overlay.active_modifier_hint())
+            width = overlay.width()
+            # Left column, near left edge -> 25% snap with Shift (new column).
+            left_edge = overlay.mapToGlobal(QPoint(int(width * 0.03), overlay.height() // 2))
+            overlay.move_drag(left_edge, Qt.KeyboardModifier.ShiftModifier)
+            self.assertEqual(overlay.mode, "new_column")
+            self.assertEqual(overlay.hover_label, "Left column 1")
+            self.assertEqual(overlay.snap_ratio, 0.25)
+            self.assertIn("New column", overlay.active_modifier_hint())
+            self.assertIn("25%", overlay.active_modifier_hint())
+            left_preview = overlay.preview_rect()
+            self.assertGreater(left_preview.width(), 0)
+            # Right column, near outer edge -> 75% snap with Ctrl (add as tab).
+            right_edge = overlay.mapToGlobal(QPoint(int(width * 0.96), overlay.height() // 2))
+            overlay.move_drag(right_edge, Qt.KeyboardModifier.ControlModifier)
+            self.assertEqual(overlay.mode, "tab")
+            self.assertEqual(overlay.hover_label, "Right column 2")
+            self.assertEqual(overlay.snap_ratio, 0.75)
+            self.assertIn("Add as tab", overlay.active_modifier_hint())
+            self.assertFalse(overlay.preview_rect().isEmpty())
+            # Centre, midpoint -> 50% dock preview.
+            mid = overlay.mapToGlobal(QPoint(width // 2, overlay.height() // 2))
+            overlay.move_drag(mid, Qt.KeyboardModifier.NoModifier)
+            self.assertEqual(overlay.mode, "dock")
+            self.assertEqual(overlay.hover_label, "Center / tab group")
+            self.assertEqual(overlay.snap_ratio, 0.5)
+            # Escape cancels the overlay.
+            QApplication.sendEvent(self.window, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
+            QApplication.processEvents()
+            self.assertFalse(overlay.active)
+            self.assertTrue(overlay.isHidden())
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
