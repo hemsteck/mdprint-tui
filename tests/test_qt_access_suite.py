@@ -1202,6 +1202,78 @@ def _load_1():
             self.window.select_workspace("Standard")
             QApplication.processEvents()
             self.window.hide_workspace_hud()
+
+        def test_workbench_ribbon_customize_reorder_group_profiles_reset(self):
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            ribbon = self.window.workbench_ribbon
+            self.assertEqual(ribbon.accessibleName(), "Customizable Workbench action ribbon")
+            self.assertIn("action:build", ribbon.entries)
+            self.assertIn("content.body_size_pt", ribbon.field_widgets)
+            self.assertTrue(ribbon.isVisible())
+            # Field control edits the job through the settings pipeline.
+            ribbon.field_widgets["content.body_size_pt"].setValue(12.0)
+            QApplication.processEvents()
+            self.assertEqual(self.window.job.content.body_size_pt, 12.0)
+            # Toggle control mirrors and drives the existing action.
+            ribbon.toggle_widgets["toggle:lock"].click()
+            QApplication.processEvents()
+            self.assertTrue(self.window.lock_layout_action.isChecked())
+            self.assertTrue(ribbon.toggle_widgets["toggle:lock"].isChecked())
+            ribbon.toggle_widgets["toggle:lock"].click()
+            QApplication.processEvents()
+            self.assertFalse(self.window.lock_layout_action.isChecked())
+            # Customizer dialog.
+            self.assertEqual(self.window.ribbon_editor_action.text(), "Customize Workbench ribbon…")
+            dialog = self.window.customize_workbench_ribbon()
+            QApplication.processEvents()
+            self.assertTrue(dialog.isVisible())
+            self.assertEqual(dialog.accessibleName(), "Customize Workbench ribbon dialog")
+            self.assertGreater(dialog.available_list.count(), 10)
+            self.assertEqual(dialog.chosen_list.count(), len(ribbon.entries))
+            for row in range(dialog.available_list.count()):
+                if "action:show_all" in dialog.available_list.item(row).text():
+                    dialog.available_list.setCurrentRow(row)
+                    break
+            dialog.add_button.click()
+            QApplication.processEvents()
+            self.assertEqual(ribbon.entries[-1], "action:show_all")
+            dialog.move_entry(len(ribbon.entries) - 1, 0)
+            QApplication.processEvents()
+            self.assertEqual(ribbon.entries[0], "action:show_all")
+            # Group two actions into a compact menu.
+            self.assertTrue(ribbon.group_items("Print menu", ["action:build", "action:print"]))
+            dialog.refresh()
+            self.assertIn("Print menu", ribbon.menu_buttons)
+            labels = [action.text() for action in ribbon.menu_buttons["Print menu"].menu().actions()]
+            self.assertEqual(labels, ["Build proof", "Print…"])
+            self.assertIn("@Print menu:action:build,action:print", str(self.window.preferences.value(ribbon._profile_key())))
+            # Per-workspace profiles.
+            standard_entries = list(ribbon.entries)
+            self.assertEqual(self.window.select_workspace("Variant 2 · Command Center Matrix"), "v2")
+            QApplication.processEvents()
+            self.window.hide_workspace_hud()
+            self.assertNotIn("Print menu", ribbon.menu_buttons)
+            self.assertTrue(ribbon.add_item("action:timeline"))
+            QApplication.processEvents()
+            self.assertIn("action:timeline", ribbon.entries)
+            self.assertEqual(self.window.select_workspace("Standard"), "Standard")
+            QApplication.processEvents()
+            self.window.hide_workspace_hud()
+            self.assertEqual(self.window.workbench_ribbon.entries, standard_entries)
+            self.assertIn("Print menu", self.window.workbench_ribbon.menu_buttons)
+            # Reset returns the current profile to defaults.
+            dialog.reset_default()
+            QApplication.processEvents()
+            self.assertEqual(
+                self.window.workbench_ribbon.entries,
+                ["action:build", "action:print", "action:save", "toggle:lock", "field:content.body_size_pt"],
+            )
+            self.assertNotIn("Print menu", self.window.workbench_ribbon.menu_buttons)
+            dialog.hide()
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():
