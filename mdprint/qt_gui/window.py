@@ -93,7 +93,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, InspectDockMi
         super().__init__()
         self.setWindowTitle('mdprint')
         self.setAcceptDrops(True)
-        self.resize(1350, 850)
+        self.resize(1600, 920)
         self.setMinimumSize(760, 560)
         if QSettings.defaultFormat() != QSettings.Format.NativeFormat:
             self.preferences = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, 'mdprint', 'Qt desktop')

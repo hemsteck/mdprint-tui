@@ -120,7 +120,6 @@ class StyleSplitTabs(QWidget):
         layout.setSpacing(0)
         header = QLabel(display)
         header.setObjectName('style_group_header')
-        header.setStyleSheet('QLabel#style_group_header { font-weight: 700; padding: 2px 4px; }')
         layout.addWidget(header)
         layout.addWidget(page, 1)
         self.splitter.addWidget(group)

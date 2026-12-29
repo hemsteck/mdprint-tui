@@ -86,14 +86,30 @@ class ModulesPanel(QWidget):
         modules = [(name, recipe) for name, recipe in presets.all_presets().items() if presets.style_module(recipe)]
         self.choice.blockSignals(True)
         self.choice.clear()
-        for name, recipe in sorted(modules, key=lambda pair: pair[0].casefold()):
+        grouped: dict[str, list] = {}
+        for name, recipe in modules:
             scope = presets.style_module(recipe)
+            grouped.setdefault(scope, []).append((name, recipe))
+        for scope in sorted(grouped, key=lambda value: STYLE_MODULES.get(value, (value, ()))[0].casefold()):
             label = STYLE_MODULES.get(scope, (scope, ()))[0]
-            self.choice.addItem(f'{name} · {label}', name)
+            header = f'── {label} ──'
+            self.choice.addItem(header)
+            index = self.choice.count() - 1
+            item = self.choice.model().item(index)
+            if item is not None:
+                item.setEnabled(False)
+            for name, recipe in sorted(grouped[scope], key=lambda pair: pair[0].casefold()):
+                self.choice.addItem(f'{name}', name)
         index = self.choice.findText(prior)
-        if index >= 0:
-            self.choice.setCurrentIndex(index)
+        self.choice.setCurrentIndex(index if index >= 0 else self._first_enabled())
         self.choice.blockSignals(False)
+
+    def _first_enabled(self) -> int:
+        for index in range(self.choice.count()):
+            item = self.choice.model().item(index)
+            if item is not None and item.isEnabled():
+                return index
+        return 0
 
     def bind_session(self, session: EditorSession):
         self.session = session

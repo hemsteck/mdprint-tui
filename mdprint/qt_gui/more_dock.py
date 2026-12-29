@@ -112,8 +112,13 @@ class ContextTabsMixin:
             else:
                 hidden_any = True
             dock.setVisible(visible)
-            if visible and was_hidden and in_use:
-                dock.raise_()
+            if visible and was_hidden:
+                anchor = getattr(self, 'style_dock', None) if key == 'modules' else getattr(self, 'settings_dock', None)
+                if anchor is not None and dock not in self.tabifiedDockWidgets(anchor):
+                    self.tabifyDockWidget(anchor, dock)
+                    dock.show()
+                if in_use:
+                    dock.raise_()
             if action is not None:
                 action.blockSignals(True)
                 action.setChecked(visible)

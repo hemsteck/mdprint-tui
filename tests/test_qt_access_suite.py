@@ -268,7 +268,7 @@ def _load_3():
             self.assertIsNot(window.imposition_dock, window.documents_dock)
             for name in ('settings_dock', 'style_settings_dock', 'blocks_dock', 'document_dock'):
                 self.assertEqual(window.dockWidgetArea(getattr(window, name)), Qt.DockWidgetArea.RightDockWidgetArea, name)
-            self.assertEqual(set(window.tabifiedDockWidgets(window.settings_dock)), {window.blocks_dock, window.document_dock, window.more_dock})
+            self.assertEqual(set(window.tabifiedDockWidgets(window.settings_dock)), {window.document_dock, window.more_dock})
             self.assertEqual(set(window.tabifiedDockWidgets(window.style_settings_dock)), set())
             self.assertEqual(window.gallery_dock.windowTitle(), 'Style gallery')
             self.assertEqual(window.dockWidgetArea(window.gallery_dock), Qt.DockWidgetArea.BottomDockWidgetArea)
@@ -309,7 +309,9 @@ def _load_3():
                 self.assertEqual(dock.allowedAreas(), Qt.DockWidgetArea.AllDockWidgetAreas, dock.objectName())
             self.assertGreaterEqual(window.imposition_dock.x(), window.documents_dock.x() + window.documents_dock.width() - 2)
             self.assertEqual(window.imposition_dock.height(), window.documents_dock.height())
-            self.assertGreaterEqual(window.style_settings_dock.x(), window.settings_dock.x() + window.settings_dock.width() - 2)
+            self.assertGreaterEqual(window.blocks_dock.height(), window.settings_dock.height() - 4)
+            self.assertNotIn(window.blocks_dock, window.tabifiedDockWidgets(window.settings_dock))
+            self.assertGreaterEqual(window.style_settings_dock.x(), window.blocks_dock.x() + window.blocks_dock.width() - 2)
             self.assertGreaterEqual(window.style_settings_dock.height(), window.settings_dock.height())
             self.assertGreaterEqual(window.style_dock.x(), window.imposition_dock.x() + window.imposition_dock.width() - 2)
             self.assertLessEqual(window.style_dock.x() + window.style_dock.width(), window.settings_dock.x() + 2)
@@ -428,7 +430,7 @@ def _load_3():
         def test_compact_dock_chrome_drag_grip_and_renderer_auto_tab(self):
             from mdprint.qt_gui.theme import apply_theme
             apply_theme(self.app, 'light', 'compact'); window = self._window(); self.app.processEvents()
-            css = self.app.styleSheet(); self.assertIn('QDockWidget::title', css); self.assertIn('QDockWidget::close-button', css)
+            css = self.app.styleSheet(); self.assertIn('QDockWidget::close-button', css); self.assertNotIn('QLabel#status', css)
             self.assertEqual(window.style_dock.drag_grip.text(), '⋮⋮'); self.assertEqual(window.style_dock.drag_grip.accessibleName(), 'Workbench drag grip')
             self.assertTrue(window.vivliostyle_dock.isHidden())
             window.job.renderer = 'vivliostyle'; window._update_context_tabs(); self.app.processEvents()

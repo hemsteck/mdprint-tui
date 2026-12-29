@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QMenu, QTabBar
 
 DEFAULT_PINS = {'right': ['settings'], 'bottom': []}
 DEFAULT_WORKBENCH_PINS = ['Quick edits']
-GROUP_TITLES = {'right': ('Layout', 'Blocks', 'Document', 'Modules', 'Vivliostyle', 'More'), 'bottom': ('Styling workbench', 'Style gallery', 'Modules', 'Console')}
+GROUP_TITLES = {'right': ('Layout', 'Document', 'Modules', 'Vivliostyle', 'More'), 'bottom': ('Styling workbench', 'Style gallery', 'Modules', 'Console')}
 
 
 class TabOrderMixin:
@@ -42,7 +42,7 @@ class TabOrderMixin:
         self.preferences.sync()
 
     def _group_keys(self, group: str) -> tuple:
-        return {'right': ('settings', 'blocks', 'document', 'modules', 'vivliostyle', 'more'), 'bottom': ('style', 'gallery', 'modules', 'console')}[group]
+        return {'right': ('settings', 'document', 'modules', 'vivliostyle', 'more'), 'bottom': ('style', 'gallery', 'modules', 'console')}[group]
 
     def _tab_bar_for(self, group: str):
         if group in self._tab_bars:

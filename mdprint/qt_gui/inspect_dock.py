@@ -18,13 +18,9 @@ class InspectSidebar(QWidget):
         root.setContentsMargins(4, 4, 4, 4)
         root.setSpacing(4)
         head = QLabel('Inspect · direct CSS')
-        head.setObjectName('inspectHeading')
-        head.setStyleSheet('QLabel#inspectHeading { font-weight: 700; }')
         root.addWidget(head)
         root.addWidget(live_square)
         caption = QLabel('Live type')
-        caption.setObjectName('inspectLiveType')
-        caption.setStyleSheet('QLabel#inspectLiveType { font-weight: 600; }')
         root.addWidget(caption)
         live.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         root.addWidget(live, 1)
@@ -63,9 +59,14 @@ class InspectDockMixin:
                 menu.addAction(self.show_inspect)
                 break
         try:
-            self.resizeDocks([self.settings_dock, self.style_settings_dock, box], [220, 180, 170], Qt.Orientation.Horizontal)
+            self.resizeDocks([getattr(self, 'documents_dock', None), getattr(self, 'imposition_dock', None), self.settings_dock, getattr(self, 'blocks_dock', None), getattr(self, 'style_settings_dock', None), box], [160, 180, 230, 190, 210, 180], Qt.Orientation.Horizontal)
         except (AttributeError, RuntimeError):
             pass
+        for dock in getattr(self, 'workspace_docks', {}).values():
+            try:
+                dock.setMinimumWidth(0)
+            except RuntimeError:
+                continue
         return box
 
 

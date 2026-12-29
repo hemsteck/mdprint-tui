@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QTabWidget,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -80,15 +79,6 @@ class StyleWorkbench(QDockWidget):
         self.drag_grip.setAccessibleName('Workbench drag grip')
         self.drag_grip.setToolTip('Drag dock tabs to reorder or move them between areas')
         strip_layout.addWidget(self.drag_grip)
-        for label, signal in (('Quick edits', None), ('CSS', None), ('Gallery', self.gallery_requested), ('Modules', self.modules_requested)):
-            tool = QToolButton()
-            tool.setText(label)
-            tool.setAccessibleName(f'Workbench {label}')
-            if signal is not None:
-                tool.clicked.connect(signal.emit)
-            else:
-                tool.clicked.connect(lambda _checked=False, index=(0 if label == 'Quick edits' else 1): self.tabs.setCurrentIndex(index))
-            strip_layout.addWidget(tool)
         strip_layout.addStretch(1)
         self._strip_stretch_index = strip_layout.count() - 1
         self.strip_layout = strip_layout

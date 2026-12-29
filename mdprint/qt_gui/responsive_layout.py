@@ -28,14 +28,14 @@ def apply_compact(window, enabled: bool) -> bool:
     design = getattr(window, 'style_settings', None)
     imposition = getattr(window, 'imposition_settings', None)
     log = getattr(window, 'log', None)
-    limit = 190 if enabled else 16777215
+    limit = 16777215
     if documents is not None and hasattr(documents, 'setMaximumWidth'):
         documents.setMaximumWidth(limit)
     for panel in (settings, imposition, design, getattr(window, 'blocks_settings', None), getattr(window, 'document_settings', None)):
         if panel is not None and hasattr(panel, 'setMaximumWidth'):
-            panel.setMaximumWidth(320 if enabled else 16777215)
+            panel.setMaximumWidth(16777215)
     if log is not None and hasattr(log, 'setMaximumHeight'):
-        log.setMaximumHeight(COMPACT_LOG_HEIGHT if enabled else 120)
+        log.setMaximumHeight(120)
     action = getattr(window, 'show_documents', None)
     if enabled and getattr(window, '_responsive_hid_documents', False):
         if getattr(window, 'documents_dock', None) is not None:
@@ -63,80 +63,12 @@ def apply_responsive(window, width: int) -> str:
     panels = getattr(window, 'panels', None)
     documents = getattr(window, 'documents_panel', None)
     settings = getattr(window, 'settings', None)
-    design = getattr(window, 'style_settings', None)
     documents_dock = getattr(window, 'documents_dock', None)
-    imposition_dock = getattr(window, 'imposition_dock', None)
     proof_dock = getattr(window, 'proof_dock', None)
     settings_dock = getattr(window, 'settings_dock', None)
-    design_dock = getattr(window, 'style_settings_dock', None)
     dock_mode = documents_dock is not None and proof_dock is not None and (settings_dock is not None)
     if dock_mode:
-        if compact:
-            if documents_dock.isHidden():
-                documents_dock.setVisible(True)
-            if imposition_dock is not None and imposition_dock.isHidden():
-                imposition_dock.setVisible(True)
-            window._responsive_hid_documents = False
-            window._responsive_hid_imposition = False
-            side = max(170, min(COMPACT_SETTINGS_WIDTH, width // 4))
-            outer = max(150, min(200, width // 6))
-            left = min(COMPACT_DOCUMENTS_WIDTH, max(110, width // 8))
-            _resize_docks(window, [(documents_dock, left), (imposition_dock, left), (settings_dock, side), (design_dock, outer)])
-            if settings is not None and hasattr(settings, 'setMinimumWidth'):
-                settings.setMinimumWidth(190)
-            if design is not None and hasattr(design, 'setMinimumWidth'):
-                design.setMinimumWidth(190)
-            if design_dock is not None and hasattr(design_dock, 'setMinimumWidth'):
-                design_dock.setMinimumWidth(0)
-            if settings_dock is not None:
-                settings_dock.setMinimumWidth(0)
-                settings_dock.setMaximumWidth(16777215)
-            if design_dock is not None:
-                design_dock.setMinimumWidth(0)
-                design_dock.setMaximumWidth(16777215)
-            return 'narrow' if narrow else 'wide'
-        if narrow:
-            if not documents_dock.isHidden() and (not getattr(window, '_responsive_hid_documents', False)):
-                documents_dock.setVisible(False)
-                window._responsive_hid_documents = True
-            if imposition_dock is not None and (not imposition_dock.isHidden()) and (not getattr(window, '_responsive_hid_imposition', False)):
-                imposition_dock.setVisible(False)
-                window._responsive_hid_imposition = True
-            side = min(240, max(160, int(width * 0.26)))
-            outer = min(200, max(140, int(width * 0.20)))
-            if settings_dock is not None:
-                settings_dock.setMinimumWidth(side)
-                settings_dock.setMaximumWidth(side)
-            if design_dock is not None:
-                design_dock.setMinimumWidth(outer)
-                design_dock.setMaximumWidth(outer)
-            if settings is not None and hasattr(settings, 'setMinimumWidth'):
-                settings.setMinimumWidth(0)
-            if design is not None and hasattr(design, 'setMinimumWidth'):
-                design.setMinimumWidth(0)
-            if design_dock is not None and hasattr(design_dock, 'setMinimumWidth'):
-                design_dock.setMinimumWidth(0)
-            return 'narrow'
-        if getattr(window, '_responsive_hid_documents', False):
-            documents_dock.setVisible(True)
-            window._responsive_hid_documents = False
-        if getattr(window, '_responsive_hid_imposition', False) and imposition_dock is not None:
-            imposition_dock.setVisible(True)
-            window._responsive_hid_imposition = False
-        if settings_dock is not None:
-            settings_dock.setMinimumWidth(0)
-            settings_dock.setMaximumWidth(16777215)
-        if design_dock is not None:
-            design_dock.setMinimumWidth(0)
-            design_dock.setMaximumWidth(16777215)
-        _resize_docks(window, [(documents_dock, 140), (imposition_dock, 140), (settings_dock, 260), (design_dock, 220)])
-        if design is not None and hasattr(design, 'setMinimumWidth'):
-            design.setMinimumWidth(0)
-        if design_dock is not None and hasattr(design_dock, 'setMinimumWidth'):
-            design_dock.setMinimumWidth(0)
-        if settings is not None and hasattr(settings, 'setMinimumWidth'):
-            settings.setMinimumWidth(0)
-        return 'wide'
+        return 'narrow' if narrow else 'wide'
     if compact:
         if documents is not None and (not documents.isVisible()):
             documents.setVisible(True)
