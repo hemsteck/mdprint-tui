@@ -171,6 +171,52 @@ def _load_1():
             self.assertIn(self.window.extra_docks["print_queue"], self.window.tabifiedDockWidgets(history))
             self.assertEqual(self.window.apply_variant_layout("v1"), "v1")
             self.assertEqual(self.window.active_variant, "v1")
+
+        def test_variant5_dense_asset_atlas_positions_atlas_tiles(self):
+            from PySide6.QtWidgets import QApplication
+
+            self.window.resize(1600, 900)
+            self.window.show()
+            QApplication.processEvents()
+            self.assertEqual(self.window.apply_variant_layout("v5"), "v5")
+            self.assertEqual(self.window.active_variant, "v5")
+            self.assertEqual(self.window.variant5_action.text(), "Variant 5 · Dense Asset Atlas")
+            QApplication.processEvents()
+            docks = self.window.workspace_docks
+            documents, outline = docks["documents"], docks["outline"]
+            imposition, findings = docks["imposition"], docks["findings"]
+            css, settings, swatches = docks["css_workspace"], docks["settings"], docks["swatches"]
+            style, gallery = docks["style"], docks["gallery"]
+            blocks, inspect = docks["blocks"], docks["inspect"]
+            modules, history, notes = docks["modules"], docks["history"], docks["notes"]
+            self.assertEqual(documents.geometry().x(), outline.geometry().x())
+            self.assertGreater(outline.geometry().y(), documents.geometry().y())
+            self.assertEqual(imposition.geometry().x(), findings.geometry().x())
+            self.assertGreater(findings.geometry().y(), imposition.geometry().y())
+            self.assertEqual(settings.geometry().x(), swatches.geometry().x())
+            self.assertGreater(swatches.geometry().y(), settings.geometry().y())
+            self.assertEqual(style.geometry().x(), gallery.geometry().x())
+            self.assertGreater(gallery.geometry().y(), style.geometry().y())
+            self.assertEqual(blocks.geometry().x(), inspect.geometry().x())
+            self.assertGreater(inspect.geometry().y(), blocks.geometry().y())
+            self.assertEqual(history.geometry().x(), notes.geometry().x())
+            self.assertGreater(notes.geometry().y(), history.geometry().y())
+            for dock in (css, settings, style, blocks, history):
+                self.assertTrue(dock.isVisible(), dock.objectName())
+            self.assertLess(css.geometry().x(), settings.geometry().x())
+            self.assertLess(settings.geometry().x(), style.geometry().x())
+            self.assertLess(style.geometry().x(), blocks.geometry().x())
+            self.assertLess(blocks.geometry().x(), history.geometry().x())
+            self.assertGreater(css.geometry().height(), style.geometry().height())
+            self.assertNotIn(css, self.window.tabifiedDockWidgets(settings))
+            self.assertIn(modules, self.window.tabifiedDockWidgets(history))
+            self.assertIn(self.window.extra_docks["print_queue"], self.window.tabifiedDockWidgets(history))
+            self.assertIn(self.window.extra_docks["patterns"], self.window.tabifiedDockWidgets(blocks))
+            self.assertIn(self.window.extra_docks["ai_prompts"], self.window.tabifiedDockWidgets(inspect))
+            for key in ("outline", "findings", "history", "swatches", "notes", "patterns", "fonts", "presets", "calculator", "print_queue", "diagnostics", "ai_prompts", "css_workspace"):
+                self.assertFalse(self.window.extra_docks[key].isHidden(), key)
+            self.assertEqual(self.window.apply_variant_layout("v2"), "v2")
+            self.assertEqual(self.window.apply_variant_layout("v1"), "v1")
     return [QtAccessibilityTest]
 expose(globals(), _load_1())
 def _load_2():

@@ -29,9 +29,15 @@ class DockVariantsMixin:
             "Command deck top; proof center block; CSS Workspace, Layout, Blocks, Style, Gallery and Inspect around the matrix"
         )
         self.variant2_action.triggered.connect(lambda: self.apply_variant_layout("v2"))
+        self.variant5_action = QAction("Variant 5 · Dense Asset Atlas", self)
+        self.variant5_action.setToolTip(
+            "12-column-style named tile atlas: proof anchor, dedicated CSS Workspace, style/gallery, blocks/inspect, modules/history and helper tiles"
+        )
+        self.variant5_action.triggered.connect(lambda: self.apply_variant_layout("v5"))
         if self.variant_menu is not None:
             self.variant_menu.addAction(self.variant1_action)
             self.variant_menu.addAction(self.variant2_action)
+            self.variant_menu.addAction(self.variant5_action)
         self.active_variant = None
 
     def _variant_dock(self, key):
@@ -53,6 +59,8 @@ class DockVariantsMixin:
             return self.apply_variant1_layout()
         if key in ("v2", "2", "variant 2", "command center"):
             return self.apply_variant2_layout()
+        if key in ("v5", "5", "variant 5", "dense asset atlas", "atlas"):
+            return self.apply_variant5_layout()
         raise ValueError(f"Unknown layout variant: {name!r}")
 
     def apply_variant1_layout(self):
@@ -353,6 +361,161 @@ class DockVariantsMixin:
         if hasattr(self, "_report"):
             self._report("Workspace variant: Variant 2 · Command Center Matrix.")
         return "v2"
+
+    def apply_variant5_layout(self):
+        """Variant 5 · Dense Asset Atlas.
+
+        Proof anchor centre; 12-column-style named tile atlas around it.
+        Left: Documents/Outline and Imposition/Preflight & Findings.
+        Right: CSS Workspace full-height dedicated tile, Layout/Swatches,
+        Style/Gallery, Blocks/Inspect, Modules/History + Notes; all helpers
+        reachable as named tabs/tiles.
+        """
+        if hasattr(self, "_show_all_panels"):
+            self._show_all_panels()
+        self._relax_variant_widths()
+        right = Qt.DockWidgetArea.RightDockWidgetArea
+        left = Qt.DockWidgetArea.LeftDockWidgetArea
+        vertical = Qt.Orientation.Vertical
+        horizontal = Qt.Orientation.Horizontal
+        ex = self._variant_dock
+        docks = self.workspace_docks
+        documents, imposition = self.documents_dock, self.imposition_dock
+        outline, findings = ex("outline"), ex("findings")
+        calculator = ex("calculator")
+        settings, document = self.settings_dock, self.document_dock
+        css_workspace = ex("css_workspace")
+        blocks, swatches = self.blocks_dock, ex("swatches")
+        gallery, modules = docks.get("gallery"), docks.get("modules")
+        style, inspect, notes = self.style_settings_dock, self.inspect_dock, ex("notes")
+        history = ex("history")
+        more = getattr(self, "more_dock", None)
+        vivliostyle = getattr(self, "vivliostyle_dock", None)
+        all_docks = [
+            documents,
+            imposition,
+            outline,
+            findings,
+            calculator,
+            css_workspace,
+            settings,
+            document,
+            more,
+            vivliostyle,
+            history,
+            ex("presets"),
+            swatches,
+            ex("fonts"),
+            style,
+            gallery,
+            blocks,
+            ex("patterns"),
+            inspect,
+            ex("ai_prompts"),
+            modules,
+            ex("print_queue"),
+            notes,
+            ex("diagnostics"),
+        ]
+        for dock in all_docks:
+            if dock is not None:
+                self.removeDockWidget(dock)
+        more_visible = bool(more is not None and not more.isHidden())
+        viv_visible = bool(vivliostyle is not None and not vivliostyle.isHidden())
+        # Left rails.
+        self.addDockWidget(left, documents)
+        documents.show()
+        self.splitDockWidget(documents, imposition, horizontal)
+        imposition.show()
+        self.addDockWidget(left, outline)
+        self.splitDockWidget(documents, outline, vertical)
+        outline.show()
+        self.addDockWidget(left, findings)
+        self.splitDockWidget(imposition, findings, vertical)
+        findings.show()
+        self.addDockWidget(left, calculator)
+        self.tabifyDockWidget(findings, calculator)
+        calculator.show()
+        findings.raise_()
+        # Atlas columns, built horizontally first.
+        for dock in (css_workspace, settings, style, blocks, modules):
+            if dock is not None:
+                self.addDockWidget(right, dock)
+                dock.show()
+        self.splitDockWidget(css_workspace, settings, horizontal)
+        self.splitDockWidget(settings, style, horizontal)
+        self.splitDockWidget(style, blocks, horizontal)
+        if modules is not None:
+            self.splitDockWidget(blocks, modules, horizontal)
+        # Named tile pairs below the column anchors.
+        for top, bottom in (
+            (settings, swatches),
+            (style, gallery),
+            (blocks, inspect),
+            (modules, notes),
+        ):
+            if top is not None and bottom is not None:
+                self.addDockWidget(right, bottom)
+                self.splitDockWidget(top, bottom, vertical)
+                bottom.show()
+        for anchor, key in (
+            (settings, "presets"),
+            (swatches, "fonts"),
+            (blocks, "patterns"),
+            (inspect, "ai_prompts"),
+            (modules, "history"),
+            (history, "print_queue"),
+            (notes, "diagnostics"),
+        ):
+            dock = ex(key)
+            if dock is not None:
+                self.addDockWidget(right, dock)
+                self._tab_into(anchor, dock)
+        for dock in (document, more, vivliostyle):
+            if dock is not None:
+                self._tab_into(settings, dock)
+        if more is not None and not more_visible:
+            more.hide()
+        if vivliostyle is not None and not viv_visible:
+            vivliostyle.hide()
+        for key in (
+            "presets",
+            "fonts",
+            "patterns",
+            "ai_prompts",
+            "history",
+            "print_queue",
+            "diagnostics",
+        ):
+            dock = ex(key)
+            if dock is not None:
+                dock.show()
+        settings.raise_()
+        self.proof_dock.raise_()
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.processEvents()
+        self.resizeDocks([documents, imposition], [160, 180], horizontal)
+        self.resizeDocks(
+            [css_workspace, settings, style, blocks, modules],
+            [180, 165, 165, 160, 160],
+            horizontal,
+        )
+        for top, bottom, top_h, bottom_h in (
+            (documents, outline, 430, 390),
+            (imposition, findings, 500, 320),
+            (settings, swatches, 430, 390),
+            (style, gallery, 460, 360),
+            (blocks, inspect, 430, 390),
+            (modules, notes, 430, 390),
+        ):
+            if top is not None and bottom is not None:
+                self.resizeDocks([top, bottom], [top_h, bottom_h], vertical)
+        QApplication.processEvents()
+        self.active_variant = "v5"
+        if hasattr(self, "_report"):
+            self._report("Workspace variant: Variant 5 · Dense Asset Atlas.")
+        return "v5"
 
 
 __all__ = ["DockVariantsMixin"]
