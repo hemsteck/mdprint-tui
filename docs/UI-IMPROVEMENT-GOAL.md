@@ -124,7 +124,9 @@ Telegram survey.
   slider 48 px, style dock 105 px; comfortable 12 px / 18 px. Prefs
   `layout_version < 5` and workspace `layout_version < 4` skip `restoreState`
   and land on the grid; new saves write 5/4.
-- Verified: ruff, audit, core 53 OK, access/workspace 39 OK, style/styles 98 OK.
+- Verified: ruff, audit, core 53 OK, access 23 + style-UI 51 OK, workspace 16
+  OK, styles/startup 47 OK; fresh screenshot confirms grid, gallery dock,
+  adaptive tabs, resizing handles and command strip.
 
 ## Verification and constraints
 
