@@ -78,9 +78,10 @@
 
 9. [ROADMAP.md](#doc-09) — Delivered capability summary, queued follow-ups, open gaps and limits.  
     - [Delivered](#doc-09-h2-001)
-    - [Queued product follow-ups](#doc-09-h2-002)
-    - [Open gaps and limits](#doc-09-h2-003)
-    - [Constraints for new work](#doc-09-h2-004)
+    - [Active goal — UI improvement](#doc-09-h2-002)
+    - [Queued product follow-ups](#doc-09-h2-003)
+    - [Open gaps and limits](#doc-09-h2-004)
+    - [Constraints for new work](#doc-09-h2-005)
 10. [docs/CODEBASE-RENEWAL-PLAN.md](#doc-10) — Ordered renewal slices, safety ledger, budgets and verification contract.  
     - [Operating rules](#doc-10-h2-001)
     - [Slice 0 — Safety tag, baseline, automated audit ledger](#doc-10-h2-002)
@@ -1387,6 +1388,15 @@ and what remains queued. Historical programmes and release notes live in
 
 <a id="doc-09-h2-002"></a>
 
+## Active goal — UI improvement
+
+- Move **Imposition** to the left, split/rearrange the settings panels, split
+  **Style** and **Layout** into dedicated panels, and add survey-selected
+  creative features. Details and answer log:
+  [docs/UI-IMPROVEMENT-GOAL.md](docs/UI-IMPROVEMENT-GOAL.md).
+
+<a id="doc-09-h2-003"></a>
+
 ## Queued product follow-ups
 
 - **P1-1 dense tables continuation**: continuation-page companion prose,
@@ -1397,7 +1407,7 @@ and what remains queued. Historical programmes and release notes live in
   baseline verification.
 - Physical proof verification on target printers for final stock/fold choices.
 
-<a id="doc-09-h2-003"></a>
+<a id="doc-09-h2-004"></a>
 
 ## Open gaps and limits
 
@@ -1426,7 +1436,7 @@ and what remains queued. Historical programmes and release notes live in
 - Portable `.exe` rebuilds are intentionally out of scope until explicitly
   requested; existing `dist/` embeds older code.
 
-<a id="doc-09-h2-004"></a>
+<a id="doc-09-h2-005"></a>
 
 ## Constraints for new work
 

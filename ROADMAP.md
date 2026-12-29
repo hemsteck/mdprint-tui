@@ -21,6 +21,13 @@ and what remains queued. Historical programmes and release notes live in
   test consolidation and mapping ledger; final AST compaction, verification and
   measured report. Evidence: [docs/CODEBASE-AUDIT.md](docs/CODEBASE-AUDIT.md).
 
+## Active goal — UI improvement
+
+- Move **Imposition** to the left, split/rearrange the settings panels, split
+  **Style** and **Layout** into dedicated panels, and add survey-selected
+  creative features. Details and answer log:
+  [docs/UI-IMPROVEMENT-GOAL.md](docs/UI-IMPROVEMENT-GOAL.md).
+
 ## Queued product follow-ups
 
 - **P1-1 dense tables continuation**: continuation-page companion prose,
