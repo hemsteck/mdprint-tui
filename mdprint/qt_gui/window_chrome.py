@@ -103,24 +103,28 @@ def _layout(self):
 
     self.documents_dock = dock("Documents", "documents_dock", left)
     self.proof_dock = dock("Proof", "proof_dock", center)
-    self.settings.setMinimumWidth(0)
-    self.settings.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-    self.settings_dock = dock("Settings", "settings_dock", self.settings)
+    for panel in (self.settings, self.design_settings):
+        panel.setMinimumWidth(0)
+        panel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+    self.settings_dock = dock("Layout", "settings_dock", self.settings)
+    self.design_dock = dock("Design", "design_dock", self.design_settings)
     self.console_dock = dock("Console", "console_dock", self.log)
     self.workspace_docks = {
         "documents": self.documents_dock, "proof": self.proof_dock,
-        "settings": self.settings_dock, "console": self.console_dock,
+        "settings": self.settings_dock, "design": self.design_dock,
+        "console": self.console_dock,
     }
     self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.documents_dock)
     self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.proof_dock)
     self.splitDockWidget(self.proof_dock, self.settings_dock, Qt.Orientation.Horizontal)
+    self.splitDockWidget(self.settings_dock, self.design_dock, Qt.Orientation.Horizontal)
     self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.console_dock)
     self.console_dock.hide()
-    for _dock in (self.documents_dock, self.proof_dock, self.settings_dock):
+    for _dock in (self.documents_dock, self.proof_dock, self.settings_dock, self.design_dock):
         _dock.show()
     self.panels = self
-    self.resizeDocks([self.documents_dock, self.proof_dock, self.settings_dock],
-                     [205, 780, 345], Qt.Orientation.Horizontal)
+    self.resizeDocks([self.documents_dock, self.proof_dock, self.settings_dock, self.design_dock],
+                     [195, 560, 235, 360], Qt.Orientation.Horizontal)
     self.activity_check.toggled.connect(self.console_dock.setVisible)
     self.console_dock.visibilityChanged.connect(self.activity_check.setChecked)
 
@@ -185,13 +189,15 @@ def _menu(self):
     self.save_extras.setCheckable(True)
     self.save_extras.toggled.connect(self.refresh)
     self.show_documents = view_menu.addAction("Documents")
-    self.show_settings = view_menu.addAction("Settings")
+    self.show_settings = view_menu.addAction("Layout")
+    self.show_design = view_menu.addAction("Design")
     self.show_proof = view_menu.addAction("Proof")
     self.show_console = view_menu.addAction("Console")
     for action, dock, content in (
             (self.show_documents, self.documents_dock, self.documents_panel),
             (self.show_proof, self.proof_dock, None),
             (self.show_settings, self.settings_dock, self.settings),
+            (self.show_design, self.design_dock, self.design_settings),
             (self.show_console, self.console_dock, self.log)):
         action.setCheckable(True)
         action.setChecked(not dock.isHidden())

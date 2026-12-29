@@ -178,7 +178,7 @@ class WorkspaceFullWindowTest(unittest.TestCase):
         from PySide6.QtWidgets import QDockWidget
         window = self._window()
         docks = window.workspace_docks
-        self.assertEqual(set(docks), {"documents", "proof", "settings", "console"})
+        self.assertEqual(set(docks), {"documents", "proof", "settings", "design", "console"})
         self.assertTrue(all(isinstance(dock, QDockWidget) for dock in docks.values()))
         options = window.dockOptions()
         self.assertTrue(options & window.DockOption.AllowTabbedDocks)

@@ -46,7 +46,8 @@ def _decode_bytes(text, field: str) -> bytes:
 
 
 def encode_state(*, geometry, panels, preview: int = 0, preview_tab: str = "",
-                 documents_visible: bool = True, settings_visible: bool = True) -> str:
+                 documents_visible: bool = True, settings_visible: bool = True,
+                 design_visible: bool = True) -> str:
     payload = {
         "version": VERSION,
         "geometry": _encode_bytes(geometry),
@@ -55,6 +56,7 @@ def encode_state(*, geometry, panels, preview: int = 0, preview_tab: str = "",
         "preview_tab": str(preview_tab or ""),
         "documents_visible": bool(documents_visible),
         "settings_visible": bool(settings_visible),
+        "design_visible": bool(design_visible),
     }
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
@@ -83,6 +85,7 @@ def decode_state(text) -> dict:
         "preview_tab": str(payload.get("preview_tab", "") or ""),
         "documents_visible": bool(payload.get("documents_visible", True)),
         "settings_visible": bool(payload.get("settings_visible", True)),
+        "design_visible": bool(payload.get("design_visible", True)),
     }
 
 

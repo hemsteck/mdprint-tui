@@ -4,6 +4,21 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Split options into Layout and Design right sidebars (goal slice 2)**: new
+  `qt_gui/sidebar_panels.py` registry splits the old single settings accordion into
+  **Layout** (Imposition + Output with the output preset bar) and **Design** (Type +
+  Page + Blocks + Style + Document with the format preset bar) as independent native
+  `QDockWidget`s in the right dock area. Shared editing state, undo/redo, pins,
+  validation and job signals remain in `SettingsPanel`; both sidebars have
+  synchronised search/Show-all controls, and `focus_field` opens/raises the owning
+  dock and selects its tab. View menu toggles **Layout**, **Design**, Documents,
+  Proof and Console. Workspace layouts and crash autosave now store/restore
+  `design_visible` (backward compatible default `true`); compact/narrow responsive
+  widths handle four horizontal docks; proof-focus hides both sidebars. The
+  compatibility `settings.tabs` facade still exposes all seven tabs in order.
+  Tests: `tests/test_sidebar_panels.py`; related Qt suites **106 tests OK (1
+  skipped)**; `ruff`/`mdprint audit` clean; external startup probe one visible
+  `mdprint` window (~3.5 s); screenshot confirms Layout and Design panels.
 - **UI density and style cleanup (goal slice 1)**: the Qt workbench now defaults to
   **compact** density — 12 px base font, 18 px setting pins, 132 px label column,
   26 px setting rows, tighter frame/section spacing and an 18 px toolbar heading —

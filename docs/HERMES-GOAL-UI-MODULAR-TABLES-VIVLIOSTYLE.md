@@ -178,3 +178,12 @@ lives in `docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md`.
   button padding and hover styling; `set_error` skips unchanged re-polish. Tests
   `tests/test_ui_density.py`; related Qt suites green; startup probe one window.
   Commit follows the slice verification.
+- **Slice 2 — Layout + Design right sidebars (done 2026-12-29):** `qt_gui/sidebar_panels.py`
+  adds the panel registry (`SIDEBAR_PANELS`, `tab_spec`, `SettingsSidebar`,
+  `SidebarTabsProxy`); `SettingsPanel` owns shared state while rendering Layout
+  (Imposition, Output + output preset) and Design (Type, Page, Blocks, Style,
+  Document + format preset) sidebars. Both sidebars sync search/Show-all, focus
+  routing opens/raises the owner dock; View toggles Layout/Design; workspace layouts
+  and autosave carry `design_visible`; responsive widths cover four docks; proof
+  focus hides both. Tests `tests/test_sidebar_panels.py`; related Qt suites 106
+  tests OK; startup one window; screenshot checked.

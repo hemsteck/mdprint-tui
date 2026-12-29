@@ -31,7 +31,8 @@ class WorkspaceCoreTest(unittest.TestCase):
             geometry=b"\x01\x02", panels=b"panels", preview=2, preview_tab="Sheet PDF")),
             {"version": 1, "geometry": b"\x01\x02", "panels": b"panels",
              "preview": 2, "preview_tab": "Sheet PDF",
-             "documents_visible": True, "settings_visible": True})
+             "documents_visible": True, "settings_visible": True,
+             "design_visible": True})
         with self.assertRaises(ValueError):
             core.decode_state('{"version": 99}')
 

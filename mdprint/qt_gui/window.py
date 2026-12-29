@@ -142,6 +142,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, FileActionsMixin, QMainWindow):
         self.reader_geometry = None
         job.inputs = [canonical(item) for item in job.inputs]
         self.settings = SettingsPanel(job)
+        self.design_settings = self.settings.design_sidebar
         self.settings.job_changed.connect(self.refresh)
         self.settings.title.connect(self._report)
         self.settings.ai_style_requested.connect(self.create_ai_style)

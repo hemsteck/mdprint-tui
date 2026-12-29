@@ -26,9 +26,15 @@ class UiDensityTest(unittest.TestCase):
             cls.app = QApplication.instance() or QApplication(["mdprint-density-tests"])
 
     def setUp(self):
+        from PySide6.QtCore import QCoreApplication, QEvent
+
         from mdprint.qt_gui.theme import apply_theme
+        # Process pending deleteLater windows from earlier Qt test classes; otherwise
+        # the global stylesheet polish walks thousands of orphaned helper widgets.
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         apply_theme(self.app, "light", "compact")
-        self.addCleanup(lambda: apply_theme(self.app, "light", "compact"))
+        self.addCleanup(lambda: (QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete),
+                                 apply_theme(self.app, "light", "compact")))
 
     def test_compact_is_default_with_smaller_heading_and_trimmed_stylesheet(self):
         from mdprint.qt_gui.density import metrics

@@ -51,7 +51,8 @@ def capture(window) -> dict:
     return {"geometry": geometry, "panels": panels, "preview": preview_index,
             "preview_tab": preview_tab,
             "documents_visible": _visible(window, "documents_dock", "documents_panel"),
-            "settings_visible": _visible(window, "settings_dock", "settings")}
+            "settings_visible": _visible(window, "settings_dock", "settings"),
+            "design_visible": _visible(window, "design_dock", "design_settings")}
 
 
 def encode_window(window) -> str:
@@ -59,7 +60,8 @@ def encode_window(window) -> str:
     return core.encode_state(geometry=state["geometry"], panels=state["panels"],
                              preview=state["preview"], preview_tab=state["preview_tab"],
                              documents_visible=state["documents_visible"],
-                             settings_visible=state["settings_visible"])
+                             settings_visible=state["settings_visible"],
+                             design_visible=state["design_visible"])
 
 
 def apply_state(window, state: dict) -> None:
@@ -73,6 +75,9 @@ def apply_state(window, state: dict) -> None:
     settings = getattr(window, "settings_dock", None) or getattr(window, "settings", None)
     if settings is not None and "settings_visible" in state:
         settings.setVisible(bool(state["settings_visible"]))
+    design = getattr(window, "design_dock", None) or getattr(window, "design_settings", None)
+    if design is not None and "design_visible" in state:
+        design.setVisible(bool(state["design_visible"]))
     preview = getattr(window, "preview", None)
     if preview is not None and hasattr(preview, "setCurrentIndex"):
         index = int(state.get("preview", 0) or 0)

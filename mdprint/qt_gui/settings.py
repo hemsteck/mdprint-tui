@@ -3,7 +3,6 @@ from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QCompleter,
     QDialog,
@@ -30,20 +29,14 @@ from ..styles import get_style, load_styles
 from ..validation import parse_entry
 from .css_workspace import CssWorkspace
 from .density import current_metrics
-from .settings_widgets import CollapsibleSection, SettingRow, SettingsAccordion
+from .settings_widgets import CollapsibleSection, SettingRow
+from .sidebar_panels import SIDEBAR_PANELS as SIDEBAR_PANELS  # noqa: F401
+from .sidebar_panels import SIDEBAR_TABS as SIDEBAR_TABS  # noqa: F401
+from .sidebar_panels import TAB_GROUP as TAB_GROUP  # noqa: F401
+from .sidebar_panels import SettingsSidebar, SidebarTabsProxy, tab_spec
 
 GROUPS = {"output": "Imposition", "format": "Style", "job": "Output"}
-#: Sidebar tabs: title, field groups, field sections (empty = custom page).
-SIDEBAR_TABS = (
-    ("Imposition", ("output",), ("Sheet",)),
-    ("Output", ("job",), ("Output",)),
-    ("Type", ("format",), ("Body text", "Headings", "Paragraphs")),
-    ("Page", ("format",), ("Layout", "Scaling")),
-    ("Blocks", ("format",), ("Lists", "Code", "Tables", "Quotes & figures")),
-    ("Style", ("format",), ("Style", "Colour")),
-    ("Document", ("format",), ("Document", "CSS")),
-)
-TAB_GROUP = {"Imposition": "output", "Output": "job"}
+#: Sidebar tabs and panel registry are re-exported from sidebar_panels for callers.
 
 
 COMMON = frozenset("""
@@ -83,9 +76,7 @@ class SettingsPanel(QWidget):
 
     def __init__(self, job):
         super().__init__()
-        self._metrics = m = current_metrics()
-        self._frames = []
-        self._preset_bar_layouts = []
+        self._metrics = current_metrics()
         from ..document import JobDocument
 
         self.document = JobDocument(job)
@@ -100,50 +91,48 @@ class SettingsPanel(QWidget):
         self.rows = {}
         self.pickers = {}
         self.summaries = {}
+        self._row_view = {}
         self._row_tab = {}
         self._row_section = {}
         self._section_rows = []
         self.sections = {}
+        self.preset_bars = {}
         self._undo_stack = []
         self._redo_stack = []
-        search = QLineEdit(placeholderText="Find a setting across all sections")
-        search.setAccessibleName("Find a setting")
-        search.setClearButtonEnabled(True)
-        search.textChanged.connect(self._filter)
-        self.search = search
-        self.advanced = QCheckBox("Show all settings")
-        self.advanced.setChecked(True)
-        self.advanced.toggled.connect(self._filter)
-        release = QPushButton("Release all pins")
-        release.setToolTip("Unpin every setting so presets can update it again")
-        release.clicked.connect(self.release_all_pins)
-        header = QHBoxLayout()
-        header.addWidget(self.advanced)
-        header.addStretch(1)
-        header.addWidget(release)
-        self.tabs = SettingsAccordion()
-        self.preset_bars = {}
-        preset_host = QWidget()
-        preset_layout = QVBoxLayout(preset_host)
-        preset_layout.setContentsMargins(0, 0, 0, 0)
-        for group in ("output", "format"):
+        self.layout_sidebar = SettingsSidebar(self, "layout", self)
+        self.design_sidebar = SettingsSidebar(self, "design", self)
+        self.sidebar_views = [self.layout_sidebar, self.design_sidebar]
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.addWidget(self.layout_sidebar)
+        for view in self.sidebar_views:
+            self._populate_sidebar(view)
+        self.search = self.layout_sidebar.search
+        self.advanced = self.layout_sidebar.advanced
+        self.tabs = SidebarTabsProxy([view.tabs for view in self.sidebar_views])
+        self.layout_tabs = self.layout_sidebar.tabs
+        self.design_tabs = self.design_sidebar.tabs
+        self.refresh_catalog()
+        self.bind_job(job)
+
+    def _populate_sidebar(self, view):
+        """Create one panel's preset bar, accordion tabs and shared rows."""
+        m = self._metrics
+        group = view.preset_group
+        if group not in self.preset_bars:
             bar = QWidget()
             body = QVBoxLayout(bar)
             body.setContentsMargins(m.preset_margin_h, m.preset_margin_v,
                                     m.preset_margin_h, m.preset_margin_v)
-            self._preset_bar_layouts.append(body)
+            view.preset_bar_layouts.append(body)
             self._preset_picker(body, group)
-            preset_layout.addWidget(bar)
+            view.preset_layout.addWidget(bar)
+            view.preset_bars[group] = bar
             self.preset_bars[group] = bar
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(search)
-        layout.addLayout(header)
-        layout.addWidget(preset_host)
-        layout.addWidget(self.tabs, 1)
-        for index, (title, groups, sections) in enumerate(SIDEBAR_TABS):
+        for index, title in enumerate(view.tab_titles):
+            _title, groups, sections = tab_spec(title)
             frame = QWidget()
-            self._frames.append(frame)
+            view.frames.append(frame)
             form = QVBoxLayout(frame)
             form.setContentsMargins(m.frame_margin_h, m.frame_margin_top,
                                     m.frame_margin_h, m.frame_margin_bottom)
@@ -161,6 +150,7 @@ class SettingsPanel(QWidget):
                 for field in section_fields:
                     row = SettingRow(field)
                     self.rows[field.key] = row
+                    self._row_view[field.key] = view
                     self._row_tab[field.key] = index
                     self._row_section[field.key] = section
                     row.changed.connect(self._edit)
@@ -171,42 +161,39 @@ class SettingsPanel(QWidget):
                     section.add_widget(row)
                     rows_in_section.append(row)
                 form.addWidget(section)
-                self.sections[(index, section_name or title)] = section
+                view.sections[(index, section_name or title)] = section
+                view.section_rows.append((section, rows_in_section))
+                self.sections[(view.panel_name, index, section_name or title)] = section
                 self._section_rows.append((section, rows_in_section))
             form.addStretch(1)
             scroll = QScrollArea(widgetResizable=True)
             scroll.setWidget(frame)
-            self.tabs.addItem(scroll, title)
-        self.tabs.currentChanged.connect(self._sync_preset_bar)
-        self._sync_preset_bar()
-        self.refresh_catalog()
-        self.bind_job(job)
+            view.tabs.addItem(scroll, title)
+
+    def _search_changed(self, source=None):
+        view_source = source or self.layout_sidebar
+        text = view_source.search.text()
+        advanced = view_source.advanced.isChecked()
+        for view in self.sidebar_views:
+            if view is view_source:
+                continue
+            view.set_search(text)
+            view.set_advanced(advanced)
+        self._filter()
 
     def apply_density(self, metrics=None):
-        """Apply new density metrics to every row, section and page frame."""
+        """Apply new density metrics to every sidebar, section and row."""
         m = metrics or current_metrics()
         self._metrics = m
-        for frame in self._frames:
-            form = frame.layout()
-            if form is not None:
-                form.setContentsMargins(m.frame_margin_h, m.frame_margin_top,
-                                        m.frame_margin_h, m.frame_margin_bottom)
-                form.setSpacing(m.frame_spacing)
-        for body in self._preset_bar_layouts:
-            body.setContentsMargins(m.preset_margin_h, m.preset_margin_v,
-                                    m.preset_margin_h, m.preset_margin_v)
-        for section in self.sections.values():
-            section.apply_density(m)
+        for view in self.sidebar_views:
+            view.apply_density(m)
         for row in self.rows.values():
             row.apply_density(m)
         self.updateGeometry()
 
     def _sync_preset_bar(self, *_):
-        current = self.tabs.tabText(self.tabs.currentIndex())
-        current = current.split(" (", 1)[0]
-        group = TAB_GROUP.get(current, "format" if current in {t[0] for t in SIDEBAR_TABS} else None)
-        for key, bar in self.preset_bars.items():
-            bar.setVisible(key == group)
+        """Preset bars belong to fixed panels now: output in Layout, format in Design."""
+        return None
 
     def apply_preset(self, group, name):
         index = self.pickers[group].findText(name)
@@ -310,7 +297,7 @@ class SettingsPanel(QWidget):
 
     def _filter(self, *_):
         words = self.search.text().lower().split()
-        counts = [0] * len(SIDEBAR_TABS)
+        counts = {view.panel_name: [0] * view.tabs.count() for view in self.sidebar_views}
         common = COMMON | MODE_SETTINGS.get(self.job.mode, set())
         shown_keys = set()
         for key, row in self.rows.items():
@@ -321,31 +308,43 @@ class SettingsPanel(QWidget):
             row.setVisible(shown)
             if shown:
                 shown_keys.add(key)
-            counts[self._row_tab[key]] += shown
+            view = self._row_view[key]
+            counts[view.panel_name][self._row_tab[key]] += shown
         for section, rows in self._section_rows:
             has_matches = any(row.field.key in shown_keys for row in rows)
             section.setVisible(has_matches)
             if words and has_matches:
                 section.set_expanded(True)
-        for index, (title, _groups, _sections) in enumerate(SIDEBAR_TABS):
-            self.tabs.setTabText(index, f"{title} ({counts[index]})" if words else title)
-        current = self.tabs.currentIndex()
-        if words and current < len(counts) and not counts[current]:
-            found = next((i for i, count in enumerate(counts) if count), None)
-            if found is not None:
-                self.tabs.setCurrentIndex(found)
+        for view in self.sidebar_views:
+            panel_counts = counts[view.panel_name]
+            for index, title in enumerate(view.tab_titles):
+                view.tabs.setTabText(index, f"{title} ({panel_counts[index]})" if words else title)
+            current = view.tabs.currentIndex()
+            if words and current < len(panel_counts) and not panel_counts[current]:
+                found = next((i for i, count in enumerate(panel_counts) if count), None)
+                if found is not None:
+                    view.tabs.setCurrentIndex(found)
 
     def focus_field(self, key):
         row = self.rows[key]
-        self.search.clear()
+        self.layout_sidebar.search.clear()
         if key not in COMMON and key not in MODE_SETTINGS.get(self.job.mode, ()):
-            self.advanced.setChecked(True)
+            self.layout_sidebar.advanced.setChecked(True)
         section = self._row_section.get(key)
         if section is not None:
             section.set_expanded(True)
+        view = self._row_view.get(key, self.layout_sidebar)
+        win = self.window()
+        if win is not None and win is not self:
+            dock_name = "settings_dock" if view.panel_name == "layout" else "design_dock"
+            dock = getattr(win, dock_name, None)
+            if dock is not None:
+                if dock.isHidden():
+                    dock.show()
+                dock.raise_()
         index = self._row_tab.get(key, 0)
-        self.tabs.setCurrentIndex(index)
-        page = self.tabs.widget(index)
+        view.tabs.setCurrentIndex(index)
+        page = view.tabs.widget(index)
         scroll = page if isinstance(page, QScrollArea) else page.findChild(QScrollArea)
         if scroll is not None:
             scroll.ensureWidgetVisible(row)

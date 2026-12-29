@@ -9,6 +9,11 @@ documented migration is required.
 Progress: **slice 1 done** (2026-12-29) — compact UI density/style cleanup in
 `qt_gui/density.py` + `qt_gui/theme.py`, persisted View → UI density, trimmed
 stylesheet, lazy row error polish; `tests/test_ui_density.py` green.
+**Slice 2 done** (2026-12-29) — `qt_gui/sidebar_panels.py` registry and two right
+docks: Layout (Imposition + Output) and Design (Type + Page + Blocks + Style +
+Document), synced search/Show-all, focus routing, preset-bar ownership, View
+toggles, `design_visible` workspace/autosave, responsive four-dock sizing;
+`tests/test_sidebar_panels.py` green.
 
 Implementation order: **1 → 2 → 3 → 4 → 5**, with slice 6 continuous.
 
