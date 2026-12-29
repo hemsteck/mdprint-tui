@@ -6,6 +6,8 @@ See the [missing features catalog](MISSING-FEATURES.md) for user priorities, res
 
 Active combined programme (goal + ordered plan): [docs/HERMES-GOAL-STYLE-SYSTEM-8.md](docs/HERMES-GOAL-STYLE-SYSTEM-8.md) and [docs/STYLE-SYSTEM-8-PLAN.md](docs/STYLE-SYSTEM-8-PLAN.md) — seven style ideas (role layer, variable doctor, Inspector 2.0, varsets, block patterns, live external CSS, specimen gallery) paired with the compatible system rewrite (`JobDocument`, controllers, `TaskService`, registry extraction) and modularisation sweeps (`pipeline.py`, `mdpasses.py`, `impose.py`, `pdfops.py`, `cli*.py`, `window.py`, `settings.py`, `proof_work.py`, `fields.py`, `presets.py`) behind stable facades.
 
+Also active: [docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md](docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md) and its [ordered plan](docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md) — modular Layout/Design right sidebars, compact default UI density and style cleanup, measured auto-sized table columns with refined table/span controls, a Vivliostyle flow panel in a split bottom bar, and a configurable off/compact/verbose sheet identification overlay (default verbose) on imposed sheets.
+
 Also active: [docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md](docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md) and its [ordered plan](docs/VIVLIOSTYLE-PRODUCTION-PLAN.md) — Vivliostyle production hardening: native PDF bookmarks/outline + tagging, real last-fragment measurement with a bounded proof retry, gap-fix before/after measurement, plus the partial-gap closures (companion prose across pages, merged cells, imposed-face jumps, margin sidenotes, ranking metrics, layout-trace candidates).
 
 ## Current baseline

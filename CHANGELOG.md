@@ -4,6 +4,17 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **New active goal (docs-only, 2026-12-29): modular UI, measured tables, Vivliostyle
+  bottom panel and sheet identification overlay.** Goal
+  `docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md` and ordered plan
+  `docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md`: Layout (Imposition + Output) and
+  Design (Type + Page + Blocks + Style + Document) right sidebars; default compact
+  UI density (~12 px base font, tighter rows/padding, smaller pins) with optional
+  comfortable density and styling cleanup; measured content-proportional auto table
+  columns with min/max bounds, balanced slack and dash weights; refined table
+  handling/column-span controls; new bottom Vivliostyle flow/engine panel splitting
+  the bottom dock bar; and an `off` / `compact` / `verbose` sheet identification
+  overlay (default verbose) stamped onto imposed sheets and shown in preview.
 - **Stable desktop startup**: fixed the startup window flashing. `SettingRow.__init__`
   called `pin.setVisible(True)` while the pin `QToolButton` was still parentless; each
   visible pin briefly became its own top-level window (one flash per setting row, ~70 in

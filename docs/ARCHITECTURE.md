@@ -58,6 +58,14 @@ cells, imposed-face jumps, loss/glyph checks, margin sidenotes, ranking/baseline
 metrics, layout-trace candidates), all behind the existing `flow`/`measure`/`vivliostyle`
 renderer seam.
 
+A third active goal is [docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md](HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md)
+with ordered plan [docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md](UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md):
+compact UI density/style cleanup, Layout + Design right sidebars, measured table
+column sizing and refined width/span controls, a Vivliostyle flow panel in a
+split bottom bar, and an off/compact/verbose sheet identification overlay (verbose
+default) stamped on imposed sheets. New UI modules stay in `qt_gui/`; the table
+column solver and sheet-identity formatter stay Qt-free.
+
 | Module | Current ownership |
 | --- | --- |
 | `tokens.py` | Canonical token registry (`Field`/`TokenRegistry`): key, label, kind, choices, range, CSS variable names, unit, spec default, docs and `validate()`. CSS-variable ownership data lives here; `css_keys.py` is a compatibility re-export. Semantic `style_group`/`style_role`/`role_aliases` properties come from `style_registry/` without changing keys or variable ownership. |

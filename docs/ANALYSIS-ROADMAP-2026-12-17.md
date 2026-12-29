@@ -3,6 +3,8 @@
 Historical notes for the fetched snapshot. See the [current roadmap](../ROADMAP.md) for active milestones.
 
 > Active goal for the renderer outcomes below: [docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md](../docs/HERMES-GOAL-VIVLIOSTYLE-PRODUCTION.md) + [ordered plan](../docs/VIVLIOSTYLE-PRODUCTION-PLAN.md).
+>
+> Active UI goal (2026-12-29): [docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md](../docs/HERMES-GOAL-UI-MODULAR-TABLES-VIVLIOSTYLE.md) + [ordered plan](../docs/UI-MODULAR-TABLES-VIVLIOSTYLE-PLAN.md) — modular sidebars, compact density, measured table columns, Vivliostyle bottom panel and sheet identification overlay.
 
 Local state when fetched: `master` at `05fb7b5` (our desktop fixes), `origin/main` at
 `d1ba97d`, **3 commits ahead**. `git fetch --all --tags --prune` brought in:
