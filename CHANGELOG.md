@@ -4,6 +4,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Codebase renewal Slice 4 — samples rewrite + `mdprint samples`**: six
+  canonical Markdown samples rewritten to 13,959 B (budget 6 files / 20 KB);
+  specimen rewritten to 1,647 B with all 8 groups; removed old booklet sample,
+  JSON job, SVG asset and generated PDFs; new Qt-free `samples list/validate/
+  build` command with `--json`, budget/registry validation and 6/6 PDF builds
+  verified; 7 new tests.
 - **Codebase renewal Slice 3 — `mdprint health` + `mdprint find`**: new
   Qt-free health report (renderer/weasyprint/vivliostyle, fonts, settings store,
   audit, cache budget, styles, optional `--job` validation; text/JSON, strict

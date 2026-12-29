@@ -4,10 +4,10 @@
 ### Heading level three
 #### Heading level four
 
-A short paragraph with **bold**, *italic* and `inline code` — plus a [link](https://example.com) and a footnote reference.[^spec]
+A short paragraph with **bold**, *italic* and `inline code`, plus a [link](https://example.com) and a footnote reference.[^spec]
 
 <!-- specimen:paragraphs -->
-The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs; how vexingly quick daft zebras jump. A second sentence keeps the measure comfortable and shows first-line rhythm in print.
+The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. A second sentence shows first-line rhythm in print.
 
 > A plain pull quotation sits between the surrounding paragraphs.
 
@@ -44,15 +44,13 @@ def specimen_hello(name: str) -> str:
 ```
 
 <!-- specimen:quotes -->
-<figure class="mdp-figure">
-<blockquote>Figures and quotes share decoration rules; captions stay attached to their block.</blockquote>
-<figcaption>Figure 1. A specimen figure caption.</figcaption>
-</figure>
+> Figures and quotes share decoration rules; captions stay attached to their block.
 
-Value     | Meaning
-----------| -------------------
-ink       | primary text colour
-accent    | one highlight colour
+<!-- specimen:colour -->
+| Token | Role |
+| --- | --- |
+| ink | Primary text colour |
+| accent | One highlight colour |
 
 <!-- specimen:page -->
 <!--mdprint-page-->

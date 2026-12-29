@@ -1,74 +1,55 @@
 ---
-title: mdprint Beispieldokument
-subtitle: Booklet, A4-Spalten, Zine und PocketMod aus einer Quelle
-author: Hermes
-date: 2026-11-25
-status: Entwurf
-tags: [mdprint, druck, test]
+title: mdprint compact tour
+subtitle: One source, many print formats
+author: mdprint samples
+date: 2026-12-29
+tags: [mdprint, sample, print]
 ---
 
-# Technische Notizen zur Druckvorbereitung
+# Compact print tour
 
-Dieses Markdown wird mit einem **auswählbaren Stilprofil** in verschiedene
-Druckformate umgewandelt — A7-Heft, dichtes A4-Dokument mit drei Spalten,
-N-up-Handout oder ein einblättriges Zine. Die *Quelldatei* bleibt unverändert.
+This short source demonstrates headings, paragraphs, lists, tables, code,
+quotations, callouts and footnotes in one buildable file.
 
-## Ablauf
+## Before you print
 
-1. Markdown schreiben
-2. Stil und Modus wählen
-3. Bauen und drucken
+1. Write the Markdown source.
+2. Choose a mode and style.
+3. Build the PDF, then run a physical proof.
 
-- [x] Blattformat und Raster festlegen
-- [ ] Falz- und Schnittlinien prüfen
-- [ ] Probedruck auf dem Zielgerät
+- [x] Set the stock and margins
+- [ ] Check fold and cut guides
+- [ ] Print one test sheet at actual size
 
-## Formate und Raster
+## Page sizes
 
-| Format | Breite | Höhe | Einsatz | Stapel |
-|---|---:|---:|---|---:|
-| A4 | 297 mm | 210 mm | Blatt im Drucker | 500 |
-| A6 | 148,5 mm | 105 mm | Falzbogen | 250 |
-| A7 | 74,25 mm | 105 mm | Heftseite | 100 |
+| Stock | Width (mm) | Height (mm) |
+| --- | ---: | ---: |
+| A4 | 210 | 297 |
+| A5 | 148 | 210 |
+| A7 | 74 | 105 |
 
-## Messreihe
+> Keep the source unchanged; the job controls the printed result.
 
-| Kennung | Bezeichnung | Einheit | Grenzwert | Messwert | Abweichung | Bewertung |
-|---|---|---|---:|---:|---:|---|
-| K-001 | Druckaufbau | bar | 12,0 | 11,80 | −0,20 | ok |
-| K-002 | Temperatur | °C | 85,0 | 91,20 | +6,20 | prüfen |
-| K-003 | Durchfluss | l/min | 4,5 | 4,48 | −0,02 | ok |
-| K-004 | Laufzeit | h | 8,0 | 8,00 | 0,00 | ok |
+> [!NOTE]
+> Use `mdprint health` before a long run and `mdprint samples` to replay this file.
 
-## Baumstruktur
+## Code and notes
 
-```text
-    Projekt/
-    ├── Dokumente/
-    │   ├── README.md
-    │   └── Notizen.md
-    └── Archiv/
-        └── 2026/
+```python
+def proof_pages(sheets: int, sides: int = 2) -> int:
+    """Return logical pages for a duplex proof."""
+    return sheets * sides
 ```
 
-## Breites Diagramm
+A paragraph with **bold**, *italic*, `inline code`, a [link](https://example.org)
+and a footnote reference.[^proof]
 
-```text
-CAPTURE ──────► WORK ──────► OUTPUT ──────► ARCHIVE ──────► STORAGE ──► DONE
-  │              │             │              │              │          │
-  └──────────────┴─────────────┴──────────────┴──────────────┴──────────┘
-```
+[^proof]: Print at 100 % and measure a known rule before trusting the output.
 
-> Ein Zitat mit eingerücktem Rand und leichtem Hintergrund, das über mehrere
-> Zeilen läuft und den Umbruch innerhalb der Spalte zeigen soll.
+<!-- mdprint:span=2 -->
 
-## Abschluss
-
-[Links bleiben im PDF erhalten](https://example.org/) und `inline-code` wird
-gesondert gesetzt.
-
-### Unterabschnitt
-
-Ein weiterer Absatz mit `code`, **fett**, *kursiv* und einem [^1]-Verweis.
-
-[^1]: Fußnotenmarker werden derzeit als Text ausgegeben.
+| Check | What to look for |
+| --- | --- |
+| Reader order | Text is legible at the smallest size. |
+| Trim alignment | Front and back panels register. |

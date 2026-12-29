@@ -254,7 +254,7 @@ measured before/after evidence.
 | 1 Dead-code/dependency prune + module diet | **done** | removed 11 unreferenced symbols; 12 modules split into 14 helper modules, max app module 600; audit cap 600 clean; audit 14.3→1.8s; CLI 37/289/schema identical; full suite 1,481 OK (16 skipped), ~265s |
 | 2 Clutter sweep + `mdprint tidy` | **done** | 9 tracked clutter deletions incl. out-booklet PNGs/fixtures/duplicate icon; `.cache` 4.7GB→168MB; 2.91GB reclaimed; `mdprint tidy` dry-run/apply/JSON/protected refusal/partial-locked; 7 tidy tests + 67 CLI/audit OK; ruff/audit clean |
 | 3 `mdprint health` + `mdprint find` | **done** | Qt-free `health.py` 232 + `find.py` 234; health 6 checks text/JSON/--strict/--job; find 5 kinds text/JSON/kind/limit; 8 tests + 68 CLI/audit OK; ruff/audit clean; 40 commands |
-| 4 Samples rewrite + `mdprint samples` | pending | — |
+| 4 Samples rewrite + `mdprint samples` | **done** | 6 rewritten Markdown / 13,959 B; specimen 1,647 B; removed booklet/JSON/SVG/PDF clutter; `samples list/validate/build` + JSON; all 6 PDFs build OK; 7 tests + 90 combined OK; ruff/audit clean; 41 commands |
 | 5 Docs/roadmaps rewrite + `mdprint docs` | pending | — |
 | 6 Full test rewrite/consolidation | pending | — |
 | 7 Final prune + verification + metrics | pending | — |

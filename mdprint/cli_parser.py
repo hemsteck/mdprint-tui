@@ -34,6 +34,7 @@ from .cli_commands import (
     cmd_watch,
 )
 from .cli_diagnostics import add_diagnostics_command
+from .cli_extras import add_renewal_commands
 from .cli_gallery import add_gallery_command
 from .cli_inventory import add_inventory_command
 from .cli_schema import (
@@ -41,13 +42,10 @@ from .cli_schema import (
 )
 from .cli_style import add_css_commands
 from .cli_templates import add_template_commands
-from .find import cmd_find
-from .health import cmd_health
 from .overlay import OVERLAY_CHOICES
 from .paper import PAPERS
 from .preset_scope import STYLE_MODULES
 from .spec import MODES
-from .tidy import cmd_tidy
 
 
 def _preset_flags(p):
@@ -432,32 +430,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cache.add_argument("--dir", default="", help="a different cache folder")
     p_cache.set_defaults(func=cmd_cache)
 
-    p_tidy = sub.add_parser("tidy", help="review or remove known generated workspace "
-                                         "clutter (dry-run by default)")
-    p_tidy.add_argument("--apply", action="store_true",
-                        help="delete the recognised generated items")
-    p_tidy.add_argument("--json", action="store_true", help="machine-readable output")
-    p_tidy.add_argument("--root", default=".",
-                        help="workspace root to inspect (default: current directory)")
-    p_tidy.add_argument("--include-exports", action="store_true",
-                        help="also include generated root-level print/export artefacts")
-    p_tidy.set_defaults(func=cmd_tidy)
-
-    p_health = sub.add_parser("health", help="check renderer, fonts, settings store, "
-                                               "audit, cache and styles in one report")
-    p_health.add_argument("--job", metavar="FILE", help="also validate this job JSON")
-    p_health.add_argument("--json", action="store_true", help="machine-readable output")
-    p_health.add_argument("--strict", action="store_true",
-                          help="exit non-zero on warnings or unknown checks too")
-    p_health.set_defaults(func=cmd_health)
-
-    p_find = sub.add_parser("find", help="search commands, settings, styles, presets and docs")
-    p_find.add_argument("query", nargs="+", help="words to search for (case-insensitive AND)")
-    p_find.add_argument("--kind", choices=("all", "command", "setting", "style", "preset", "doc"),
-                        default="all", help="restrict to one result kind")
-    p_find.add_argument("--limit", type=int, default=50, help="maximum number of results")
-    p_find.add_argument("--json", action="store_true", help="machine-readable output")
-    p_find.set_defaults(func=cmd_find)
+    add_renewal_commands(sub)
 
     p_serve = sub.add_parser("serve", help="serve the plan, the settings and the built PDF "
                                            "over HTTP (for a phone or a small screen)")
@@ -574,6 +547,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gui.add_argument("--theme", default=None, choices=("light", "dark"),
                        help="window theme (remembered; overrides the saved choice "
                             "for this start)")
+
     from .cli import cmd_gui
 
     p_gui.set_defaults(func=cmd_gui)

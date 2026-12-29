@@ -1,13 +1,14 @@
 # Dense print field guide
 
-A pocket reference for preparing compact Markdown documents for paper. Start with the stock you can actually load. Set the trim and printable margins before choosing a column count.
+A pocket reference for compact Markdown on paper. Start with the stock you can
+load; set trim and printable margins before choosing columns.
 
 ## Proof checklist
 
 - Print the first sheet at actual size.
 - Check both sides in daylight.
-- Fold a blank sheet before committing to a duplex edge.
-- Mark any clipping and measure it with a ruler.
+- Fold a blank sheet before choosing a duplex edge.
+- Mark clipping and measure it with a ruler.
 
 | A4 | A5 | A6 | A7 | A8 | A9 |
 | -- | -- | -- | -- | -- | -- |
@@ -18,16 +19,14 @@ A pocket reference for preparing compact Markdown documents for paper. Start wit
 
 | Check | What the proof must reveal |
 | --- | --- |
-| Reader-order typography | The smallest text is legible under ordinary lighting. |
-| Imposed sheet alignment | The trimmed panels register on front and back. |
-| Actual-size printer output | A printed 100 mm rule measures 100 mm. |
-| Test-fold sequence | The page numbers advance after folding and trimming. |
-
-**Keep related items together.** Scan down one column before shifting right. Short lists, small tables and compact code blocks can share the same page.
+| Reader-order typography | Smallest text is legible in ordinary light. |
+| Imposed sheet alignment | Trimmed panels register front and back. |
+| Actual-size output | A printed 100 mm rule measures 100 mm. |
+| Test-fold sequence | Page numbers advance after folding and trimming. |
 
 ## Measure a placed element
 
-A PDF point is 1/72 of an inch. Convert dimensions before exporting a vector drawing or choosing pixel dimensions for a scan.
+A PDF point is 1/72 inch. Convert dimensions before exporting vector art.
 
 ```python
 points = millimeters * 72 / 25.4
@@ -36,38 +35,33 @@ pixels = round(millimeters * dpi / 25.4)
 
 ## Choose stock and margins
 
-Paper size specifies the physical sheet. Trim specifies the finished piece. Leave enough room between the trim and the nearest text for the cutter's tolerance.
+Paper size is the physical sheet; trim is the finished piece. Leave room
+between trim and text for cutter tolerance.
 
-- Use the printer's published imageable area as a starting point.
+- Use the printer's published imageable area as a start.
 - Check the feed edge against a marked test sheet.
-- Apply bleed only to items meant to reach the cut edge.
+- Apply bleed only to items reaching the cut edge.
 - Keep cut marks outside the finished piece.
-- Record stock, grain direction and finishing in the job notes.
 
 ## From draft to press
 
-| Stage | What to bring | What to check | When to proceed |
+| Stage | Bring | Check | Proceed when |
 | --- | --- | --- | --- |
-| Content preparation | Linked Markdown and local assets | Heading order and complete captions | The document reads end to end |
-| Typography review | Reader proof with real tables | Narrowest columns and widest rows | You can locate an entry quickly |
-| Stock and fold proof | One physical duplex print | Edge registration and fold direction | Both sides register after trimming |
-| Production handoff | Final print PDF and paper choice | Page boxes and actual-size output | The operator can reproduce the proof |
-
-**Check the paper path.** The short edge of a sheet may enter the printer first. Use a labeled test page to record the feed direction and what the printer calls long-edge duplex.
+| Content | Linked Markdown and assets | Heading order and captions | It reads end to end |
+| Typography | Reader proof with tables | Narrow columns and wide rows | Entries are easy to find |
+| Stock and fold | One duplex print | Edge registration and fold | Both sides register |
+| Handoff | Print PDF and paper choice | Page boxes and actual size | Operator reproduces proof |
 
 ## Check the smallest details
 
-Labels, page numbers and cell contents are often the smallest text on the sheet. Print one copy on the stock you intend to use. Check the column labels in ordinary light, first at reading distance and then at the distance a reader will hold the finished piece.
+Labels, page numbers and cells are often the smallest text. Print one copy on
+the target stock and check it in ordinary light at reading distance.
 
-**Thin rules.** Test the thinnest horizontal and vertical rules. A faint gray rule may disappear on an economy print setting. A heavier rule can help keep your place across a row with many fields.
-
-**Duplex registration.** Hold the proof to a window or place it on a light table. Compare trim marks on both faces. Repeat the check at the leading and trailing edges of the sheet.
-
-**Scaling.** Print at actual size, measure the test rule with a physical ruler and record the result. A predictable print error can be diagnosed at the driver or stock setting before changing the document geometry.
-
-**Handling.** Fold the actual stock if the finished piece will be folded. Check that the crease leaves comfortable clearance at the spine and that nearby text is easy to read. A heavier sheet may need more clearance than the first proof.
-
-**Order.** Stack the imposed pages before cutting or folding and read the panels in sequence. Check intentional blanks and note which face will be visible after assembly.
+- Thin rules may vanish on economy settings; test them.
+- Hold the proof to a window to compare trim marks on both faces.
+- Print at actual size and measure a known rule with a ruler.
+- Fold the real stock to check spine clearance and readable text.
+- Stack imposed pages and read panels in order, noting blanks.
 
 ## Conversion reference
 
@@ -147,11 +141,11 @@ Labels, page numbers and cell contents are often the smallest text on the sheet.
 | 147 mm | 416.69 pt | 1736 px | 3472 px |
 | 149 mm | 422.36 pt | 1760 px | 3520 px |
 
-**Read the column headers again after a page turn.** Distances are logical page measurements. Points are rounded to two decimals and pixel counts to the nearest whole pixel.
+Read the column headers again after a page turn. Distances are logical page measurements.
 
 ## Troubleshooting
 
-- If the output is smaller than the proof, check the print dialog for Fit or Shrink.
-- If the back is upside down, check the duplex edge against the feed test.
-- If thin rules disappear, test the printer at its normal quality setting.
-- If lines enter the trim, adjust the layout and print another physical proof.
+- Output smaller than proof: check the print dialog for Fit or Shrink.
+- Back upside down: check the duplex edge against the feed test.
+- Thin rules vanish: test the printer at normal quality.
+- Lines enter the trim: adjust layout and print another physical proof.

@@ -61,6 +61,23 @@ Every baseline tracked path has a disposition. `keep` = stays (may get symbol-le
 - **CLI inventory:** 37 baseline commands preserved + `tidy`, `health`, `find` = **40 commands**; 289 settings keys and schema unchanged.
 - **Metrics:** tracked files 465 → 468 (+2 modules, +1 test); app Python lines ~46,707 (final ≤40,000 budget remains open for later prune/rewrite); max module still 600.
 
+## Slice 4 results (applied 2026-12-29)
+
+- **Samples rewritten to 6 Markdown files / 13,959 B** (budget 6 / 20,480 B):
+  - `examples/demo.md` (1,368 B) — compact tour (frontmatter, lists, table, code, quote, callout, footnotes, span annotation)
+  - `examples/demo_long.md` (2,852 B) — long multi-column/table continuation sample
+  - `examples/dense-print-sample.md` (5,919 B) — dense field guide with 73-row conversion table (keeps original 9 headings/phrases for Vivliostyle proof)
+  - `examples/github-obsidian-markdown.md` (2,290 B) — compact paired GitHub/Obsidian showcase (2 tables/tasks/callouts/footnotes/highlights/images, 4 wiki links, 2 embeds, 2 comments, 4 blockrefs, 2 each geojson/topojson/stl, 4 math, missing-asset warning)
+  - `examples/oversize-blocks.md` (1,217 B) — explicit spans, code, directory tree
+  - `examples/markdown-fixture/companion.md` (313 B) — transclusion companion
+- **Removed sample clutter:** `demo_booklet.md`, `oversize-blocks.json`, `markdown-fixture/diagram.svg`, and untracked generated `demo_pages_09-swiss-minimal*.pdf`; images use inline data URIs so the example tree has no binary assets.
+- **`mdprint/styles/specimen.md`** rewritten **1,841 → 1,647 B**, all 8 specimen group markers present and non-empty; required specimen strings preserved.
+- **New `mdprint samples`** (`mdprint/samples.py` 271 lines, Qt-free; `mdprint/cli_extras.py` 63 lines keeps parser at **564 lines**): `samples list`, `samples validate [ID...]`, `samples build [ID...] [--outdir] [--renderer]`, `--json` per command and on parent; registry validates budgets, registered-vs-disk parity, job validation + typeset parse, specimen groups; unknown id returns 2.
+- **Build verification:** `mdprint samples build --outdir out/samples --json` built all 6 PDFs OK: demo 94,014 B; demo-long 77,299 B; dense 170,426 B; github 219,833 B; oversize 77,523 B; companion 16,447 B. Temporary `out/` cleaned again by `mdprint tidy`.
+- **Tests:** new `tests/test_samples.py` **7 tests OK**; combined `test_samples + CombinedDialectSampleTest + test_specimen + test_cli + test_cli_precedence + test_audit + test_tidy + test_health_find` **90 tests OK**; ruff clean. `test_vivliostyle` runtime-gated dense proof expectations retained in sample structure (not run here).
+- **CLI inventory:** 37 baseline + `tidy`, `health`, `find`, `samples` = **41 commands**; 289 settings/schema unchanged.
+- **Metrics:** tracked files stay 468 net (3 sample files removed, 3 renewal/test files added; 6 sample Markdown rewritten); examples **6 files / 13,959 B** (was 11 files / ~126 KB incl. PDFs and assets); specimen 1,647 B.
+
 ## Unreferenced top-level symbols (removed in Slice 1)
 
 - `mdprint/colour.py`: `is_valid_colour`

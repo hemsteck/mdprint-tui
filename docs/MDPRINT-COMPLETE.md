@@ -2353,10 +2353,10 @@ paragraphs). Use physical units (`mm`, `pt`) for print geometry, never `px`.
 ### Heading level three
 #### Heading level four
 
-A short paragraph with **bold**, *italic* and `inline code` — plus a [link](https://example.com) and a footnote reference.[^spec]
+A short paragraph with **bold**, *italic* and `inline code`, plus a [link](https://example.com) and a footnote reference.[^spec]
 
 <!-- specimen:paragraphs -->
-The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs; how vexingly quick daft zebras jump. A second sentence keeps the measure comfortable and shows first-line rhythm in print.
+The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. A second sentence shows first-line rhythm in print.
 
 > A plain pull quotation sits between the surrounding paragraphs.
 
@@ -2393,15 +2393,13 @@ def specimen_hello(name: str) -> str:
 ```
 
 <!-- specimen:quotes -->
-<figure class="mdp-figure">
-<blockquote>Figures and quotes share decoration rules; captions stay attached to their block.</blockquote>
-<figcaption>Figure 1. A specimen figure caption.</figcaption>
-</figure>
+> Figures and quotes share decoration rules; captions stay attached to their block.
 
-Value     | Meaning
-----------| -------------------
-ink       | primary text colour
-accent    | one highlight colour
+<!-- specimen:colour -->
+| Token | Role |
+| --- | --- |
+| ink | Primary text colour |
+| accent | One highlight colour |
 
 <!-- specimen:page -->
 <!--mdprint-page-->
@@ -4217,7 +4215,7 @@ measured before/after evidence.
 | 1 Dead-code/dependency prune + module diet | **done** | removed 11 unreferenced symbols; 12 modules split into 14 helper modules, max app module 600; audit cap 600 clean; audit 14.3→1.8s; CLI 37/289/schema identical; full suite 1,481 OK (16 skipped), ~265s |
 | 2 Clutter sweep + `mdprint tidy` | **done** | 9 tracked clutter deletions incl. out-booklet PNGs/fixtures/duplicate icon; `.cache` 4.7GB→168MB; 2.91GB reclaimed; `mdprint tidy` dry-run/apply/JSON/protected refusal/partial-locked; 7 tidy tests + 67 CLI/audit OK; ruff/audit clean |
 | 3 `mdprint health` + `mdprint find` | **done** | Qt-free `health.py` 232 + `find.py` 234; health 6 checks text/JSON/--strict/--job; find 5 kinds text/JSON/kind/limit; 8 tests + 68 CLI/audit OK; ruff/audit clean; 40 commands |
-| 4 Samples rewrite + `mdprint samples` | pending | — |
+| 4 Samples rewrite + `mdprint samples` | **done** | 6 rewritten Markdown / 13,959 B; specimen 1,647 B; removed booklet/JSON/SVG/PDF clutter; `samples list/validate/build` + JSON; all 6 PDFs build OK; 7 tests + 90 combined OK; ruff/audit clean; 41 commands |
 | 5 Docs/roadmaps rewrite + `mdprint docs` | pending | — |
 | 6 Full test rewrite/consolidation | pending | — |
 | 7 Final prune + verification + metrics | pending | — |
@@ -7081,6 +7079,12 @@ All notable changes to mdprint. Version numbers follow `mdprint/__init__.py`.
 
 ## Unreleased
 
+- **Codebase renewal Slice 4 — samples rewrite + `mdprint samples`**: six
+  canonical Markdown samples rewritten to 13,959 B (budget 6 files / 20 KB);
+  specimen rewritten to 1,647 B with all 8 groups; removed old booklet sample,
+  JSON job, SVG asset and generated PDFs; new Qt-free `samples list/validate/
+  build` command with `--json`, budget/registry validation and 6/6 PDF builds
+  verified; 7 new tests.
 - **Codebase renewal Slice 3 — `mdprint health` + `mdprint find`**: new
   Qt-free health report (renderer/weasyprint/vivliostyle, fonts, settings store,
   audit, cache budget, styles, optional `--job` validation; text/JSON, strict
