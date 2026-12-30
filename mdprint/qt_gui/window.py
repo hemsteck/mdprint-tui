@@ -26,6 +26,7 @@ from .. import pipeline, printout
 from ..desktop_state import revision, stamps_current
 from . import calibration
 from .activity_timeline import ActivityTimelineMixin
+from .ai_copilot import AICopilotMixin
 from .block_shelf import BlockShelfMixin
 from .command_palette import CommandPaletteMixin
 from .comparison import ProofComparison
@@ -95,7 +96,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, ProofPageRailMixin, ProofDiffMixin, ReferenceStudioMixin, MergePlannerMixin, ModuleComposerMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, ProofPageRailMixin, ProofDiffMixin, ReferenceStudioMixin, MergePlannerMixin, ModuleComposerMixin, AICopilotMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -264,6 +265,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self._init_reference_studio()
         self._init_merge_planner()
         self._init_module_composer()
+        self._init_ai_copilot()
         self._init_drop_zones()
         self._init_resize_handles()
         self._sync_inputs()
@@ -323,7 +325,6 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
             self._report(f'Current proof · {Path(current.result.print_pdf).name}')
             return
         self._start_build()
-
     def _can_reuse(self, current):
         if not current:
             return False
@@ -334,7 +335,6 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         if self.save_extras.isChecked() or self.job.keep_html:
             return all((path and Path(path).is_file() for path in extras))
         return True
-
     def _start_build(self, print_after=False, all_files=False):
         if self.settings.errors or self.plan_geometry is None or EXCLUSIVE_WORK & self.active:
             return

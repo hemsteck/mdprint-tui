@@ -314,6 +314,122 @@ class ModuleComposerTest(unittest.TestCase):
         self.assertIn('Applied', panel.status.text())
 
 
+class AiCopilotEngineTest(unittest.TestCase):
+    def test_style_proposals_are_validated_explained_and_multi_turn(self):
+        from mdprint.qt_gui.ai_copilot import build_candidate, propose_style_changes
+        job = presets.default_job()
+        job.content.body_size_pt = 10.0
+        first = propose_style_changes('larger body, two columns and tighter spacing', [], job)
+        self.assertTrue(first['recognized'])
+        self.assertEqual(first['changes']['content.body_size_pt'], 12.0)
+        self.assertEqual(first['changes']['content.columns'], 2)
+        self.assertLess(first['changes']['content.para_gap_mm'], 0.8)
+        self.assertIn('content.body_size_pt', first['explanations'])
+        self.assertIn('Proposed', first['reply'])
+        history = [{'role': 'user', 'message': first['message']}, {'role': 'assistant', 'message': first['reply']}]
+        second = propose_style_changes('smaller headings and justify', history, first['candidate'])
+        self.assertLess(second['changes']['content.headings_scale'], 1.0)
+        self.assertTrue(second['changes']['content.justify'])
+        self.assertIn('Building on your earlier request', second['reply'])
+        none = propose_style_changes('hello there', [], job)
+        self.assertFalse(none['recognized'])
+        self.assertEqual(none['changes'], {})
+        candidate = build_candidate(job, first, ['content.columns'])
+        self.assertEqual(candidate.content.columns, 2)
+        self.assertEqual(candidate.content.body_size_pt, 10.0)
+        no_changes = build_candidate(job, first, [])
+        self.assertEqual(no_changes.content.columns, job.content.columns)
+
+    def test_block_extraction_and_layout_suggestions(self):
+        from mdprint.qt_gui.ai_block_assistant import extract_blocks, suggest_block_layouts
+        markdown = '# Heading\n\nA paragraph.\n\n> Quote\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n![Fig](x.png)\n\n```py\nprint(1)\n```\n\n- item\n'
+        blocks = extract_blocks(markdown)
+        kinds = [block['kind'] for block in blocks]
+        for expected in ('heading', 'paragraph', 'quote', 'table', 'figure', 'code', 'list'):
+            self.assertIn(expected, kinds)
+        suggestions = suggest_block_layouts(blocks, 'compact handout')
+        ids = [item['id'] for item in suggestions]
+        self.assertEqual(ids[0], 'wide-table')
+        for expected in ('wide-table', 'gallery-grid', 'quote-band', 'two-column-compare', 'callout-highlight', 'code-focus'):
+            self.assertIn(expected, ids)
+        for item in suggestions:
+            self.assertTrue(item['description'])
+            self.assertTrue(item['css'])
+            self.assertTrue(item['markup'])
+            self.assertEqual(item.get('prompt'), 'compact handout')
+        self.assertEqual([item['id'] for item in suggest_block_layouts([{'kind': 'paragraph'}])][-1], 'callout-highlight')
+
+
+class AiCopilotPanelTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+        cls.storage = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.storage.cleanup)
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, cls.storage.name)
+
+    def test_copilot_turns_preview_apply_revert_and_block_assistant(self):
+        from PySide6.QtWidgets import QApplication
+
+        from mdprint.qt_gui.window import MainWindow
+        with tempfile.TemporaryDirectory() as folder:
+            md = Path(folder) / 'doc.md'
+            md.write_text('# Sample\n\nA paragraph.\n\n> Quote here.\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n![Fig](fig.png)\n', encoding='utf-8')
+            window = MainWindow(presets.default_job())
+            self.addCleanup(window.close)
+            window.resize(1600, 900)
+            window.job.inputs = [str(md)]
+            window.show()
+            QApplication.processEvents()
+            self.assertEqual(window.ai_copilot_action.text(), 'AI style copilot')
+            self.assertEqual(window.ai_block_action.text(), 'AI block layouts')
+            self.assertTrue(window.ai_copilot_dock.isHidden())
+            self.assertTrue(window.ai_block_dock.isHidden())
+            window.ai_copilot_action.trigger()
+            QApplication.processEvents()
+            copilot = window.ai_copilot
+            self.assertFalse(window.ai_copilot_dock.isHidden())
+            self.assertEqual(copilot.accessibleName(), 'AI style copilot')
+            before = presets.default_job()
+            proposal = copilot.send_message('larger body, two columns and tighter spacing')
+            self.assertTrue(proposal['recognized'])
+            self.assertEqual(copilot.diff_table.rowCount(), 3)
+            self.assertEqual(len(copilot.accepted), 3)
+            self.assertNotEqual(copilot.preview_before.toHtml(), copilot.preview_after.toHtml())
+            self.assertIn('You', copilot.transcript.toPlainText())
+            self.assertTrue(copilot.set_change_accepted('content.columns', False))
+            self.assertEqual(copilot.accepted, {'content.body_size_pt', 'content.para_gap_mm'})
+            self.assertTrue(copilot.apply_accepted())
+            QApplication.processEvents()
+            self.assertGreater(window.job.content.body_size_pt or 0, before.content.body_size_pt or 0)
+            self.assertNotEqual(window.job.content.para_gap_mm, before.content.para_gap_mm)
+            self.assertTrue(copilot.revert_last_applied())
+            QApplication.processEvents()
+            self.assertEqual(window.job.content.body_size_pt, before.content.body_size_pt)
+            self.assertEqual(window.job.content.para_gap_mm, before.content.para_gap_mm)
+            window.ai_block_action.trigger()
+            QApplication.processEvents()
+            assistant = window.ai_block_assistant
+            self.assertFalse(window.ai_block_dock.isHidden())
+            self.assertEqual(assistant.accessibleName(), 'AI block-layout assistant')
+            blocks = assistant.scan_blocks()
+            self.assertGreaterEqual(len(blocks), 4)
+            assistant.prompt_edit.setText('compact handout')
+            suggestions = assistant.suggest()
+            self.assertGreaterEqual(len(suggestions), 4)
+            self.assertEqual(len(assistant.suggestion_cards), len(suggestions))
+            for card in assistant.suggestion_cards.values():
+                self.assertFalse(card.thumbnail.grab().isNull())
+            self.assertTrue(assistant.apply_suggestion('wide-table'))
+            QApplication.processEvents()
+            self.assertIn('mdp-layout:wide-table', window.job.css.extra_css)
+            self.assertIn('mdp-layout:wide-table', md.read_text(encoding='utf-8'))
+            self.assertIn('Applied', assistant.status.text())
+
+
 class GithubIncrementalUpdateTest(unittest.TestCase):
     def _blob(self, text: str) -> str:
         import hashlib

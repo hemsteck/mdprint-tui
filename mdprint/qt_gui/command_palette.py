@@ -211,6 +211,16 @@ class CommandPalette(QDialog):
                 entries, 'panel:module_composer', 'Open', 'Module composer', 'Panel',
                 lambda: (host.module_composer_dock.show(), host.module_composer_dock.raise_()),
             )
+        if hasattr(host, 'ai_copilot_dock'):
+            self._add_entry(
+                entries, 'panel:ai_copilot', 'Open', 'AI style copilot', 'Panel',
+                lambda: (host.ai_copilot_dock.show(), host.ai_copilot_dock.raise_()),
+            )
+        if hasattr(host, 'ai_block_dock'):
+            self._add_entry(
+                entries, 'panel:ai_block', 'Open', 'AI block layouts', 'Panel',
+                lambda: (host.ai_block_dock.show(), host.ai_block_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,
