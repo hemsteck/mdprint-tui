@@ -203,6 +203,12 @@ class WebImportTest(unittest.TestCase):
             self.assertIn("Step one.", raw.read_text(encoding="utf-8"))
             self.assertEqual(result2["pages"], 1)
 
+    def test_robots_rules(self):
+        rules = web_import.parse_robots('User-agent: *\nDisallow: /private\nAllow: /private/public\n', 'mdprint-web-import')
+        self.assertTrue(web_import.robots_allowed('https://example.org/docs', rules))
+        self.assertFalse(web_import.robots_allowed('https://example.org/private/x', rules))
+        self.assertTrue(web_import.robots_allowed('https://example.org/private/public/x', rules))
+
     def test_link_discovery_only_same_origin(self):
         html = '<a href="/a">A</a><a href="mailto:x@y">m</a><a href="/pic.png">i</a><a href="https://other.org/b">b</a><a href="/a#frag">A2</a>'
         links = web_import.discover_links(html, "https://example.org/start")

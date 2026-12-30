@@ -206,6 +206,52 @@ def combine_pages(pages, *, destination, title="", fetched=None):
     }
 
 
+def parse_robots(text, user_agent="*"):
+    """Parse robots.txt Disallow/Allow lines for * or the given user-agent token."""
+    groups = []
+    current = {"agents": [], "rules": []}
+    for raw in str(text or "").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if ":" not in line:
+            if not line and current["agents"]:
+                groups.append(current)
+                current = {"agents": [], "rules": []}
+            continue
+        key, value = [part.strip() for part in line.split(":", 1)]
+        key = key.lower()
+        if key == "user-agent":
+            if current["agents"] and current["rules"]:
+                groups.append(current)
+                current = {"agents": [], "rules": []}
+            current["agents"].append(value.lower())
+        elif key in {"allow", "disallow"} and value is not None:
+            current["rules"].append((key, value))
+    if current["agents"]:
+        groups.append(current)
+    token = str(user_agent or "*").lower()
+    applicable = [g for g in groups if "*" in g["agents"] or token in g["agents"]]
+    if not applicable:
+        return []
+    rules = []
+    for group in applicable:
+        rules.extend(group["rules"])
+    return rules
+
+
+def robots_allowed(url, rules):
+    """Return whether *url* is allowed by parsed robots rules (longest prefix wins)."""
+    path = urlparse(url).path or "/"
+    best = None
+    for kind, prefix in rules or []:
+        if not prefix:
+            continue
+        if path.startswith(prefix):
+            score = len(prefix)
+            if best is None or score > best[0] or (score == best[0] and kind == "allow"):
+                best = (score, kind)
+    return True if best is None else best[1] == "allow"
+
+
 def import_site(
     start_url,
     destination,
@@ -217,6 +263,7 @@ def import_site(
     include_linked_docs=True,
     delay=0.0,
     title="",
+    respect_robots=True,
 ):
     """Crawl a same-origin website (or collect an online README) into one combined Markdown file."""
     opener = opener or default_opener
@@ -226,11 +273,28 @@ def import_site(
     visited = set()
     pages = []
     errors = []
+    robots_rules = None
+    if respect_robots:
+        parsed = urlparse(start)
+        try:
+            robots_text = _decode(opener(f"{parsed.scheme}://{parsed.netloc}/robots.txt"))
+            robots_rules = parse_robots(robots_text, "mdprint-web-import")
+        except Exception as error:
+            robots_rules = []
+            errors.append(
+                {
+                    "url": f"{parsed.scheme}://{parsed.netloc}/robots.txt",
+                    "error": f"robots unavailable: {type(error).__name__}",
+                }
+            )
     while queue and len(pages) < max(1, int(max_pages)):
         url, depth = queue.popleft()
         if url in visited:
             continue
         visited.add(url)
+        if respect_robots and robots_rules is not None and not robots_allowed(url, robots_rules):
+            errors.append({"url": url, "error": "blocked by robots.txt"})
+            continue
         try:
             page = _fetch_page(url, opener, destination)
         except Exception as error:  # report each unreachable page
@@ -280,6 +344,8 @@ def import_online_readme(
 
 __all__ = [
     "combine_pages",
+    "parse_robots",
+    "robots_allowed",
     "default_opener",
     "discover_links",
     "github_readme_urls",
