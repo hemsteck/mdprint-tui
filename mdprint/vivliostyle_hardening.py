@@ -108,6 +108,8 @@ def audit_merged_cells(html):
                 rowspan = max(1, int(str(cell.attrs.get('rowspan', '1') or '1')))
                 if colspan > 1 or rowspan > 1:
                     merged_count += 1
+                if r + rowspan > len(rows):
+                    problems.append(f'table {table_index}: rowspan {rowspan} on row {r + 1} extends past the table end ({len(rows)} rows)')
                 while (r, col) in occupied:
                     col += 1
                 for rr in range(r, r + rowspan):

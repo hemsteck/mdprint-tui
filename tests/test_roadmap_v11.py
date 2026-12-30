@@ -146,3 +146,27 @@ class VivliostyleRealRuntimeTest(unittest.TestCase):
             self.assertEqual(by_code['baseline']['severity'], 'pass')
             self.assertGreaterEqual(by_code['bookmarks']['detail'].get('bookmarks', 0), 2)
             self.assertNotIn('Vivliostyle hardening [bookmarks]', ' '.join(result.warnings))
+
+
+class VivliostyleRealFixtureTest(unittest.TestCase):
+    def test_real_vivliostyle_html_fixture_checks_merged_cells_and_nested_sizing(self):
+        import shutil
+        if not shutil.which('vivliostyle'):
+            self.skipTest('Vivliostyle runtime not installed')
+        from mdprint import vivliostyle
+        from mdprint import vivliostyle_hardening as vh
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); html = root / 'fixture.html'; pdf = root / 'fixture.pdf'
+            html.write_text('''<!doctype html><html><head><meta charset="utf-8"><title>Fixture</title><style>@page{size:148mm 210mm;margin:15mm}</style></head><body>
+<h1 id="top">Hardening fixture</h1>
+<div data-mdp-sized="true"><p>Outer</p><div data-mdp-sized="true"><p>Nested</p></div></div>
+<table><thead><tr><th>Group</th><th>Value</th></tr></thead><tbody><tr><td rowspan="2">A</td><td>one</td></tr><tr><td>two</td></tr><tr><td rowspan="9">Overflow</td><td>three</td></tr></tbody></table>
+<pre class="mdp-code">print("''' + 'x' * 90 + '")</pre></body></html>', encoding='utf-8')
+            out = vivliostyle.render_pdf(html, pdf, timeout=120)
+            self.assertTrue(Path(out.get('path', pdf)).is_file())
+            findings = vh.audit_vivliostyle(html.read_text(encoding='utf-8'), pdf_path=Path(out.get('path', pdf)))
+            by_code = {item['code']: item for item in findings}
+            self.assertEqual(by_code['nested-sizing']['severity'], 'warning')
+            self.assertEqual(by_code['merged-cells']['severity'], 'warning')
+            self.assertIn('extends past the table end', by_code['merged-cells']['message'])
+            self.assertEqual(by_code['code-lines']['severity'], 'info')
