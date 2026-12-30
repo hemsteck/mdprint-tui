@@ -7,3 +7,5 @@
 - **116 — Multilingual edition studio** (`mdprint/editions.py`): stable structural segment extraction, per-language status badges (translated/stale/missing/needs_attention), state sidecar, translation memory exact/partial suggestions, glossary warnings, save translation, bilingual and per-language Markdown bundles with manifest.
 
 Tests: `tests/test_platform_v13.py` (9 tests). Baseline 89/97/98 kept intact.
+
+CLI surface (`mdprint/cli_platform.py`): `renderers` (matrix/check), `rulepacks` (list/evaluate JSON/SARIF), `plugins` (discover/load with sandbox), `ai-route` (routes/estimate/redacted preview), `editions` (status/update/bundles). Tests cover all five commands.

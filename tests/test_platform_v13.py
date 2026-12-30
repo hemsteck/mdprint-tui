@@ -269,3 +269,29 @@ class MultilingualEditionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlatformCliTest(unittest.TestCase):
+    def _main(self, argv):
+        import io
+        from contextlib import redirect_stdout
+
+        from mdprint.cli import main
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            code = main(argv)
+        return code, buffer.getvalue()
+
+    def test_renderers_rulepacks_plugins_ai_route_editions(self):
+        code, out = self._main(['renderers', '--check', '--renderer', 'chromium', '--json'])
+        self.assertEqual(code, 0); self.assertIn('recommended_engine', out)
+        code, out = self._main(['rulepacks', '--list', '--json'])
+        self.assertEqual(code, 0); self.assertIn('office', out)
+        with tempfile.TemporaryDirectory() as folder:
+            code, out = self._main(['plugins', '--dirs', folder, '--json'])
+            self.assertEqual(code, 0); self.assertIn('plugins', out)
+            source = Path(folder) / 'src.md'; source.write_text('# Guide\n\nHello.\n', encoding='utf-8')
+            code, out = self._main(['editions', '--source', str(source), '--lang', 'de=' + str(Path(folder) / 'src.de.md'), '--root', folder, '--json'])
+            self.assertEqual(code, 0); self.assertIn('missing', out)
+        code, out = self._main(['ai-route', '--task', 'translation', '--prompt', 'mail a@b.org', '--json'])
+        self.assertEqual(code, 0); self.assertNotIn('a@b.org', out); self.assertIn('[REDACTED]', out)

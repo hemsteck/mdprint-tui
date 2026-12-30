@@ -37,6 +37,7 @@ from .cli_diagnostics import add_diagnostics_command
 from .cli_extras import add_renewal_commands
 from .cli_gallery import add_gallery_command
 from .cli_inventory import add_inventory_command
+from .cli_platform import add_platform_commands
 from .cli_schema import add_schema_commands
 from .cli_style import add_css_commands
 from .cli_templates import add_template_commands
@@ -295,6 +296,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cache.add_argument('--dir', default='', help='a different cache folder')
     p_cache.set_defaults(func=cmd_cache)
     add_renewal_commands(sub)
+    add_platform_commands(sub)
     p_serve = sub.add_parser('serve', help='serve the plan, the settings and the built PDF over HTTP (for a phone or a small screen)')
     _add_build_options(p_serve)
     p_serve.add_argument('--host', default='127.0.0.1', help='address to bind to (default 127.0.0.1 — this machine only; anything else is reachable from the whole network)')
