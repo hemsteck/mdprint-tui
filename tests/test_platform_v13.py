@@ -277,21 +277,109 @@ class PlatformCliTest(unittest.TestCase):
         from contextlib import redirect_stdout
 
         from mdprint.cli import main
+
         buffer = io.StringIO()
         with redirect_stdout(buffer):
             code = main(argv)
         return code, buffer.getvalue()
 
     def test_renderers_rulepacks_plugins_ai_route_editions(self):
-        code, out = self._main(['renderers', '--check', '--renderer', 'chromium', '--json'])
-        self.assertEqual(code, 0); self.assertIn('recommended_engine', out)
-        code, out = self._main(['rulepacks', '--list', '--json'])
-        self.assertEqual(code, 0); self.assertIn('office', out)
+        code, out = self._main(["renderers", "--check", "--renderer", "chromium", "--json"])
+        self.assertEqual(code, 0)
+        self.assertIn("recommended_engine", out)
+        code, out = self._main(["rulepacks", "--list", "--json"])
+        self.assertEqual(code, 0)
+        self.assertIn("office", out)
         with tempfile.TemporaryDirectory() as folder:
-            code, out = self._main(['plugins', '--dirs', folder, '--json'])
-            self.assertEqual(code, 0); self.assertIn('plugins', out)
-            source = Path(folder) / 'src.md'; source.write_text('# Guide\n\nHello.\n', encoding='utf-8')
-            code, out = self._main(['editions', '--source', str(source), '--lang', 'de=' + str(Path(folder) / 'src.de.md'), '--root', folder, '--json'])
-            self.assertEqual(code, 0); self.assertIn('missing', out)
-        code, out = self._main(['ai-route', '--task', 'translation', '--prompt', 'mail a@b.org', '--json'])
-        self.assertEqual(code, 0); self.assertNotIn('a@b.org', out); self.assertIn('[REDACTED]', out)
+            code, out = self._main(["plugins", "--dirs", folder, "--json"])
+            self.assertEqual(code, 0)
+            self.assertIn("plugins", out)
+            source = Path(folder) / "src.md"
+            source.write_text("# Guide\n\nHello.\n", encoding="utf-8")
+            code, out = self._main(
+                [
+                    "editions",
+                    "--source",
+                    str(source),
+                    "--lang",
+                    "de=" + str(Path(folder) / "src.de.md"),
+                    "--root",
+                    folder,
+                    "--json",
+                ]
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("missing", out)
+        code, out = self._main(
+            ["ai-route", "--task", "translation", "--prompt", "mail a@b.org", "--json"]
+        )
+        self.assertEqual(code, 0)
+        self.assertNotIn("a@b.org", out)
+        self.assertIn("[REDACTED]", out)
+
+
+class PlatformToolsGuiTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+        cls.storage = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.storage.cleanup)
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, cls.storage.name)
+
+    def test_platform_tools_dock_tabs_and_actions(self):
+        from PySide6.QtWidgets import QApplication
+
+        from mdprint import presets
+        from mdprint.qt_gui.window import MainWindow
+
+        window = MainWindow(presets.default_job())
+        self.addCleanup(window.close)
+        window.resize(1600, 900)
+        window.show()
+        QApplication.processEvents()
+        window.platform_tools_action.trigger()
+        QApplication.processEvents()
+        panel = window.platform_tools
+        self.assertTrue(window.platform_tools_dock.isVisible())
+        self.assertEqual(panel.tabs.count(), 5)
+        self.assertEqual(
+            [panel.tabs.tabText(i) for i in range(5)],
+            ["Renderers", "Rule packs", "Plugins", "AI routing", "Editions"],
+        )
+        panel.renderer_combo.setCurrentText("chromium")
+        result = panel.check_renderers()
+        self.assertIn("recommended_engine", result)
+        self.assertIn("Renderer chromium", panel.renderer_output.toPlainText())
+        matrix = panel.show_matrix()
+        self.assertEqual(len(matrix["features"]), 12)
+        with tempfile.TemporaryDirectory() as folder:
+            plugin = plugins.discover_plugins([folder])
+            self.assertEqual(plugin["plugins"], [])
+            panel.plugin_dirs.setText(folder)
+            self.assertEqual(panel.discover_plugins()["plugins"], [])
+            source = Path(folder) / "src.md"
+            source.write_text("# Guide\n\nHello.\n", encoding="utf-8")
+            panel.edition_source.setText(str(source))
+            panel.edition_lang.setText("de=" + str(Path(folder) / "src.de.md"))
+            status = panel.edition_status()
+            self.assertEqual(status["de"]["badge"], "missing")
+            bundles = panel.edition_bundles()
+            self.assertIn("manifest", bundles)
+        estimate = panel.estimate_ai(task="translation", prompt="Contact a@b.org")
+        self.assertGreater(estimate["input_tokens"], 0)
+        self.assertIn("[REDACTED]", panel.ai_output.toPlainText())
+        import pymupdf as fitz
+
+        with tempfile.TemporaryDirectory() as folder:
+            pdf = Path(folder) / "plain.pdf"
+            doc = fitz.open()
+            doc.new_page()
+            doc.save(str(pdf))
+            doc.close()
+            evaluation = panel.evaluate_rules(str(pdf))
+            self.assertEqual(evaluation["blocked"], 0)
+            self.assertIn("Pack ", panel.rules_output.toPlainText())

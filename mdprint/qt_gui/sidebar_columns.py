@@ -16,6 +16,8 @@ class SidebarColumnsMixin:
     def _init_sidebar_columns(self):
         if hasattr(self, '_init_workbench_v10'):
             self._init_workbench_v10()
+        from .platform_tools import init_platform_tools
+        init_platform_tools(self)
         self._sidebar_widths = self._read_sidebar_widths()
         self._sidebar_columns_pref = {}
         self._sidebar_presets = {}
