@@ -173,22 +173,74 @@ def parse_search_query(query: str, topic: str = '') -> dict:
     return {'q': ' '.join(parts), 'terms': terms, 'topics': topics}
 
 
-def search_repositories(query: str, limit: int=10, opener=None, topic: str='') -> list[dict]:
-    """Search public GitHub repositories by name, description or topic qualifiers."""
-    query = str(query or '').strip()
-    if not query and not topic:
-        raise GitHubError('Enter search words, a topic, or a repository link.')
+def updated_cutoff(value: str) -> str:
+    """Resolve relative update filters (week/month/year) or an explicit YYYY-MM-DD date."""
+    from datetime import date, timedelta
+    text = str(value or '').strip().lower()
+    if not text:
+        return ''
+    days = {'week': 7, 'month': 30, 'year': 365, 'day': 1}.get(text)
+    if days is not None:
+        return (date.today() - timedelta(days=days)).isoformat()
+    if len(text) == 10 and text[4] == '-' and text[7] == '-':
+        return text
+    return ''
+
+
+def build_search_query(query: str, topic: str='', *, min_stars: int=0, updated_since: str='', archived=None, license_key: str='', language: str='') -> str:
     parsed = parse_search_query(query, topic)
-    if not parsed['q']:
+    parts = [parsed['q']] if parsed['q'] else []
+    try:
+        stars = int(min_stars or 0)
+    except (TypeError, ValueError):
+        stars = 0
+    if stars > 0:
+        parts.append(f'stars:>={stars}')
+    cutoff = updated_cutoff(updated_since)
+    if cutoff:
+        parts.append(f'pushed:>={cutoff}')
+    if archived is True:
+        parts.append('archived:true')
+    elif archived is False:
+        parts.append('archived:false')
+    license_text = str(license_key or '').strip().lower()
+    if license_text and license_text != 'any':
+        parts.append(f'license:{license_text}')
+    language_text = str(language or '').strip()
+    if language_text and language_text.lower() != 'any':
+        parts.append(f'language:{language_text}')
+    return ' '.join(parts)
+
+
+def search_repositories(query: str, limit: int=10, opener=None, topic: str='', *, min_stars: int=0, updated_since: str='', archived=None, license_key: str='', language: str='', sort: str='stars') -> list[dict]:
+    """Search public GitHub repositories by keywords, topic qualifiers and filters."""
+    query = str(query or '').strip()
+    if not query and not topic and not (license_key or language or min_stars or updated_since or archived is not None):
+        raise GitHubError('Enter search words, a topic, or a repository link.')
+    q = build_search_query(query, topic, min_stars=min_stars, updated_since=updated_since, archived=archived, license_key=license_key, language=language)
+    if not q:
         raise GitHubError('Enter search words, a topic, or a repository link.')
     limit = max(1, min(int(limit), 30))
-    url = f'{API_ROOT}/search/repositories?q={urllib.parse.quote_plus(parsed["q"])}&per_page={limit}&sort=stars&order=desc'
+    api_sort = 'updated' if str(sort or '').lower() in ('updated', 'recent') else 'stars'
+    url = f'{API_ROOT}/search/repositories?q={urllib.parse.quote_plus(q)}&per_page={limit}&sort={api_sort}&order=desc'
     data = _get_json(url, opener=opener)
     results = []
     for item in data.get('items', [])[:limit]:
         owner = (item.get('owner') or {}).get('login') or item.get('full_name', '').split('/')[0]
         repo = item.get('name', '')
-        results.append({'owner': owner, 'repo': repo, 'full_name': item.get('full_name') or f'{owner}/{repo}', 'description': item.get('description') or '', 'stars': int(item.get('stargazers_count') or 0), 'default_branch': item.get('default_branch') or 'main', 'html_url': item.get('html_url') or f'https://github.com/{owner}/{repo}', 'topics': [str(t) for t in (item.get('topics') or [])]})
+        license_info = item.get('license') or {}
+        results.append({
+            'owner': owner, 'repo': repo, 'full_name': item.get('full_name') or f'{owner}/{repo}',
+            'description': item.get('description') or '', 'stars': int(item.get('stargazers_count') or 0),
+            'default_branch': item.get('default_branch') or 'main',
+            'html_url': item.get('html_url') or f'https://github.com/{owner}/{repo}',
+            'topics': [str(t) for t in (item.get('topics') or [])],
+            'language': str(item.get('language') or ''),
+            'license': str(license_info.get('spdx_id') or license_info.get('key') or ''),
+            'updated_at': str(item.get('pushed_at') or item.get('updated_at') or ''),
+            'archived': bool(item.get('archived', False)),
+            'forks': int(item.get('forks_count') or 0),
+        })
     return results
 
 def list_branches(owner: str, repo: str, limit: int=100, opener=None) -> list[str]:
@@ -480,4 +532,4 @@ def build_fetched_job(fetched: dict, *, output_dir: str='', style: str='', base=
     style_obj = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
     results = (build_handler if build_handler is not None else pipeline.build_job)(job, style=style_obj)
     return (job, list(results))
-__all__ = ['normalise_topic', 'parse_search_query', 'API_ROOT', 'DEFAULT_EXCLUDES', 'FILTER_SORTS', 'FilterOutcome', 'GitHubError', 'GitHubFilter', 'IMAGE_SUFFIXES', 'MARKDOWN_SUFFIXES', 'RAW_ROOT', 'TEXT_SUFFIXES', 'TOKEN_ENVS', 'USER_AGENT', '_GITHUB_URL', '_HTML_IMAGE', '_IMAGE_LINK', '_SLUG', '_SSH', '_cached_result', '_excluded', '_find_cached', '_get_bytes', '_get_json', '_include_matches', '_is_glob', '_local_image_targets', '_read_metadata', '_readme_rank', '_safe_target', 'add_to_job', 'auth_source', 'build_fetched_job', 'fetch_repositories', 'fetch_repository', 'filter_paths', 'github_token', 'list_branches', 'list_tree_details', 'looks_like_repo_reference', 'parse_exclude_patterns', 'parse_include_terms', 'parse_repo_reference', 'preview_blob', 'repository_info', 'request_headers', 'search_repositories', 'select_markdown']
+__all__ = ['normalise_topic', 'parse_search_query', 'build_search_query', 'updated_cutoff', 'API_ROOT', 'DEFAULT_EXCLUDES', 'FILTER_SORTS', 'FilterOutcome', 'GitHubError', 'GitHubFilter', 'IMAGE_SUFFIXES', 'MARKDOWN_SUFFIXES', 'RAW_ROOT', 'TEXT_SUFFIXES', 'TOKEN_ENVS', 'USER_AGENT', '_GITHUB_URL', '_HTML_IMAGE', '_IMAGE_LINK', '_SLUG', '_SSH', '_cached_result', '_excluded', '_find_cached', '_get_bytes', '_get_json', '_include_matches', '_is_glob', '_local_image_targets', '_read_metadata', '_readme_rank', '_safe_target', 'add_to_job', 'auth_source', 'build_fetched_job', 'fetch_repositories', 'fetch_repository', 'filter_paths', 'github_token', 'list_branches', 'list_tree_details', 'looks_like_repo_reference', 'parse_exclude_patterns', 'parse_include_terms', 'parse_repo_reference', 'preview_blob', 'repository_info', 'request_headers', 'search_repositories', 'select_markdown']

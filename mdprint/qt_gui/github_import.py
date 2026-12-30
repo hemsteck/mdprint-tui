@@ -21,15 +21,18 @@ from PySide6.QtWidgets import (
     QMenu,
     QPlainTextEdit,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
+    QWidget,
 )
 
 from .. import github_import as gh
 from ..styles import load_styles
 from .github_filter_mixin import GitHubFilterMixin
+from .github_search_mixin import GitHubSearchMixin
 
 
-class GitHubDialog(GitHubFilterMixin, QDialog):
+class GitHubDialog(GitHubSearchMixin, GitHubFilterMixin, QDialog):
     """Search or paste a repository, then fetch its README or all Markdown files."""
 
     def __init__(self, parent=None, preferences=None):
@@ -60,6 +63,46 @@ class GitHubDialog(GitHubFilterMixin, QDialog):
         self.topic.setClearButtonEnabled(True)
         self.topic.setToolTip('Restrict repository search to a GitHub topic (also supports topic:foo and #foo in the search box)')
         self.topic.returnPressed.connect(self.search)
+        self.topic.textChanged.connect(self.refresh_topic_chips)
+        self.min_stars = QSpinBox()
+        self.min_stars.setRange(0, 100000)
+        self.min_stars.setAccessibleName('Minimum GitHub stars filter')
+        self.min_stars.setToolTip('Only repositories with at least this many stars (0 = any)')
+        self.updated_combo = QComboBox()
+        self.updated_combo.setAccessibleName('Updated date filter')
+        for label, value in (('Any time', ''), ('Last week', 'week'), ('Last month', 'month'), ('Last year', 'year')):
+            self.updated_combo.addItem(label, value)
+        self.archived_combo = QComboBox()
+        self.archived_combo.setAccessibleName('Archived repository filter')
+        for label, value in (('Include archived', None), ('Exclude archived', False), ('Only archived', True)):
+            self.archived_combo.addItem(label, value)
+        self.license_combo = QComboBox()
+        self.license_combo.setEditable(True)
+        self.license_combo.setAccessibleName('License filter')
+        self.license_combo.addItem('Any')
+        for key in ('mit', 'apache-2.0', 'gpl-3.0', 'bsd-3-clause', 'mpl-2.0', 'cc-by-4.0'):
+            self.license_combo.addItem(key)
+        self.language_edit = QLineEdit(placeholderText='Language, e.g. Python')
+        self.language_edit.setAccessibleName('Programming language filter')
+        self.collection_combo = QComboBox()
+        self.collection_combo.setAccessibleName('Saved GitHub search collections')
+        self.collection_combo.addItem('Saved searches…', '')
+        self.collection_combo.currentIndexChanged.connect(self._collection_selected)
+        self.save_collection_button = QPushButton('Save search…')
+        self.save_collection_button.setAccessibleName('Save GitHub search collection')
+        self.save_collection_button.clicked.connect(self._save_collection_dialog)
+        self.delete_collection_button = QPushButton('Delete')
+        self.delete_collection_button.setAccessibleName('Delete saved GitHub search collection')
+        self.delete_collection_button.clicked.connect(self._delete_collection)
+        self.topic_chips_host = QWidget()
+        self.topic_chips_layout = QHBoxLayout(self.topic_chips_host)
+        self.topic_chips_layout.setContentsMargins(0, 0, 0, 0)
+        self.topic_chips_layout.setSpacing(3)
+        self.topic_chip_buttons = {}
+        self.search_preview = QLabel('Search preview: set words and topics, then press Search.')
+        self.search_preview.setObjectName('githubSearchPreview')
+        self.search_preview.setWordWrap(True)
+        self.search_preview.setAccessibleName('GitHub search preview summary')
         self.search_button = QPushButton('Search')
         self.search_button.clicked.connect(self.search)
         entry = QHBoxLayout()
@@ -155,6 +198,12 @@ class GitHubDialog(GitHubFilterMixin, QDialog):
         self.status = QLabel('Paste a repository link or enter search words.')
         self.status.setWordWrap(True)
         form = QFormLayout()
+        form.addRow('Collection', self._collection_row())
+        form.addRow('Min stars', self.min_stars)
+        form.addRow('Updated', self.updated_combo)
+        form.addRow('Archived', self.archived_combo)
+        form.addRow('License', self.license_combo)
+        form.addRow('Language', self.language_edit)
         form.addRow('Files', self.mode)
         form.addRow('Branch', branch_row)
         form.addRow('Subfolder', self.subdir)
@@ -179,6 +228,8 @@ class GitHubDialog(GitHubFilterMixin, QDialog):
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
         layout.addLayout(entry)
+        layout.addWidget(self.topic_chips_host)
+        layout.addWidget(self.search_preview)
         layout.addWidget(self.results, 1)
         layout.addLayout(form)
         layout.addLayout(preview_row)
@@ -189,6 +240,9 @@ class GitHubDialog(GitHubFilterMixin, QDialog):
         layout.addWidget(self.auth_note)
         layout.addWidget(self.status)
         layout.addWidget(buttons)
+        self.results.itemSelectionChanged.connect(self._preview_selected)
+        self._load_collections()
+        self.refresh_topic_chips()
         self._load_preferences()
         for widget in (self.include_edit, self.exclude_edit, self.subdir, self.max_size, self.min_size):
             widget.textChanged.connect(self._filter_changed)
@@ -365,10 +419,13 @@ class GitHubDialog(GitHubFilterMixin, QDialog):
             self._add_result(data, data['full_name'])
             self.status.setText(f"Repository link recognised: {data['full_name']}")
             return
+        filters = self.current_search_filters()
+        self.refresh_topic_chips()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            found = gh.search_repositories(text, topic=self.topic.text().strip())
+            found = gh.search_repositories(text, topic=filters['topic'], min_stars=filters['min_stars'], updated_since=filters['updated'], archived=filters['archived'], license_key=filters['license'], language=filters['language'])
         except gh.GitHubError as error:
+            self.search_preview.setText(f'Search preview unavailable: {error}')
             self.status.setText(str(error))
         else:
             for data in found:
@@ -378,8 +435,31 @@ class GitHubDialog(GitHubFilterMixin, QDialog):
                 topics = data.get('topics') or []
                 if topics:
                     label += '  ' + ' '.join('#' + str(t) for t in topics[:4])
+                meta = [str(data.get(key)) for key in ('language', 'license') if data.get(key)]
+                if data.get('updated_at'):
+                    meta.append('updated ' + str(data['updated_at'])[:10])
+                if data.get('archived'):
+                    meta.append('archived')
+                if meta:
+                    label += '  · ' + ' · '.join(meta)
                 self._add_result(data, label)
+                item = self.results.item(self.results.count() - 1)
+                item.setToolTip(' · '.join(part for part in (
+                    data.get('description') or '',
+                    ('Topics: ' + ', '.join(topics)) if topics else '',
+                    ('Language: ' + str(data['language'])) if data.get('language') else '',
+                    ('License: ' + str(data['license'])) if data.get('license') else '',
+                    ('Updated: ' + str(data['updated_at'])[:10]) if data.get('updated_at') else '',
+                    'Archived' if data.get('archived') else '',
+                ) if part))
+            query_text = gh.build_search_query(text, topic=filters['topic'], min_stars=filters['min_stars'], updated_since=filters['updated'], archived=filters['archived'], license_key=filters['license'], language=filters['language'])
+            self.search_preview.setText(f"Preview: {len(found)} result(s) · query {query_text or '(empty)'}")
             self.status.setText(f'{len(found)} repositories found; select one.' if found else 'No repositories matched that search.')
+            if found:
+                self.preview_data(found[0], prefix=f'Preview: {len(found)} result(s)')
+                if not self.results.selectedItems():
+                    self.results.setCurrentRow(0)
+                    self.results.item(0).setSelected(True)
         finally:
             QApplication.restoreOverrideCursor()
 

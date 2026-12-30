@@ -11,7 +11,9 @@ def cmd_github(args) -> int:
     from . import github_import
     if args.search:
         try:
-            results = github_import.search_repositories(args.search, limit=10, topic=getattr(args, 'topic', ''))
+            archived_choice = getattr(args, 'archived', 'any')
+            archived = True if archived_choice == 'only' else False if archived_choice == 'exclude' else None
+            results = github_import.search_repositories(args.search, limit=10, topic=getattr(args, 'topic', ''), min_stars=getattr(args, 'min_stars', 0), updated_since=getattr(args, 'updated', ''), archived=archived, license_key=getattr(args, 'license', ''), language=getattr(args, 'language', ''))
         except (github_import.GitHubError, OSError) as error:
             print(f'GitHub search failed: {error}', file=sys.stderr)
             return 2
@@ -32,6 +34,17 @@ def cmd_github(args) -> int:
             topics = item.get('topics') or []
             if topics:
                 print('     topics: ' + ', '.join(str(t) for t in topics[:8]))
+            meta = []
+            if item.get('language'):
+                meta.append(str(item['language']))
+            if item.get('license'):
+                meta.append(str(item['license']))
+            if item.get('updated_at'):
+                meta.append('updated ' + str(item['updated_at'])[:10])
+            if item.get('archived'):
+                meta.append('archived')
+            if meta:
+                print('     ' + ' · '.join(meta))
         return 0
     repos = list(args.repo or [])
     if not repos:
