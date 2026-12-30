@@ -79,9 +79,10 @@
 9. [ROADMAP.md](#doc-09) — Delivered capability summary, queued follow-ups, open gaps and limits.  
     - [Delivered](#doc-09-h2-001)
     - [UI improvement (delivered 2026-12-29)](#doc-09-h2-002)
-    - [Queued product follow-ups](#doc-09-h2-003)
-    - [Open gaps and limits](#doc-09-h2-004)
-    - [Constraints for new work](#doc-09-h2-005)
+    - [Delivery 2026-12-30](#doc-09-h2-003)
+    - [Queued product follow-ups](#doc-09-h2-004)
+    - [Open gaps and limits](#doc-09-h2-005)
+    - [Constraints for new work](#doc-09-h2-006)
 10. [docs/CODEBASE-RENEWAL-PLAN.md](#doc-10) — Ordered renewal slices, safety ledger, budgets and verification contract.  
     - [Operating rules](#doc-10-h2-001)
     - [Slice 0 — Safety tag, baseline, automated audit ledger](#doc-10-h2-002)
@@ -1393,32 +1394,31 @@ and what remains queued. Historical programmes and release notes live in
 
 ## UI improvement (delivered 2026-12-29)
 
-- **UI regrouping v2 (2026-12-29):** right inner Layout/Blocks/Document plus
-  contextual More (Modules/Vivliostyle); Typography above Style outer split;
-  bottom Workbench/Gallery/Modules/Console strip with doc summary/status;
-  two-level Proof tabs with Inspect (Live type/square, Before/after); pin/order
-  tabs, resizing grips, Lock layout, Show all; Standard all-info workspaces;
-  9 px / 12 px density.
-- **Imposition** lives in its own left dock with one-click Booklet / N-up /
-  Zine / Pocketfold cards; right settings split into **Layout / Style / Blocks /
-  Document** tabs plus first-class **Modules** panel with 83 built-in presets;
-  style gallery thumbnails + vibe/tag search, layout preset cards, before/after
-  proof compare, drag-tab docking and shortcut cheat-sheet delivered. Details:
-  [docs/UI-IMPROVEMENT-GOAL.md](docs/UI-IMPROVEMENT-GOAL.md).
+Regrouped Layout/Style/Blocks/Document docks, imposition cards, 83-module gallery,
+proof tabs, pin/order/resize controls, density modes and workspace variants.
+Details: `docs/UI-IMPROVEMENT-GOAL.md`.
 
 <a id="doc-09-h2-003"></a>
 
-## Queued product follow-ups
+## Delivery 2026-12-30
 
-- **P1-1 dense tables continuation**: continuation-page companion prose,
-  mixed-width bands, measured gap-fix before/after trials, measured budget
-  ranking and rejected-placement trace.
-- **Vivliostyle production hardening remainder**: bookmarks, nested sizing,
-  merged cells, imposed-face jumps, code-line checks, true sidenote margins and
-  baseline verification.
-- Physical proof verification on target printers for final stock/fold choices.
+v8 GitHub/merge/module/AI; v9 margin notes/Vivliostyle audit/dense tables; v10 inspector/loupe/
+storyboard/table UI/inbox/worksheets; v11 table trials/compare/proof kit/runtimes.
+Details: `specs/roadmap-v11-delivery.md`.
 
 <a id="doc-09-h2-004"></a>
+
+## Queued product follow-ups
+
+- **P1-1 dense tables — core delivered v9/v11:** continuation prose/bands,
+  gap-fix trials, budget ranking and rejected traces (`table_continuation.py`,
+  `table_trials.py`). Remaining: live-PDF gap trials and broader corpora.
+- **Vivliostyle hardening — audit pack delivered v9:** checks in
+  `vivliostyle_hardening.py`. Remaining: live-runtime validation and regression corpora.
+- Physical proof verification on target printers for final stock/fold choices
+  (calibration kit/run sheet delivered v11; physical confirmation remains manual).
+
+<a id="doc-09-h2-005"></a>
 
 ## Open gaps and limits
 
@@ -1447,7 +1447,7 @@ and what remains queued. Historical programmes and release notes live in
 - Portable `.exe` rebuilds are intentionally out of scope until explicitly
   requested; existing `dist/` embeds older code.
 
-<a id="doc-09-h2-005"></a>
+<a id="doc-09-h2-006"></a>
 
 ## Constraints for new work
 

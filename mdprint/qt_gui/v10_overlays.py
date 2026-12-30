@@ -43,6 +43,7 @@ class LayoutInspectorOverlay(QWidget):
         self.selected = ""
         self.dragging = None
         self._regions = []
+        self.comparison = []
         self.setObjectName("layoutInspectorOverlay")
         self.setAccessibleName("Live layout inspector grid overlay")
         self.setAccessibleDescription(
@@ -120,6 +121,12 @@ class LayoutInspectorOverlay(QWidget):
     def regions(self):
         return list(self._regions)
 
+    def set_comparison(self, results):
+        """Attach planned-vs-rendered comparison boxes for overlay diagnostics."""
+        self.comparison = list(results or [])
+        self.update()
+        return self.comparison
+
     def paintEvent(self, event):
         super().paintEvent(event)
         painter = QPainter(self)
@@ -159,11 +166,27 @@ class LayoutInspectorOverlay(QWidget):
                 proof = next(r for r in rects if r["id"] == "proof")
                 painter.setPen(QPen(QColor("#ffcf7a"), 1, Qt.PenStyle.DashLine))
                 painter.drawText(int(proof["x"] + proof["w"] + 4), int(proof["y"] + 20), f"{proof['gap_to_right_px']}px gap")
+            for item in self.comparison:
+                if item.status == "pass":
+                    continue
+                box = item.rendered or item.planned
+                if not box:
+                    continue
+                color = QColor("#ff5fa2") if item.status != "missing" else QColor("#ff8a72")
+                painter.setPen(QPen(color, 2, Qt.PenStyle.DashLine))
+                painter.setBrush(QColor(255, 95, 162, 30))
+                rect = QRectF(box["x0"], box["y0"], box["x1"] - box["x0"], box["y1"] - box["y0"])
+                painter.drawRect(rect)
+                painter.fillRect(QRectF(rect.x(), rect.y(), min(280, max(140, rect.width())), 20), QColor(40, 16, 28, 230))
+                painter.setPen(QColor("#ffe1ee"))
+                painter.drawText(int(rect.x() + 4), int(rect.y() + 15), f"{item.id} · {item.status} · {item.message[:70]}")
             painter.setPen(QColor("#d8e8e4"))
             drag_text = ""
             if self.dragging:
                 drag_text = f" · dragging {self.dragging['side']} → {self.dragging.get('width', self.dragging['start_width'])}px"
-            painter.drawText(8, self.height() - 8, f"{len(rects)} regions · 6px gaps · arrows resize selected · double-click resets 220px{drag_text}")
+            mismatch = sum(1 for item in self.comparison if item.status != "pass")
+            compare_text = f" · ± comparison: {mismatch} mismatch(es) / {len(self.comparison)}" if self.comparison else ""
+            painter.drawText(8, self.height() - 8, f"{len(rects)} regions · 6px gaps · arrows resize selected · double-click resets 220px{drag_text}{compare_text}")
         finally:
             painter.end()
 

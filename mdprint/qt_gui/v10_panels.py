@@ -509,6 +509,19 @@ class WorkbenchV10Mixin:
         self._v10_view_menu().addAction(action)
         return action
 
+    def show_layout_comparison(self, planned, rendered, tolerance_mm=1.5):
+        from ..layout_compare import compare_layout, comparison_summary, format_comparison
+        results = compare_layout(planned, rendered, tolerance_mm=tolerance_mm)
+        self.layout_inspector_overlay.set_comparison(results)
+        if not self.layout_inspector_overlay.isVisible():
+            self.toggle_layout_inspector(True)
+        self.layout_inspector_overlay.update()
+        summary = comparison_summary(results)
+        if hasattr(self, '_report'):
+            self._report(f"Planned vs rendered · {summary['mismatches']} mismatch(es) of {summary['total']} · " + (format_comparison(results).splitlines()[0] if summary['mismatches'] else 'all within tolerance'))
+        self._layout_comparison_summary = summary
+        return results
+
     def toggle_layout_inspector(self, checked=None):
         overlay = self.layout_inspector_overlay
         show = (not overlay.isVisible()) if checked is None else bool(checked)
