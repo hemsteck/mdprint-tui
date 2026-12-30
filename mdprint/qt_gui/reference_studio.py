@@ -525,10 +525,14 @@ class ReferenceStudioPanel(QWidget):
         return True
 
 
-class ReferenceStudioMixin:
+from .v10_panels import WorkbenchV10Mixin
+
+
+class ReferenceStudioMixin(WorkbenchV10Mixin):
     """Adds the reference palette & typography studio dock."""
 
     def _init_reference_studio(self):
+        self._init_workbench_v10()
         self.reference_studio_panel = ReferenceStudioPanel(self)
         self.reference_studio = self.reference_studio_panel
         box = QDockWidget("Reference studio", self)
