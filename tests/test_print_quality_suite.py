@@ -73,3 +73,64 @@ class MarginNotePlacementTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class VivliostyleHardeningTest(unittest.TestCase):
+    def test_bookmarks_nested_sizing_and_merged_cells(self):
+        from mdprint import vivliostyle_hardening as vh
+        bookmarks = vh.audit_bookmarks('<h1 id="one">One</h1><h2 id="two">Two</h2>')
+        self.assertEqual(bookmarks[0]['severity'], 'pass')
+        missing = vh.audit_bookmarks('<h1>One without id</h1>')
+        self.assertEqual(missing[0]['severity'], 'warning')
+        nested = vh.audit_nested_sizing('<div data-mdp-sized="true"><div data-mdp-sized="true">x</div></div>')
+        self.assertEqual(nested[0]['severity'], 'warning')
+        clean = vh.audit_nested_sizing('<div data-mdp-sized="true">x</div>')
+        self.assertEqual(clean[0]['severity'], 'pass')
+        valid = vh.audit_merged_cells('<table><tr><td colspan="2">A</td></tr><tr><td>B</td><td>C</td></tr></table>')
+        self.assertEqual(valid[0]['severity'], 'pass')
+        overlap = vh.audit_merged_cells('<table><tr><td colspan="0">A</td></tr></table>')
+        self.assertEqual(overlap[0]['severity'], 'warning')
+
+    def test_imposed_faces_code_lines_baseline_and_sidenotes(self):
+        from types import SimpleNamespace
+
+        from mdprint import vivliostyle_hardening as vh
+        plan = SimpleNamespace(page_count=4, sheets=[SimpleNamespace(index=0, faces=[[[1, 3], [2, 4]]])])
+        self.assertEqual(vh.audit_imposed_faces(plan)[0]['severity'], 'pass')
+        bad = SimpleNamespace(page_count=4, sheets=[SimpleNamespace(index=0, faces=[[[1, 1], [2, 0]]])])
+        findings = vh.audit_imposed_faces(bad)
+        self.assertTrue(any(item['severity'] in {'error', 'warning'} for item in findings))
+        job = presets.default_job()
+        job.content.code_wrap = False
+        job.content.code_block_pt = 8.0
+        job.content.code_scale = 1.0
+        geom = Geometry(mode='a4', page_w_mm=210, page_h_mm=297, sheet_w_mm=210, sheet_h_mm=297, orientation='portrait', margins=(10, 10, 10, 10), content_columns=1)
+        long_line = '<pre class="mdp-code">' + ('x' * 200) + '</pre>'
+        self.assertEqual(vh.audit_code_lines(long_line, job, geom)[0]['severity'], 'warning')
+        job.content.code_wrap = True
+        self.assertEqual(vh.audit_code_lines(long_line, job, geom)[0]['severity'], 'pass')
+        job.content.baseline_grid_mm = 5.0
+        job.content.body_size_pt = 9.0
+        job.content.leading = 1.13
+        self.assertEqual(vh.audit_baseline(job, geom)[0]['severity'], 'warning')
+        job.content.baseline_grid_mm = 3.586
+        self.assertEqual(vh.audit_baseline(job, geom)[0]['severity'], 'pass')
+        job.content.sidenotes = True
+        job.content.columns = 1
+        job.content.sidenote_width_mm = 34.0
+        job.content.sidenote_side = 'right'
+        wide = Geometry(mode='a4', page_w_mm=210, page_h_mm=297, sheet_w_mm=210, sheet_h_mm=297, orientation='portrait', margins=(10, 45, 10, 10), content_columns=1)
+        markup = '<main class="mdp-sidenotes-outer"><span class="mdp-sidenote-anchor"><span class="mdp-sidenote">note</span></span></main>'
+        self.assertEqual(vh.audit_sidenotes(markup, job, wide)[0]['severity'], 'pass')
+        narrow = Geometry(mode='a4', page_w_mm=210, page_h_mm=297, sheet_w_mm=210, sheet_h_mm=297, orientation='portrait', margins=(10, 10, 10, 10), content_columns=1)
+        self.assertEqual(vh.audit_sidenotes(markup, job, narrow)[0]['severity'], 'warning')
+
+    def test_combined_audit_report_summary_and_warnings(self):
+        from mdprint import vivliostyle_hardening as vh
+        job = presets.default_job()
+        findings = vh.audit_vivliostyle('<h1 id="a">A</h1><p>Text</p>', job=job)
+        self.assertTrue(findings)
+        summary = vh.hardening_summary(findings)
+        self.assertEqual(sum(summary.values()), len(findings))
+        self.assertIn('Vivliostyle hardening', vh.hardening_warnings([{'code': 'x', 'severity': 'warning', 'message': 'm'}])[0])
+        self.assertIn('[WARNING] x: m', vh.format_report([{'code': 'x', 'severity': 'warning', 'message': 'm'}]))

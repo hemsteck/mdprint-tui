@@ -214,6 +214,15 @@ def build_file(job: Job, md: str | Path, *, style: Style | None=None, progress=N
             say('cover', 'blank cover page inserted (unnumbered)')
         say('pages', f'{pages} logical pages at {geom.page_w_mm:.2f}x{geom.page_h_mm:.2f}mm')
         plan = impose.build_plan(pages, geom, job)
+        if job.renderer == 'vivliostyle':
+            from ..vivliostyle_hardening import (
+                audit_vivliostyle,
+                hardening_summary,
+                hardening_warnings,
+            )
+            hardening = audit_vivliostyle(html_text, job, geom, raw_pdf, plan)
+            warnings.extend(hardening_warnings(hardening))
+            stats['vivliostyle_hardening'] = {'summary': hardening_summary(hardening), 'findings': hardening}
         cover = int(bool(job.sheet.cover_page))
         entries = [[level, title, page + cover] for level, title, page in outline_pages]
         content_findings = [(next(iter(plan.faces_by_page.get(page + cover + 1, ())), None) if page is not None else None, message) for page, message in content_findings]
