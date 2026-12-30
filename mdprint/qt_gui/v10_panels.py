@@ -24,17 +24,16 @@ from PySide6.QtWidgets import (
 
 from .. import table_continuation as tc
 from .. import v10_tools
+from .nesting_panel import BatchNestingPanel
+from .satellite import SatelliteMixin
 from .v10_overlays import LayoutInspectorOverlay, ProofLoupe
 from .v10_storyboard import StoryboardPanel
 
 
 def _dock(host, attr):
     return getattr(host, attr, None)
-
-
 class DenseTablePlannerPanel(QWidget):
     """Item 122: visual dense-table chunk editor with undo/history."""
-
     def __init__(self, host):
         super().__init__(host)
         self.host = host
@@ -86,15 +85,12 @@ class DenseTablePlannerPanel(QWidget):
         self.status = QLabel("Open a Markdown file to plan dense-table continuations.")
         root.addWidget(self.status)
         self.refresh()
-
     def source_path(self):
         source = self.host.source() if callable(getattr(self.host, "source", None)) else ""
         return Path(source) if source else None
-
     def _source_text(self):
         path = self.source_path()
         return path.read_text(encoding="utf-8") if path and path.is_file() else ""
-
     def _plan(self, text=None):
         text = self._source_text() if text is None else text
         plan = tc.plan_dense_tables(text, rows_per_page=self.rows_spin.value())
@@ -112,7 +108,6 @@ class DenseTablePlannerPanel(QWidget):
             except (KeyError, IndexError, ValueError):
                 item["companion_prose"] = item["companion_prose"]
         return plan
-
     def refresh(self):
         text = self._source_text()
         plan = self._plan(text)
@@ -138,13 +133,12 @@ class DenseTablePlannerPanel(QWidget):
         self.undo_button.setEnabled(bool(self.undo_stack))
         self.redo_button.setEnabled(bool(self.redo_stack))
         self.status.setText(
-            tc.continuation_summary(plan) + f" · {len(self.undo_stack)} undo · {len(self.redo_stack)} redo"
+            tc.continuation_summary(plan)
+            + f" · {len(self.undo_stack)} undo · {len(self.redo_stack)} redo"
         )
         return plan
-
     def preview_text(self, text):
         return tc.rewrite_dense_tables(text, self._plan(text))
-
     def apply_to_markdown(self):
         path = self.source_path()
         if path is None or not path.is_file():
@@ -167,7 +161,6 @@ class DenseTablePlannerPanel(QWidget):
                 "table", "Dense-table continuation", f"{self.rows_spin.value()} rows per chunk"
             )
         return True
-
     def undo(self):
         path = self.source_path()
         if not self.undo_stack or path is None:
@@ -181,7 +174,6 @@ class DenseTablePlannerPanel(QWidget):
         self.refresh()
         self.status.setText(f"Undid dense-table rewrite for {path.name}")
         return True
-
     def redo(self):
         path = self.source_path()
         if not self.redo_stack or path is None:
@@ -195,11 +187,8 @@ class DenseTablePlannerPanel(QWidget):
         self.refresh()
         self.status.setText(f"Redid dense-table rewrite for {path.name}")
         return True
-
-
 class SourceInboxPanel(QWidget):
     """Item 131: clip web/PDF/local sources into a Markdown inbox."""
-
     def __init__(self, host):
         super().__init__(host)
         self.host = host
@@ -222,7 +211,12 @@ class SourceInboxPanel(QWidget):
         self.delete_button = QPushButton("Delete")
         self.delete_button.setAccessibleName("Delete selected inbox items")
         self.delete_button.clicked.connect(self.delete_selected)
-        for widget in (self.clip_button, self.refresh_button, self.import_button, self.delete_button):
+        for widget in (
+            self.clip_button,
+            self.refresh_button,
+            self.import_button,
+            self.delete_button,
+        ):
             row.addWidget(widget)
         root.addLayout(row)
         self.list = QListWidget()
@@ -237,13 +231,11 @@ class SourceInboxPanel(QWidget):
         self.status = QLabel("Inbox: no items yet.")
         root.addWidget(self.status)
         self.refresh()
-
     def inbox_dir(self):
         source = self.host.source() if callable(getattr(self.host, "source", None)) else ""
         base = Path(source).parent if source else Path.cwd()
         return base / ".mdprint-inbox"
-
-    def clip(self, source=None, opener=None, url=''):
+    def clip(self, source=None, opener=None, url=""):
         value = str(source if source is not None else self.input.text()).strip()
         if not value:
             self.status.setText("Enter a URL or file path.")
@@ -251,7 +243,6 @@ class SourceInboxPanel(QWidget):
         name = Path(value.split("?")[0]).stem or "clip"
         if value.startswith(("http://", "https://")):
             from urllib.parse import urlparse
-
             parsed = urlparse(value)
             name = (parsed.netloc + parsed.path).strip("/").replace("/", "-") or "clip"
         target = self.inbox_dir() / (
@@ -264,7 +255,6 @@ class SourceInboxPanel(QWidget):
         self.status.setText(f"Clipped {result['title'] or target.name} · {target.name}")
         self.input.clear()
         return result
-
     def refresh(self):
         self.list.clear()
         items = v10_tools.inbox_items(self.inbox_dir())
@@ -277,7 +267,6 @@ class SourceInboxPanel(QWidget):
             self.list.addItem(entry)
         self.status.setText(f"{len(items)} inbox item(s) · {self.inbox_dir()}")
         return items
-
     def preview_selected(self, current=None, *_args):
         current = current or self.list.currentItem()
         if current is None:
@@ -291,7 +280,6 @@ class SourceInboxPanel(QWidget):
             return ""
         self.preview.setPlainText(text[:4000])
         return text
-
     def delete_selected(self):
         selected = list(self.list.selectedItems())
         if not selected:
@@ -308,7 +296,6 @@ class SourceInboxPanel(QWidget):
         self.refresh()
         self.status.setText(f"Deleted {removed} inbox item(s).")
         return removed
-
     def import_selected(self):
         paths = [item.data(Qt.ItemDataRole.UserRole) for item in self.list.selectedItems()]
         if not paths:
@@ -319,11 +306,8 @@ class SourceInboxPanel(QWidget):
         if hasattr(self.host, "settings") and hasattr(self.host.settings, "job_changed"):
             self.host.settings.job_changed.emit()
         return added
-
-
 class WorksheetGeneratorPanel(QWidget):
     """Item 133: worksheet/quiz/card template generator with answer keys."""
-
     def __init__(self, host):
         super().__init__(host)
         self.host = host
@@ -383,7 +367,6 @@ class WorksheetGeneratorPanel(QWidget):
         root.addWidget(self.status)
         self.generated = ""
         self.generate()
-
     def generate(self):
         self.generated = v10_tools.worksheet_markdown(
             self.template.currentText(),
@@ -397,7 +380,6 @@ class WorksheetGeneratorPanel(QWidget):
         self.preview.setPlainText(self.generated)
         self.status.setText(f"{len(self.generated)} chars · {self.template.currentText()} template")
         return self.generated
-
     def save(self):
         source = self.host.source() if callable(getattr(self.host, "source", None)) else ""
         target_dir = Path(source).parent if source else Path.cwd()
@@ -416,7 +398,9 @@ class WorksheetGeneratorPanel(QWidget):
                 body, key = text.split("```pagebreak", 1)
                 target.write_text(body.rstrip() + "\n", encoding="utf-8")
                 key_target = target_dir / f"{slug}-answer-key.md"
-                key_target.write_text("# Answer key" + key.split("# Answer key", 1)[-1], encoding="utf-8")
+                key_target.write_text(
+                    "# Answer key" + key.split("# Answer key", 1)[-1], encoding="utf-8"
+                )
                 saved.append(key_target.name)
             else:
                 key_target = target_dir / f"{slug}-answer-key.md"
@@ -427,12 +411,10 @@ class WorksheetGeneratorPanel(QWidget):
                     saved.append(key_target.name)
         self.status.setText("Saved " + " + ".join(saved))
         return target
-
-
-class WorkbenchV10Mixin:
+class WorkbenchV10Mixin(SatelliteMixin):
     """Adds item 22/31/33/122/131/133 controls and docks."""
-
     def _init_workbench_v10(self):
+        self._init_satellites()
         self.layout_inspector_overlay = LayoutInspectorOverlay(self)
         self.layout_inspector_overlay.hide()
         self.layout_inspector_overlay.columnResized.connect(self._resize_column_from_inspector)
@@ -459,14 +441,31 @@ class WorkbenchV10Mixin:
         self.source_inbox = self.source_inbox_panel
         self.worksheet_panel = WorksheetGeneratorPanel(self)
         self.worksheet_generator = self.worksheet_panel
-        self._v10_panels = {"storyboard": self.storyboard_panel, "dense_table": self.dense_table_panel, "source_inbox": self.source_inbox_panel, "worksheet": self.worksheet_panel}
-        self._v10_titles = {"storyboard": ("Storyboard", "storyboard_dock"), "dense_table": ("Dense table planner", "dense_table_dock"), "source_inbox": ("Source inbox", "source_inbox_dock"), "worksheet": ("Worksheet generator", "worksheet_dock")}
+        self.batch_nesting_panel = BatchNestingPanel(self)
+        self.batch_nesting = self.batch_nesting_panel
+        self._v10_panels = {
+            "storyboard": self.storyboard_panel,
+            "dense_table": self.dense_table_panel,
+            "source_inbox": self.source_inbox_panel,
+            "worksheet": self.worksheet_panel,
+            "batch_nesting": self.batch_nesting_panel,
+        }
+        self._v10_titles = {
+            "storyboard": ("Storyboard", "storyboard_dock"),
+            "dense_table": ("Dense table planner", "dense_table_dock"),
+            "source_inbox": ("Source inbox", "source_inbox_dock"),
+            "worksheet": ("Worksheet generator", "worksheet_dock"),
+            "batch_nesting": ("Batch nesting", "batch_nesting_dock"),
+        }
         self._v10_docks = {}
-        for attr in ("storyboard", "dense_table", "source_inbox", "worksheet"):
+        for attr in ("storyboard", "dense_table", "source_inbox", "worksheet", "batch_nesting"):
             title = self._v10_titles[attr][0]
-            action = self._v10_action(title, f"Open {title} panel", lambda checked=False, key=attr: self._v10_toggle_panel(key, checked))
+            action = self._v10_action(
+                title,
+                f"Open {title} panel",
+                lambda checked=False, key=attr: self._v10_toggle_panel(key, checked),
+            )
             setattr(self, f"{attr}_v10_action", action)
-
     def _v10_toggle_panel(self, attr, checked=None):
         if checked is None:
             checked = not bool(getattr(self, f"_v10_open_{attr}", False))
@@ -482,6 +481,8 @@ class WorkbenchV10Mixin:
                 self.tabifyDockWidget(first, dock)
             self._v10_docks[attr] = dock
             setattr(self, f"{attr}_panel_dock", dock)
+            if hasattr(self, "_install_satellite_menu"):
+                self._install_satellite_menu(dock)
         if dock is not None:
             dock.setVisible(bool(checked))
             if checked:
@@ -491,24 +492,20 @@ class WorkbenchV10Mixin:
         if action is not None:
             action.setChecked(bool(checked))
         return dock
-
     def _v10_view_menu(self):
         for menu_action in self.menuBar().actions():
             menu = menu_action.menu()
             if menu is not None and menu_action.text().replace("&", "").lower() == "view":
                 return menu
         return self.menuBar().addMenu("View")
-
     def _v10_action(self, title, tip, slot):
         from PySide6.QtGui import QAction
-
         action = QAction(title, self)
         action.setToolTip(tip)
         action.setCheckable(True)
         action.triggered.connect(slot)
         self._v10_view_menu().addAction(action)
         return action
-
     def show_layout_comparison(self, planned, rendered, tolerance_mm=1.5):
         from ..layout_compare import compare_layout, comparison_summary, format_comparison
         results = compare_layout(planned, rendered, tolerance_mm=tolerance_mm)
@@ -517,11 +514,17 @@ class WorkbenchV10Mixin:
             self.toggle_layout_inspector(True)
         self.layout_inspector_overlay.update()
         summary = comparison_summary(results)
-        if hasattr(self, '_report'):
-            self._report(f"Planned vs rendered · {summary['mismatches']} mismatch(es) of {summary['total']} · " + (format_comparison(results).splitlines()[0] if summary['mismatches'] else 'all within tolerance'))
+        if hasattr(self, "_report"):
+            self._report(
+                f"Planned vs rendered · {summary['mismatches']} mismatch(es) of {summary['total']} · "
+                + (
+                    format_comparison(results).splitlines()[0]
+                    if summary["mismatches"]
+                    else "all within tolerance"
+                )
+            )
         self._layout_comparison_summary = summary
         return results
-
     def toggle_layout_inspector(self, checked=None):
         overlay = self.layout_inspector_overlay
         show = (not overlay.isVisible()) if checked is None else bool(checked)
@@ -536,17 +539,14 @@ class WorkbenchV10Mixin:
             overlay.hide()
         self.layout_inspector_action.setChecked(show)
         return show
-
     def _resize_column_from_inspector(self, side, width):
         getter = getattr(self, "_sidebar_anchors", None)
         anchors = getter(side) if callable(getter) else []
         if anchors:
             from PySide6.QtCore import Qt as _Qt
-
             self.resizeDocks(anchors, [int(width)] * len(anchors), _Qt.Orientation.Horizontal)
         self.layout_inspector_overlay.update()
         return width
-
     def toggle_proof_loupe(self, checked=None):
         active = (
             (not bool(getattr(self, "_proof_loupe_active", False)))
@@ -564,15 +564,13 @@ class WorkbenchV10Mixin:
             self.proof_loupe.hide()
         self.proof_loupe_action.setChecked(active)
         return active
-
     def eventFilter(self, watched, event):
         if getattr(self, "_proof_loupe_active", False) and event.type() == QEvent.Type.MouseMove:
             if hasattr(event, "globalPosition"):
                 self.proof_loupe.update_from_global(event.globalPosition().toPoint())
         return super().eventFilter(watched, event)
-
-
 __all__ = [
+    "BatchNestingPanel",
     "DenseTablePlannerPanel",
     "LayoutInspectorOverlay",
     "ProofLoupe",
@@ -584,6 +582,7 @@ __all__ = [
 
 
 __all__ = [
+    "BatchNestingPanel",
     "DenseTablePlannerPanel",
     "SourceInboxPanel",
     "WorkbenchV10Mixin",

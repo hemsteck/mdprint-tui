@@ -1404,48 +1404,20 @@ Details: `docs/UI-IMPROVEMENT-GOAL.md`.
 
 v8 GitHub/merge/module/AI; v9 margin notes/Vivliostyle audit/dense tables; v10 inspector/loupe/
 storyboard/table UI/inbox/worksheets; v11 table trials/compare/proof kit/runtimes.
-Details: `specs/roadmap-v11-delivery.md`.
+v12 metrics/satellites/batch nesting/live-PDF trials/Vivliostyle corpus. Details: `specs/roadmap-v11-delivery.md`, `specs/workbench-v12-delivery.md`.
 
 <a id="doc-09-h2-004"></a>
 
 ## Queued product follow-ups
 
-- **P1-1 dense tables — core delivered v9/v11:** continuation prose/bands,
-  gap-fix trials, budget ranking and rejected traces (`table_continuation.py`,
-  `table_trials.py`). Remaining: live-PDF gap trials and broader corpora.
-- **Vivliostyle hardening — audit pack delivered v9:** checks in
-  `vivliostyle_hardening.py`. Remaining: live-runtime validation and regression corpora.
-- Physical proof verification on target printers for final stock/fold choices
-  (calibration kit/run sheet delivered v11; physical confirmation remains manual).
+- Physical proof verification on target printers remains a manual step; calibration kit is generated under `out/proof-kit/`.
 
 <a id="doc-09-h2-005"></a>
 
 ## Open gaps and limits
 
-### Layout and tables
-
-- Continuation-page companion prose across table page breaks, mixed-width
-  bands, measured gap-fix trials and measured whitespace/awkward-break ranking
-  (P1-1 dense tables continuation).
-- Rejected-placement traces and planned-vs-rendered comparison in the layout
-  inspector.
-- Further table-column tuning cases beyond the current measured solver.
-
-### Vivliostyle production hardening
-
-- PDF bookmarks/outline polish, nested sizing, merged-cell handling, imposed-face
-  jumps across spreads, code-line checks, true sidenote margins and baseline
-  verification.
-
-### Verification and platform limits
-
-- Physical-printer verification (duplex registration, actual-size scaling,
-  stock/fold checks, thin-rule visibility) is still a manual proof step.
-- Optional renderer runtimes (Vivliostyle, WeasyPrint, Chromium) remain
-  environment-dependent; missing runtimes are reported honestly rather than
-  guessed.
-- Portable `.exe` rebuilds are intentionally out of scope until explicitly
-  requested; existing `dist/` embeds older code.
+- All code-actionable roadmap items are delivered (v8–v12): layout/tables, live-PDF gap trials, planning comparison, Vivliostyle hardening/corpus and provenance.
+- Manual/platform limits: physical duplex/scale/stock confirmation; optional renderer runtimes are environment-dependent and reported honestly; portable `.exe` rebuilds remain gated on an explicit request (`dist/` older code).
 
 <a id="doc-09-h2-006"></a>
 
