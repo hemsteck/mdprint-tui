@@ -238,7 +238,7 @@ def _load_3():
         def tearDown(self):
             self._tmp.cleanup()
         def test_files_are_merged_in_order_with_page_breaks(self):
-            merged = pipeline.merged_markdown(self.job, self.dir / 'gesamt.md'); text = merged.read_text(encoding='utf-8')
+            self.job.combine_page_break = True; merged = pipeline.merged_markdown(self.job, self.dir / 'gesamt.md'); text = merged.read_text(encoding='utf-8')
             self.assertLess(text.index('Erstes Kapitel'), text.index('Zweites Kapitel')); self.assertEqual(text.count('```pagebreak'), 1, 'one fence between two files')
             self.assertIn('title: Gesamtwerk', text, 'the first file keeps its front matter'); self.assertNotIn('Eigener Titel', text, 'later front matter is dropped')
             self.assertIn('[^x]: Eine Anmerkung', text, 'content of later files stays'); self.assertEqual(self.one.read_text(encoding='utf-8'), FILE_ONE)
@@ -247,7 +247,8 @@ def _load_3():
             job = presets.default_job(); job.inputs = [str(self.one), str(self.two)]
             job.combine_page_break = False; merged = pipeline.merged_markdown(job, self.dir / 'gesek.md')
             text = merged.read_text(encoding='utf-8'); self.assertNotIn('```pagebreak', text, 'no pagebreak fence when combine_page_break is off')
-            merged = pipeline.merged_markdown(self.job, self.dir / 'gesmd.md'); self.assertIn('```pagebreak', merged.read_text(encoding='utf-8'))
+            merged = pipeline.merged_markdown(self.job, self.dir / 'gesmd.md'); self.assertNotIn('```pagebreak', merged.read_text(encoding='utf-8'))
+            job.combine_page_break = True; merged = pipeline.merged_markdown(job, self.dir / 'geson.md'); self.assertIn('```pagebreak', merged.read_text(encoding='utf-8'))
         def test_combined_base_names_the_output_after_the_first_file(self):
             job = presets.default_job(); base = pipeline.combined_base(job, 'bericht.md', STYLE)
             self.assertEqual(base, f'bericht_gesamt_pages_{STYLE.id}'); job.name_suffix = 'probe'
@@ -262,7 +263,8 @@ def _load_3():
             self.assertEqual(field.tab, 'Output')
             for group in ('output', 'format'):
                 self.assertNotIn('combine', presets.as_blob(presets.default_job(), group))
-            job = presets.get_preset('a4-1seite'); self.assertFalse(job.combine)
+            job = presets.get_preset('a4-1seite'); self.assertTrue(job.combine)
+            self.assertFalse(job.combine_page_break)
     @unittest.skipUnless(have_renderer(), 'no Chromium/Edge for PDF rendering')
     class CombinedBuildTest(unittest.TestCase):
         def setUp(self):
@@ -275,7 +277,7 @@ def _load_3():
         def tearDown(self):
             self._tmp.cleanup()
         def test_combine_builds_one_pdf_with_a_page_per_file(self):
-            self.job.combine = True; results = pipeline.build_job(self.job)
+            self.job.combine = True; self.job.combine_page_break = True; results = pipeline.build_job(self.job)
             self.assertEqual(len(results), 1, 'combined inputs produce ONE document'); result = results[0]
             self.assertIn('_gesamt_', Path(result.print_pdf).name); doc = fitz.open(result.print_pdf)
             try:
@@ -286,7 +288,7 @@ def _load_3():
             finally:
                 doc.close()
         def test_without_combine_every_file_gets_its_own_pdf(self):
-            results = pipeline.build_job(self.job); self.assertEqual(len(results), 2)
+            self.job.combine = False; results = pipeline.build_job(self.job); self.assertEqual(len(results), 2)
             for result in results:
                 self.assertNotIn('gesamt', Path(result.print_pdf).name)
         def test_combined_outputs_survive_without_out(self):

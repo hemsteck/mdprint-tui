@@ -49,8 +49,8 @@ Generated groups come from the semantic style registry; `—` means the token is
 | `name_suffix` | Name suffix | — | text |  | appended to every file name |
 | `renderer` | PDF renderer | — | enum |  | auto uses Edge/Chrome with a WeasyPrint fallback |
 | `open_after` | Open the PDF after building | — | bool |  | open the finished PDF in the system viewer as soon as the build ends |
-| `combine` | Combine files | — | bool |  | build all inputs as ONE document, each file starting on a new page |
-| `combine_page_break` | Break pages between files | — | bool |  | when combining: start every file on a fresh page (off lets the files flow together) |
+| `combine` | Combine files | — | bool |  | build all inputs as ONE document by default; turn off to build each input as its own PDF |
+| `combine_page_break` | Break pages between files | — | bool |  | off by default: combined files flow together without page breaks; on starts every file on a fresh page |
 | `keep_html` | Also save the HTML | — | bool |  | writes the intermediate HTML next to the PDF |
 | `css.style_dir` | Style folder | — | path |  | folder holding catalog.json and the *.css files |
 | `css.font_dir` | Font folder | — | path |  | .ttf/.otf files in here are embedded as @font-face |

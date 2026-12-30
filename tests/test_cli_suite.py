@@ -194,7 +194,7 @@ def _load_1():
                     self.assertTrue(payload[0]['print_pdf']); self.assertTrue(Path(payload[0]['print_pdf']).is_file())
         @unittest.skipUnless(render_ok(), 'no Chromium/Edge for rendering')
         def test_mixed_batch_names_failed_source(self):
-            missing = self.dir / 'missing.md'; argv = ['build', str(self.md), str(missing), '--style', 't-plain', '--style-dir', str(FIXTURES / 'styles'), '--paper', 'A4', '--mode', 'pages', '--columns', '1', '--quiet', '--json', '--out', str(self.dir / 'out2')]
+            missing = self.dir / 'missing.md'; argv = ['build', str(self.md), str(missing), '--no-combine', '--style', 't-plain', '--style-dir', str(FIXTURES / 'styles'), '--paper', 'A4', '--mode', 'pages', '--columns', '1', '--quiet', '--json', '--out', str(self.dir / 'out2')]
             code, out, err = self.run_split(*argv); self.assertEqual(code, 1)
             self.assertIn('missing.md', err); self.assertIn('FAILED', err)
             payload = json.loads(out); self.assertEqual(len(payload), 2)
@@ -831,7 +831,7 @@ def _load_7():
                 self.skipTest('requires WeasyPrint')
             with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, MDPRINT_CACHE=folder):
                 root = Path(folder); job = presets.default_job()
-                job.combine = True; job.renderer = 'weasyprint'
+                job.combine = True; job.combine_page_break = True; job.renderer = 'weasyprint'
                 for name in ('first', 'second'):
                     path = root / f'{name}.md'; path.write_text(f'# {name}\n\nText of the {name} chapter.')
                     job.inputs.append(str(path))

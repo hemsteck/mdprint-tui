@@ -55,10 +55,16 @@ class GitHubDialog(GitHubFilterMixin, QDialog):
         self.input = QLineEdit(placeholderText='https://github.com/owner/repo, owner/repo, or search words')
         self.input.setClearButtonEnabled(True)
         self.input.returnPressed.connect(self.search)
+        self.topic = QLineEdit(placeholderText='Optional topic, e.g. markdown or #docs')
+        self.topic.setAccessibleName('GitHub topic filter')
+        self.topic.setClearButtonEnabled(True)
+        self.topic.setToolTip('Restrict repository search to a GitHub topic (also supports topic:foo and #foo in the search box)')
+        self.topic.returnPressed.connect(self.search)
         self.search_button = QPushButton('Search')
         self.search_button.clicked.connect(self.search)
         entry = QHBoxLayout()
         entry.addWidget(self.input, 1)
+        entry.addWidget(self.topic, 1)
         entry.addWidget(self.search_button)
         self.results = QListWidget()
         self.results.setAccessibleName('GitHub repositories')
@@ -361,7 +367,7 @@ class GitHubDialog(GitHubFilterMixin, QDialog):
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            found = gh.search_repositories(text)
+            found = gh.search_repositories(text, topic=self.topic.text().strip())
         except gh.GitHubError as error:
             self.status.setText(str(error))
         else:
@@ -369,6 +375,9 @@ class GitHubDialog(GitHubFilterMixin, QDialog):
                 label = f"{data['full_name']}  ★ {data['stars']}"
                 if data.get('description'):
                     label += f" — {data['description'][:90]}"
+                topics = data.get('topics') or []
+                if topics:
+                    label += '  ' + ' '.join('#' + str(t) for t in topics[:4])
                 self._add_result(data, label)
             self.status.setText(f'{len(found)} repositories found; select one.' if found else 'No repositories matched that search.')
         finally:

@@ -265,8 +265,8 @@ class Job:
     output_dir: str = ''
     name_suffix: str = ''
     open_after: bool = False
-    combine: bool = False
-    combine_page_break: bool = True
+    combine: bool = True
+    combine_page_break: bool = False
     keep_html: bool = False
     renderer: str = 'auto'
     calibration_printer: str = ''

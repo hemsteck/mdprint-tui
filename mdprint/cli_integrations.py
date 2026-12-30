@@ -11,7 +11,7 @@ def cmd_github(args) -> int:
     from . import github_import
     if args.search:
         try:
-            results = github_import.search_repositories(args.search, limit=10)
+            results = github_import.search_repositories(args.search, limit=10, topic=getattr(args, 'topic', ''))
         except (github_import.GitHubError, OSError) as error:
             print(f'GitHub search failed: {error}', file=sys.stderr)
             return 2
@@ -29,6 +29,9 @@ def cmd_github(args) -> int:
             print(f'  {number}. {full}{suffix}')
             if description:
                 print(f'     {description}')
+            topics = item.get('topics') or []
+            if topics:
+                print('     topics: ' + ', '.join(str(t) for t in topics[:8]))
         return 0
     repos = list(args.repo or [])
     if not repos:

@@ -13,7 +13,7 @@ from .setting_info import _explain_value as _explain_value
 from .spec import Job, SheetSpec
 
 _ALIASES = {'column_gap': 'column_gap_mm', 'body_size': 'body_size_pt', 'font': 'body_font', 'lang': 'doc_lang', 'flavor': 'markdown_flavor', 'scale': 'scale_override', 'heading_scale': 'headings_scale', 'para_gap': 'para_gap_mm', 'heading_gap': 'heading_gap_mm', 'list_indent': 'list_indent_mm', 'first_indent': 'first_line_indent_mm', 'numbering': 'section_numbering', 'frontmatter': 'frontmatter_mode', 'paper_thickness': 'paper_thickness_mm', 'creep': 'creep_mm', 'signature': 'signature_pages', 'css': 'extra_css', 'css_file': 'extra_css_file', 'suffix': 'name_suffix', 'no_auto_scale': 'auto_scale', 'no_style_css': 'disable_style_css', 'no_base_css': 'disable_base_css'}
-OVERRIDES: frozenset[str] = frozenset({'mode', 'style', 'style_dir', 'paper', 'orientation', 'pages_per_sheet', 'rows', 'cols', 'duplex', 'auto_rotate', 'flip', 'gap_mm', 'paper_thickness', 'creep', 'signature', 'guides', 'marks', 'guides_overlay', 'page_numbers', 'page_offset', 'watermark', 'cover_page', 'reader_pdf', 'combine', 'combine_page_break', 'columns', 'column_gap', 'column_rule', 'body_size', 'leading', 'weight', 'font', 'mono_font', 'lang', 'flavor', 'vault_dir', 'font_dir', 'margin', 'margins', 'scale', 'no_auto_scale', 'scale_exponent', 'heading_scale', 'code_scale', 'inline_code_scale', 'table_scale', 'list_scale', 'quote_scale', 'image_scale', 'para_gap', 'heading_gap', 'list_indent', 'first_indent', 'justify', 'hyphenate', 'code_autofit', 'code_wrap', 'highlight', 'highlight_theme', 'tab_size', 'heading_decoration', 'toc', 'toc_pages', 'footnotes', 'numbering', 'drop_caps', 'figure_captions', 'widows', 'orphans', 'small_caps', 'letter_spacing', 'table_banding', 'table_spacing', 'table_wrap', 'title_block', 'frontmatter', 'boxes', 'css_var', 'css', 'css_file', 'no_style_css', 'no_base_css', 'renderer', 'out', 'suffix', 'keep_html'})
+OVERRIDES: frozenset[str] = frozenset({'mode', 'style', 'style_dir', 'paper', 'orientation', 'pages_per_sheet', 'rows', 'cols', 'duplex', 'auto_rotate', 'flip', 'gap_mm', 'paper_thickness', 'creep', 'signature', 'guides', 'marks', 'guides_overlay', 'page_numbers', 'page_offset', 'watermark', 'cover_page', 'reader_pdf', 'combine', 'combine_page_break', 'columns', 'column_gap', 'column_rule', 'body_size', 'leading', 'weight', 'font', 'mono_font', 'lang', 'flavor', 'vault_dir', 'font_dir', 'margin', 'margins', 'scale', 'no_auto_scale', 'scale_exponent', 'heading_scale', 'code_scale', 'inline_code_scale', 'table_scale', 'list_scale', 'quote_scale', 'image_scale', 'para_gap', 'heading_gap', 'list_indent', 'first_indent', 'justify', 'hyphenate', 'code_autofit', 'code_wrap', 'highlight', 'highlight_theme', 'tab_size', 'heading_decoration', 'toc', 'toc_pages', 'footnotes', 'numbering', 'drop_caps', 'figure_captions', 'widows', 'orphans', 'small_caps', 'letter_spacing', 'table_banding', 'table_spacing', 'table_wrap', 'title_block', 'frontmatter', 'boxes', 'css_var', 'css', 'css_file', 'no_style_css', 'no_base_css', 'renderer', 'out', 'suffix', 'keep_html', 'translate_zh'})
 
 def supplied(args, dest: str) -> bool:
     """Optional job flags are present only when explicitly supplied."""
@@ -26,10 +26,15 @@ def apply_job_overrides(job: Job, args) -> Job:
     if supplied(args, 'out'):
         job.output_dir = args.out
     job.open_after = getattr(args, 'open_after', False)
+    translate_zh = getattr(args, 'translate_zh', None)
+    if translate_zh is not None:
+        os.environ['MDPRINT_TRANSLATE_ZH'] = '1' if translate_zh else '0'
     for name, value in vars(args).items():
         if name not in OVERRIDES:
             continue
         key = _ALIASES.get(name, name)
+        if name == 'translate_zh':
+            continue
         if name == 'style':
             job.css.style_id = job.style_id = value
         elif name == 'no_auto_scale':

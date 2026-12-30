@@ -128,19 +128,67 @@ def _get_json(url: str, opener=None) -> dict:
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise GitHubError(f'GitHub returned an unreadable response: {error}') from error
 
-def search_repositories(query: str, limit: int=10, opener=None) -> list[dict]:
-    """Search public GitHub repositories by name, topic or description."""
+def normalise_topic(topic: str) -> str:
+    """Normalise a GitHub topic: lowercase, hyphenated, no leading # or topic:."""
+    text = str(topic or '').strip().lower()
+    if text.startswith('topic:'):
+        text = text[6:]
+    text = text.lstrip('#').strip()
+    text = re.sub(r'[\s_]+', '-', text)
+    text = re.sub(r'[^a-z0-9-]', '', text)
+    return text.strip('-')
+
+
+def parse_search_query(query: str, topic: str = '') -> dict:
+    """Split search text into keywords and topic qualifiers (topic:foo, #foo, topic=foo)."""
+    terms = []
+    topics = []
+    for token in str(query or '').split():
+        lowered = token.lower()
+        if lowered.startswith('topic:'):
+            value = normalise_topic(token[6:])
+            if value:
+                topics.append(value)
+            continue
+        if lowered.startswith('topic='):
+            value = normalise_topic(token[6:])
+            if value:
+                topics.append(value)
+            continue
+        if token.startswith('#') and len(token) > 1:
+            value = normalise_topic(token)
+            if value:
+                topics.append(value)
+            continue
+        terms.append(token)
+    if topic:
+        value = normalise_topic(topic)
+        if value:
+            topics.append(value)
+    topics = list(dict.fromkeys(topics))
+    parts = []
+    if terms:
+        parts.append(' '.join(terms))
+    parts.extend(f'topic:{value}' for value in topics)
+    return {'q': ' '.join(parts), 'terms': terms, 'topics': topics}
+
+
+def search_repositories(query: str, limit: int=10, opener=None, topic: str='') -> list[dict]:
+    """Search public GitHub repositories by name, description or topic qualifiers."""
     query = str(query or '').strip()
-    if not query:
-        raise GitHubError('Enter search words or a repository link.')
+    if not query and not topic:
+        raise GitHubError('Enter search words, a topic, or a repository link.')
+    parsed = parse_search_query(query, topic)
+    if not parsed['q']:
+        raise GitHubError('Enter search words, a topic, or a repository link.')
     limit = max(1, min(int(limit), 30))
-    url = f'{API_ROOT}/search/repositories?q={urllib.parse.quote_plus(query)}&per_page={limit}&sort=stars&order=desc'
+    url = f'{API_ROOT}/search/repositories?q={urllib.parse.quote_plus(parsed["q"])}&per_page={limit}&sort=stars&order=desc'
     data = _get_json(url, opener=opener)
     results = []
     for item in data.get('items', [])[:limit]:
         owner = (item.get('owner') or {}).get('login') or item.get('full_name', '').split('/')[0]
         repo = item.get('name', '')
-        results.append({'owner': owner, 'repo': repo, 'full_name': item.get('full_name') or f'{owner}/{repo}', 'description': item.get('description') or '', 'stars': int(item.get('stargazers_count') or 0), 'default_branch': item.get('default_branch') or 'main', 'html_url': item.get('html_url') or f'https://github.com/{owner}/{repo}'})
+        results.append({'owner': owner, 'repo': repo, 'full_name': item.get('full_name') or f'{owner}/{repo}', 'description': item.get('description') or '', 'stars': int(item.get('stargazers_count') or 0), 'default_branch': item.get('default_branch') or 'main', 'html_url': item.get('html_url') or f'https://github.com/{owner}/{repo}', 'topics': [str(t) for t in (item.get('topics') or [])]})
     return results
 
 def list_branches(owner: str, repo: str, limit: int=100, opener=None) -> list[str]:
@@ -432,4 +480,4 @@ def build_fetched_job(fetched: dict, *, output_dir: str='', style: str='', base=
     style_obj = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
     results = (build_handler if build_handler is not None else pipeline.build_job)(job, style=style_obj)
     return (job, list(results))
-__all__ = ['API_ROOT', 'DEFAULT_EXCLUDES', 'FILTER_SORTS', 'FilterOutcome', 'GitHubError', 'GitHubFilter', 'IMAGE_SUFFIXES', 'MARKDOWN_SUFFIXES', 'RAW_ROOT', 'TEXT_SUFFIXES', 'TOKEN_ENVS', 'USER_AGENT', '_GITHUB_URL', '_HTML_IMAGE', '_IMAGE_LINK', '_SLUG', '_SSH', '_cached_result', '_excluded', '_find_cached', '_get_bytes', '_get_json', '_include_matches', '_is_glob', '_local_image_targets', '_read_metadata', '_readme_rank', '_safe_target', 'add_to_job', 'auth_source', 'build_fetched_job', 'fetch_repositories', 'fetch_repository', 'filter_paths', 'github_token', 'list_branches', 'list_tree_details', 'looks_like_repo_reference', 'parse_exclude_patterns', 'parse_include_terms', 'parse_repo_reference', 'preview_blob', 'repository_info', 'request_headers', 'search_repositories', 'select_markdown']
+__all__ = ['normalise_topic', 'parse_search_query', 'API_ROOT', 'DEFAULT_EXCLUDES', 'FILTER_SORTS', 'FilterOutcome', 'GitHubError', 'GitHubFilter', 'IMAGE_SUFFIXES', 'MARKDOWN_SUFFIXES', 'RAW_ROOT', 'TEXT_SUFFIXES', 'TOKEN_ENVS', 'USER_AGENT', '_GITHUB_URL', '_HTML_IMAGE', '_IMAGE_LINK', '_SLUG', '_SSH', '_cached_result', '_excluded', '_find_cached', '_get_bytes', '_get_json', '_include_matches', '_is_glob', '_local_image_targets', '_read_metadata', '_readme_rank', '_safe_target', 'add_to_job', 'auth_source', 'build_fetched_job', 'fetch_repositories', 'fetch_repository', 'filter_paths', 'github_token', 'list_branches', 'list_tree_details', 'looks_like_repo_reference', 'parse_exclude_patterns', 'parse_include_terms', 'parse_repo_reference', 'preview_blob', 'repository_info', 'request_headers', 'search_repositories', 'select_markdown']

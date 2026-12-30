@@ -125,11 +125,11 @@ def merged_markdown(job: Job, target: str | Path, notes: list[str] | None=None) 
     Missing local images are appended to ``notes`` naming the chapter and the reference.
     """
     target = Path(target)
-    page_break = bool(getattr(job, 'combine_page_break', True))
+    page_break = bool(getattr(job, 'combine_page_break', False))
     target.write_text(merge_sources(job.inputs, notes=notes, page_break=page_break), encoding='utf-8')
     return target
 
-def merge_sources(inputs, *, notes=None, limit=None, line_origins=None, page_break: bool=True) -> str:
+def merge_sources(inputs, *, notes=None, limit=None, line_origins=None, page_break: bool=False) -> str:
     """Prepare chapters with absolute assets and independent Markdown references."""
     from .mdrender import split_frontmatter
     notes = notes if notes is not None else []
