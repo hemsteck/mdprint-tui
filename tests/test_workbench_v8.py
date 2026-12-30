@@ -1,6 +1,7 @@
 """Workbench v8 tests: GitHub topic collections/filters and related improvements."""
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -108,6 +109,45 @@ class GithubSearchDialogTest(unittest.TestCase):
         self.assertTrue(dialog.delete_collection('Docs search'))
         self.assertFalse(dialog.apply_collection('Docs search'))
 
+    def test_update_controls_preview_and_job_input_refresh(self):
+        from PySide6.QtCore import QSettings
+
+        from mdprint.qt_gui.github_import import GitHubDialog
+        prefs = QSettings('mdprint', 'Qt desktop')
+        dialog = GitHubDialog(None, prefs)
+        self.addCleanup(dialog.close)
+        self.assertTrue(dialog.incremental.isChecked())
+        self.assertEqual(dialog.incremental.accessibleName(), 'Update existing GitHub import incrementally')
+        self.assertEqual(dialog.preview_updates_button.accessibleName(), 'Preview GitHub import updates')
+        preview = {'existing': True, 'root': 'C:/tmp/import', 'branch': 'main', 'commit': 'abcdef123456',
+                   'changes': {'added': ['docs/new.md'], 'changed': ['docs/a.md'], 'removed': ['docs/old.md'], 'unchanged': []},
+                   'files_to_fetch': ['docs/new.md', 'docs/a.md'], 'manual_excluded': ['docs/manual.md']}
+        with mock.patch.object(dialog, '_selected_repo_data', return_value={'full_name': 'octo/docs', 'branch': 'main'}):
+            with mock.patch.object(gh, 'preview_repository_update', return_value=preview):
+                result = dialog.preview_updates()
+        self.assertEqual(result, preview)
+        label = dialog.update_preview_label.text()
+        self.assertIn('Changed tree preview', label)
+        self.assertIn('added 1', label)
+        self.assertIn('changed 1', label)
+        self.assertIn('removed 1', label)
+        self.assertIn('manual exclusions kept: 1', label)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'repo'
+            (root / 'docs').mkdir(parents=True)
+            old_file = root / 'docs' / 'a.md'
+            old_file.write_text('# A', encoding='utf-8')
+            other = Path(folder) / 'other.md'
+            other.write_text('# Other', encoding='utf-8')
+            new_file = root / 'docs' / 'new.md'
+            new_file.write_text('# New', encoding='utf-8')
+            dialog.base_job = presets.default_job()
+            dialog.base_job.inputs = [str(old_file), str(other)]
+            added = dialog._update_job_inputs({'root': str(root), 'files': [str(old_file), str(new_file)]})
+            self.assertEqual(added, [str(old_file), str(new_file)])
+            self.assertEqual(dialog.base_job.inputs, [str(other), str(old_file), str(new_file)])
+            self.assertTrue(dialog.base_job.combine)
+
 
 class MergePlannerTest(unittest.TestCase):
     @classmethod
@@ -201,3 +241,107 @@ class MergePlannerTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class GithubIncrementalUpdateTest(unittest.TestCase):
+    def _blob(self, text: str) -> str:
+        import hashlib
+        payload = text.encode('utf-8')
+        return hashlib.sha1(f'blob {len(payload)}\0'.encode('ascii') + payload).hexdigest()
+
+    def _setup(self):
+        import os
+        from unittest import mock
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        patcher = mock.patch.dict(os.environ, {'MDPRINT_CACHE': str(self.root / 'cache')})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.files = {
+            'docs/a.md': '# Alpha\n\nFirst version.\n\n![Pic](pic.png)\n',
+            'docs/b.md': '# Beta\n\nSecond chapter.\n',
+            'docs/manual.md': '# Manual\n\nManually excluded chapter.\n',
+            'docs/pic.png': 'PNG-1',
+        }
+        self.calls = []
+
+    def _opener(self):
+        import json
+        files = self.files
+
+        def opener(url):
+            self.calls.append(url)
+            if url.endswith('/repos/octo/docs'):
+                return json.dumps({'full_name': 'octo/docs', 'default_branch': 'main'}).encode()
+            if '/git/trees/' in url:
+                blobs = {path: self._blob(value) for path, value in files.items()}
+                tree = [{'type': 'blob', 'path': path, 'size': len(value.encode()), 'sha': blobs[path]} for path, value in files.items()]
+                return json.dumps({'sha': 'tree-' + str(len(files)), 'tree': tree}).encode()
+            prefix = 'https://raw.githubusercontent.com/octo/docs/main/'
+            if url.startswith(prefix):
+                path = url[len(prefix):]
+                if path in files:
+                    return files[path].encode('utf-8')
+            raise AssertionError(url)
+        return opener
+
+    def test_preview_and_update_fetch_only_changed_new_files_and_preserve_exclusions(self):
+        from mdprint import github_import as gh
+        self._setup()
+        initial = gh.fetch_repository('octo/docs', mode='all', opener=self._opener(), only=['docs/a.md', 'docs/b.md'], include_assets=True)
+        self.assertEqual([Path(p).name for p in initial['files']], ['a.md', 'b.md'])
+        self.assertEqual([Path(p).resolve() for p in initial['assets']], [(Path(initial['root']) / 'docs' / 'pic.png').resolve()])
+        metadata = json.loads((Path(initial['root']) / '_github.json').read_text(encoding='utf-8'))
+        self.assertEqual(metadata['manual_excluded'], ['docs/manual.md'])
+        existing = gh.find_existing_import('octo/docs', mode='all')
+        self.assertIsNotNone(existing)
+        self.calls.clear()
+        preview = gh.preview_repository_update('octo/docs', mode='all', opener=self._opener())
+        self.assertTrue(preview['existing'])
+        self.assertEqual(preview['changes']['added'], [])
+        self.assertEqual(preview['changes']['changed'], [])
+        self.assertEqual(preview['manual_excluded'], ['docs/manual.md'])
+        self.assertFalse(any('raw.githubusercontent.com' in url for url in self.calls))
+        # Remote changes: modify a.md and pic.png, remove b.md, add c.md, change manual.md.
+        self.files['docs/a.md'] = '# Alpha\n\nSecond version.\n\n![Pic](pic.png)\n'
+        self.files['docs/c.md'] = '# Gamma\n\nNew chapter v1.\n'
+        self.files['docs/pic.png'] = 'PNG-2'
+        self.files['docs/manual.md'] = '# Manual\n\nChanged but still excluded.\n'
+        del self.files['docs/b.md']
+        self.calls.clear()
+        changed_preview = gh.preview_repository_update('octo/docs', mode='all', opener=self._opener())
+        self.assertEqual(changed_preview['changes']['added'], ['docs/c.md'])
+        self.assertEqual(changed_preview['changes']['changed'], ['docs/a.md'])
+        self.assertEqual(changed_preview['changes']['removed'], ['docs/b.md'])
+        self.assertEqual(sorted(changed_preview['files_to_fetch']), ['docs/a.md', 'docs/c.md'])
+        self.assertFalse(any('raw.githubusercontent.com' in url for url in self.calls))
+        update_calls = []
+        opener = self._opener()
+        def tracking(url):
+            update_calls.append(url)
+            return opener(url)
+        result = gh.update_repository('octo/docs', mode='all', opener=tracking)
+        self.assertTrue(result['updated'])
+        self.assertEqual([Path(p).name for p in result['files']], ['a.md', 'c.md'])
+        self.assertEqual(result['changes']['added'], ['docs/c.md'])
+        self.assertEqual(result['changes']['changed'], ['docs/a.md'])
+        self.assertEqual(result['changes']['removed'], ['docs/b.md'])
+        raw_calls = [url for url in update_calls if 'raw.githubusercontent.com' in url]
+        self.assertTrue(any(url.endswith('docs/a.md') for url in raw_calls))
+        self.assertTrue(any(url.endswith('docs/c.md') for url in raw_calls))
+        self.assertTrue(any(url.endswith('docs/pic.png') for url in raw_calls))
+        self.assertFalse(any(url.endswith('docs/b.md') for url in raw_calls))
+        self.assertFalse(any(url.endswith('docs/manual.md') for url in raw_calls))
+        root = Path(result['root'])
+        self.assertIn('Second version.', (root / 'docs' / 'a.md').read_text(encoding='utf-8'))
+        self.assertEqual((root / 'docs' / 'pic.png').read_text(encoding='utf-8'), 'PNG-2')
+        new_meta = json.loads((root / '_github.json').read_text(encoding='utf-8'))
+        self.assertEqual(new_meta['manual_excluded'], ['docs/manual.md'])
+        self.assertEqual(new_meta['files'], ['docs/a.md', 'docs/c.md'])
+        # A second update finds nothing to download.
+        again = gh.update_repository('octo/docs', mode='all', opener=self._opener())
+        self.assertFalse(again['updated'])
+        self.assertEqual(again['changes']['added'], [])
+        self.assertEqual(again['changes']['changed'], [])
+        self.assertEqual(again['changes']['removed'], [])

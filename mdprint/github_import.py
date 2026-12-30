@@ -7,6 +7,7 @@ working, and referenced local images can be downloaded too.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import posixpath
@@ -257,20 +258,35 @@ def repository_info(owner: str, repo: str, opener=None) -> dict:
     data = _get_json(f'{API_ROOT}/repos/{owner}/{repo}', opener=opener)
     return {'owner': owner, 'repo': repo, 'full_name': data.get('full_name') or f'{owner}/{repo}', 'description': data.get('description') or '', 'default_branch': data.get('default_branch') or 'main', 'html_url': data.get('html_url') or f'https://github.com/{owner}/{repo}'}
 
-def list_tree_details(owner: str, repo: str, branch: str, opener=None) -> tuple[str, list[str], dict[str, int]]:
-    """Return tree SHA, every blob path and known blob sizes (bytes)."""
+def list_tree_entries(owner: str, repo: str, branch: str, opener=None) -> tuple[str, list[str], dict[str, int], dict[str, str]]:
+    """Return tree SHA, blob paths, sizes and git blob SHAs (used for incremental updates)."""
     ref = urllib.parse.quote(branch, safe='')
     data = _get_json(f'{API_ROOT}/repos/{owner}/{repo}/git/trees/{ref}?recursive=1', opener=opener)
     sha = str(data.get('sha') or '')
     paths: list[str] = []
     sizes: dict[str, int] = {}
+    blobs: dict[str, str] = {}
     for item in data.get('tree', []):
         if item.get('type') == 'blob' and item.get('path'):
             path = str(item['path'])
             paths.append(path)
             if isinstance(item.get('size'), (int, float)):
                 sizes[path] = int(item['size'])
+            if item.get('sha'):
+                blobs[path] = str(item['sha'])
+    return (sha, paths, sizes, blobs)
+
+
+def list_tree_details(owner: str, repo: str, branch: str, opener=None) -> tuple[str, list[str], dict[str, int]]:
+    """Return tree SHA, every blob path and known blob sizes (bytes)."""
+    sha, paths, sizes, _blobs = list_tree_entries(owner, repo, branch, opener=opener)
     return (sha, paths, sizes)
+
+
+def git_blob_sha(path: str | Path) -> str:
+    """Git blob object SHA-1 of a local file, matching GitHub tree blob SHAs."""
+    payload = Path(path).read_bytes()
+    return hashlib.sha1(f'blob {len(payload)}\0'.encode('ascii') + payload).hexdigest()
 _IMAGE_LINK = re.compile('!\\[[^\\]]*\\]\\(([^)\\s]+)(?:\\s+[\\"\'][^\\"\']*[\\"\'])?\\)')
 _HTML_IMAGE = re.compile('<img\\b[^>]*\\bsrc=[\\"\']([^\\"\']+)[\\"\']', re.IGNORECASE)
 
@@ -436,7 +452,7 @@ def fetch_repository(reference: str, mode: str='readme', *, destination=None, br
                 asset_target.parent.mkdir(parents=True, exist_ok=True)
                 asset_target.write_bytes(_get_bytes(asset_url, opener=opener))
                 assets.append(asset)
-    metadata = {'repository': f'{owner}/{repo}', 'branch': branch, 'requested_branch': requested_branch, 'tree': sha, 'mode': normalized_mode, 'subdir': scope, 'filter': filter_dict, 'counts': counts, 'readme': readme, 'files': download, 'assets': assets, 'fetched': datetime.now(timezone.utc).replace(microsecond=0).isoformat()}
+    metadata = {'repository': f'{owner}/{repo}', 'branch': branch, 'requested_branch': requested_branch, 'tree': sha, 'mode': normalized_mode, 'subdir': scope, 'filter': filter_dict, 'counts': counts, 'readme': readme, 'files': download, 'assets': assets, 'selected': selected, 'manual_excluded': sorted(set(selected) - set(download)) if wanted is not None else [], 'fetched': datetime.now(timezone.utc).replace(microsecond=0).isoformat()}
     (root / '_github.json').write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
     return {'owner': owner, 'repo': repo, 'branch': branch, 'commit': sha, 'root': str(root), 'files': files, 'paths': [str(p).strip('/') for p in download], 'assets': [str(_safe_target(root, item)) for item in assets], 'readme': readme, 'mode': metadata['mode'], 'filter': filter_dict, 'counts': counts, 'info': info, 'cached': False}
 
@@ -532,4 +548,6 @@ def build_fetched_job(fetched: dict, *, output_dir: str='', style: str='', base=
     style_obj = get_style(job.css.style_id or job.style_id, job.css.style_dir or None)
     results = (build_handler if build_handler is not None else pipeline.build_job)(job, style=style_obj)
     return (job, list(results))
-__all__ = ['normalise_topic', 'parse_search_query', 'build_search_query', 'updated_cutoff', 'API_ROOT', 'DEFAULT_EXCLUDES', 'FILTER_SORTS', 'FilterOutcome', 'GitHubError', 'GitHubFilter', 'IMAGE_SUFFIXES', 'MARKDOWN_SUFFIXES', 'RAW_ROOT', 'TEXT_SUFFIXES', 'TOKEN_ENVS', 'USER_AGENT', '_GITHUB_URL', '_HTML_IMAGE', '_IMAGE_LINK', '_SLUG', '_SSH', '_cached_result', '_excluded', '_find_cached', '_get_bytes', '_get_json', '_include_matches', '_is_glob', '_local_image_targets', '_read_metadata', '_readme_rank', '_safe_target', 'add_to_job', 'auth_source', 'build_fetched_job', 'fetch_repositories', 'fetch_repository', 'filter_paths', 'github_token', 'list_branches', 'list_tree_details', 'looks_like_repo_reference', 'parse_exclude_patterns', 'parse_include_terms', 'parse_repo_reference', 'preview_blob', 'repository_info', 'request_headers', 'search_repositories', 'select_markdown']
+from .github_update import find_existing_import, preview_repository_update, update_repository  # noqa: E402
+
+__all__ = ['find_existing_import', 'preview_repository_update', 'update_repository', 'list_tree_entries', 'git_blob_sha', 'normalise_topic', 'parse_search_query', 'build_search_query', 'updated_cutoff', 'API_ROOT', 'DEFAULT_EXCLUDES', 'FILTER_SORTS', 'FilterOutcome', 'GitHubError', 'GitHubFilter', 'IMAGE_SUFFIXES', 'MARKDOWN_SUFFIXES', 'RAW_ROOT', 'TEXT_SUFFIXES', 'TOKEN_ENVS', 'USER_AGENT', '_GITHUB_URL', '_HTML_IMAGE', '_IMAGE_LINK', '_SLUG', '_SSH', '_cached_result', '_excluded', '_find_cached', '_get_bytes', '_get_json', '_include_matches', '_is_glob', '_local_image_targets', '_read_metadata', '_readme_rank', '_safe_target', 'add_to_job', 'auth_source', 'build_fetched_job', 'fetch_repositories', 'fetch_repository', 'filter_paths', 'github_token', 'list_branches', 'list_tree_details', 'looks_like_repo_reference', 'parse_exclude_patterns', 'parse_include_terms', 'parse_repo_reference', 'preview_blob', 'repository_info', 'request_headers', 'search_repositories', 'select_markdown']

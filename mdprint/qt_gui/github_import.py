@@ -192,6 +192,7 @@ class GitHubDialog(GitHubSearchMixin, GitHubFilterMixin, QDialog):
         self.assets.setChecked(True)
         self.refresh = QCheckBox('Refresh cached download (fetch from GitHub again)')
         self.refresh.setChecked(False)
+        self._init_update_controls()
         auth = gh.auth_source()
         self.auth_note = QLabel(f'Using GitHub token from {auth} (private repositories / higher rate limit).' if auth else 'No GitHub token set — public repositories only. Set GITHUB_TOKEN for private repos.')
         self.auth_note.setWordWrap(True)
@@ -237,6 +238,7 @@ class GitHubDialog(GitHubSearchMixin, GitHubFilterMixin, QDialog):
         layout.addWidget(self.snippet_view)
         layout.addWidget(self.assets)
         layout.addWidget(self.refresh)
+        layout.addWidget(self.update_controls)
         layout.addWidget(self.auth_note)
         layout.addWidget(self.status)
         layout.addWidget(buttons)
@@ -483,7 +485,6 @@ class GitHubDialog(GitHubSearchMixin, GitHubFilterMixin, QDialog):
             except ValueError:
                 return None
         return None
-
     def load_branches(self) -> list[str]:
         """Fetch branch names for the selected repository into the branch menu."""
         repo = self._current_repo()
@@ -504,12 +505,10 @@ class GitHubDialog(GitHubSearchMixin, GitHubFilterMixin, QDialog):
             action.triggered.connect(lambda _checked=False, branch=name: self.branch.setText(branch))
         self.status.setText(f"{len(branches)} branch(es) loaded for {repo.get('full_name', '')}; choose one." if branches else 'No branches returned for this repository.')
         return branches
-
     def choose_branch(self):
         branches = self.load_branches()
         if branches:
             self.branch_menu.exec(self.branch_button.mapToGlobal(self.branch_button.rect().bottomLeft()))
-
     def run_fetch(self, build_after: bool=False):
         selected = [item for item in self.results.selectedItems() if isinstance(item.data(Qt.ItemDataRole.UserRole), dict)]
         if not selected and self.results.currentItem() is not None:
@@ -550,7 +549,19 @@ class GitHubDialog(GitHubSearchMixin, GitHubFilterMixin, QDialog):
             selected_paths = self.selected_preview_paths()
             only = selected_paths or None
             if len(repos) == 1:
-                result = gh.fetch_repository(data['full_name'], mode=mode, branch=branch, subdir=subdir, include_assets=self.assets.isChecked(), refresh=refresh, only=only, **filter_options)
+                incremental = getattr(self, 'incremental', None) is not None and self.incremental.isChecked() and not refresh
+                if incremental:
+                    preview = gh.preview_repository_update(data['full_name'], mode=mode, branch=branch, subdir=subdir, **filter_options)
+                    self.update_preview_data = preview
+                    if preview.get('existing'):
+                        result = gh.update_repository(data['full_name'], mode=mode, branch=branch, subdir=subdir, include_assets=self.assets.isChecked(), only=only, **filter_options)
+                        self._update_job_inputs(result)
+                        changes = result.get('changes') or {}
+                        self.update_preview_label.setText(f"Updated existing import · added {len(changes.get('added', []))} · changed {len(changes.get('changed', []))} · removed {len(changes.get('removed', []))} · job inputs refreshed")
+                    else:
+                        result = gh.fetch_repository(data['full_name'], mode=mode, branch=branch, subdir=subdir, include_assets=self.assets.isChecked(), refresh=False, only=only, **filter_options)
+                else:
+                    result = gh.fetch_repository(data['full_name'], mode=mode, branch=branch, subdir=subdir, include_assets=self.assets.isChecked(), refresh=refresh, only=only, **filter_options)
             else:
                 result = gh.fetch_repositories([item['full_name'] for item in repos], mode=mode, branch=branch, subdir=subdir, include_assets=self.assets.isChecked(), refresh=refresh, only=only, **filter_options)
         except (gh.GitHubError, ValueError, OSError) as error:
@@ -561,7 +572,7 @@ class GitHubDialog(GitHubSearchMixin, GitHubFilterMixin, QDialog):
             self._remember_current_filter()
             self._save_preferences()
             noun = 'file' if len(self.selected_files) == 1 else 'files'
-            cached = ' (from cache)' if result.get('cached') else ''
+            cached = ' (from cache)' if result.get('cached') else (' (updated)' if result.get('updated') else '')
             if len(repos) > 1:
                 self.status.setText(f'Fetched {len(self.selected_files)} Markdown {noun} from {len(repos)} repositories{cached}; files will be combined in order.')
             else:

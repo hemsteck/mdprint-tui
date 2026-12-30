@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QHBoxLayout,
     QInputDialog,
     QLabel,
     QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .. import github_import as gh
@@ -192,6 +196,121 @@ class GitHubSearchMixin:
         self.refresh_topic_chips()
         return True
 
+    def _init_update_controls(self):
+        self.incremental = QCheckBox("Update existing import (fetch only changed/new files)")
+        self.incremental.setChecked(True)
+        self.incremental.setAccessibleName("Update existing GitHub import incrementally")
+        self.incremental.setToolTip("When a matching fetched import exists, compare with GitHub and download only changed/new files; manual exclusions are kept")
+        self.preview_updates_button = QPushButton("Preview updates")
+        self.preview_updates_button.setAccessibleName("Preview GitHub import updates")
+        self.preview_updates_button.clicked.connect(self.preview_updates)
+        self.update_preview_label = QLabel("Update check: select a repository and choose Preview updates.")
+        self.update_preview_label.setObjectName("githubUpdatePreview")
+        self.update_preview_label.setWordWrap(True)
+        self.update_preview_label.setAccessibleName("GitHub import update preview")
+        self.update_preview_data = {"existing": False}
+        self.update_controls = QWidget()
+        self.update_controls.setObjectName("githubUpdateControls")
+        layout = QVBoxLayout(self.update_controls)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        row = QHBoxLayout()
+        row.addWidget(self.incremental, 1)
+        row.addWidget(self.preview_updates_button)
+        layout.addLayout(row)
+        layout.addWidget(self.update_preview_label)
+
+    def _selected_repo_data(self):
+        items = list(self.results.selectedItems())
+        if not items and self.results.currentItem() is not None:
+            items = [self.results.currentItem()]
+        for item in items:
+            data = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(data, dict) and data.get("full_name"):
+                return data
+        text = self.input.text().strip()
+        if text and gh.looks_like_repo_reference(text):
+            try:
+                return self._repo_data(text)
+            except ValueError:
+                return None
+        return None
+
+    def _detect_existing_import(self, data=None):
+        data = data or self._selected_repo_data()
+        if not data:
+            return None
+        try:
+            options = self.filter_options()
+            existing = gh.find_existing_import(data["full_name"], mode=self.mode.currentData() or "readme", branch=self.branch.text().strip() or data.get("branch", "") or "", subdir=self.subdir.text().strip(), **options)
+        except (gh.GitHubError, ValueError) as error:
+            self.update_preview_label.setText(f"Existing import check failed: {error}")
+            return None
+        if existing is not None:
+            self.update_preview_data = {"existing": True, "root": existing.get("root", ""), "cached": existing}
+            self.update_preview_label.setText(f"Existing fetched import found at {existing.get('root', '')} — press Preview updates to compare with GitHub (only changed/new files will download).")
+        else:
+            self.update_preview_data = {"existing": False}
+            self.update_preview_label.setText("No existing fetched import for this repository/filter; fetching will download all selected files.")
+        return existing
+
+    def preview_updates(self):
+        data = self._selected_repo_data()
+        if not data:
+            self.status.setText("Select one repository to check for updates.")
+            return None
+        try:
+            options = self.filter_options()
+            preview = gh.preview_repository_update(data["full_name"], mode=self.mode.currentData() or "readme", branch=self.branch.text().strip() or data.get("branch", "") or "", subdir=self.subdir.text().strip(), **options)
+        except (gh.GitHubError, ValueError, OSError) as error:
+            self.update_preview_label.setText(f"Update preview failed: {error}")
+            self.status.setText(str(error))
+            return None
+        self.update_preview_data = preview
+        if not preview.get("existing"):
+            self.update_preview_label.setText("No existing fetched import for this repository/filter.")
+            self.status.setText("No existing import to update.")
+            return preview
+        changes = preview.get("changes") or {}
+        added, changed, removed = changes.get("added", []), changes.get("changed", []), changes.get("removed", [])
+        fetch_paths = preview.get("files_to_fetch") or []
+        if not added and not changed and not removed:
+            self.update_preview_label.setText(f"Existing import is up to date at {preview.get('branch', '')}@{str(preview.get('commit', ''))[:8]}.")
+        else:
+            names = ", ".join(fetch_paths[:5]) + (" …" if len(fetch_paths) > 5 else "")
+            self.update_preview_label.setText(f"Changed tree preview · added {len(added)} · changed {len(changed)} · removed {len(removed)} · download {len(fetch_paths)} file(s)" + (f": {names}" if names else "") + (f" · manual exclusions kept: {len(preview.get('manual_excluded') or [])}" if preview.get("manual_excluded") else ""))
+        self.status.setText(self.update_preview_label.text())
+        return preview
+
+    def _update_job_inputs(self, result):
+        job = getattr(self, "base_job", None)
+        if job is None:
+            return []
+        new_files = list(result.get("files") or [])
+        root_text = str(result.get("root") or "")
+        kept = []
+        if root_text:
+            root = Path(root_text).resolve()
+            for path in list(job.inputs or []):
+                try:
+                    candidate = Path(path).resolve()
+                except OSError:
+                    kept.append(path)
+                    continue
+                if candidate == root or root in candidate.parents:
+                    continue
+                kept.append(path)
+        else:
+            kept = list(job.inputs or [])
+        job.inputs = kept + new_files
+        if new_files:
+            job.combine = True
+        parent = self.parent()
+        settings = getattr(parent, "settings", None)
+        if settings is not None and hasattr(settings, "job_changed"):
+            settings.job_changed.emit()
+        return new_files
+
     def preview_data(self, data, prefix=""):
         details = [str(data.get("full_name") or "")]
         if data.get("description"):
@@ -208,6 +327,8 @@ class GitHubSearchMixin:
             details.append("Archived")
         base = f"{prefix}  ·  " if prefix else ""
         self.search_preview.setText(base + "Selected · " + " · ".join(details))
+        if hasattr(self, "_detect_existing_import"):
+            self._detect_existing_import(data)
 
     def _preview_selected(self):
         items = list(self.results.selectedItems())
