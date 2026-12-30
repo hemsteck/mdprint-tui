@@ -121,3 +121,28 @@ class LayoutComparisonOverlayTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class VivliostyleRealRuntimeTest(unittest.TestCase):
+    def test_real_vivliostyle_build_runs_hardening_and_verifies_bookmarks(self):
+        import shutil
+        if not shutil.which('vivliostyle'):
+            self.skipTest('Vivliostyle runtime not installed')
+        from mdprint import pipeline, presets
+        with tempfile.TemporaryDirectory() as folder:
+            md = Path(folder) / 'doc.md'
+            md.write_text('# Hardening proof\n\n## Section\n\nBody text with margin note.^^[A margin note.]\n\n```python\nprint("' + 'x' * 80 + '")\n```\n', encoding='utf-8')
+            job = presets.default_job(); job.renderer = 'vivliostyle'; job.inputs = [str(md)]; job.out = str(Path(folder) / 'out')
+            job.content.sidenotes = True; job.content.columns = 1; job.content.sidenote_width_mm = 30.0
+            job.content.baseline_grid_mm = 3.586; job.content.body_size_pt = 9.0; job.content.leading = 1.13
+            job.content.margins_mm = [25.0, 45.0, 25.0, 45.0]
+            results = pipeline.build_job(job)
+            result = results[0]
+            hardening = result.stats.get('vivliostyle_hardening') or {}
+            self.assertTrue(hardening.get('findings'))
+            by_code = {item['code']: item for item in hardening['findings']}
+            self.assertEqual(by_code['bookmarks']['severity'], 'pass')
+            self.assertEqual(by_code['sidenote-margins']['severity'], 'pass')
+            self.assertEqual(by_code['baseline']['severity'], 'pass')
+            self.assertGreaterEqual(by_code['bookmarks']['detail'].get('bookmarks', 0), 2)
+            self.assertNotIn('Vivliostyle hardening [bookmarks]', ' '.join(result.warnings))

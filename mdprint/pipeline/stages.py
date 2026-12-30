@@ -220,7 +220,7 @@ def build_file(job: Job, md: str | Path, *, style: Style | None=None, progress=N
                 hardening_summary,
                 hardening_warnings,
             )
-            hardening = audit_vivliostyle(html_text, job, geom, raw_pdf, plan)
+            hardening = audit_vivliostyle(html_text, job, geom, None, plan)
             warnings.extend(hardening_warnings(hardening))
             stats['vivliostyle_hardening'] = {'summary': hardening_summary(hardening), 'findings': hardening}
         cover = int(bool(job.sheet.cover_page))
@@ -260,6 +260,14 @@ def build_file(job: Job, md: str | Path, *, style: Style | None=None, progress=N
     pdfops.normalise_ids(print_pdf)
     if reader_pdf:
         pdfops.normalise_ids(reader_pdf)
+    if job.renderer == 'vivliostyle' and 'vivliostyle_hardening' in stats:
+        from ..vivliostyle_hardening import audit_bookmarks, hardening_summary, hardening_warnings
+        final_pdf = reader_pdf or print_pdf
+        findings = [item for item in stats['vivliostyle_hardening']['findings'] if item.get('code') != 'bookmarks']
+        bookmark_findings = audit_bookmarks(html_text, final_pdf) if final_pdf and Path(final_pdf).is_file() else []
+        findings = bookmark_findings + findings
+        stats['vivliostyle_hardening'] = {'summary': hardening_summary(findings), 'findings': findings}
+        warnings.extend(hardening_warnings(bookmark_findings))
     warnings.extend(dict.fromkeys(stats.get('markdown_warnings', ())))
     report = check_preflight(job, style, geom, print_pdf)
     warnings.extend(preflight.build_warnings(report))
