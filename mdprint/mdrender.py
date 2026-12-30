@@ -423,6 +423,13 @@ def build_html(source: str, geom: Geometry, style: Style, job: Job, code_base_pt
         classes.append('mdp-nobox')
     from .cssbuild.patterns import pattern_classes
     classes.extend(pattern_classes(job))
+    outer_notes = False
+    if getattr(c, 'sidenotes', False):
+        from .margin_notes import annotate_sidenote_markup, can_use_outer_margin
+        outer_notes = can_use_outer_margin(job, geom)
+        markup = annotate_sidenote_markup(markup, side=getattr(c, 'sidenote_side', 'right'), width_mm=getattr(c, 'sidenote_width_mm', 34.0))
+        if outer_notes:
+            classes.append('mdp-sidenotes-outer')
     main_open = f'''<main class="{' '.join(classes)}">''' if classes else '<main>'
     markup = markup.replace('<!--mdprint-page-->', '</main>' + _BREAK + main_open)
     markup_out = main_open + prelude + markup + '</main>'

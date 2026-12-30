@@ -158,5 +158,8 @@ class Document:
                 stats['span_widths'] = [span for span in spans if span > 1]
                 stats['wide_tables'] = len(stats['span_widths'])
         css = self.css + source_map.TABLE_SOURCE_CSS if self.table_cells else self.css
+        from .margin_notes import can_use_outer_margin, margin_note_css
+        if can_use_outer_margin(self.job, self.geom):
+            css = css + '\n' + margin_note_css(self.job, self.geom)
         html = mdrender.html_document(markup, css, base_url=self.base, lang=stats.get('lang') or 'en', direction=self.job.content.text_direction)
         return (html, stats)

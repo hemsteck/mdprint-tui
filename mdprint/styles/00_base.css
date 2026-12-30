@@ -515,9 +515,10 @@ figure.mdp-code-figure figcaption, caption.mdp-table-caption {
    container, so a note with a negative margin was silently dropped from the print (measured — the
    span was in the markup, absent from the PDF).  Hanging in the outer margin is a WeasyPrint
    `float: footnote` job. */
+.mdp-sidenote-anchor { break-inside: avoid; page-break-inside: avoid; }
 .mdp-sidenote { display: block; float: right; clear: right; margin: 0 0 1.2mm 3mm;
-  font-size: 0.82em; line-height: 1.25; text-align: left; break-inside: avoid; hyphens: auto; }
-.mdp-sidenote.mdp-side-left { float: left; clear: left; margin: 0 3mm 1.2mm 0; }
+  font-size: 0.82em; line-height: 1.25; text-align: left; break-inside: avoid; page-break-inside: avoid; orphans: 2; widows: 2; hyphens: auto; }
+.mdp-sidenote.mdp-side-left, .mdp-sidenote.mdp-side-left.mdp-side-left { float: left; clear: left; margin: 0 3mm 1.2mm 0; }
 figure.mdp-code-figure figcaption { margin: 0.4mm 0 0; }
 caption.mdp-caption-below { caption-side: bottom; }
 .mdp-numbered-code { text-indent: 0; }
