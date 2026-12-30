@@ -22,6 +22,8 @@ def clean_html(source: str, url: str = '') -> dict:
     if content:
         body = content.group(2)
     body = re.sub(r'<h([1-6])[^>]*>(.*?)</h\1>', lambda m: '\n' + '#' * int(m.group(1)) + ' ' + re.sub(r'<[^>]+>', '', m.group(2)).strip() + '\n', body, flags=re.I | re.S)
+    body = re.sub(r'<img[^>]+src=["\']([^"\']+)["\'][^>]*>', lambda m: '\n\n![' + (re.search(r'alt=["\']([^"\']*)["\']', m.group(0), re.I).group(1) if re.search(r'alt=["\']([^"\']*)["\']', m.group(0), re.I) else 'image') + '](' + m.group(1) + ')\n\n', body, flags=re.I | re.S)
+    body = re.sub(r'<pre[^>]*>(.*?)</pre>', lambda m: '\n\n```\n' + html.unescape(re.sub(r'<[^>]+>', '', m.group(1))).strip() + '\n```\n\n', body, flags=re.I | re.S)
     body = re.sub(r'<li[^>]*>(.*?)</li>', lambda m: '\n- ' + re.sub(r'<[^>]+>', '', m.group(1)).strip(), body, flags=re.I | re.S)
     body = re.sub(r'<p[^>]*>(.*?)</p>', lambda m: '\n\n' + re.sub(r'<[^>]+>', '', m.group(1)).strip() + '\n\n', body, flags=re.I | re.S)
     body = re.sub(r'<a[^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', lambda m: f'[{re.sub(r"<[^>]+>", "", m.group(2)).strip()}]({m.group(1)})', body, flags=re.I | re.S)
@@ -34,6 +36,39 @@ def clean_html(source: str, url: str = '') -> dict:
         meta.append(f'description: "{description.replace(chr(34), chr(39))}"')
     meta.extend(['---', ''])
     return {'title': title, 'url': url, 'date': date_match.group(1) if date_match else '', 'description': description, 'markdown': '\n'.join(meta) + '\n' + body + '\n'}
+
+
+def _localise_images(markdown: str, destination: Path, base_url: str = '', opener=None) -> str:
+    """Copy or download remote/file images referenced by clipped Markdown into a sibling assets folder."""
+    import base64
+    from urllib.parse import urljoin, urlparse
+    assets = destination.with_suffix('.assets')
+    counter = {'n': 0}
+
+    def replace(match):
+        alt, target = match.group(1), match.group(2).strip()
+        if target.startswith(('data:image/', 'http://', 'https://')):
+            try:
+                if target.startswith('data:image/'):
+                    header, encoded = target.split(',', 1)
+                    suffix = '.png' if 'png' in header else '.jpg'
+                    payload = base64.b64decode(encoded)
+                    name = f'image-{counter["n"]}{suffix}'
+                else:
+                    full = urljoin(base_url, target) if base_url else target
+                    reader = opener or (lambda link: urlopen(link, timeout=20).read())
+                    payload = reader(full)
+                    suffix = Path(urlparse(full).path).suffix or '.png'
+                    name = f'image-{counter["n"]}{suffix}'
+                counter['n'] += 1
+                assets.mkdir(parents=True, exist_ok=True)
+                (assets / name).write_bytes(payload)
+                return f'![{alt}]({assets.name}/{name})'
+            except (OSError, ValueError, TypeError):
+                return match.group(0)
+        return match.group(0)
+
+    return re.sub(r'!\[([^\]]*)\]\(([^)\s]+)\)', replace, markdown)
 
 
 def clip_source(source: str, destination: str | Path, *, url: str = '', opener=None) -> dict:
@@ -64,7 +99,10 @@ def clip_source(source: str, destination: str | Path, *, url: str = '', opener=N
             result = clean_html(text, url_value or path.as_uri()) if '<html' in text[:1000].lower() else {'title': path.stem, 'url': url_value or path.as_uri(), 'date': '', 'description': '', 'markdown': text}
     else:
         result = clean_html(source, url_value)
-    destination.write_text(result['markdown'], encoding='utf-8')
+    markdown = _localise_images(result['markdown'], destination, base_url=url_value or source if source.startswith(('http://', 'https://')) else '', opener=opener)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(markdown, encoding='utf-8')
+    result['markdown'] = markdown
     result['path'] = str(destination)
     result['slug'] = destination.stem
     return result
@@ -111,7 +149,7 @@ def import_inbox_items(job, paths) -> list[str]:
     return added
 
 
-def worksheet_markdown(template='quiz', *, title='Worksheet', questions=6, options=4, include_answers=False, page_break_every=0) -> str:
+def worksheet_markdown(template='quiz', *, title='Worksheet', questions=6, options=4, include_answers=False, page_break_every=0, separate_answer_key=False) -> str:
     """Generate worksheet/quiz/flashcard/fold-card/zine Markdown with optional answer key."""
     title = str(title or 'Worksheet')
     count = max(1, int(questions or 6))
@@ -141,7 +179,12 @@ def worksheet_markdown(template='quiz', *, title='Worksheet', questions=6, optio
         if include_answers:
             lines += ['# Answer key', ''] + [f'Card {i}: answer {i}.' for i in range(1, count + 1)]
     elif template == 'fold-card':
-        lines += ['| Fold card — front | Fold card — inside |', '| --- | --- |', f'| **{title}** | Notes / answer space |', '| Fold here → | Cut / score guide |']
+        for index in range(1, count + 1):
+            lines += ['| Fold card — front | Fold card — inside |', '| --- | --- |', f'| **{title} {index}** | Notes / answer space |', '| Fold here → | Cut / score guide |', '']
+            if page_break_every and index % page_break_every == 0:
+                lines += ['```pagebreak', '']
+        if include_answers:
+            lines += ['# Answer key', ''] + [f'Card {i}: answer {i}.' for i in range(1, count + 1)]
     elif template == 'zine':
         for panel in range(1, 9):
             lines += [f'## Panel {panel}', '', 'Text or drawing space.', '']
@@ -154,7 +197,13 @@ def worksheet_markdown(template='quiz', *, title='Worksheet', questions=6, optio
             if page_break_every and index % page_break_every == 0 and index < count:
                 lines.append('```pagebreak')
                 lines.append('')
-    return '\n'.join(lines).rstrip() + '\n'
+    text = '\n'.join(lines).rstrip() + '\n'
+    if separate_answer_key and include_answers and '# Answer key' in text:
+        body, key = text.split('# Answer key', 1)
+        text = body.rstrip() + '\n'
+        if separate_answer_key is True:
+            return text + '\n```pagebreak\n\n# Answer key' + key
+    return text
 
 
 def worksheet_templates():
