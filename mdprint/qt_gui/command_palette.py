@@ -221,6 +221,11 @@ class CommandPalette(QDialog):
                 entries, 'panel:ai_block', 'Open', 'AI block layouts', 'Panel',
                 lambda: (host.ai_block_dock.show(), host.ai_block_dock.raise_()),
             )
+        if hasattr(host, 'layout_variants_dock'):
+            self._add_entry(
+                entries, 'panel:layout_variants', 'Open', 'Layout variants', 'Panel',
+                lambda: (host.layout_variants_dock.show(), host.layout_variants_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,

@@ -39,6 +39,7 @@ from .file_tools import FileActionsMixin
 from .gallery_dock import GalleryDockMixin
 from .inspect_dock import InspectDockMixin
 from .layout_lock import LayoutLockMixin
+from .layout_variants import LayoutVariantsMixin
 from .live_square import LiveSquarePane
 from .live_type import LiveTypePane
 from .merge_planner import MergePlannerMixin
@@ -96,7 +97,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, ProofPageRailMixin, ProofDiffMixin, ReferenceStudioMixin, MergePlannerMixin, ModuleComposerMixin, AICopilotMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, ProofPageRailMixin, ProofDiffMixin, ReferenceStudioMixin, MergePlannerMixin, ModuleComposerMixin, AICopilotMixin, LayoutVariantsMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -266,6 +267,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self._init_merge_planner()
         self._init_module_composer()
         self._init_ai_copilot()
+        self._init_layout_variants()
         self._init_drop_zones()
         self._init_resize_handles()
         self._sync_inputs()
@@ -300,7 +302,6 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
     @property
     def job(self):
         return self.settings.job
-
     def _start_draft(self):
         if getattr(self, '_closing', False) or self.active or self.settings.errors or (not self.source()) or self._current() or (self.plan_geometry is None):
             return
@@ -316,7 +317,6 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self.active.add('draft')
         self._report('Rendering draft…')
         self.worker.start('draft', request, lambda queued: draft(queued, cancel.is_set))
-
     def build(self):
         current = self._current()
         if self._can_reuse(current) and (not EXCLUSIVE_WORK & self.active):

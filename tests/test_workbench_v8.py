@@ -430,6 +430,85 @@ class AiCopilotPanelTest(unittest.TestCase):
             self.assertIn('Applied', assistant.status.text())
 
 
+class AiLayoutVariantsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+        cls.storage = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.storage.cleanup)
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, cls.storage.name)
+
+    def test_variants_have_metrics_prompt_ranking_and_distinct_layouts(self):
+        from mdprint.qt_gui.layout_variants import estimate_metrics, generate_layout_variants
+        with tempfile.TemporaryDirectory() as folder:
+            md = Path(folder) / 'doc.md'
+            md.write_text('# Title\n\n' + 'Sample paragraph for layout estimation. ' * 180, encoding='utf-8')
+            job = presets.default_job()
+            job.inputs = [str(md)]
+            variants = generate_layout_variants(job, prompt='compact handout', count=5)
+            self.assertEqual(len(variants), 5)
+            self.assertEqual(variants[0]['name'], 'Compact handbook')
+            self.assertEqual(variants[0]['metrics']['columns'], 2)
+            self.assertGreater(variants[0]['score'], variants[-1]['score'])
+            ids = [item['id'] for item in variants]
+            self.assertEqual(len(set(ids)), len(ids))
+            for item in variants:
+                metrics = item['metrics']
+                self.assertGreaterEqual(metrics['pages'], 1)
+                self.assertGreaterEqual(metrics['sheets'], 1)
+                self.assertGreater(metrics['ink_coverage'], 0)
+                self.assertTrue(item['description'])
+                self.assertTrue(item['candidate'].content.body_size_pt)
+            compact = next(item for item in variants if item['id'] == 'compact-handout')
+            airy = next(item for item in variants if item['id'] == 'airy-large-print')
+            self.assertLess(compact['metrics']['body_size_pt'], airy['metrics']['body_size_pt'])
+            smaller = estimate_metrics(compact['candidate'], md.read_text(encoding='utf-8'))
+            larger = estimate_metrics(airy['candidate'], md.read_text(encoding='utf-8'))
+            self.assertLessEqual(smaller['pages'], larger['pages'])
+            self.assertGreater(smaller['ink_coverage'], larger['ink_coverage'])
+
+    def test_gui_variant_cards_thumbnails_compare_and_apply(self):
+        from PySide6.QtWidgets import QApplication
+
+        from mdprint.qt_gui.window import MainWindow
+        with tempfile.TemporaryDirectory() as folder:
+            md = Path(folder) / 'doc.md'
+            md.write_text('# Title\n\n' + 'Sample text for variants. ' * 200, encoding='utf-8')
+            window = MainWindow(presets.default_job())
+            self.addCleanup(window.close)
+            window.resize(1600, 900)
+            window.job.inputs = [str(md)]
+            window.show()
+            QApplication.processEvents()
+            self.assertEqual(window.layout_variants_action.text(), 'Layout variants')
+            self.assertTrue(window.layout_variants_dock.isHidden())
+            window.layout_variants_action.trigger()
+            QApplication.processEvents()
+            panel = window.layout_variants
+            self.assertFalse(window.layout_variants_dock.isHidden())
+            self.assertEqual(panel.accessibleName(), 'AI auto-layout variant generator')
+            variants = panel.generate('airy large print', 5)
+            self.assertEqual(variants[0]['name'], 'Airy large-print')
+            self.assertEqual(len(panel.variant_cards), 5)
+            self.assertEqual(panel.metrics_table.rowCount(), 5)
+            for card in panel.variant_cards.values():
+                self.assertFalse(card.thumbnail.grab().isNull())
+                self.assertTrue(card.apply_button.accessibleName().startswith('Apply layout variant'))
+            self.assertTrue(panel.select_variant('airy-large-print'))
+            self.assertEqual(panel.selected_variant_id, 'airy-large-print')
+            self.assertIn('Module composer sample', panel.preview.toHtml())
+            self.assertGreater(panel.metrics_table.currentRow(), -1)
+            self.assertTrue(panel.apply_selected())
+            QApplication.processEvents()
+            self.assertEqual(window.job.content.body_size_pt, 11.5)
+            self.assertEqual(window.job.content.columns, 1)
+            self.assertEqual(panel.last_applied, 'airy-large-print')
+            self.assertIn('Applied Airy large-print', panel.status.text())
+
+
 class GithubIncrementalUpdateTest(unittest.TestCase):
     def _blob(self, text: str) -> str:
         import hashlib
