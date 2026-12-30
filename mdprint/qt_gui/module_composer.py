@@ -25,8 +25,9 @@ RED = '#ff6b6b'
 INK = '#d8e8e4'
 
 
-def _scope(name):
-    recipe = presets.all_presets().get(name)
+def _scope(name, catalog=None):
+    catalog = catalog if catalog is not None else presets.all_presets()
+    recipe = catalog.get(name)
     return presets.style_module(recipe) if recipe is not None else ''
 
 
@@ -34,8 +35,9 @@ def _scope_label(scope):
     return STYLE_MODULES.get(scope, (scope or 'style', ()))[0]
 
 
-def _recipe_keys(name):
-    recipe = presets.all_presets().get(name)
+def _recipe_keys(name, catalog=None):
+    catalog = catalog if catalog is not None else presets.all_presets()
+    recipe = catalog.get(name)
     if recipe is None:
         return frozenset()
     fields = getattr(recipe, '_preset_fields', None)
@@ -45,16 +47,17 @@ def _recipe_keys(name):
 def module_graph(names, nesting=None):
     """Build a graph model: nested scope columns, dependency/conflict/nest edges."""
     nesting = dict(nesting or {})
+    catalog = presets.all_presets()
     nodes = []
     for order, name in enumerate(names):
-        scope = _scope(name)
+        scope = _scope(name, catalog)
         parent = nesting.get(name) if nesting.get(name) != name else ''
         nodes.append({
             'name': name,
             'scope': scope,
             'scope_label': _scope_label(scope),
             'order': order,
-            'keys': sorted(_recipe_keys(name)),
+            'keys': sorted(_recipe_keys(name, catalog)),
             'parent': parent or '',
         })
     conflicts = []
@@ -240,9 +243,11 @@ class ModuleComposerPanel(QWidget):
         add_row = QHBoxLayout()
         self.choice = QComboBox()
         self.choice.setAccessibleName('Module to add to composer')
-        for name in sorted(presets.all_presets()):
-            if _scope(name):
-                self.choice.addItem(f'{name} · {_scope_label(_scope(name))}', name)
+        catalog = presets.all_presets()
+        for name in sorted(catalog):
+            scope = _scope(name, catalog)
+            if scope:
+                self.choice.addItem(f'{name} · {_scope_label(scope)}', name)
         self.add_button = QPushButton('Add')
         self.add_button.setAccessibleName('Add module to composer graph')
         self.add_button.clicked.connect(self.add_selected)
@@ -313,7 +318,6 @@ class ModuleComposerPanel(QWidget):
         self.status.setObjectName('moduleComposerStatus')
         self.status.setWordWrap(True)
         root.addWidget(self.status)
-        self.refresh()
 
     def modules_panel(self):
         style_dock = getattr(self.host, 'style_dock', None)

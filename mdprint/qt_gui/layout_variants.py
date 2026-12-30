@@ -264,7 +264,6 @@ class LayoutVariantsPanel(QWidget):
         self.status.setObjectName('layoutVariantsStatus')
         self.status.setWordWrap(True)
         root.addWidget(self.status)
-        self.generate()
 
     def current_job(self):
         return getattr(self.host, 'job', None) or presets.default_job()

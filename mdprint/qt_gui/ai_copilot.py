@@ -238,7 +238,6 @@ class AIStyleCopilotPanel(QWidget):
         self.status.setObjectName('aiStyleCopilotStatus')
         self.status.setWordWrap(True)
         root.addWidget(self.status)
-        self._refresh_previews()
 
     def current_job(self):
         return getattr(self.host, 'job', None) or presets.default_job()
