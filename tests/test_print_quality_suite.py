@@ -134,3 +134,49 @@ class VivliostyleHardeningTest(unittest.TestCase):
         self.assertEqual(sum(summary.values()), len(findings))
         self.assertIn('Vivliostyle hardening', vh.hardening_warnings([{'code': 'x', 'severity': 'warning', 'message': 'm'}])[0])
         self.assertIn('[WARNING] x: m', vh.format_report([{'code': 'x', 'severity': 'warning', 'message': 'm'}]))
+
+
+class DenseTableContinuationTest(unittest.TestCase):
+    def _markdown(self):
+        rows = '\n'.join(f'| Row {i} | Value {i} |' for i in range(1, 9))
+        return '# Guide\n\nTable: Dense reference\n| Name | Value |\n| --- | --- |\n' + rows + '\n\nAfter table.\n'
+
+    def test_parse_tables_bands_caption_and_mixed_width(self):
+        from mdprint import table_continuation as tc
+        tables = tc.parse_pipe_tables(self._markdown())
+        self.assertEqual(len(tables), 1)
+        self.assertEqual(tables[0]['columns'], 2)
+        self.assertEqual(len(tables[0]['rows']), 8)
+        self.assertEqual(tables[0]['caption'], 'Dense reference')
+        self.assertFalse(tables[0]['mixed_width'])
+        mixed = '| A | B |\n| --- | --- |\n| 1 | 2 |\n| 1 | 2 | 3 |\n'
+        bands = tc.parse_pipe_tables(mixed)[0]['bands']
+        self.assertEqual(len(bands), 2)
+        self.assertEqual([b['columns'] for b in bands], [2, 3])
+
+    def test_plan_dense_tables_chunks_markers_and_companion_prose(self):
+        from mdprint import table_continuation as tc
+        plan = tc.plan_dense_tables(self._markdown(), rows_per_page=3)
+        self.assertEqual(plan['dense_tables'], [1])
+        self.assertEqual(len(plan['tables'][0]['chunks']), 3)
+        self.assertEqual(plan['marker_count'], 2)
+        self.assertEqual(plan['continuations'][0]['marker'], 'Table 1. Dense reference (continued)')
+        self.assertIn('rows 4–6 of 8', plan['continuations'][0]['companion_prose'])
+        self.assertIn('dense table', tc.continuation_summary(plan))
+        small = tc.plan_dense_tables(self._markdown(), rows_per_page=20)
+        self.assertEqual(small['continuations'], [])
+
+    def test_rewrite_dense_tables_repeats_headers_and_inserts_companion_prose(self):
+        from mdprint import table_continuation as tc
+        source = self._markdown()
+        rewritten = tc.rewrite_dense_tables(source, tc.plan_dense_tables(source, rows_per_page=3))
+        self.assertEqual(rewritten.count('| Name | Value |'), 3)
+        self.assertEqual(rewritten.count('| --- | --- |'), 3)
+        self.assertEqual(rewritten.count('(continued)'), 2)
+        self.assertIn('rows 4–6 of 8', rewritten)
+        self.assertIn('After table.', rewritten)
+        parsed = tc.parse_pipe_tables(rewritten)
+        self.assertEqual(len(parsed), 3)
+        self.assertEqual([len(t['rows']) for t in parsed], [3, 3, 2])
+        unchanged = '# No tables\n\nText only.\n'
+        self.assertEqual(tc.rewrite_dense_tables(unchanged), unchanged)
