@@ -14,6 +14,8 @@ class SidebarColumnsMixin:
     """Left/right sidebar column menus: 1/2/3 columns, width presets, fit, remembered widths."""
 
     def _init_sidebar_columns(self):
+        if hasattr(self, '_init_workbench_v10'):
+            self._init_workbench_v10()
         self._sidebar_widths = self._read_sidebar_widths()
         self._sidebar_columns_pref = {}
         self._sidebar_presets = {}

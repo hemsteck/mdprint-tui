@@ -24,7 +24,8 @@ from PySide6.QtWidgets import (
 
 from .. import table_continuation as tc
 from .. import v10_tools
-from .v10_overlays import LayoutInspectorOverlay, ProofLoupe, StoryboardPanel
+from .v10_overlays import LayoutInspectorOverlay, ProofLoupe
+from .v10_storyboard import StoryboardPanel
 
 
 def _dock(host, attr):
@@ -39,6 +40,7 @@ class DenseTablePlannerPanel(QWidget):
         self.host = host
         self.undo_stack = []
         self.redo_stack = []
+        self.history = []
         self.setObjectName("denseTablePlannerPanel")
         self.setAccessibleName("Dense-table continuation planner UI")
         root = QVBoxLayout(self)
@@ -66,11 +68,21 @@ class DenseTablePlannerPanel(QWidget):
         self.apply_button.clicked.connect(self.apply_to_markdown)
         self.undo_button = QPushButton("Undo")
         self.undo_button.setAccessibleName("Undo dense-table rewrite")
+        self.undo_button.setEnabled(False)
         self.undo_button.clicked.connect(self.undo)
+        self.redo_button = QPushButton("Redo")
+        self.redo_button.setAccessibleName("Redo dense-table rewrite")
+        self.redo_button.setEnabled(False)
+        self.redo_button.clicked.connect(self.redo)
         buttons.addWidget(self.apply_button)
         buttons.addWidget(self.undo_button)
+        buttons.addWidget(self.redo_button)
         buttons.addStretch(1)
         root.addLayout(buttons)
+        self.history_list = QListWidget()
+        self.history_list.setAccessibleName("Dense-table rewrite history")
+        self.history_list.setMaximumHeight(64)
+        root.addWidget(self.history_list)
         self.status = QLabel("Open a Markdown file to plan dense-table continuations.")
         root.addWidget(self.status)
         self.refresh()
@@ -105,6 +117,8 @@ class DenseTablePlannerPanel(QWidget):
         text = self._source_text()
         plan = self._plan(text)
         chunks = sum(len(t["chunks"]) for t in plan["tables"])
+        rewritten = tc.rewrite_dense_tables(text, plan) if plan["dense_tables"] else text
+        excerpt = "\n".join(rewritten.splitlines()[:140])
         self.preview.setPlainText(
             "Mixed-width bands: "
             + ", ".join(
@@ -112,24 +126,19 @@ class DenseTablePlannerPanel(QWidget):
                 for t in plan["tables"]
                 if t["mixed_width"]
             )
-            + "\n"
-            + "Dense tables: "
+            + "\nDense tables: "
             + ", ".join(f"#{i}" for i in plan["dense_tables"])
-            + "\n"
-            + "Chunks: "
+            + "\nChunks: "
             + str(chunks)
             + " · markers: "
             + str(plan["marker_count"])
             + "\n\n"
-            + "\n".join(
-                c.get("companion_prose") or c.get("marker")
-                for t in plan["tables"]
-                for c in t["chunks"]
-                if c.get("marker")
-            )
+            + excerpt
         )
+        self.undo_button.setEnabled(bool(self.undo_stack))
+        self.redo_button.setEnabled(bool(self.redo_stack))
         self.status.setText(
-            tc.continuation_summary(plan) + f" · {len(self.undo_stack)} undo step(s)"
+            tc.continuation_summary(plan) + f" · {len(self.undo_stack)} undo · {len(self.redo_stack)} redo"
         )
         return plan
 
@@ -147,7 +156,10 @@ class DenseTablePlannerPanel(QWidget):
             self.status.setText("No dense tables to rewrite.")
             return False
         self.undo_stack.append(original)
+        self.redo_stack.clear()
         path.write_text(rewritten, encoding="utf-8")
+        self.history.append(f"Applied {self.rows_spin.value()} rows/chunk to {path.name}")
+        self.history_list.addItem(self.history[-1])
         self.refresh()
         self.status.setText(f"Applied dense-table chunks to {path.name} · undo available")
         if hasattr(self.host, "record_activity"):
@@ -162,9 +174,26 @@ class DenseTablePlannerPanel(QWidget):
             self.status.setText("Nothing to undo.")
             return False
         text = self.undo_stack.pop()
+        self.redo_stack.append(path.read_text(encoding="utf-8"))
         path.write_text(text, encoding="utf-8")
+        self.history.append(f"Undo rewrite on {path.name}")
+        self.history_list.addItem(self.history[-1])
         self.refresh()
         self.status.setText(f"Undid dense-table rewrite for {path.name}")
+        return True
+
+    def redo(self):
+        path = self.source_path()
+        if not self.redo_stack or path is None:
+            self.status.setText("Nothing to redo.")
+            return False
+        text = self.redo_stack.pop()
+        self.undo_stack.append(path.read_text(encoding="utf-8"))
+        path.write_text(text, encoding="utf-8")
+        self.history.append(f"Redo rewrite on {path.name}")
+        self.history_list.addItem(self.history[-1])
+        self.refresh()
+        self.status.setText(f"Redid dense-table rewrite for {path.name}")
         return True
 
 
@@ -190,13 +219,21 @@ class SourceInboxPanel(QWidget):
         self.import_button = QPushButton("Import to job")
         self.import_button.setAccessibleName("Import selected inbox items into job")
         self.import_button.clicked.connect(self.import_selected)
-        for widget in (self.clip_button, self.refresh_button, self.import_button):
+        self.delete_button = QPushButton("Delete")
+        self.delete_button.setAccessibleName("Delete selected inbox items")
+        self.delete_button.clicked.connect(self.delete_selected)
+        for widget in (self.clip_button, self.refresh_button, self.import_button, self.delete_button):
             row.addWidget(widget)
         root.addLayout(row)
         self.list = QListWidget()
         self.list.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
         self.list.setAccessibleName("Inbox items")
+        self.list.currentItemChanged.connect(self.preview_selected)
         root.addWidget(self.list, 1)
+        self.preview = QTextBrowser()
+        self.preview.setAccessibleName("Inbox item preview")
+        self.preview.setMaximumHeight(150)
+        root.addWidget(self.preview)
         self.status = QLabel("Inbox: no items yet.")
         root.addWidget(self.status)
         self.refresh()
@@ -206,7 +243,7 @@ class SourceInboxPanel(QWidget):
         base = Path(source).parent if source else Path.cwd()
         return base / ".mdprint-inbox"
 
-    def clip(self, source=None, opener=None):
+    def clip(self, source=None, opener=None, url=''):
         value = str(source if source is not None else self.input.text()).strip()
         if not value:
             self.status.setText("Enter a URL or file path.")
@@ -222,7 +259,7 @@ class SourceInboxPanel(QWidget):
         )
         if target.suffix.lower() != ".md":
             target = target.with_suffix(".md")
-        result = v10_tools.clip_source(value, target, opener=opener)
+        result = v10_tools.clip_source(value, target, url=url, opener=opener)
         self.refresh()
         self.status.setText(f"Clipped {result['title'] or target.name} · {target.name}")
         self.input.clear()
@@ -240,6 +277,37 @@ class SourceInboxPanel(QWidget):
             self.list.addItem(entry)
         self.status.setText(f"{len(items)} inbox item(s) · {self.inbox_dir()}")
         return items
+
+    def preview_selected(self, current=None, *_args):
+        current = current or self.list.currentItem()
+        if current is None:
+            self.preview.clear()
+            return ""
+        path = current.data(Qt.ItemDataRole.UserRole)
+        try:
+            text = Path(path).read_text(encoding="utf-8", errors="replace")
+        except OSError as error:
+            self.preview.setPlainText(f"Could not read item: {error}")
+            return ""
+        self.preview.setPlainText(text[:4000])
+        return text
+
+    def delete_selected(self):
+        selected = list(self.list.selectedItems())
+        if not selected:
+            self.status.setText("Select one or more inbox items first.")
+            return 0
+        removed = 0
+        for entry in selected:
+            path = entry.data(Qt.ItemDataRole.UserRole)
+            try:
+                Path(path).unlink(missing_ok=True)
+                removed += 1
+            except OSError as error:
+                self.status.setText(f"Could not delete {Path(path).name}: {error}")
+        self.refresh()
+        self.status.setText(f"Deleted {removed} inbox item(s).")
+        return removed
 
     def import_selected(self):
         paths = [item.data(Qt.ItemDataRole.UserRole) for item in self.list.selectedItems()]
@@ -267,18 +335,36 @@ class WorksheetGeneratorPanel(QWidget):
         self.template = QComboBox()
         self.template.addItems(v10_tools.worksheet_templates())
         self.template.setAccessibleName("Worksheet template")
+        self.template.currentTextChanged.connect(self.generate)
         self.title_edit = QLineEdit("Worksheet")
         self.title_edit.setAccessibleName("Worksheet title")
         self.questions = QSpinBox()
         self.questions.setRange(1, 80)
         self.questions.setValue(6)
         self.questions.setAccessibleName("Question count")
+        self.questions.valueChanged.connect(self.generate)
+        self.options = QSpinBox()
+        self.options.setRange(2, 8)
+        self.options.setValue(4)
+        self.options.setAccessibleName("Options per quiz question")
+        self.options.valueChanged.connect(self.generate)
+        self.page_breaks = QSpinBox()
+        self.page_breaks.setRange(0, 40)
+        self.page_breaks.setValue(5)
+        self.page_breaks.setAccessibleName("Page break every N questions (0 = none)")
+        self.page_breaks.valueChanged.connect(self.generate)
         self.answers = QCheckBox("Answer key")
         self.answers.setAccessibleName("Include answer key edition")
+        self.answers.toggled.connect(self.generate)
+        self.separate_key = QCheckBox("Separate key file")
+        self.separate_key.setAccessibleName("Save answer key as separate edition")
         row.addWidget(self.template)
         row.addWidget(self.title_edit, 1)
         row.addWidget(self.questions)
+        row.addWidget(self.options)
+        row.addWidget(self.page_breaks)
         row.addWidget(self.answers)
+        row.addWidget(self.separate_key)
         root.addLayout(row)
         self.preview = QTextBrowser()
         self.preview.setAccessibleName("Worksheet Markdown preview")
@@ -303,8 +389,10 @@ class WorksheetGeneratorPanel(QWidget):
             self.template.currentText(),
             title=self.title_edit.text().strip() or "Worksheet",
             questions=self.questions.value(),
+            options=self.options.value(),
             include_answers=self.answers.isChecked(),
-            page_break_every=5,
+            page_break_every=self.page_breaks.value(),
+            separate_answer_key=self.separate_key.isChecked(),
         )
         self.preview.setPlainText(self.generated)
         self.status.setText(f"{len(self.generated)} chars · {self.template.currentText()} template")
@@ -322,7 +410,22 @@ class WorksheetGeneratorPanel(QWidget):
         target = target_dir / f"{slug}.md"
         text = self.generate()
         target.write_text(text, encoding="utf-8")
-        self.status.setText(f"Saved {target.name}")
+        saved = [target.name]
+        if self.answers.isChecked() and "# Answer key" in text:
+            if self.separate_key.isChecked():
+                body, key = text.split("```pagebreak", 1)
+                target.write_text(body.rstrip() + "\n", encoding="utf-8")
+                key_target = target_dir / f"{slug}-answer-key.md"
+                key_target.write_text("# Answer key" + key.split("# Answer key", 1)[-1], encoding="utf-8")
+                saved.append(key_target.name)
+            else:
+                key_target = target_dir / f"{slug}-answer-key.md"
+                marker = "# Answer key"
+                if marker in text:
+                    body, key = text.split(marker, 1)
+                    key_target.write_text(marker + key, encoding="utf-8")
+                    saved.append(key_target.name)
+        self.status.setText("Saved " + " + ".join(saved))
         return target
 
 
@@ -356,33 +459,38 @@ class WorkbenchV10Mixin:
         self.source_inbox = self.source_inbox_panel
         self.worksheet_panel = WorksheetGeneratorPanel(self)
         self.worksheet_generator = self.worksheet_panel
-        for attr, panel, title, obj in (
-            ("storyboard", self.storyboard_panel, "Storyboard", "storyboard_dock"),
-            ("dense_table", self.dense_table_panel, "Dense table planner", "dense_table_dock"),
-            ("source_inbox", self.source_inbox_panel, "Source inbox", "source_inbox_dock"),
-            ("worksheet", self.worksheet_panel, "Worksheet generator", "worksheet_dock"),
-        ):
-            box = QDockWidget(title, self)
-            box.setObjectName(obj)
-            box.setWidget(panel)
-            area = (
-                Qt.DockWidgetArea.BottomDockWidgetArea
-                if attr == "storyboard"
-                else Qt.DockWidgetArea.RightDockWidgetArea
-            )
-            self.addDockWidget(area, box)
-            if attr != "storyboard":
-                target = getattr(self, "settings_dock", None) or getattr(
-                    self, "contextual_dock", None
-                )
-                if target is not None:
-                    self.tabifyDockWidget(target, box)
-            box.hide()
-            setattr(self, f"{attr}_panel_dock", box)
-            action = box.toggleViewAction()
-            action.setText(title)
+        self._v10_panels = {"storyboard": self.storyboard_panel, "dense_table": self.dense_table_panel, "source_inbox": self.source_inbox_panel, "worksheet": self.worksheet_panel}
+        self._v10_titles = {"storyboard": ("Storyboard", "storyboard_dock"), "dense_table": ("Dense table planner", "dense_table_dock"), "source_inbox": ("Source inbox", "source_inbox_dock"), "worksheet": ("Worksheet generator", "worksheet_dock")}
+        self._v10_docks = {}
+        for attr in ("storyboard", "dense_table", "source_inbox", "worksheet"):
+            title = self._v10_titles[attr][0]
+            action = self._v10_action(title, f"Open {title} panel", lambda checked=False, key=attr: self._v10_toggle_panel(key, checked))
             setattr(self, f"{attr}_v10_action", action)
-            self._v10_view_menu().addAction(action)
+
+    def _v10_toggle_panel(self, attr, checked=None):
+        if checked is None:
+            checked = not bool(getattr(self, f"_v10_open_{attr}", False))
+        dock = self._v10_docks.get(attr)
+        if dock is None and checked:
+            title, obj = self._v10_titles[attr]
+            dock = QDockWidget(title, self)
+            dock.setObjectName(obj)
+            dock.setWidget(self._v10_panels[attr])
+            self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, dock)
+            first = next(iter(self._v10_docks.values()), None)
+            if first is not None:
+                self.tabifyDockWidget(first, dock)
+            self._v10_docks[attr] = dock
+            setattr(self, f"{attr}_panel_dock", dock)
+        if dock is not None:
+            dock.setVisible(bool(checked))
+            if checked:
+                dock.raise_()
+        setattr(self, f"_v10_open_{attr}", bool(checked))
+        action = getattr(self, f"{attr}_v10_action", None)
+        if action is not None:
+            action.setChecked(bool(checked))
+        return dock
 
     def _v10_view_menu(self):
         for menu_action in self.menuBar().actions():

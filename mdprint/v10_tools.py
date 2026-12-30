@@ -22,6 +22,22 @@ def clean_html(source: str, url: str = '') -> dict:
     if content:
         body = content.group(2)
     body = re.sub(r'<h([1-6])[^>]*>(.*?)</h\1>', lambda m: '\n' + '#' * int(m.group(1)) + ' ' + re.sub(r'<[^>]+>', '', m.group(2)).strip() + '\n', body, flags=re.I | re.S)
+    def _table(match):
+        block = match.group(0)
+        rows = []
+        for row_html in re.findall(r'<tr[^>]*>(.*?)</tr>', block, re.I | re.S):
+            cells = [html.unescape(re.sub(r'<[^>]+>', ' ', cell)).strip().replace('|', '\\|') for cell in re.findall(r'<t[hd][^>]*>(.*?)</t[hd]>', row_html, re.I | re.S)]
+            if cells:
+                rows.append(cells)
+        if not rows:
+            return ' '
+        width = max(len(row) for row in rows)
+        rows = [row + [''] * (width - len(row)) for row in rows]
+        lines = ['| ' + ' | '.join(rows[0]) + ' |', '| ' + ' | '.join(['---'] * width) + ' |']
+        lines += ['| ' + ' | '.join(row) + ' |' for row in rows[1:]]
+        return '\n\n' + '\n'.join(lines) + '\n\n'
+
+    body = re.sub(r'<table[^>]*>.*?</table>', _table, body, flags=re.I | re.S)
     body = re.sub(r'<img[^>]+src=["\']([^"\']+)["\'][^>]*>', lambda m: '\n\n![' + (re.search(r'alt=["\']([^"\']*)["\']', m.group(0), re.I).group(1) if re.search(r'alt=["\']([^"\']*)["\']', m.group(0), re.I) else 'image') + '](' + m.group(1) + ')\n\n', body, flags=re.I | re.S)
     body = re.sub(r'<pre[^>]*>(.*?)</pre>', lambda m: '\n\n```\n' + html.unescape(re.sub(r'<[^>]+>', '', m.group(1))).strip() + '\n```\n\n', body, flags=re.I | re.S)
     body = re.sub(r'<li[^>]*>(.*?)</li>', lambda m: '\n- ' + re.sub(r'<[^>]+>', '', m.group(1)).strip(), body, flags=re.I | re.S)
@@ -96,7 +112,13 @@ def clip_source(source: str, destination: str | Path, *, url: str = '', opener=N
             result = {'title': title, 'url': url_value, 'date': '', 'description': '', 'markdown': markdown}
         else:
             text = path.read_text(encoding='utf-8', errors='replace')
-            result = clean_html(text, url_value or path.as_uri()) if '<html' in text[:1000].lower() else {'title': path.stem, 'url': url_value or path.as_uri(), 'date': '', 'description': '', 'markdown': text}
+            if '<html' in text[:1000].lower():
+                result = clean_html(text, url_value or path.as_uri())
+            elif text.lstrip().startswith('---'):
+                result = {'title': path.stem, 'url': url_value or path.as_uri(), 'date': '', 'description': '', 'markdown': text}
+            else:
+                frontend = f'---\ntitle: "{path.stem}"\nsource_file: "{path}"\nsource_url: "{url_value or path.as_uri()}"\n---\n\n'
+                result = {'title': path.stem, 'url': url_value or path.as_uri(), 'date': '', 'description': '', 'markdown': frontend + text}
     else:
         result = clean_html(source, url_value)
     markdown = _localise_images(result['markdown'], destination, base_url=url_value or source if source.startswith(('http://', 'https://')) else '', opener=opener)
