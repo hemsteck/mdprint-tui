@@ -17,7 +17,7 @@ class V10CoreTest(unittest.TestCase):
             items = v10_tools.inbox_items(folder)
             self.assertEqual(items[0]['title'], 'Guide')
             job = presets.default_job()
-            self.assertEqual(v10_tools.import_inbox_items(job, [item['path']]), [item['path']])
+            self.assertEqual([Path(p).resolve() for p in v10_tools.import_inbox_items(job, [item['path']])], [Path(item['path']).resolve()])
             self.assertTrue(job.combine)
 
     def test_worksheet_templates_and_storyboards(self):
