@@ -18,6 +18,8 @@ class SidebarColumnsMixin:
             self._init_workbench_v10()
         from .platform_tools import init_platform_tools
         init_platform_tools(self)
+        from .planner_web_panel import init_planner_web_tools
+        init_planner_web_tools(self)
         self._sidebar_widths = self._read_sidebar_widths()
         self._sidebar_columns_pref = {}
         self._sidebar_presets = {}

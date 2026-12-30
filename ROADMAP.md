@@ -31,7 +31,7 @@ Details: `docs/UI-IMPROVEMENT-GOAL.md`.
 
 v8 GitHub/merge/module/AI; v9 margin notes/Vivliostyle audit/dense tables; v10 inspector/loupe/
 storyboard/table UI/inbox/worksheets; v11 table trials/compare/proof kit/runtimes.
-v12 metrics/satellites/batch nesting/live-PDF trials/Vivliostyle corpus; v13 renderer matrix, preflight rule packs, plugin API, AI routing, edition studio. Details: `specs/platform-v13-delivery.md`. Details: `specs/roadmap-v11-delivery.md`, `specs/workbench-v12-delivery.md`.
+v12 metrics/satellites/batch nesting/live-PDF trials/Vivliostyle corpus; v13 renderer matrix, preflight rules, plugins, AI routing, edition studio; v14 paper/project planners and website/README combined importer. Details: `specs/platform-v13-delivery.md`. Details: `specs/roadmap-v11-delivery.md`, `specs/workbench-v12-delivery.md`.
 
 ## Queued product follow-ups
 

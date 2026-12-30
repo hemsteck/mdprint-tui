@@ -1,0 +1,6 @@
+# Planner & web-import v14
+
+- **220 — Paper planner & calendar generator** (`mdprint/planner_calendar.py`, CLI `planner`, GUI Planner tab): year/month/week/habit/appointments/notebook kinds, Monday-start calendar grids, built-in DE/US + movable Easter holidays plus custom holidays, habit/appointment/notebook templates, pagebreak pagination, duplex/binding metadata, Markdown + job JSON writer.
+- **235 — Project & GTD planner generator** (`mdprint/planner_project.py`, CLI `project-planner`, GUI Project GTD tab): index, project brief, inbox/waiting-for, task table, kanban board, milestones/timeline, repeated meeting notes and weekly reviews, section dividers and binding metadata; tasks/milestones normalization.
+- **Website & online README importer** (`mdprint/web_import.py`, CLI `web-import`, GUI Web import tab): same-origin link discovery, depth/page-limited BFS crawl, GitHub raw README candidate collection, readable HTML→Markdown via v10 cleaner with image localisation, provenance, TOC/anchors, dedupe by content hash, combined single Markdown output and error reporting; offline opener fixtures.
+- **Tests:** `tests/test_planner_web.py` (10 tests: core, CLI, GUI, offline crawler/README fixtures).
