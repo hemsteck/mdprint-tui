@@ -242,6 +242,30 @@ class ModulesPanel(QWidget):
                 item.setCheckState(Qt.CheckState.Checked if name in wanted else Qt.CheckState.Unchecked)
         self._update_status()
 
+    def set_modules(self, names, *, apply=True):
+        """Replace the stack with *names* (preserving checks) and optionally apply it."""
+        wanted = [str(name) for name in (names or [])]
+        self._applying = True
+        try:
+            with QSignalBlocker(self.stack):
+                self.stack.clear()
+                for name in wanted:
+                    recipe = presets.all_presets().get(name)
+                    if recipe is None or not presets.style_module(recipe):
+                        continue
+                    item = QListWidgetItem(f'{name} · {self._scope_label(name)}')
+                    item.setData(Qt.ItemDataRole.UserRole, name)
+                    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    item.setCheckState(Qt.CheckState.Checked)
+                    item.setToolTip('Tick to include this module; order runs top to bottom.')
+                    self.stack.addItem(item)
+            self._selection_changed()
+            self._update_status()
+        finally:
+            self._applying = False
+        if apply:
+            self.apply_stack()
+
     def apply_stack(self):
         if self._job is None:
             return

@@ -206,6 +206,11 @@ class CommandPalette(QDialog):
                 entries, 'panel:merge_planner', 'Open', 'Merge planner', 'Panel',
                 lambda: (host.merge_planner_dock.show(), host.merge_planner_dock.raise_()),
             )
+        if hasattr(host, 'module_composer_dock'):
+            self._add_entry(
+                entries, 'panel:module_composer', 'Open', 'Module composer', 'Panel',
+                lambda: (host.module_composer_dock.show(), host.module_composer_dock.raise_()),
+            )
         for name in WORKSPACE_ITEMS:
             self._add_entry(
                 entries,

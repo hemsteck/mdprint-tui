@@ -42,6 +42,7 @@ from .live_square import LiveSquarePane
 from .live_type import LiveTypePane
 from .merge_planner import MergePlannerMixin
 from .metric_dashboard import MetricDashboardMixin
+from .module_composer import ModuleComposerMixin
 from .more_dock import ContextTabsMixin
 from .preflight_panel import PreflightPanel
 from .preview import PdfPane, PreviewPane, ProofPair, SheetMap
@@ -94,7 +95,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, ProofPageRailMixin, ProofDiffMixin, ReferenceStudioMixin, MergePlannerMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, ProofPageRailMixin, ProofDiffMixin, ReferenceStudioMixin, MergePlannerMixin, ModuleComposerMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -262,6 +263,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self._init_proof_diff()
         self._init_reference_studio()
         self._init_merge_planner()
+        self._init_module_composer()
         self._init_drop_zones()
         self._init_resize_handles()
         self._sync_inputs()
@@ -352,14 +354,12 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         extras = self.save_extras.isChecked() or request.job.keep_html
         self._metric_build_start = time.perf_counter()
         self.worker.start('build', request, lambda queued: self._build_outputs(queued, extras))
-
     def _build_outputs(self, request, extras):
         request.job.open_after = False
         results = pipeline.build_job(request.job, emit_extras=extras, proof_dir=Path(self.proofs.name), track_table_sources=True, progress=lambda step, detail: self.worker.progress.emit(f'{step} · {detail}'), document_progress=lambda index, total, name, stage: self.worker.build_progress.emit(request, index, total, name, stage))
         outputs = [Finished.capture(result) for result in results if result.print_pdf]
         warnings = [f'{Path(result.source).name} · {warning}' for result in results for warning in result.warnings]
         return (outputs, warnings, len(results) - len(outputs))
-
     @Slot(object, int, int, str, str)
     def _update_build_progress(self, request, index, total, name, stage):
         if request is not self.build_request or 'build' not in self.active or stage not in BUILD_STAGES:

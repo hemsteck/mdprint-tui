@@ -243,6 +243,77 @@ if __name__ == '__main__':
     unittest.main()
 
 
+class ModuleComposerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+        cls.storage = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.storage.cleanup)
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, cls.storage.name)
+
+    def test_module_graph_conflicts_dependencies_and_nesting(self):
+        from mdprint.qt_gui.module_composer import build_sample_html, module_graph
+        model = module_graph(['Baseline grid 4 mm', 'Baseline grid 5 mm', 'Accent blue', 'Accent blue copy'], {'Accent blue copy': 'Accent blue'})
+        self.assertEqual([node['scope'] for node in model['nodes']], ['page', 'page', 'type', ''])
+        self.assertEqual(len(model['conflicts']), 1)
+        self.assertIn('content.baseline_grid_mm', model['conflicts'][0]['keys'])
+        dependency_edges = [edge for edge in model['edges'] if edge['kind'] == 'dependency']
+        self.assertIn({'kind': 'dependency', 'source': 'page', 'target': 'type'}, dependency_edges)
+        nest_edges = [edge for edge in model['edges'] if edge['kind'] == 'nest']
+        self.assertEqual(nest_edges, [{'kind': 'nest', 'source': 'Accent blue', 'target': 'Accent blue copy'}])
+        self.assertEqual(model['nodes'][3]['parent'], 'Accent blue')
+        html = build_sample_html(presets.default_job(), ['Accent blue'])
+        self.assertIn('Accent blue', html)
+        self.assertIn('Module composer sample', html)
+
+    def test_gui_module_composer_nests_highlights_conflicts_and_applies(self):
+        from PySide6.QtWidgets import QApplication
+
+        from mdprint.qt_gui.window import MainWindow
+        window = MainWindow(presets.default_job())
+        self.addCleanup(window.close)
+        window.resize(1600, 900)
+        window.show()
+        QApplication.processEvents()
+        self.assertEqual(window.module_composer_action.text(), 'Module composer')
+        self.assertTrue(window.module_composer_dock.isHidden())
+        window.module_composer_action.trigger()
+        QApplication.processEvents()
+        self.assertFalse(window.module_composer_dock.isHidden())
+        panel = window.module_composer
+        self.assertEqual(panel.accessibleName(), 'Visual style-module composer')
+        self.assertEqual(panel.graph.accessibleName(), 'Module dependency graph')
+        self.assertEqual(panel.choice.count(), 83)
+        self.assertTrue(panel.add_module('Baseline grid 4 mm'))
+        self.assertTrue(panel.add_module('Baseline grid 5 mm'))
+        self.assertTrue(panel.add_module('Accent blue'))
+        self.assertFalse(panel.add_module('Baseline grid 4 mm'))
+        model = panel.graph_model()
+        self.assertEqual(len(model['conflicts']), 1)
+        self.assertIn('Conflict', panel.conflict_label.text())
+        self.assertIn('⚠', panel.conflict_label.text())
+        self.assertTrue(panel.set_nesting('Baseline grid 5 mm', 'Baseline grid 4 mm'))
+        self.assertEqual(panel.nesting, {'Baseline grid 5 mm': 'Baseline grid 4 mm'})
+        self.assertTrue(panel.move_module('Accent blue', -1))
+        self.assertEqual(panel.names, ['Baseline grid 4 mm', 'Accent blue', 'Baseline grid 5 mm'])
+        html = panel.sample_html()
+        self.assertIn('Accent blue', html)
+        self.assertIn('Baseline grid 4 mm', html)
+        self.assertFalse(panel.graph.grab().isNull())
+        self.assertFalse(panel.sample_view.grab().isNull())
+        # Conflict blocks apply until a conflicting module is removed.
+        self.assertFalse(panel.apply_stack())
+        self.assertIn('Conflicts highlighted', panel.status.text())
+        self.assertTrue(panel.remove_module('Baseline grid 5 mm'))
+        self.assertEqual(panel.graph_model()['conflicts'], [])
+        self.assertTrue(panel.apply_stack())
+        self.assertEqual(window.style_dock.modules.enabled_modules(), ['Baseline grid 4 mm', 'Accent blue'])
+        self.assertIn('Applied', panel.status.text())
+
+
 class GithubIncrementalUpdateTest(unittest.TestCase):
     def _blob(self, text: str) -> str:
         import hashlib
