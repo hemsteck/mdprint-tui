@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from mdprint import github_import as gh
+from mdprint import pipeline, presets
 
 
 class GithubSearchFiltersTest(unittest.TestCase):
@@ -106,6 +107,96 @@ class GithubSearchDialogTest(unittest.TestCase):
         self.assertEqual(dialog.topic.text(), '')
         self.assertTrue(dialog.delete_collection('Docs search'))
         self.assertFalse(dialog.apply_collection('Docs search'))
+
+
+class MergePlannerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+        cls.storage = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.storage.cleanup)
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, cls.storage.name)
+
+    def _chapters(self):
+        root = Path(self.root)
+        one = root / 'one.md'; two = root / 'two.md'; three = root / 'three.md'
+        one.write_text('---\ntitle: One\n---\n\n# One\n\nFirst chapter body.\n', encoding='utf-8')
+        two.write_text('---\ntitle: Two\n---\n\n# Two\n\n## Two sub\n\nSecond chapter body.\n', encoding='utf-8')
+        three.write_text('# Three\n\nThird chapter body.\n', encoding='utf-8')
+        return one, two, three
+
+    def test_build_flow_joins_breaks_headings_and_page_starts(self):
+        from mdprint.qt_gui.merge_planner import build_flow, flow_summary
+        with tempfile.TemporaryDirectory() as folder:
+            self.root = folder
+            one, two, three = self._chapters()
+            entries = build_flow([str(one), str(two), str(three)])
+            self.assertEqual([entry['join'] for entry in entries], ['start', 'flow', 'flow'])
+            self.assertEqual([entry['headings'] for entry in entries], [1, 2, 1])
+            self.assertEqual([entry['start_page'] for entry in entries], [1, 1, 1])
+            self.assertTrue(entries[0]['front_matter'])
+            self.assertTrue(entries[0]['has_frontmatter'])
+            broken = build_flow([str(one), str(two), str(three)], {2: True}, 1)
+            self.assertEqual([entry['join'] for entry in broken], ['start', 'flow', 'break'])
+            self.assertTrue(broken[1]['front_matter'])
+            self.assertEqual(broken[2]['start_page'], 2)
+            summary = flow_summary(broken)
+            self.assertIn('★ two.md', summary)
+            self.assertIn('[break] three.md', summary)
+
+    def test_gui_merge_planner_reorders_breaks_front_matter_and_flow_map(self):
+        from PySide6.QtWidgets import QApplication
+
+        from mdprint.qt_gui.window import MainWindow
+        with tempfile.TemporaryDirectory() as folder:
+            self.root = folder
+            one, two, three = self._chapters()
+            window = MainWindow(presets.default_job())
+            self.addCleanup(window.close)
+            window.resize(1600, 900)
+            window.show()
+            window.job.inputs = [str(one), str(two), str(three)]
+            QApplication.processEvents()
+            self.assertEqual(window.merge_planner_action.text(), 'Merge planner')
+            self.assertTrue(window.merge_planner_dock.isHidden())
+            window.merge_planner_action.trigger()
+            QApplication.processEvents()
+            self.assertFalse(window.merge_planner_dock.isHidden())
+            panel = window.merge_planner
+            self.assertEqual(panel.accessibleName(), 'Per-file merge planner')
+            self.assertEqual(panel.files_list.count(), 3)
+            self.assertEqual(panel.front_combo.count(), 3)
+            self.assertEqual(panel.front_combo.currentIndex(), 0)
+            self.assertTrue(panel.files_list.dragEnabled())
+            self.assertEqual(panel.files_list.dragDropMode().name, 'InternalMove')
+            self.assertFalse(panel.flow_map.grab().isNull())
+            self.assertIn('one.md', panel.summary.text())
+            # Choose second file as front-matter source, break before third.
+            self.assertTrue(panel.set_front_matter(1))
+            self.assertTrue(panel.set_break(2, True))
+            QApplication.processEvents()
+            self.assertEqual(window.job._merge_front_matter, 1)
+            self.assertEqual(window.job._merge_page_breaks, {1: False, 2: True})
+            self.assertEqual(panel.flow_map.entries[2]['join'], 'break')
+            self.assertIn('★ two.md', panel.summary.text())
+            self.assertTrue(panel.apply_plan())
+            merged = pipeline.merged_markdown(window.job, Path(folder) / 'merged.md').read_text(encoding='utf-8')
+            self.assertTrue(merged.startswith('---\ntitle: Two'))
+            self.assertEqual(merged.count('```pagebreak'), 1)
+            self.assertLess(merged.index('# One'), merged.index('# Two'))
+            self.assertLess(merged.index('# Two'), merged.index('# Three'))
+            # Reorder inputs by drag API helper, preserving front matter file choice.
+            self.assertTrue(panel.reorder_inputs([str(three), str(one), str(two)]))
+            QApplication.processEvents()
+            self.assertEqual([Path(p).name for p in window.job.inputs], ['three.md', 'one.md', 'two.md'])
+            self.assertEqual(panel.front_combo.currentText(), 'two.md')
+            self.assertEqual(window.job._merge_front_matter, 2)
+            self.assertEqual([entry['name'] for entry in panel.flow_entries()], ['three.md', 'one.md', 'two.md'])
+            self.assertIn('three.md', panel.flow_map.grab().size().isValid() and panel.summary.text())
+            self.assertIn('Merge planner', panel.status.text() + window.merge_planner_action.text())
 
 
 if __name__ == '__main__':

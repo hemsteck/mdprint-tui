@@ -40,6 +40,7 @@ from .inspect_dock import InspectDockMixin
 from .layout_lock import LayoutLockMixin
 from .live_square import LiveSquarePane
 from .live_type import LiveTypePane
+from .merge_planner import MergePlannerMixin
 from .metric_dashboard import MetricDashboardMixin
 from .more_dock import ContextTabsMixin
 from .preflight_panel import PreflightPanel
@@ -93,7 +94,7 @@ from .workspace_layouts import (
 BUILD_STAGES = {'start': (0, 'Preparing document'), 'layout': (0, 'Preparing Markdown and CSS'), 'render': (1, 'Rendering reading pages'), 'pdf': (2, 'Checking page geometry'), 'pages': (3, 'Imposing sheets'), 'impose': (4, 'Checking and saving PDFs'), 'done': (5, 'PDF saved'), 'failed': (5, 'Build failed')}
 BUILD_STEPS = 5
 
-class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, ProofPageRailMixin, ProofDiffMixin, ReferenceStudioMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
+class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMixin, ContextualPropertiesMixin, RecentChangesMixin, TabStacksMixin, WorkbenchRibbonMixin, ActivityTimelineMixin, TimeMachineMixin, MetricDashboardMixin, BlockShelfMixin, ProofPageRailMixin, ProofDiffMixin, ReferenceStudioMixin, MergePlannerMixin, SidebarPeekMixin, WorkspaceHotkeyMixin, DockVariantsMixin, WorkspaceCenterMixin, CommandPaletteMixin, SidebarColumnsMixin, TabDensityMixin, ThemeStudioMixin, TabExtrasMixin, DropZonesMixin, InspectDockMixin, ContextTabsMixin, TabOrderMixin, LayoutLockMixin, ResizeHandleMixin, VivliostyleDockMixin, FileActionsMixin, QMainWindow):
     _layout = _layout
     _menu = _menu
     show_shortcuts = show_shortcuts
@@ -260,6 +261,7 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         self._init_proof_page_rail()
         self._init_proof_diff()
         self._init_reference_studio()
+        self._init_merge_planner()
         self._init_drop_zones()
         self._init_resize_handles()
         self._sync_inputs()
@@ -368,7 +370,6 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
             self.build_progress.setValue(value)
             self.build_progress.setFormat(f'PDF {index + 1} of {total} · {label}')
             self.build_progress.setToolTip(name)
-
     @Slot(str, object, object, str)
     def _work_finished(self, action, request, payload, error):
         if action == 'build':
@@ -497,7 +498,6 @@ class MainWindow(ProofWorkMixin, StyleDockMixin, GalleryDockMixin, ExtraPanelsMi
         if hasattr(self, 'metric_dashboard'):
             self.metric_dashboard.refresh_metrics()
         self.refresh()
-
     def print_current(self):
         if self.settings.errors or not self.source() or EXCLUSIVE_WORK & self.active:
             return

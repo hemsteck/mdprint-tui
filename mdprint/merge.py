@@ -112,41 +112,50 @@ def _rename_reference(text: str, label: str, new_label: str) -> str:
 def merged_markdown(job: Job, target: str | Path, notes: list[str] | None=None) -> Path:
     """Concatenate every input into one markdown file, in `job.inputs` order.
 
-    The first file keeps its front matter (it becomes the document's title block and
-    PDF metadata); every later file's front matter is dropped so no second title block
-    appears mid-document.  Files are separated by a ```pagebreak fence (so each one
-    starts on a fresh logical page), unless ``job.combine_page_break`` is off, in which
-    case they join directly so all files flow as one continuous scroll.  Returns the
-    path of the merged file.
-
-    Because the merged file lives in a scratch directory, every relative image reference is
-    resolved against the chapter that wrote it *before* joining (R2), and a reference label
-    redefined by a later chapter is renamed so it cannot inherit the first chapter's target.
-    Missing local images are appended to ``notes`` naming the chapter and the reference.
+    Files flow together by default; per-file overrides in ``job._merge_page_breaks``
+    (index -> bool) start a chosen file on a fresh page and ``job._merge_front_matter``
+    selects which chapter supplies the document front matter.  The first file keeps its
+    front matter unless another source is selected; all other front matter is dropped.
     """
     target = Path(target)
     page_break = bool(getattr(job, 'combine_page_break', False))
-    target.write_text(merge_sources(job.inputs, notes=notes, page_break=page_break), encoding='utf-8')
+    page_breaks = getattr(job, '_merge_page_breaks', None)
+    front_matter_index = int(getattr(job, '_merge_front_matter', 0) or 0)
+    target.write_text(
+        merge_sources(job.inputs, notes=notes, page_break=page_break, page_breaks=page_breaks, front_matter_index=front_matter_index),
+        encoding='utf-8',
+    )
     return target
 
-def merge_sources(inputs, *, notes=None, limit=None, line_origins=None, page_break: bool=False) -> str:
+
+def merge_sources(inputs, *, notes=None, limit=None, line_origins=None, page_break: bool=False, page_breaks=None, front_matter_index: int=0) -> str:
     """Prepare chapters with absolute assets and independent Markdown references."""
     from .mdrender import split_frontmatter
     notes = notes if notes is not None else []
     parts: list[str] = []
     seen_labels: set[str] = set()
     remaining = limit
-    separator = PAGEBREAK_FENCE if page_break else '\n\n'
+    front_matter_override = max(0, int(front_matter_index or 0))
+    front_matter_raw = ''
+    breaks = page_breaks or {}
+
+    def wants_break(boundary):
+        return bool(breaks.get(boundary, breaks.get(str(boundary), page_break)))
+
     for index, item in enumerate(inputs, start=1):
         chapter = Path(item).expanduser()
         chapter_dir = chapter.resolve().parent
         first_line = 1
         with chapter.open(encoding='utf-8-sig') as file:
             text = file.read(-1 if remaining is None else remaining + 1)
-            if index > 1:
+            should_strip = index > 1 or front_matter_override > 0
+            if should_strip:
                 metadata, body = split_frontmatter(text)
                 if metadata:
-                    first_line += text[:len(text) - len(body)].count('\n')
+                    raw_meta = text[:len(text) - len(body)]
+                    if front_matter_override > 0 and index == front_matter_override + 1:
+                        front_matter_raw = raw_meta.rstrip('\n')
+                    first_line += raw_meta.count('\n')
                     text = body
                     if remaining is not None:
                         text += file.read(max(0, remaining + 1 - len(text)))
@@ -161,9 +170,11 @@ def merge_sources(inputs, *, notes=None, limit=None, line_origins=None, page_bre
         seen_labels.update(labels)
         text = dialects._transform_outside_fences(text, lambda chunk, d=chapter_dir, n=chapter.name: _rewrite_chapter_images(chunk, d, notes, n))
         part = text.strip('\n')
+        join_fence = index > 1 and wants_break(index - 1)
         if line_origins is not None:
             if parts:
-                line_origins.extend([None] * (separator.count('\n') - 1))
+                extra = (PAGEBREAK_FENCE.count('\n') - 1) if join_fence else 0
+                line_origins.extend([None] * max(0, extra))
             count = part.count('\n') + 1
             if text.count('\n') == original_newlines:
                 first_line += len(text) - len(text.lstrip('\n'))
@@ -172,10 +183,20 @@ def merge_sources(inputs, *, notes=None, limit=None, line_origins=None, page_bre
             else:
                 line_origins.extend([None] * count)
         parts.append(part)
+        next_boundary = index if index >= 1 else 1
+        estimated_separator = PAGEBREAK_FENCE if wants_break(next_boundary) else '\n\n'
         if remaining is not None:
-            remaining -= len(part) + len(separator)
+            remaining -= len(part) + len(estimated_separator)
             if remaining <= 0 or truncated:
                 break
     if line_origins is not None:
         line_origins.append(None)
-    return separator.join(parts) + '\n'
+    pieces = []
+    for position, part in enumerate(parts):
+        if position > 0:
+            pieces.append(PAGEBREAK_FENCE + '\n\n' if wants_break(position) else '\n\n')
+        pieces.append(part)
+    merged = ''.join(pieces) + '\n'
+    if front_matter_override > 0 and front_matter_raw:
+        merged = front_matter_raw + '\n\n' + merged.lstrip('\n')
+    return merged

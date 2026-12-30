@@ -99,7 +99,7 @@ def source_paths(job, md):
         return [Path(path).expanduser() for path in job.inputs]
     return [md]
 
-def read_source(paths, limit=None, notes=None, *, origins=None, page_break: bool=False):
+def read_source(paths, limit=None, notes=None, *, origins=None, page_break: bool=False, page_breaks=None, front_matter_index: int=0):
     """Read the selected file or join the required chapters before typesetting."""
     if len(paths) == 1:
         with paths[0].open(encoding='utf-8-sig') as file:
@@ -108,7 +108,7 @@ def read_source(paths, limit=None, notes=None, *, origins=None, page_break: bool
             path = str(paths[0].resolve())
             origins.extend(((path, line) for line in range(1, source.count('\n') + 2)))
     else:
-        source = merge_sources(paths, notes=notes, limit=limit, line_origins=origins, page_break=page_break)
+        source = merge_sources(paths, notes=notes, limit=limit, line_origins=origins, page_break=page_break, page_breaks=page_breaks, front_matter_index=front_matter_index)
     if limit and len(source) > limit:
         cut = source.rfind('\n\n', 0, limit)
         source = source[:cut if cut > 0 else limit]
@@ -124,7 +124,7 @@ class Document:
         paths = source_paths(job, md)
         self.origins = [] if track_table_sources else None
         self.source_stamps = tuple((file_stamp(path.resolve()) for path in paths)) if track_table_sources else ()
-        self.source = read_source(paths, limit or None, notes, origins=self.origins, page_break=bool(getattr(job, "combine_page_break", False)))
+        self.source = read_source(paths, limit or None, notes, origins=self.origins, page_break=bool(getattr(job, "combine_page_break", False)), page_breaks=getattr(job, "_merge_page_breaks", None), front_matter_index=int(getattr(job, "_merge_front_matter", 0) or 0))
         self.table_prefix = source_map.marker_prefix(self.source) if track_table_sources else ''
         self.table_cells = []
         self.css = cssbuild.build_css(job, style, geom)
